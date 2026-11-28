@@ -78,6 +78,18 @@ async function assertModel(db, before) {
   assert.deepEqual(await rows(db, defaultsQuery), before.defaults, 'default privileges changed');
   for (const f of ['handle_new_user', 'outclass_signal_inbox']) assert.equal(before.functions.filter(x => x.f.startsWith(f + '(')).every(x => x.prosecdef), true, `${f} is SECURITY DEFINER`);
 }
+// The tables with narrower explicit access stay narrow in behaviour, not only in the catalog.
+const VOTING = ['VotingBallotRule', 'VotingHandRaise', 'VotingObservationReference', 'VotingRuleDefault', 'VotingSlideLock', 'VotingSlidePreparation'];
+async function assertNarrowStaysNarrow(db) {
+  assert.equal((await asRole(db, runtime, `SELECT count(*)::int n FROM "VotingBallotRule"`)).rows[0].n, 0);
+  for (const table of ['VotingBallotRule', 'VotingObservationReference', 'VotingSlideLock', 'TermsAcceptance'])
+    await assert.rejects(asRole(db, runtime, `DELETE FROM "${table}" WHERE false`), /permission denied/, `server role can delete from ${table}`);
+  for (const table of ['MeetingCheckInPass', 'ResumeSummary', 'TermsAcceptance', 'VotingBallotRule'])
+    assert.equal((await db.query(`SELECT has_table_privilege('${runtime}','public."${table}"','UPDATE') a`)).rows[0].a, false, `server role can update ${table}`);
+}
+// After any replay: nothing restrictive may apply to the server role or to every role. A new
+// table that copies the old "RESTRICTIVE ... TO PUBLIC USING (false)" pattern would lock the server out.
+const blockingQuery = `SELECT tablename, policyname FROM pg_policies WHERE schemaname='public' AND tablename<>'_prisma_migrations' AND permissive='RESTRICTIVE' AND (roles::text[] @> ARRAY['public'] OR roles::text[] @> ARRAY['${runtime}'])`;
 const snapshot = async db => ({ tables: await rows(db, tablesQuery), policies: await rows(db, policiesQuery), privileges: await rows(db, privilegesQuery), functions: await rows(db, functionsQuery), defaults: await rows(db, defaultsQuery) });
 
 for (const mode of ['production', 'fresh']) test(`server role owns no table and keeps its row access: ${mode}`, { timeout: 300000 }, async () => {
@@ -88,13 +100,18 @@ for (const mode of ['production', 'fresh']) test(`server role owns no table and 
       // The fixture reproduces both halves of production's split, including the narrower voting tables.
       const owned = before.tables.filter(t => t.owner === runtime), explicit = before.tables.filter(t => t.own_policies);
       assert.ok(owned.length > 50 && explicit.length > 10 && owned.length + explicit.length === before.tables.length, `fixture split ${owned.length}/${explicit.length}`);
-      assert.ok(explicit.filter(t => t.relname.startsWith('Voting')).length >= 6, 'narrower voting tables are part of the fixture');
+      for (const table of VOTING) assert.ok(explicit.some(t => t.relname === table), `${table} is one of the tables with its own policies`);
+      // The split is the one production has: every table with its own policies carries only "<table>_runtime_<command>" policies.
+      for (const t of explicit) assert.ok(before.policies.filter(p => p.tablename === t.relname).every(p => p.permissive === 'PERMISSIVE' && /_runtime_(read|insert|update|delete)$/.test(p.policyname) && p.roles.length === 1 && p.roles[0] === runtime), `${t.relname}: unexpected policy in the explicit set`);
+      assert.deepEqual(before.policies.filter(p => owned.some(t => t.relname === p.tablename) && p.permissive === 'PERMISSIVE'), [], 'owned tables have no permissive policy before the change');
       assert.ok(before.policies.some(p => p.permissive === 'RESTRICTIVE' && p.roles.includes('public') && p.qual === 'false'), 'deny-everyone policies are part of the fixture');
       await db.exec(`SET ROLE ${runtime}`); try { await db.exec(seed); } finally { await db.exec('RESET ROLE'); }
     } else await db.exec(seed);
 
     await db.exec(sql(target));
     await assertModel(db, before);
+    await assertNarrowStaysNarrow(db);
+    assert.deepEqual(await rows(db, blockingQuery), []);
     const applied = await snapshot(db);
     await db.exec(sql(target)); // safe to repeat: nothing changes
     assert.deepEqual(await snapshot(db), applied);
@@ -126,6 +143,7 @@ for (const mode of ['production', 'fresh']) test(`server role owns no table and 
     assert.deepEqual(after.filter(t => t.owner === runtime).map(t => t.relname), [], 'a later migration gave a table to the server role');
     const unreachable = await rows(db, `SELECT c.relname FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p') AND c.relname<>'_prisma_migrations' AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname='public' AND p.tablename=c.relname AND p.permissive='PERMISSIVE' AND p.roles::text[] @> ARRAY['${runtime}'])`);
     assert.deepEqual(unreachable, [], 'tables the server role cannot reach (add explicit grants and a policy in the migration that creates them)');
+    assert.deepEqual(await rows(db, blockingQuery), [], 'a restrictive policy applies to the server role (deny policies must name anon, authenticated, never PUBLIC)');
 
     // Emergency rollback gives ownership back; the forward migration then returns to the same state.
     await db.exec(rollback);
@@ -137,6 +155,7 @@ for (const mode of ['production', 'fresh']) test(`server role owns no table and 
     await db.exec(sql(target));
     if (!names.some(n => n > target)) assert.deepEqual(await snapshot(db), applied, 'rollback then re-apply differs from the first apply');
     assert.deepEqual((await rows(db, tablesQuery)).filter(t => t.owner === runtime), []);
+    await assertNarrowStaysNarrow(db);
   } finally { await db.close(); }
 });
 
@@ -154,6 +173,8 @@ test('the migration aborts and changes nothing when the server role would be loc
     };
     // A restrictive policy with a real condition would start to apply to a role that used to bypass it.
     await refuses(`CREATE POLICY narrowing ON "Club" AS RESTRICTIVE FOR SELECT TO PUBLIC USING (id <> 'hidden')`, /restrictive policy would still block/, `DROP POLICY narrowing ON "Club"`);
+    // ...including one that reaches it through a role it is a member of.
+    await refuses(`CREATE ROLE runtime_group; GRANT runtime_group TO ${runtime}; CREATE POLICY narrowing ON "Club" AS RESTRICTIVE FOR SELECT TO runtime_group USING (false)`, /restrictive policy would still block/, `DROP POLICY narrowing ON "Club"; DROP ROLE runtime_group`);
     // A CHECK helper the server role cannot execute would fail every write to that table (the grant from 20261127000000).
     await refuses(`REVOKE ALL ON FUNCTION public.outclass_scholar_status_valid(jsonb) FROM PUBLIC, ${runtime}`, /cannot execute a CHECK or default helper/, `GRANT EXECUTE ON FUNCTION public.outclass_scholar_status_valid(jsonb) TO ${runtime}`);
     // A structural privilege reached through PUBLIC cannot be revoked from the role alone.
@@ -176,10 +197,14 @@ test('sequences keep working for the server role, including one it owned', { tim
   try {
     await db.exec(`CREATE TABLE public."SerialFixture"(id serial PRIMARY KEY, note text); ALTER TABLE public."SerialFixture" ENABLE ROW LEVEL SECURITY; ALTER TABLE public."SerialFixture" OWNER TO ${runtime};
       CREATE SEQUENCE public.fixture_counter; ALTER SEQUENCE public.fixture_counter OWNER TO ${runtime};
+      GRANT TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON "VotingHandRaise" TO ${runtime};
       CREATE SEQUENCE public.fixture_granted; GRANT USAGE ON SEQUENCE public.fixture_granted TO ${runtime}; CREATE SEQUENCE public.fixture_private;`);
     await db.exec(sql(target));
     assert.deepEqual(await rows(db, `SELECT relname FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='S' AND pg_get_userbyid(relowner)='${runtime}'`), []);
     assert.equal((await asRole(db, runtime, `INSERT INTO "SerialFixture"(note) VALUES ('a') RETURNING id`)).rows[0].id, 1);
+    // A structural privilege granted straight to the server role, even on a table that is otherwise left alone, is revoked.
+    assert.deepEqual((await rows(db, privilegesQuery)).filter(p => ['TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'].includes(p.privilege)), []);
+    assert.deepEqual((await rows(db, privilegesQuery)).filter(p => p.relname === 'VotingHandRaise').map(p => p.privilege), ['INSERT', 'SELECT', 'UPDATE']);
     assert.equal(Number((await asRole(db, runtime, `SELECT nextval('public.fixture_counter') n`)).rows[0].n), 1);
     assert.equal(Number((await asRole(db, runtime, `SELECT setval('public.fixture_counter', 5) n`)).rows[0].n), 5);
     assert.equal(Number((await asRole(db, runtime, `SELECT nextval('public.fixture_granted') n`)).rows[0].n), 1);
@@ -204,8 +229,18 @@ test('without the server role nothing changes', { timeout: 300000 }, async () =>
   } finally { await db.close(); }
 });
 
-test('no migration from this one on hands a table to the server role, and the fixtures do not either', () => {
-  for (const n of names.filter(n => n >= target)) assert.doesNotMatch(sql(n).replace(/--.*$/gm, ''), new RegExp(`OWNER\\s+TO\\s+"?${runtime}`, 'i'), `${n} gives ownership to the server role`);
+test('no other migration hands a table to the server role or reuses its policy name, and the fixtures do not either', () => {
+  // Frozen: the migrations that did so before this one. Whatever its timestamp, a migration
+  // added later must not, because Prisma applies it after this one has already run.
+  const historical = new Set(['20261011002000_production_communications_runtime_access', '20261011194930_decision_letter_runtime_access', '20261012120000_global_availability',
+    '20261012160000_unpublished_panel_proposals', '20261012190000_panel_schedule_publication', '20261013002253_recipient_audiences', '20261013005624_scheduled_communications',
+    '20261013014950_recruitment_cycles', '20261014230000_interview_self_booking', '20261015010000_editor_drafts', '20261016010000_saved_campus_events',
+    '20261016030000_event_flyer_deletion_runtime_access', '20261027220000_live_voting_foundation']);
+  for (const n of names.filter(n => n !== target)) {
+    const body = sql(n).replace(/--.*$/gm, '');
+    if (!historical.has(n)) assert.doesNotMatch(body, new RegExp('OWNER\\s+TO\\s+"?' + runtime, 'i'), `${n} gives ownership to the server role`);
+    assert.doesNotMatch(body, /outclass_runtime_access/, `${n} reuses the policy name this migration and its rollback manage`);
+  }
   for (const f of ['scripts/run-disposable-postgres.cjs', 'scripts/run-contention-benchmark.cjs', 'scripts/test-communication-schedules-local.cjs', 'scripts/test-decision-publication-local.cjs',
     'scripts/test-decision-transactions-local.cjs', 'scripts/test-recipient-audiences-local.cjs', 'scripts/test-scheduler-polling-local.cjs'])
     assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /OWNER TO outclass_production_app/, `${f} re-owns tables after migrating`);

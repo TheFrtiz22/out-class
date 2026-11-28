@@ -19,6 +19,7 @@ DECLARE
   runtime CONSTANT name := 'outclass_production_app';
   t record;
   had_create boolean;
+  moved integer := 0;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = runtime) THEN
     RAISE EXCEPTION 'Server role is absent; there is nothing to roll back.';
@@ -36,7 +37,9 @@ BEGIN
     ORDER BY c.relname
   LOOP
     EXECUTE pg_catalog.format('ALTER TABLE public.%I OWNER TO %I', t.relname, runtime);
+    moved := moved + 1;
   END LOOP;
+  RAISE NOTICE 'Rollback: % table(s) handed back to the server role.', moved;
   IF NOT had_create THEN EXECUTE pg_catalog.format('REVOKE CREATE ON SCHEMA public FROM %I', runtime); END IF;
   IF pg_catalog.has_schema_privilege(runtime, 'public', 'CREATE') <> had_create THEN
     RAISE EXCEPTION 'Schema privileges of the server role changed; nothing was rolled back.';

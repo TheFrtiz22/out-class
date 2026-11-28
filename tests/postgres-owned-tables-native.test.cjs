@@ -20,7 +20,7 @@ const rollbackFile = path.resolve('scripts/db/rollback-postgres-owned-tables.sql
 const state = `SELECT c.relname, pg_get_userbyid(c.relowner) AS owner, c.relrowsecurity AS rls,
   (SELECT string_agg(r.rolname || '=' || x.p, ',' ORDER BY r.rolname, x.p) FROM pg_roles r CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) AS x(p)
     WHERE r.rolname IN ('${runtime}','anon','authenticated') AND has_table_privilege(r.oid, c.oid, x.p)) AS privileges,
-  COALESCE((SELECT string_agg(p.polname || ':' || p.polpermissive || ':' || p.polcmd || ':' || p.polroles::regrole[]::text || ':' || COALESCE(pg_get_expr(p.polqual,p.polrelid),'') || ':' || COALESCE(pg_get_expr(p.polwithcheck,p.polrelid),''), '|' ORDER BY p.polname) FROM pg_policy p WHERE p.polrelid=c.oid),'') AS policies
+  COALESCE((SELECT string_agg(p.polname || ':' || p.polpermissive::text || ':' || p.polcmd::text || ':' || p.polroles::regrole[]::text || ':' || COALESCE(pg_get_expr(p.polqual,p.polrelid),'') || ':' || COALESCE(pg_get_expr(p.polwithcheck,p.polrelid),''), '|' ORDER BY p.polname) FROM pg_policy p WHERE p.polrelid=c.oid),'') AS policies
   FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p') ORDER BY c.relname`;
 
 test('native PostgreSQL: ownership migration on a production-shaped database, as a non-superuser operator', { skip: !databaseUrl, timeout: 600000 }, async t => {
@@ -66,11 +66,15 @@ test('native PostgreSQL: ownership migration on a production-shaped database, as
     return path.join(dir, 'schema.prisma');
   };
   const deploy = schema => { const r = spawnSync(process.execPath, [prismaCli, 'migrate', 'deploy', '--schema', schema], { env, encoding: 'utf8' }); assert.equal(r.status, 0, r.stdout + r.stderr); };
-  const execute = file => new Promise(resolve => {
-    const child = spawn(process.execPath, [prismaCli, 'db', 'execute', '--file', file, '--url', operatorUrl], { env });
+  // Asynchronous, so a transaction opened by this process can stay open while the CLI runs.
+  const prisma = args => new Promise(resolve => {
+    const child = spawn(process.execPath, [prismaCli, ...args], { env });
     let output = ''; child.stdout.on('data', d => output += d); child.stderr.on('data', d => output += d);
     child.on('close', status => resolve({ status, output }));
   });
+  const execute = file => prisma(['db', 'execute', '--file', file, '--url', operatorUrl]);
+  // A running request: ACCESS SHARE on Club until the callback returns.
+  const whileClubIsRead = work => app.$transaction(async tx => { await tx.$queryRawUnsafe(`SELECT id FROM "Club" LIMIT 1`); return work(); }, { timeout: 120000, maxWait: 10000 });
   const op = client(operatorUrl), app = client(urlFor(runtime, scratch));
   const snapshot = () => op.$queryRawUnsafe(state);
 
@@ -91,18 +95,31 @@ test('native PostgreSQL: ownership migration on a production-shaped database, as
 
   await t.test('a lock held by a running request makes it fail within the lock timeout and change nothing', async () => {
     const started = Date.now();
-    const result = await app.$transaction(async tx => {
-      await tx.$queryRawUnsafe(`SELECT id FROM "Club" LIMIT 1`); // ACCESS SHARE on Club until this transaction ends
-      return execute(migrationFile);
-    }, { timeout: 60000, maxWait: 10000 });
+    const result = await whileClubIsRead(() => execute(migrationFile));
     assert.notEqual(result.status, 0, 'the migration must not succeed while a table is locked');
     assert.match(result.output, /lock timeout|lock_timeout|55P03/i);
     assert.ok(Date.now() - started < 15000, 'it gives up within the bounded wait');
     assert.deepEqual(await snapshot(), before);
   });
 
+  const all = schemaWith('all', () => true);
+  await t.test('prisma migrate deploy under a held lock changes nothing, and the documented ledger recovery works', async () => {
+    const failed = await whileClubIsRead(() => prisma(['migrate', 'deploy', '--schema', all]));
+    assert.notEqual(failed.status, 0, 'deploy must not succeed while a table is locked');
+    assert.deepEqual(await snapshot(), before);
+    const ledger = await op.$queryRawUnsafe(`SELECT finished_at IS NULL AS unfinished, rolled_back_at IS NULL AS open FROM "_prisma_migrations" WHERE migration_name='${target}'`);
+    console.log(`Failed deploy left ${ledger.length} ledger row(s) for the migration: ${JSON.stringify(ledger)}`);
+    if (ledger.some(row => row.unfinished && row.open)) {
+      // docs/database-deployment.md: confirm nothing changed (above), then resolve the failed row, then deploy again.
+      const blocked = await prisma(['migrate', 'deploy', '--schema', all]);
+      assert.notEqual(blocked.status, 0); assert.match(blocked.output, /P3009/);
+      const resolved = await prisma(['migrate', 'resolve', '--rolled-back', target, '--schema', all]);
+      assert.equal(resolved.status, 0, resolved.output);
+    }
+  });
+
   await t.test('applies through prisma migrate deploy; the server role keeps row access and loses structure', async () => {
-    deploy(schemaWith('all', () => true));
+    deploy(all);
     const after = await snapshot();
     assert.deepEqual(after.filter(r => r.owner !== operator).map(r => r.relname), [], 'every table belongs to the operator');
     for (const row of after.filter(r => before.find(b => b.relname === r.relname)?.owner === operator)) assert.deepEqual(row, before.find(b => b.relname === row.relname), `${row.relname}: an already operator-owned table changed`);
@@ -113,13 +130,20 @@ test('native PostgreSQL: ownership migration on a production-shaped database, as
     assert.equal((await app.$queryRawUnsafe(`SELECT id FROM "User" WHERE id='${user.id}' FOR UPDATE`)).length, 1);
     for (const ddl of [`TRUNCATE "AuditLog"`, `ALTER TABLE "User" DISABLE ROW LEVEL SECURITY`, `ALTER TABLE "Club" ADD COLUMN rehearsal int`, `DROP POLICY outclass_runtime_access ON "User"`, `ALTER TABLE "User" OWNER TO ${runtime}`, `CREATE TABLE public.rehearsal(id int)`, `SELECT * FROM "_prisma_migrations"`])
       await assert.rejects(app.$executeRawUnsafe(ddl), /must be owner|permission denied/, ddl);
+    // As the server role: every table is readable; the narrower tables stay narrow; a table that had a
+    // deny-everyone policy and one guarded by a CHECK helper accept writes.
+    for (const { relname } of after.filter(r => r.relname !== '_prisma_migrations')) await app.$queryRawUnsafe(`SELECT 1 FROM "${relname}" LIMIT 1`);
+    for (const table of ['VotingBallotRule', 'VotingObservationReference', 'VotingSlideLock', 'TermsAcceptance']) await assert.rejects(app.$executeRawUnsafe(`DELETE FROM "${table}" WHERE false`), /permission denied/, table);
+    for (const table of ['ScheduledCommunication', 'StudentProfile', 'DecisionLetter', 'VotingBallot']) await app.$executeRawUnsafe(`DELETE FROM "${table}" WHERE false`);
+    await app.$queryRawUnsafe(`SELECT public.outclass_scholar_status_valid('{"selections":[]}'::jsonb) AS ok`);
     const [role] = await app.$queryRawUnsafe(`SELECT current_user AS name, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user`);
     assert.deepEqual(role, { name: runtime, rolsuper: false, rolbypassrls: false });
   });
 
   await t.test('is safe to repeat, rolls back with the emergency script, and re-applies to the same state', async () => {
     const applied = await snapshot();
-    let result = await execute(migrationFile); assert.equal(result.status, 0, result.output);
+    // A repeat takes no table lock: it succeeds even while a request holds one.
+    let result = await whileClubIsRead(() => execute(migrationFile)); assert.equal(result.status, 0, result.output);
     assert.deepEqual(await snapshot(), applied);
     result = await execute(rollbackFile); assert.equal(result.status, 0, result.output);
     const rolledBack = await snapshot();

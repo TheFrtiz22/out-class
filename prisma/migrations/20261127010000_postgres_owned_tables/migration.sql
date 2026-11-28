@@ -18,6 +18,10 @@
 --     if the server role owns it, then granted and given the policy outclass_runtime_access.
 -- No row is read or written. Safe to repeat: a second run finds nothing to change and takes
 -- no table lock. Without the server role (plain PostgreSQL) nothing changes.
+-- Create the server role before the first deploy. If it is created afterwards, do not run
+-- this file by hand: tables whose own runtime policies were skipped for want of the role
+-- would be treated as ordinary tables and given full row access. Add their grants and
+-- policies first.
 --
 -- It checks itself and aborts, changing nothing, if the server role would lose a table or
 -- sequence privilege it had, would be blocked by a restrictive policy, would still own
@@ -78,6 +82,11 @@ BEGIN
   SELECT pg_catalog.string_agg(pg_catalog.quote_ident(r.rolname), ', ' ORDER BY r.rolname), pg_catalog.array_agg(r.oid)
   INTO browser_roles, browser_oids
   FROM pg_catalog.pg_roles r WHERE r.rolname IN ('anon', 'authenticated');
+  -- The migration history creates policies for both browser roles, so both exist wherever the
+  -- server role does. Without them the deny policies could not be kept for anyone.
+  IF pg_catalog.cardinality(browser_oids) IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'The browser roles anon and authenticated must both exist before table ownership changes.';
+  END IF;
 
   -- What the server role can do now, as owner or by grant. It must still be able to afterwards.
   SELECT pg_catalog.array_agg(c.oid::text || ':' || x.privilege) INTO had_table
@@ -135,22 +144,18 @@ BEGIN
     END IF;
 
     -- Deny-everyone policies only ever let the owner through. Scope them to the browser roles
-    -- they exist for, so the server role is governed by its own policy above. Naming roles,
-    -- rather than adding a condition, keeps every server query plan as it is.
+    -- they exist for, so the server role is governed by its own policy above. Naming roles
+    -- adds no condition of its own to server queries.
     FOR p IN
       SELECT pol.polname FROM pg_catalog.pg_policy pol
       WHERE pol.polrelid = t.oid AND NOT pol.polpermissive AND pol.polroles = ARRAY[0]::oid[]
         AND pg_catalog.pg_get_expr(pol.polqual, pol.polrelid) = 'false'
     LOOP
-      IF browser_roles IS NULL THEN
-        EXECUTE pg_catalog.format('DROP POLICY %I ON public.%I', p.polname, t.relname);
-      ELSE
-        EXECUTE pg_catalog.format('ALTER POLICY %I ON public.%I TO %s', p.polname, t.relname, browser_roles);
-      END IF;
+      EXECUTE pg_catalog.format('ALTER POLICY %I ON public.%I TO %s', p.polname, t.relname, browser_roles);
     END LOOP;
     -- Every such table denies the browser roles, including tables that had no deny policy:
     -- an accidental grant plus a permissive policy must not expose rows.
-    IF browser_roles IS NOT NULL AND NOT EXISTS (
+    IF NOT EXISTS (
       SELECT 1 FROM pg_catalog.pg_policy pol
       WHERE pol.polrelid = t.oid AND NOT pol.polpermissive AND pol.polcmd = '*'
         AND pg_catalog.pg_get_expr(pol.polqual, pol.polrelid) = 'false'
@@ -247,6 +252,16 @@ BEGIN
       OR pg_catalog.has_table_privilege(runtime_oid, c.oid, 'TRIGGER'));
   IF problem IS NOT NULL THEN
     RAISE EXCEPTION 'The server role keeps a structural privilege (TRUNCATE, REFERENCES or TRIGGER) on: %', problem;
+  END IF;
+  IF pg_catalog.current_setting('server_version_num')::int >= 170000 THEN
+    EXECUTE $check$
+      SELECT pg_catalog.string_agg(c.relname, ', ' ORDER BY c.relname) FROM pg_catalog.pg_class c
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+        AND pg_catalog.has_table_privilege($1, c.oid, 'MAINTAIN')
+    $check$ INTO problem USING runtime_oid;
+    IF problem IS NOT NULL THEN
+      RAISE EXCEPTION 'The server role keeps MAINTAIN on: %', problem;
+    END IF;
   END IF;
 
   -- CHECK constraints and column defaults call their helper functions as the writing role.
