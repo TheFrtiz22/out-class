@@ -3,6 +3,7 @@ const { test } = require("node:test"),
   fs = require("node:fs"),
   ts = require("typescript");
 function load(file, mocks) {
+  mocks = { "@/contexts/time-zone": { useTimeZone: () => "America/New_York" }, ...mocks };
   const m = { exports: {} };
   new Function(
     "require",

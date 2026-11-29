@@ -3,12 +3,15 @@ import { useState, type MouseEvent } from "react";
 import Image from "next/image";
 import { ArrowUpRight, Clock, MapPin } from "@/components/icons";
 import { EVENT_TIMEZONE, eventDateLabel, eventScheduleLabel, type CampusEvent } from "@/lib/campus-events";
+import { useTimeZone } from "@/contexts/time-zone";
 import { EventCalendarButton, EventSaveButton, type EventSaveState } from "./event-discovery-actions";
 
-const month = new Intl.DateTimeFormat("en-US", { timeZone: EVENT_TIMEZONE, month: "short" });
-const day = new Intl.DateTimeFormat("en-US", { timeZone: EVENT_TIMEZONE, day: "2-digit" });
 
 export function SmartEventCard({ event, save, onOpen }: { event: CampusEvent; save: EventSaveState; onOpen: (event: CampusEvent, origin: HTMLAnchorElement) => void }) {
+  // The date tile and schedule read in the viewer's zone. All-day events keep their campus calendar day.
+  const viewerZone = useTimeZone(), timeZone = event.allDay ? undefined : viewerZone;
+  const month = new Intl.DateTimeFormat("en-US", { timeZone: timeZone ?? EVENT_TIMEZONE, month: "short" });
+  const day = new Intl.DateTimeFormat("en-US", { timeZone: timeZone ?? EVENT_TIMEZONE, day: "2-digit" });
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const hasImage = !!event.flyerUrl && failedImage !== event.flyerUrl;
   function open(e: MouseEvent<HTMLAnchorElement>) {
@@ -21,13 +24,13 @@ export function SmartEventCard({ event, save, onOpen }: { event: CampusEvent; sa
     <div className="oc-smart-event-media" data-template={event.template}>
       {hasImage ? <Image src={event.flyerUrl!} alt={`${event.title} event poster`} fill sizes="(max-width: 700px) 100vw, (max-width: 1100px) 38vw, 420px" unoptimized loading="lazy" onError={() => setFailedImage(event.flyerUrl)} /> :
         <div className="oc-smart-event-fallback" aria-hidden="true"><span>{event.clubName}</span><strong>{event.title}</strong><span className="oc-smart-event-fallback-rule" /><span>{event.category || "On Grounds"} · OutClass</span></div>}
-      <time className="oc-smart-event-date" dateTime={event.date}><span className="sr-only">{eventDateLabel(event.date)}</span><span aria-hidden="true">{month.format(new Date(event.date))}</span><strong aria-hidden="true">{day.format(new Date(event.date))}</strong></time>
+      <time className="oc-smart-event-date" dateTime={event.date}><span className="sr-only">{eventDateLabel(event.date, timeZone)}</span><span aria-hidden="true">{month.format(new Date(event.date))}</span><strong aria-hidden="true">{day.format(new Date(event.date))}</strong></time>
     </div>
     <div className="oc-smart-event-copy">
       <div className="oc-smart-event-meta"><span className="oc-smart-event-host">{event.clubName}</span>{event.category && <span className="oc-smart-event-category">{event.category}</span>}</div>
       <h2><a href={`/corkboard?event=${event.id}`} onClick={open} className="oc-smart-event-link">{event.title}</a></h2>
       <dl className="oc-smart-event-facts">
-        <div><dt><Clock size={16} aria-hidden="true" /><span className="sr-only">Date and time</span></dt><dd>{eventScheduleLabel(event)}</dd></div>
+        <div><dt><Clock size={16} aria-hidden="true" /><span className="sr-only">Date and time</span></dt><dd>{eventScheduleLabel(event, timeZone)}</dd></div>
         <div><dt><MapPin size={16} aria-hidden="true" /><span className="sr-only">Location</span></dt><dd>{event.location}</dd></div>
       </dl>
       <p className="oc-smart-event-description">{event.description}</p>

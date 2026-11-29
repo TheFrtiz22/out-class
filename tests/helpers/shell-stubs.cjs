@@ -6,4 +6,6 @@ module.exports = {
   '@/lib/shell-metrics': { countShellStart() {} },
   // The admin Reports badge polls a server action; outside a live admin shell it reads zero.
   '@/components/admin/use-admin-reports-badge': { useAdminReportsBadge: () => 0 },
+  // The viewer's saved time zone comes from the signed-in session; harnesses read campus time.
+  '@/contexts/time-zone': { useTimeZone: () => 'America/New_York' },
 }

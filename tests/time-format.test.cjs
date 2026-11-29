@@ -59,6 +59,33 @@ test('time fields: a leader types wall time in their own zone; it is stored in U
     assert.doesNotMatch(read(file), /getTimezoneOffset|your local time|toLocaleString\(\)/, file)
 })
 
+test('events: timed events are typed in the creator\'s zone and read in each viewer\'s; all-day events stay campus days', () => {
+  const events = load('lib/campus-events.ts')
+  // A leader in Los Angeles schedules 3:00 PM for an hour.
+  const timed = events.eventSchedule('2026-11-20T15:00', '', '60', false, '', undefined, LA)
+  assert.equal(timed.date.toISOString(), '2026-11-20T23:00:00.000Z')
+  assert.equal(timed.endDate.toISOString(), '2026-11-21T00:00:00.000Z')
+  assert.equal(events.newYorkInput(timed.date.toISOString(), LA), '2026-11-20T15:00')
+  const stored = { date: timed.date.toISOString(), endDate: timed.endDate.toISOString(), allDay: false }
+  assert.equal(events.eventScheduleLabel(stored, LA), 'Fri, Nov 20, 2026 · 3:00 PM – 4:00 PM PST')
+  assert.equal(events.eventScheduleLabel(stored, NY), 'Fri, Nov 20, 2026 · 6:00 PM – 7:00 PM EST')
+  // Across midnight for a reader further east, the end names its own day.
+  assert.equal(events.eventScheduleLabel(stored, LONDON), 'Fri, Nov 20, 2026 · 11:00 PM – Sat, Nov 21, 2026 · 12:00 AM GMT')
+  // Without a reader's zone the label is unchanged campus time, as before.
+  assert.equal(events.eventScheduleLabel(stored), 'Fri, Nov 20, 2026 · 6:00 PM – 7:00 PM')
+  // Re-saving an untouched event keeps its exact instants.
+  const again = events.eventSchedule('2026-11-20T15:00', '', '60', false, '', stored, LA)
+  assert.equal(again.date.toISOString(), stored.date)
+  // All-day events are campus calendar days whatever zone the creator or reader is in.
+  const allDay = events.eventSchedule('2026-11-20T09:00', '', '60', true, '2026-11-21', undefined, LA)
+  assert.equal(allDay.date.toISOString(), '2026-11-20T05:00:00.000Z')
+  assert.equal(allDay.endDate.toISOString(), '2026-11-22T05:00:00.000Z')
+  const days = { date: allDay.date.toISOString(), endDate: allDay.endDate.toISOString(), allDay: true }
+  assert.equal(events.eventScheduleLabel(days, LA), 'Fri, Nov 20, 2026 – Sat, Nov 21, 2026 · All day')
+  assert.equal(events.eventScheduleLabel(days, LA), events.eventScheduleLabel(days))
+  assert.throws(() => events.eventSchedule('2027-03-14T02:30', '', '60', false, '', undefined, NY), /daylight saving/)
+})
+
 test('the zone name is date-specific: standard in November, daylight in June', () => {
   assert.equal(time.formatTime('2026-11-20T20:00:00Z', NY), '3:00 PM Eastern Standard Time')
   assert.equal(time.formatTime('2026-06-20T19:00:00Z', NY), '3:00 PM Eastern Daylight Time')
@@ -168,7 +195,7 @@ test('the account zone is saved only by its holder, and detection never replaces
   assert.match(sync, /action: \{ label: "Update", onClick: \(\) => \{ void change\(device\)/)
   assert.equal((setting.match(/saveTimezone\(/g) || []).length, 1)
   // Demo Mode and support sessions never write the account's zone.
-  assert.match(setting, /const canChange = !!user && !demo\.isDemoEnabled && !auth\?\.isImpersonating/)
+  assert.match(setting, /const canChange = !!user && !demo && !auth\?\.isImpersonating/)
   assert.match(read('components/shell/workspace-shell.tsx'), /<TimeZoneSync \/>/)
   assert.match(read('prisma/schema.prisma'), /\n  timezone\s+String\?\r?\n/)
   assert.match(read('prisma/migrations/20261126210000_user_timezone/migration.sql'), /ALTER TABLE "User" ADD COLUMN "timezone" TEXT,/)

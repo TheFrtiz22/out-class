@@ -1,6 +1,7 @@
 "use client";
 import { EmptyState } from "@/components/ui/empty-state";
 import { TERMS } from "@/lib/copy/terms";
+import { useTimeZone } from "@/contexts/time-zone";
 import { userMessage } from "@/lib/user-message"
 import { useEditorDraft } from "@/hooks/use-editor-draft";
 import { AutosaveStatus } from "@/components/ui/autosave-status";
@@ -31,6 +32,7 @@ function EventStatus({ event }: { event: ManagedCampusEvent }) {
 }
 const tabs = ["Upcoming", "Past", "Pending approval", "Rejected", "Drafts", "Closed"];
 export function ClubEvents({ clubId, clubName, canSeeAttendees, membership }: { clubId: string; clubName: string; canSeeAttendees: boolean; membership?: ClubAccess | null }) {
+  const timeZone = useTimeZone();
   const [rows, setRows] = useState<ManagedCampusEvent[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState(""),
     [tab, setTab] = useState("Upcoming"), [editing, setEditing] = useState<ManagedCampusEvent | null | undefined>(),
     [selected, setSelected] = useState<string | null>(null), [busy, setBusy] = useState(false), [retry, setRetry] = useState(0),
@@ -76,27 +78,28 @@ export function ClubEvents({ clubId, clubName, canSeeAttendees, membership }: { 
     {error && <p role="alert" className="text-sm text-destructive">{error}{!rows.length && !loading && <> <Button variant="outline" size="sm" disabled={busy} onClick={() => setRetry(n => n + 1)}>Try again</Button></>}</p>}
     {event ? <div className="oc-event-management-detail">
       <div><Button variant="ghost" onClick={() => setSelected(null)}><ArrowLeft size={16} aria-hidden="true" />All events</Button><EventFlyer event={event} /></div>
-      <div className="min-w-0 space-y-4"><h2 ref={detailHeading} tabIndex={-1} className="oc-section-heading break-words">{event.title}</h2><EventStatus event={event} /><p>{eventScheduleLabel(event)}</p><p className="break-words">{event.location}</p><p className="whitespace-pre-wrap break-words text-sm leading-7">{event.description}</p>
+      <div className="min-w-0 space-y-4"><h2 ref={detailHeading} tabIndex={-1} className="oc-section-heading break-words">{event.title}</h2><EventStatus event={event} /><p>{eventScheduleLabel(event, timeZone)}</p><p className="break-words">{event.location}</p><p className="whitespace-pre-wrap break-words text-sm leading-7">{event.description}</p>
         {event.status === "PENDING" && <p role="status">Waiting for OutClass approval.</p>}
         {event.rejectionReason && <p className="rounded-lg border p-3 text-sm">Review feedback: {event.rejectionReason}</p>}
-        <dl className="text-sm text-muted-foreground">{event.submittedAt && <><dt>Last submitted</dt><dd>{eventDateLabel(event.submittedAt)}</dd></>}{event.reviewedAt && <><dt>Last reviewed</dt><dd>{eventDateLabel(event.reviewedAt)}</dd></>}</dl>
+        <dl className="text-sm text-muted-foreground">{event.submittedAt && <><dt>Last submitted</dt><dd>{eventDateLabel(event.submittedAt, timeZone)}</dd></>}{event.reviewedAt && <><dt>Last reviewed</dt><dd>{eventDateLabel(event.reviewedAt, timeZone)}</dd></>}</dl>
         {actions(event)}
         {canSeeAttendees ? <RsvpDashboard key={event.id} event={event} membership={membership} /> : <p className="text-sm">{eventRsvpSummary(event.rsvpCount, event.capacity)}. Attendee access requires attendance-management permission.</p>}
       </div>
     </div> : <>
       <PillSelect label="Event filter" prefix="Status" size="compact" className="oc-event-management-status" active={false} value={tab} onChange={setTab} options={tabs.map(t => ({ value: t, label: `${t[0]}${t.slice(1).toLowerCase()} (${rows.filter(e => inTab(t, e)).length})` }))} />
       {loading && !rows.length ? <LoadingState label="Loading club events…" layout="cards" rows={3} /> : !rows.length ? <EmptyState tone="outlined" density="compact" align="start" title="No events yet" description="Use New event to create a draft, preview it, then submit it for OutClass approval." /> : !visible.length ? <EmptyState tone="outlined" density="compact" align="start" title={`No ${tab === "Upcoming" ? "upcoming" : tab.toLowerCase()} events`} description={`None of your club’s events are ${tab === "Upcoming" ? "upcoming" : `in ${tab.toLowerCase()}`}.`} /> : <ul className="oc-managed-events">{visible.map(e => <li className="oc-managed-event" key={e.id}>
-        <div aria-hidden="true"><EventFlyer event={e} /></div><div className="min-w-0"><h3 className="break-words font-semibold">{e.title}</h3><p className="mt-2 text-sm">{eventScheduleLabel(e)}</p><p className="break-words text-sm text-muted-foreground">{e.location}</p><div className="flex flex-wrap items-center gap-x-2"><EventStatus event={e} />{+new Date(e.endDate) <= Date.now() && <span className="mt-2 text-xs text-muted-foreground">Ended</span>}</div><p className="mt-2 text-sm">{eventRsvpSummary(e.rsvpCount, e.capacity)}</p>{e.status === "PENDING" && <p className="mt-2 text-xs">Waiting for OutClass approval.</p>}{e.rejectionReason && <p className="mt-2 break-words text-sm">Review feedback: {e.rejectionReason}</p>}</div>{actions(e)}
+        <div aria-hidden="true"><EventFlyer event={e} /></div><div className="min-w-0"><h3 className="break-words font-semibold">{e.title}</h3><p className="mt-2 text-sm">{eventScheduleLabel(e, timeZone)}</p><p className="break-words text-sm text-muted-foreground">{e.location}</p><div className="flex flex-wrap items-center gap-x-2"><EventStatus event={e} />{+new Date(e.endDate) <= Date.now() && <span className="mt-2 text-xs text-muted-foreground">Ended</span>}</div><p className="mt-2 text-sm">{eventRsvpSummary(e.rsvpCount, e.capacity)}</p>{e.status === "PENDING" && <p className="mt-2 text-xs">Waiting for OutClass approval.</p>}{e.rejectionReason && <p className="mt-2 break-words text-sm">Review feedback: {e.rejectionReason}</p>}</div>{actions(e)}
       </li>)}</ul>}
     </>}
     <Dialog open={!!confirm} onOpenChange={open => { if (!open && !busy) setConfirm(null) }}><DialogContent onCloseAutoFocus={e => { e.preventDefault(); const target = removed.current ? detailHeading.current || overviewHeading.current : removeOrigin.current; if (target?.isConnected) target.focus(); }}><DialogTitle>Remove from Corkboard?</DialogTitle><DialogDescription>{confirm?.title} will leave the public Corkboard. Its event history and RSVP records will remain. Publishing again requires approval.</DialogDescription>{error && <p role="alert">{error}</p>}<div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>Keep event</Button><Button disabled={busy} onClick={() => confirm && void command(confirm, "WITHDRAW")}>Remove from Corkboard</Button></div></DialogContent></Dialog>
   </section>;
 }
 function RsvpDashboard({ event, membership }: { event: ManagedCampusEvent; membership?: ClubAccess | null }) {
+  const timeZone = useTimeZone();
   const [data, setData] = useState<Awaited<ReturnType<typeof getCampusEventRsvpDashboard>> | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(false), [open, setOpen] = useState(false), [revision, setRevision] = useState(0);
   useEffect(() => { if (!open) return; let active = true; setLoading(true); setError(""); getCampusEventRsvpDashboard(event.clubId, event.id).then(value => { if (active) setData(value) }).catch(() => { if (active) { setData(null); setError("RSVPs could not be loaded.") } }).finally(() => { if (active) setLoading(false) }); return () => { active = false } }, [open, event.clubId, event.id, revision]);
   useRevalidate(() => setRevision(n => n + 1), { enabled: open, scopes: ["events"] });
-  return <section className="min-w-0 space-y-3 rounded-lg border p-4" aria-label="Event RSVPs"><h3 className="font-semibold">RSVPs</h3><p role="status">{eventRsvpSummary(data?.count ?? event.rsvpCount, data ? data.capacity : event.capacity)}</p><div className="flex flex-wrap items-center gap-2">{!open && <Button variant="outline" onClick={() => setOpen(true)}>View RSVPs</Button>}<ClubExportLink clubId={event.clubId} kind="rsvps" membership={membership} filter={event.id} label="Export CSV" /></div>{open && loading && !data && <LoadingState label="Loading RSVPs…" layout="rows" rows={2} />}{error && <p role="alert">{error} <Button variant="outline" size="sm" disabled={loading} onClick={() => setRevision(n => n + 1)}>Try again</Button></p>}{open && data && (!data.attendees.length ? <p>No RSVPs yet.</p> : <ul className="divide-y">{data.attendees.map((a, i) => <li key={i} className="min-w-0 break-words py-3"><p className="font-medium">{a.name}</p><p className="text-sm">{a.email || "Identity withheld during anonymous review"}</p><p className="text-xs text-muted-foreground">RSVP · {eventDateLabel(a.createdAt)}</p></li>)}</ul>)}</section>;
+  return <section className="min-w-0 space-y-3 rounded-lg border p-4" aria-label="Event RSVPs"><h3 className="font-semibold">RSVPs</h3><p role="status">{eventRsvpSummary(data?.count ?? event.rsvpCount, data ? data.capacity : event.capacity)}</p><div className="flex flex-wrap items-center gap-2">{!open && <Button variant="outline" onClick={() => setOpen(true)}>View RSVPs</Button>}<ClubExportLink clubId={event.clubId} kind="rsvps" membership={membership} filter={event.id} label="Export CSV" /></div>{open && loading && !data && <LoadingState label="Loading RSVPs…" layout="rows" rows={2} />}{error && <p role="alert">{error} <Button variant="outline" size="sm" disabled={loading} onClick={() => setRevision(n => n + 1)}>Try again</Button></p>}{open && data && (!data.attendees.length ? <p>No RSVPs yet.</p> : <ul className="divide-y">{data.attendees.map((a, i) => <li key={i} className="min-w-0 break-words py-3"><p className="font-medium">{a.name}</p><p className="text-sm">{a.email || "Identity withheld during anonymous review"}</p><p className="text-xs text-muted-foreground">RSVP · {eventDateLabel(a.createdAt, timeZone)}</p></li>)}</ul>)}</section>;
 }
 function EventEditor({
   clubId,
@@ -111,11 +114,13 @@ function EventEditor({
   onClose: () => void;
   onSaved: (tab?: string) => void;
 }) {
+  // Timed events are typed in the editor's saved time zone, fixed for the life of the form, and stored in UTC.
+  const timeZone = useTimeZone(), [zone] = useState(timeZone);
   const [saved, setSaved] = useState(event),
     [title, setTitle] = useState(event?.title || ""),
     [description, setDescription] = useState(event?.description || ""),
-    [start, setStart] = useState(event ? newYorkInput(event.date) : ""),
-    [end, setEnd] = useState(event ? newYorkInput(event.endDate) : ""),
+    [start, setStart] = useState(event ? newYorkInput(event.date, zone) : ""),
+    [end, setEnd] = useState(event ? newYorkInput(event.endDate, zone) : ""),
     [allDay, setAllDay] = useState(event?.allDay ?? false),
     [lastDay, setLastDay] = useState(event?.allDay ? eventDay(nyDate(new Date(event.endDate)), -1) : ""),
     [duration, setDuration] = useState(event ? (eventDurations.some(m => m === (+new Date(event.endDate) - +new Date(event.date)) / 60000) ? String((+new Date(event.endDate) - +new Date(event.date)) / 60000) : "custom") : "60"),
@@ -127,7 +132,7 @@ function EventEditor({
     [required, setRequired] = useState(event?.rsvpRequired ?? false),
     [capacity, setCapacity] = useState(event?.capacity?.toString() || ""),
     [deadline, setDeadline] = useState(
-      event?.rsvpDeadline ? newYorkInput(event.rsvpDeadline) : "",
+      event?.rsvpDeadline ? newYorkInput(event.rsvpDeadline, zone) : "",
     ),
     [template, setTemplate] = useState(event?.template || "academic"),
     [useTemplate, setUseTemplate] = useState(!event?.flyerUrl),
@@ -144,7 +149,7 @@ function EventEditor({
   let date = new Date().toISOString(),
     endDate = new Date(Date.now() + 3600000).toISOString();
   try {
-    const schedule = eventSchedule(start, end, duration, allDay, lastDay, event ?? undefined);
+    const schedule = eventSchedule(start, end, duration, allDay, lastDay, event ?? undefined, zone);
     date = schedule.date.toISOString(); endDate = schedule.endDate.toISOString();
   } catch {}
   const preview: CampusEvent = {
@@ -182,7 +187,7 @@ function EventEditor({
         revision: saved?.revision || 0,
         title,
         description,
-        ...eventSchedule(start, end, duration, allDay, lastDay, event ?? undefined),
+        ...eventSchedule(start, end, duration, allDay, lastDay, event ?? undefined, zone),
         allDay,
         location,
         category,
@@ -190,7 +195,7 @@ function EventEditor({
         rsvpEnabled: enabled,
         rsvpRequired: required,
         capacity: capacity ? Number(capacity) : null,
-        rsvpDeadline: deadline ? newYorkInstant(deadline) : null,
+        rsvpDeadline: deadline ? newYorkInstant(deadline, zone) : null,
         template,
         useTemplate,
       });
@@ -272,7 +277,7 @@ function EventEditor({
               onChange={(e) => setTitle(e.target.value)}
             />
           </label>
-          <EventScheduleFields start={start} end={end} duration={duration} allDay={allDay} lastDay={lastDay} existing={event ?? undefined} setStart={setStart} setEnd={setEnd} setDuration={setDuration} setAllDay={setAllDay} setLastDay={setLastDay} />
+          <EventScheduleFields timeZone={zone} start={start} end={end} duration={duration} allDay={allDay} lastDay={lastDay} existing={event ?? undefined} setStart={setStart} setEnd={setEnd} setDuration={setDuration} setAllDay={setAllDay} setLastDay={setLastDay} />
           <label>
             Location
             <Input

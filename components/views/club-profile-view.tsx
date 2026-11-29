@@ -1,5 +1,6 @@
 "use client"
 import { useServerAnchoredNow } from "@/hooks/use-server-now"
+import { useTimeZone } from "@/contexts/time-zone"
 import Link from "next/link"
 import { eventScheduleLabel, eventDateLabel, eventTimeLabel } from "@/lib/campus-events"
 import { UnclaimedProfileNotice } from "@/components/clubs/unclaimed-profile-notice"
@@ -49,7 +50,7 @@ export function ClubProfileView({
   /** The server's render time, when this view is server-rendered: deadline state follows the server. */
   serverNow?: number
 }) {
-  const demo = useDemoMode()
+  const demo = useDemoMode(), timeZone = useTimeZone()
   const sampleDeadline = demo.isDemoEnabled ? demo.state?.clubs.find(c => c.id === club.id)?.deadline : null
   const { state, configured, ready } = useClubCustomization(club.id)
   const { trackedApps, applyToClub, events, respondToEvent, focusEvent, focusApplication } =
@@ -270,7 +271,7 @@ export function ClubProfileView({
                 <div>
                   <h3><a className="oc-tap-link" href={`/corkboard?event=${event.id}`}>{event.title}</a></h3>
                   <time dateTime={event.date}>
-                    {event.endDate ? eventScheduleLabel({ ...event, endDate: event.endDate }) : `${eventDateLabel(event.date)} · ${eventTimeLabel(event.date)}`}
+                    {event.endDate ? eventScheduleLabel({ ...event, endDate: event.endDate }, timeZone) : `${eventDateLabel(event.date, timeZone)} · ${eventTimeLabel(event.date, timeZone, true)}`}
                   </time>
                   {event.location && <p><MapPin size={14} aria-hidden="true" />{event.location}</p>}
                   {event.description && <p>{event.description}</p>}
