@@ -67,7 +67,7 @@ test('completion reflects saved supported data and excludes optional scores', ()
   assert.equal(items.find(i => i.label === 'Education').complete, true)
   assert.equal(items.some(i => i.label === 'Introduction'), false)
   assert.equal(items.some(i => i.label === 'Experience'), false)
-  assert.equal(items.find(i => i.label === 'Résumé').complete, false)
+  assert.equal(items.find(i => i.label === 'Resumé').complete, false)
 })
 
 test('resume path validation rules', async () => {

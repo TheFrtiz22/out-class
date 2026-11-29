@@ -109,7 +109,7 @@ export async function upsertStudentProfile(data: z.infer<typeof profileSchema>) 
 
 
 // Section updates deliberately omit unrelated fields and relations.
-// Editing education must never clear a résumé or replace experience records.
+// Editing education must never clear a resumé or replace experience records.
 export async function updateStudentProfileSection(input: unknown, expected?: string) {
   const { user } = await requireAuth();
   const parsed = boundedSafeParse(profileSectionSchema, input);

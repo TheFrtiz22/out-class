@@ -43,7 +43,7 @@ export function managerNavigation(member: ClubAccess, clubId: string, mode: stri
     return [item("overview", "Overview", "recruitment"),
       ...(read ? [item("applicants", "Applicants", "recruitment", { matches: ["resumes", "reviews"] })] : []),
       // Interview records are Applicants pages: linked from its toolbar and from each dossier, not from the rail.
-      ...(interviewCapabilities(member).moderateResume ? [item("resumes", "Résumé moderation", "recruitment", { hidden: true, href: applicantInterviewHref(clubId, "resumes", search) })] : []),
+      ...(interviewCapabilities(member).moderateResume ? [item("resumes", "Resumé moderation", "recruitment", { hidden: true, href: applicantInterviewHref(clubId, "resumes", search) })] : []),
       ...(interviewCapabilities(member).readClosing ? [item("reviews", "Submitted reviews", "recruitment", { hidden: true, href: applicantInterviewHref(clubId, "reviews", search) })] : []),
       // Interview participants reach kits here (Settings no longer repeats the Interviews tool).
       ...(hasPermission(member, "applications.review") || hasPermission(member, "interviews.manage") || hasPermission(member, "recruitment.manage") || interviewCapabilities(member).editKit || interviewCapabilities(member).participate ? [item("interviews", "Interviews", "recruitment")] : []),

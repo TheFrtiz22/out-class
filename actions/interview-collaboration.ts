@@ -136,7 +136,7 @@ export async function prepareInterviewAdvance(input: z.infer<typeof inputSchema>
     if (!invited && !next) return null;
     const scope: InterviewScope = invited ? collaborationScope(invited.destination) : { clubId: data.clubId, applicationId: next!.id, roundId: data.roundId };
     const dest = await eligibleDestination(tx, scope, user.id);
-    // Creation does not create/change a private review or pin a résumé.
+    // Creation does not create/change a private review or pin a resumé.
     const destination = invited?.destination || await tx.interviewCollaboration.upsert({ where: { applicationId_roundId_roomKey: { applicationId: scope.applicationId, roundId: scope.roundId, roomKey: dest.roomKey } }, create: { ...scope, roomKey: dest.roomKey, questions: kitSchema.parse(dest.round.interviewKit) }, update: {} });
     const move = await tx.interviewMove.create({ data: { sourceId: session.id, destinationId: destination.id, memberId: member.id, invited: !!invited, acceptedInvitationId: invited?.invite.id || null, expiresAt: new Date(Date.now() + INVITATION_TTL_MS) } });
     return { scope, moveId: move.id };

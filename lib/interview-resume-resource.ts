@@ -21,7 +21,7 @@ export class InterviewResumeResource {
   private frame?: ResumeFrame;
   objectUrl = "";
 
-  /** `sourcePath` is an already server-authorized same-origin route (the recruiting résumé proxy), never a Storage URL. */
+  /** `sourcePath` is an already server-authorized same-origin route (the recruiting resumé proxy), never a Storage URL. */
   constructor(actorId: string, scope: InterviewScope, documentId: string, isDemo: boolean, demoSource = "/demo/sample-resume.pdf", sourcePath?: string) {
     this.key = JSON.stringify([actorId, isDemo, scope.clubId, scope.applicationId, scope.roundId, documentId, sourcePath ?? null]);
     this.path = sourcePath && isSameOriginResumePath(sourcePath) ? sourcePath : isDemo ? (demoSource === "/demo/sample-scanned-resume.pdf" ? demoSource : "/demo/sample-resume.pdf") : `/api/interview-resumes?${new URLSearchParams({ ...scope, documentId })}`;

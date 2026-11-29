@@ -53,7 +53,7 @@ function profileHarness(recentCount, listError = null) {
   return { api, calls, form }
 }
 
-test('profile headshot/résumé replacement is limited per owner per hour, counted from Storage metadata', async () => {
+test('profile headshot/resumé replacement is limited per owner per hour, counted from Storage metadata', async () => {
   const ok = profileHarness(q.UPLOAD_QUOTAS.profile.perUserHour - 1)
   await ok.api.uploadProfileFile(ok.form)
   const list = ok.calls.find(c => c.step === 'list')

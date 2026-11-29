@@ -76,7 +76,7 @@ test('applicant CSV leaves out the columns for fields the club hides, on the ser
   // The applicant export never carries a Major column; class year is dropped when hidden.
   for (const csv of [shown, hidden]) assert.doesNotMatch(csv, /Mathematics|Major/)
   assert.doesNotMatch(hidden, /Grad year|2028/)
-  for (const csv of [shown, hidden]) assert.doesNotMatch(csv, /GPA|3\.9|1500|SAT|ACT|LinkedIn|linkedin|resume/i, 'no GPA, test score, LinkedIn or résumé columns at all')
+  for (const csv of [shown, hidden]) assert.doesNotMatch(csv, /GPA|3\.9|1500|SAT|ACT|LinkedIn|linkedin|resume/i, 'no GPA, test score, LinkedIn or resumé columns at all')
 })
 
 test('roster CSV leaves out graduation year when the club hides class year', async () => {

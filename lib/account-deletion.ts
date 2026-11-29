@@ -80,7 +80,7 @@ export type DeletionTreatment =
  * `onDelete` records the FK action, i.e. what would happen on a hard delete.
  */
 export const userRelationDeletionPlan: Record<string, { model: string; onDelete: "Cascade" | "Restrict" | "SetNull"; treatment: DeletionTreatment; note: string }> = {
-  studentProfile: { model: "StudentProfile", onDelete: "Cascade", treatment: "delete", note: "Profile, experiences (cascade); résumé and headshot objects removed from Storage." },
+  studentProfile: { model: "StudentProfile", onDelete: "Cascade", treatment: "delete", note: "Profile, experiences (cascade); resumé and headshot objects removed from Storage." },
   applications: { model: "Application", onDelete: "Cascade", treatment: "anonymize", note: "In-progress applications without club records are deleted; others keep the row and the club's own notes, drop answers and review text. Published DecisionLetter content and InterviewResumeDocument snapshots are trigger-immutable (needs migration)." },
   memberships: { model: "ClubMember", onDelete: "Cascade", treatment: "anonymize", note: "Deleted when nothing depends on it; otherwise LEFT with roles, titles and groups cleared (evaluations, ballots, interview records are immutable)." },
   attendances: { model: "EventAttendance", onDelete: "Cascade", treatment: "retain", note: "Attendance counts stay; rows hold no personal fields beyond the tombstone link." },
@@ -120,5 +120,5 @@ export const userRelationDeletionPlan: Record<string, { model: string; onDelete:
   modifiedPanelProposals: { model: "InterviewPanelProposal", onDelete: "Restrict", treatment: "retain", note: "Club panel planning history." },
   approvedInterviewPanels: { model: "InterviewRoom", onDelete: "Restrict", treatment: "retain", note: "Panel approvals." },
   interviewPanelGrants: { model: "InterviewPanelAssignment", onDelete: "Restrict", treatment: "retain", note: "Panel grant audit." },
-  interviewAnnotationRevisions: { model: "InterviewAnnotationRevision", onDelete: "Restrict", treatment: "retain", note: "Immutable résumé annotation history." },
+  interviewAnnotationRevisions: { model: "InterviewAnnotationRevision", onDelete: "Restrict", treatment: "retain", note: "Immutable resumé annotation history." },
 }

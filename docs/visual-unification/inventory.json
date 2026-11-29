@@ -2560,7 +2560,7 @@
         "ResumeImportDialog"
       ],
       "overlays": [
-        "Import your résumé"
+        "Import your resumé"
       ],
       "states": [
         "error",

@@ -64,9 +64,9 @@ export function AccountDeletion({ email, passwordAccount, pending: initial, warn
       <Button variant="outline" disabled={busy} onClick={() => void cancel()}>{busy ? "Cancelling…" : "Cancel deletion"}</Button>
     </> : <>
       <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-muted-foreground">
-        <li>Your profile, résumé, headshot, files and in-progress applications are deleted.</li>
+        <li>Your profile, resumé, headshot, files and in-progress applications are deleted.</li>
         <li>For decided applications, the club keeps its own review notes and the decision, linked to an anonymized placeholder. Your answers are removed.</li>
-        <li>Decision letters and interview copies of your résumé that a club already holds stay with that club’s records.</li>
+        <li>Decision letters and interview copies of your resumé that a club already holds stay with that club’s records.</li>
         <li>Attendance and audit history keep only the anonymized placeholder.</li>
         <li>You can cancel within 14 days.</li>
       </ul>

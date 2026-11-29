@@ -28,7 +28,7 @@ test('PDF/image validation examines bytes, accepts generic PDF MIME, and enforce
   assert.throws(()=>profile.validateProfileFile(Buffer.from('<svg/>'),'image/svg+xml','headshot'));
 });
 function app(photo=`${owner}/photo.png`) { return {id:'app',clubId:'club',roundId:'round',student:{id:owner,studentProfile:{firstName:'Jordan',lastName:'Avery',headshotUrl:photo,bio:'Historical hidden bio',actScore:33,actEnglish:34,actMath:35,actReading:36,actScience:32,experiences:[{title:'Research',subtitle:'Lab',period:'2025'}],resumeUrl:`${owner}/resume.pdf`,linkedinUrl:'https://linkedin.com/in/example'}},answers:[],evaluations:[],status:'IN_REVIEW'} }
-test('canonical interview/voting projection hides historical Bio/subsections and avoids résumé duplication',()=>{
+test('canonical interview/voting projection hides historical Bio/subsections and avoids resumé duplication',()=>{
   const round={id:'round',name:'Interview',anonymousReview:false};
   const config=display.displayConfigSchema.parse({version:1,fields:['name','photo','biography','act','resume','experiences']});
   const view=display.projectApplicantDisplay(app(),round,config,[]);
@@ -90,7 +90,7 @@ test('shared Avatar renders initials while missing/broken images have not loaded
     assert.match(html,/data-slot="avatar-fallback"/);assert.match(html,/>JA</);assert.match(html,/size-24/);assert.doesNotMatch(html,/<img/);
   }
 });
-test('application résumé links normalize independently of essays and retain private ownership checks',()=>{
+test('application resumé links normalize independently of essays and retain private ownership checks',()=>{
   const helpers=load('lib/student-applications.ts');const questions=[{id:'file',type:'FILE_UPLOAD'},{id:'essay',type:'ESSAY'}];
   const answers=helpers.normalizeApplicationAttachments(questions,[{questionId:'file',response:'example.com/resume.pdf'},{questionId:'essay',response:'example.com essay'}]);
   assert.equal(answers[0].response,'https://example.com/resume.pdf');assert.equal(answers[1].response,'example.com essay');

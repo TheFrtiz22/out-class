@@ -10,7 +10,7 @@ class ViewerBoundary extends Component<{ children: ReactNode; retry: () => void 
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   render() {
-    return this.state.failed ? <div role="alert" className="space-y-3"><p>The résumé viewer could not load. Your question draft is preserved.</p><Button type="button" variant="outline" onClick={this.props.retry}>Retry viewer</Button></div> : this.props.children;
+    return this.state.failed ? <div role="alert" className="space-y-3"><p>The resumé viewer could not load. Your question draft is preserved.</p><Button type="button" variant="outline" onClick={this.props.retry}>Retry viewer</Button></div> : this.props.children;
   }
 }
 let loadedViewer: typeof InterviewResumeViewer | undefined;

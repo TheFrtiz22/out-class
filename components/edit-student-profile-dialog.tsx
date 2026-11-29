@@ -32,7 +32,7 @@ const titles = {
   identity: "Name & photo",
   education: "Education",
   experience: "Experience",
-  links: "Links & résumé",
+  links: "Links & resumé",
 }
 export function EditStudentProfileDialog({
   trigger,
@@ -48,7 +48,7 @@ export function EditStudentProfileDialog({
   onSaved?: (profile: FullStudentProfile) => void
   /** One "Edit profile" entry point: the dialog switches between these sections (saving first). */
   sections?: ProfileSection[]
-  /** Extra tools shown in the dialog, e.g. "Import from résumé". A function receives `sync`, which loads a profile saved elsewhere into the open editor. */
+  /** Extra tools shown in the dialog, e.g. "Import from resumé". A function receives `sync`, which loads a profile saved elsewhere into the open editor. */
   extra?: ReactNode | ((sync: (profile: FullStudentProfile) => void) => ReactNode)
 }) {
   const [section, setSection] = useState<ProfileSection>(initialSection)
@@ -360,9 +360,9 @@ export function EditStudentProfileDialog({
               {section === "links" && (
                 <>
                   {field("linkedinUrl", "LinkedIn URL")}
-                  {field("resumeUrl", "Résumé URL")}
+                  {field("resumeUrl", "Resumé URL")}
                   <div className="space-y-2">
-                    <Label htmlFor="profile-upload">Or upload a résumé (PDF, up to 10 MB)</Label>
+                    <Label htmlFor="profile-upload">Or upload a resumé (PDF, up to 10 MB)</Label>
                     <Input
                       id="profile-upload"
                       type="file"
@@ -374,8 +374,8 @@ export function EditStudentProfileDialog({
                     />
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    The document attachment saves automatically. Clear the résumé URL to remove the
-                    attachment. LinkedIn and résumé details are not imported automatically.
+                    The document attachment saves automatically. Clear the resumé URL to remove the
+                    attachment. LinkedIn and resumé details are not imported automatically.
                   </p>
                 </>
               )}

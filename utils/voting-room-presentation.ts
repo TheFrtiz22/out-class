@@ -12,7 +12,7 @@ function denied(e:unknown){return e instanceof Error&&[/^Interview access unavai
 export async function votingHighlightChoices(tx:AppTransactionClient,clubId:string,applicationId:string,userId:string) {
   const rows=await tx.interviewResumeAnnotation.findMany({where:{kind:"TEXT_HIGHLIGHT",deletedAt:null,document:{applicationId,round:{clubId,anonymousReview:false}}},
     select:{id:true,anchor:true,document:{select:{id:true,roundId:true,round:{select:{club:{select:{profileFieldVisibility:true}}}}}}},orderBy:[{createdAt:"asc"},{id:"asc"}],take:100});
-  // Résumé highlights are résumé content: none are offered or shown when the club hides résumés.
+  // Resumé highlights are resumé content: none are offered or shown when the club hides resumés.
   if(rows.length&&!normalizeProfileFieldVisibility(rows[0].document.round?.club?.profileFieldVisibility).resume)return [];
   const allowed=new Map<string,boolean>();
   const choices:{id:string;documentId:string;page:number;quote:string}[]=[];

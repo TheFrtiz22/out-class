@@ -69,7 +69,7 @@ export const storagePathSchema = z.string().trim().refine((val) => {
 
 export const resumeReferenceSchema = z.string().trim().transform((value, ctx) => {
   if (!value || storagePathSchema.safeParse(value).success) return value
-  try { return normalizeWebUrl(value) } catch { ctx.addIssue({ code: 'custom', message: 'Enter a valid résumé URL or upload a PDF' }); return z.NEVER }
+  try { return normalizeWebUrl(value) } catch { ctx.addIssue({ code: 'custom', message: 'Enter a valid resumé URL or upload a PDF' }); return z.NEVER }
 })
 export function isPrivateResume(value: string) { return !!value && storagePathSchema.safeParse(value).success }
 
@@ -127,7 +127,7 @@ export function profileChecklist(profile: FullStudentProfile) {
   return [
     { label: "Name", complete: Boolean(profile.firstName.trim() && profile.lastName.trim()) },
     { label: "Education", complete: Boolean(profile.major.trim() && profile.gradYear) },
-    { label: "Résumé", complete: Boolean(resolveResumeUrl(profile.resumeUrl)) },
+    { label: "Resumé", complete: Boolean(resolveResumeUrl(profile.resumeUrl)) },
     { label: "LinkedIn", complete: Boolean(safeProfileUrl(profile.linkedinUrl)) },
   ]
 }

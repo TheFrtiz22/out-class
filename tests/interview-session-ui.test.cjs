@@ -164,7 +164,7 @@ test('lost successful response retries the identical final revision and locks wi
 
 
 test('post-interview replaces only the middle, keeps side nodes and notes, and restores its saved screen on reload', async () => {
- const context = {type:'ApplicantPanel',props:{children:'Applicant · Scholar · Résumé'}};
+ const context = {type:'ApplicantPanel',props:{children:'Applicant · Scholar · Resumé'}};
  const h = harness(undefined, {context}); h.render(); await flush(); let t = h.render();
  select(t,'Snapshot question'); await flush(); t=h.render(); edit(t,'Keep my question draft'); t=h.render();
  const side = nodes(t).find(n=>n.props?.id==='interview-completed');

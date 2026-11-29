@@ -159,7 +159,7 @@ function ResumeDropZone({
         <IconButton
           size="icon-lg"
           onClick={onRemove}
-          aria-label="Remove résumé"
+          aria-label="Remove resumé"
         >
           <X className="size-4" />
         </IconButton>

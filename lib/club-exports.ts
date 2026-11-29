@@ -45,7 +45,7 @@ const memberCycleSelect = (clubId: string) => ({
 /** Applicants through the same privacy projection the pipeline uses: anonymous
  * rounds stay anonymous (no name, grad year, role, exec, email or computing ID) and only scores this
  * member may already see are included. No email, GPA, test score, LinkedIn,
- * résumé, note or vote columns. */
+ * resumé, note or vote columns. */
 export async function applicantExport(tx: AppTransactionClient, clubId: string, member: Member, profileFields: ProfileFieldVisibility = defaultProfileFieldVisibility(), roundId?: string | null): Promise<ExportTable> {
   const [apps, rounds] = await Promise.all([
     tx.application.findMany({

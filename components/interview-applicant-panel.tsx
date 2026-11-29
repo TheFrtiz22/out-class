@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { FileText, Maximize2, UserRound, X } from "@/components/icons";
 
-const ResumePreview = dynamic(() => import("@/components/interview-resume-preview"), { ssr: false, loading: () => <LoadingState label="Preparing résumé preview…" layout="inline" /> });
+const ResumePreview = dynamic(() => import("@/components/interview-resume-preview"), { ssr: false, loading: () => <LoadingState label="Preparing resumé preview…" layout="inline" /> });
 
 export function InterviewApplicantPanel({ clubId, applicationId, roundId, initialPanel }: InterviewScope & { initialPanel?: Awaited<ReturnType<typeof getInterviewApplicantPanel>> }) {
   const scope = useMemo(() => ({ clubId, applicationId, roundId }), [clubId, applicationId, roundId]);
@@ -46,7 +46,7 @@ export function InterviewApplicantPanel({ clubId, applicationId, roundId, initia
       try {
         const document = value.document || await pinInterviewResume(scope);
         if (current) { setDocumentId(document.id); if ("source" in document) setDemoSource(document.source === "/demo/sample-scanned-resume.pdf" ? "/demo/sample-scanned-resume.pdf" : "/demo/sample-resume.pdf"); }
-      } catch { if (current) setResumeError("No interview résumé is available. A private PDF upload is needed."); }
+      } catch { if (current) setResumeError("No interview resumé is available. A private PDF upload is needed."); }
     }).catch(() => { if (current) { setError("Applicant panel unavailable. Your access may have changed."); setOpen(false); } }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [scope, retry, initialPanel]);
@@ -55,11 +55,11 @@ export function InterviewApplicantPanel({ clubId, applicationId, roundId, initia
     let current = true;
     setUrl("");
     const unsubscribe = resource.subscribe(event => { if (current) { setUrl(resource.objectUrl); if (event === "loaded") setResumeError(""); } });
-    resource.getBlob().then(() => { if (current) { setUrl(resource.objectUrl); setResumeError(""); } }).catch(() => { if (current) { setResumeError("Résumé unavailable. Retry to check your current access."); setUrl(""); setOpen(false); } });
+    resource.getBlob().then(() => { if (current) { setUrl(resource.objectUrl); setResumeError(""); } }).catch(() => { if (current) { setResumeError("Resumé unavailable. Retry to check your current access."); setUrl(""); setOpen(false); } });
     return () => { current = false; unsubscribe(); resource.invalidate(); };
   }, [resource]);
   useEffect(() => { setWarm(false); if (!url) return; const timer = setTimeout(() => setWarm(true), 250); return () => clearTimeout(timer); }, [url]);
-  const fallback = useMemo(() => resource && url ? <InterviewResumePlaceholder resource={resource} page={initialPage} /> : <LoadingState label="Loading résumé…" layout="inline" />, [resource, url, initialPage]);
+  const fallback = useMemo(() => resource && url ? <InterviewResumePlaceholder resource={resource} page={initialPage} /> : <LoadingState label="Loading resumé…" layout="inline" />, [resource, url, initialPage]);
   const name = panel?.profile ? `${panel.profile.firstName} ${panel.profile.lastName}` : "Profile not provided";
   const scholarships = scholarNames(panel?.profile?.scholarStatus);
   return <aside id="interview-context" className="oc-room-applicant min-w-0" aria-label="Applicant panel">
@@ -74,12 +74,12 @@ export function InterviewApplicantPanel({ clubId, applicationId, roundId, initia
       {warm && resource && <div hidden aria-hidden="true"><InterviewResumeViewer preloadOnly scope={scope} documentId={documentId} isDemo={isDemoEnabled} resource={resource} onAccessLost={() => {}} /></div>}
       {url && resource ? <ResumePreview resource={resource} name={name} focusRef={previewFocus} onExpand={page => { openedFromPreview.current = true; setInitialPage(page); setOpen(true); }} /> : <FileText className="size-6 text-muted-foreground" aria-hidden="true" />}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogTrigger asChild><Button ref={resumeTrigger} type="button" variant="ghost" disabled={!resource} onClick={() => { openedFromPreview.current = false; setInitialPage(1); }} className="oc-resume-trigger" aria-label={`Open résumé for ${name}`}>
+        <DialogTrigger asChild><Button ref={resumeTrigger} type="button" variant="ghost" disabled={!resource} onClick={() => { openedFromPreview.current = false; setInitialPage(1); }} className="oc-resume-trigger" aria-label={`Open resumé for ${name}`}>
           <Maximize2 className="size-4" aria-hidden="true" />
         </Button></DialogTrigger>
         <DialogContent showCloseButton={false} aria-describedby={undefined} className="flex h-[94dvh] max-w-[96vw] flex-col overflow-hidden sm:max-w-[96vw]" onEscapeKeyDown={event => { if ((event.target as Element)?.closest('[role="dialog"]')?.querySelector('[data-resume-comment-draft]')) event.preventDefault(); }} onCloseAutoFocus={e => { e.preventDefault(); (openedFromPreview.current ? previewFocus.current : resumeTrigger.current)?.focus(); }}>
-          <DialogHeader className="pr-10"><DialogTitle className="text-base font-medium">{name} · Résumé</DialogTitle></DialogHeader>
-          <DialogClose asChild><Button type="button" variant="ghost" size="icon" className="absolute right-3 top-3 size-9" aria-label="Close résumé"><X className="size-4" aria-hidden="true" /></Button></DialogClose>
+          <DialogHeader className="pr-10"><DialogTitle className="text-base font-medium">{name} · Resumé</DialogTitle></DialogHeader>
+          <DialogClose asChild><Button type="button" variant="ghost" size="icon" className="absolute right-3 top-3 size-9" aria-label="Close resumé"><X className="size-4" aria-hidden="true" /></Button></DialogClose>
           {open && resource && <InterviewResumeViewer resource={resource} initialPage={initialPage} fallback={fallback} scope={scope} documentId={documentId} isDemo={isDemoEnabled} onAccessLost={() => { resource.invalidate(); setUrl(""); setResumeError("Document access could not be verified. Retry to check access."); }} />}
         </DialogContent>
       </Dialog>

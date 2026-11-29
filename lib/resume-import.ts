@@ -43,7 +43,7 @@ export function reviewPatch(values: Partial<Record<ResumeField, string>>, select
 }
 /** Conservative, deterministic mapping. Unsupported sections remain warnings, never hidden writes. */
 export function extractResumeProposal(text: string): ResumeExtraction {
-  if (text.length > MAX_RESUME_TEXT) throw Error("The PDF contains too much text. Choose a shorter résumé.")
+  if (text.length > MAX_RESUME_TEXT) throw Error("The PDF contains too much text. Choose a shorter resumé.")
   if (text.replace(/[^\p{L}\p{N}]/gu, "").length < 20) throw Error("No meaningful text was found. Scanned/image-only PDFs are not supported; upload a text-based PDF.")
   const lines = text.split(/\r?\n/).map(v => v.trim()).filter(Boolean)
   const fields: ResumeExtraction["fields"] = resumeFields.map(field => ({ field, status: "missing", value: null, note: "Not found. Your existing value will stay unchanged." }))
@@ -59,7 +59,7 @@ export function extractResumeProposal(text: string): ResumeExtraction {
   }
   const matches = (pattern: RegExp) => [...text.matchAll(pattern)].map(m => m[1])
   const name = lines[0]?.replace(/^name\s*:\s*/i, "")
-  if (name && /^[\p{L}][\p{L}'’.-]*(?:\s+[\p{L}][\p{L}'’.-]*){1,3}$/u.test(name) && !/university|resume|résumé|education/i.test(name)) {
+  if (name && /^[\p{L}][\p{L}'’.-]*(?:\s+[\p{L}][\p{L}'’.-]*){1,3}$/u.test(name) && !/university|r[eé]sum[eé]|education/i.test(name)) {
     const parts = name.split(/\s+/); propose("firstName", [parts[0]], true); propose("lastName", [parts.slice(1).join(" ")], true)
   }
   propose("major", matches(/\bmajor\s*:\s*([^\n|;]{1,200})/gi))

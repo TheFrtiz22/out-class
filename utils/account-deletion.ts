@@ -56,7 +56,7 @@ export type AccountDeletionResult = {
   anonymizedApplications: number
   deletedMemberships: number
   anonymizedMemberships: number
-  /** Published decision letters and interview résumé snapshots are immutable by DB trigger; a migration is needed to scrub them. */
+  /** Published decision letters and interview resumé snapshots are immutable by DB trigger; a migration is needed to scrub them. */
   retainedDecisionLetters: number
   retainedResumeSnapshots: number
   authDeleted: boolean

@@ -17,14 +17,14 @@ const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
 const { ApplicantProfileFacts, applicantProfileFacts } = loadComponent('components/views/leader-dashboard/applicant-profile-facts.tsx')
 const profile = { academicYear: 'Third Year', gpa: 3.91, satScore: 1510, actScore: 34, linkedinUrl: 'https://www.linkedin.com/in/ada', experiences: [{ id: 'e1', title: 'Analyst', subtitle: 'Fund', period: '2025' }] }
-const render = (fields, extra = {}) => renderToStaticMarkup(React.createElement(ApplicantProfileFacts, { profile, fields, resume: React.createElement('button', { type: 'button' }, 'Résumé'), ...extra }))
+const render = (fields, extra = {}) => renderToStaticMarkup(React.createElement(ApplicantProfileFacts, { profile, fields, resume: React.createElement('button', { type: 'button' }, 'Resumé'), ...extra }))
 
 test('GPA and LinkedIn are hidden by default on the leader profile', () => {
   const html = render(lib.defaultProfileFieldVisibility())
   assert.doesNotMatch(html, /GPA|3\.91|linkedin/i)
   assert.match(html, /Third Year · ACT 34 · SAT 1510/)
   assert.match(html, /Analyst/)
-  assert.match(html, /Résumé/)
+  assert.match(html, /Resumé/)
 })
 
 test('the profile renders only enabled fields and leaves no empty labels or rows', () => {
@@ -34,7 +34,7 @@ test('the profile renders only enabled fields and leaves no empty labels or rows
   assert.equal(onlyGpa, '<p class="text-xs text-muted-foreground" data-profile-facts="">GPA 3.91</p>')
   const onlyLinkedin = render({ ...all(false), linkedin: true })
   assert.match(onlyLinkedin, /^<div class="flex flex-wrap items-center gap-4 text-sm"><a href="https:\/\/www\.linkedin\.com\/in\/ada"/)
-  assert.doesNotMatch(onlyLinkedin, /Résumé|data-profile-facts/)
+  assert.doesNotMatch(onlyLinkedin, /Resumé|data-profile-facts/)
   const everything = render(all(true))
   assert.match(everything, /Third Year · GPA 3\.91 · ACT 34 · SAT 1510/)
   assert.match(everything, /LinkedIn/)
@@ -100,7 +100,7 @@ test('the leader dossier, list, filters and sorts follow the club setting', () =
   assert.match(flow, /<ApplicantProfileFacts profile=\{profile\} fields=\{profileFields\}/)
   // The review header's facts use the same field filter as the profile section.
   assert.match(flow, /applicantProfileFacts\(\{ \.\.\.profile, academicYear: null \}, profileFields\)/)
-  // Résumé and LinkedIn are only offered when the club shows them; every résumé surface keys off resumeUrl.
+  // Resumé and LinkedIn are only offered when the club shows them; every resumé surface keys off resumeUrl.
   assert.match(flow, /const resumeUrl = app && !anonymous && profileFields\.resume \?/)
   assert.match(flow, /const linkedinUrl = !anonymous && profileFields\.linkedin \?/)
   assert.match(flow, /\{resumeUrl && <ReviewSection/)

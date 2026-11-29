@@ -6,7 +6,7 @@ import {z} from "zod";
  * labelled leader writing. Nothing here ranks applicants or generates text. */
 export const slideSourceTypes=["PROFILE","INTERVIEW_SCORE","INTERVIEW_THOUGHT","OBSERVATION","RESUME"] as const;
 export type SlideSourceType=typeof slideSourceTypes[number];
-export const slideSourceTypeLabels:Record<SlideSourceType,string>={PROFILE:"Application / profile",INTERVIEW_SCORE:"Interview score",INTERVIEW_THOUGHT:"Final interview thoughts",OBSERVATION:"Additional observation",RESUME:"Résumé highlight"};
+export const slideSourceTypeLabels:Record<SlideSourceType,string>={PROFILE:"Application / profile",INTERVIEW_SCORE:"Interview score",INTERVIEW_THOUGHT:"Final interview thoughts",OBSERVATION:"Additional observation",RESUME:"Resumé highlight"};
 export const maxSlideHighlights=3;
 export const maxQuoteLength=400;
 export const maxSummaryLength=280;

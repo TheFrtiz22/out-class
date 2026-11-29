@@ -12,7 +12,7 @@ test("every path may be framed only by this origin", async () => {
   const value = key => global.headers.find(header => header.key.toLowerCase() === key.toLowerCase())?.value
   assert.equal(value("Content-Security-Policy"), "frame-ancestors 'self'")
   assert.equal(value("X-Frame-Options"), "SAMEORIGIN")
-  // 'self', not 'none'/DENY: the leader workspace frames the same-origin résumé PDF route.
+  // 'self', not 'none'/DENY: the leader workspace frames the same-origin resumé PDF route.
   assert.ok(require("node:fs").readFileSync(path.join(__dirname, "../components/applicant-review/applicant-review-flow.tsx"), "utf8").includes("<iframe"))
 })
 

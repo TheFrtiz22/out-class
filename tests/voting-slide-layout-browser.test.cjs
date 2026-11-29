@@ -47,13 +47,13 @@ test('automatic slide layout: short facts as chips, longest evidence leads, list
   assert.match(await feedback.locator('.vr-text p').first().innerText(),/the first time\.\nStrengths:$/,'line breaks are preserved');
   assert.ok(await feedback.getByText(blake,{exact:true}).count(),'short summaries are shown in full');
   await feedback.getByRole('button',{name:'Read full interview feedback'}).waitFor();
-  const resume=await page.locator('[data-slide-field="resumeHighlight"] .vr-text').innerText();assert.ok(resume.length>300&&resume.length<=400&&resume.endsWith('…'),`résumé excerpt shows about 400 characters (${resume.length})`);
-  await page.locator('[data-slide-field="resumeHighlight"]').getByRole('button',{name:'Read full leader-selected résumé excerpt'}).waitFor();
+  const resume=await page.locator('[data-slide-field="resumeHighlight"] .vr-text').innerText();assert.ok(resume.length>300&&resume.length<=400&&resume.endsWith('…'),`resumé excerpt shows about 400 characters (${resume.length})`);
+  await page.locator('[data-slide-field="resumeHighlight"]').getByRole('button',{name:'Read full leader-selected resumé excerpt'}).waitFor();
 
   // Keyboard order follows the visual order: facts, then evidence by size, then the footer.
   await page.locator('[data-applicant-heading]').focus();const order=[];
   for(let i=0;i<4;i++){await page.keyboard.press('Tab');order.push(await page.evaluate(()=>document.activeElement?.textContent?.trim()));}
-  assert.deepEqual(order,['Read full average interview score','Read full interview feedback','Read full leader-selected résumé excerpt','Applicant details and highlight sources']);
+  assert.deepEqual(order,['Read full average interview score','Read full interview feedback','Read full leader-selected resumé excerpt','Applicant details and highlight sources']);
   await page.keyboard.press('Shift+Tab');await page.keyboard.press('Enter');const dialog=page.getByRole('dialog');await dialog.waitFor();
   assert.ok((await dialog.innerText()).includes('Some answers ran long when she was unsure'),'full feedback stays in details');await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
 
@@ -67,8 +67,8 @@ test('automatic slide layout: short facts as chips, longest evidence leads, list
   assert.deepEqual(await fields(small,'.vr-facts>[data-slide-field]'),['major','academicYear','gpa','sat','act','interviewScore']);
   assert.deepEqual((await fields(small,'.vr-evidence [data-slide-field]')).sort(),['interviewFeedback','resumeHighlight']);
   assert.equal(await small.locator('.vr-highlight').count(),3);
-  for(const label of ['average interview score','interview feedback','leader-selected résumé excerpt'])await small.getByRole('button',{name:`Read full ${label}`}).waitFor();
-  const shortResume=await small.locator('[data-slide-field="resumeHighlight"] .vr-text').innerText();assert.ok(shortResume.length<=320&&shortResume.endsWith('…'),`shorter résumé excerpt at 1280×720 (${shortResume.length})`);
+  for(const label of ['average interview score','interview feedback','leader-selected resumé excerpt'])await small.getByRole('button',{name:`Read full ${label}`}).waitFor();
+  const shortResume=await small.locator('[data-slide-field="resumeHighlight"] .vr-text').innerText();assert.ok(shortResume.length<=320&&shortResume.endsWith('…'),`shorter resumé excerpt at 1280×720 (${shortResume.length})`);
   assert.equal(await small.locator('[data-slide-field="resumeHighlight"] .vr-text p').evaluate(e=>getComputedStyle(e).fontSize),'18px','evidence text stays readable from the back of the room');
   const leader=await open('leader',1366,768);assert.equal(await leader.locator('[data-slide-field="interviewFeedback"] .vr-text li').count()>=1,true);assert.ok(await leader.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 
@@ -78,7 +78,7 @@ test('automatic slide layout: short facts as chips, longest evidence leads, list
   const facts=await phone.locator('.vr-facts').boundingBox(),evidence=await phone.locator('.vr-evidence').boundingBox();assert.ok(facts.y+facts.height<=evidence.y&&facts.width<=390);
   assert.deepEqual((await new AxeBuilder({page:phone}).include('.vr-applicant').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations.map(v=>v.id),[]);
 
-  // The layout follows the content: with a short numbered note, the résumé excerpt leads instead.
+  // The layout follows the content: with a short numbered note, the resumé excerpt leads instead.
   await f.h.command('PASS_WITHOUT_VOTE_AND_ADVANCE',{applicationId:apps[0],passNumber:1,reason:'Synthetic layout test',confirmed:true});
   await page.getByRole('heading',{name:'QA Applicant Two',exact:true}).waitFor({timeout:20000});await page.locator('.vr-slide-ready').waitFor();await page.locator('.vr-evidence').waitFor();
   assert.deepEqual(await fields(page,'.vr-evidence [data-slide-field]'),['resumeHighlight','interviewFeedback']);

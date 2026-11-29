@@ -82,17 +82,17 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
         <p className="text-muted-foreground">
           {user
             ? "Complete student onboarding to create your recruiting profile."
-            : "Sign in to see your saved education, experience, and résumé. This preview contains no sample personal details."}
+            : "Sign in to see your saved education, experience, and resumé. This preview contains no sample personal details."}
         </p>
       </div>
     )
   const checklist = profileChecklist(profile)
   const completed = checklist.filter((item) => item.complete).length
-  // One entry point: "Edit profile" opens every section; "Import from résumé" lives inside it.
+  // One entry point: "Edit profile" opens every section; "Import from resumé" lives inside it.
   const editProfile = <EditStudentProfileDialog
     profile={profile!}
     sections={["identity", "education", "experience", "links"]}
-    extra={sync => <ResumeImportDialog key={profile!.userId} profile={profile!} label="Import from résumé" onSaved={value => { setProfile(value); setSaved(true); sync(value) }} />}
+    extra={sync => <ResumeImportDialog key={profile!.userId} profile={profile!} label="Import from resumé" onSaved={value => { setProfile(value); setSaved(true); sync(value) }} />}
     onSaved={(value) => { setProfile(value); setSaved(true) }}
     trigger={<Button size="sm"><Pencil className="size-3.5" aria-hidden="true" />Edit profile</Button>}
   />
@@ -137,10 +137,10 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
             {editProfile}
-            <div role="group" aria-label="Links and résumé" className="flex flex-wrap items-center gap-2">
+            <div role="group" aria-label="Links and resumé" className="flex flex-wrap items-center gap-2">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" aria-label="Preview links and résumé" disabled={!safeProfileUrl(profile.linkedinUrl) && !resolveResumeUrl(profile.resumeUrl)}>
+                  <Button variant="outline" size="sm" aria-label="Preview links and resumé" disabled={!safeProfileUrl(profile.linkedinUrl) && !resolveResumeUrl(profile.resumeUrl)}>
                     <Eye className="size-4" />Preview<ChevronDown className="size-3.5" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -152,7 +152,7 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
                   </DropdownMenuItem>}
                   {resolveResumeUrl(profile.resumeUrl) && <DropdownMenuItem asChild>
                     <a href={resolveResumeUrl(profile.resumeUrl)} target="_blank" rel="noopener noreferrer">
-                      <FileText className="size-4" />View résumé<ArrowUpRight className="ml-auto size-3.5" /><span className="sr-only"> (opens in a new tab)</span>
+                      <FileText className="size-4" />View resumé<ArrowUpRight className="ml-auto size-3.5" /><span className="sr-only"> (opens in a new tab)</span>
                     </a>
                   </DropdownMenuItem>}
                 </DropdownMenuContent>

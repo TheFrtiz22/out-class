@@ -15,13 +15,13 @@ export async function prepareResumeImport(input: FormData) {
   try {
     if (input.getAll("file").length !== 1 || Array.from(input.keys()).some(k => k !== "file")) throw Error("Choose only a PDF file; storage paths and owners cannot be supplied.")
     const file = input.get("file")
-    if (!file || typeof file === "string" || !file.size) throw Error("Choose a PDF résumé.")
+    if (!file || typeof file === "string" || !file.size) throw Error("Choose a PDF resumé.")
     if (file.size > 10 * 1024 * 1024) throw Error("Choose a PDF up to 10 MB.")
     if (!/\.pdf$/i.test(file.name)) throw Error("Choose a PDF file.")
     const bytes = new Uint8Array(await file.arrayBuffer())
-    try { validateProfileFile(bytes, file.type, "resume") } catch { return failure("INVALID_PDF", "Choose a valid PDF résumé. Other file types are unsupported.") }
+    try { validateProfileFile(bytes, file.type, "resume") } catch { return failure("INVALID_PDF", "Choose a valid PDF resumé. Other file types are unsupported.") }
     const profile = await prisma.studentProfile.findUnique({ where: { userId: user.id }, include: { experiences: true } })
-    if (!profile) throw Error("Complete your student profile before importing a résumé.")
+    if (!profile) throw Error("Complete your student profile before importing a resumé.")
     const proposal = extractResumeProposal(await extractPdfText(bytes))
     // Storage remains independent of confirmation, exactly as in the attachment editor.
     const upload = new FormData(); upload.set("kind", "resume"); upload.set("file", file)
@@ -30,7 +30,7 @@ export async function prepareResumeImport(input: FormData) {
   } catch (error) {
     const message = error instanceof Error ? error.message : ""
     if (/^(Choose |Provide |Complete your |No meaningful text|The PDF contains|PDF processing|PDF extraction|This PDF is|Password-protected|Private document storage|Support uploads|Upload failed|Could not prepare upload)/.test(message)) return failure("IMPORT_REJECTED", message)
-    return failure("EXTRACTION_FAILED", "Could not read this PDF. Export a new text-based résumé PDF and try again.")
+    return failure("EXTRACTION_FAILED", "Could not read this PDF. Export a new text-based resumé PDF and try again.")
   }
 }
 export async function confirmResumeImport(input: unknown) {
@@ -38,7 +38,7 @@ export async function confirmResumeImport(input: unknown) {
   const parsed = boundedSafeParse(confirmImportSchema, input)
   if (!parsed.success) return failure("INVALID_PROFILE", "Check the selected profile values before saving.")
   const { patch, experiences, baseline, resumeReference } = parsed.data
-  if (resumeReference && !resumeReference.startsWith(`${user.id}/`)) return failure("INVALID_ATTACHMENT", "You can only attach your own résumé.")
+  if (resumeReference && !resumeReference.startsWith(`${user.id}/`)) return failure("INVALID_ATTACHMENT", "You can only attach your own resumé.")
   if (!Object.keys(patch).length && !experiences.length && !resumeReference) return failure("NO_CHANGES", "Select at least one change to save.")
   try {
     const profile = await prisma.$transaction(async tx => {

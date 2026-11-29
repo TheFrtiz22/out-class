@@ -53,7 +53,7 @@ const cookieLine = (c: SiteCookie) => `${c.name} (${c.category.toLowerCase()}; $
 
 /** Service providers that process personal information for us. Verified against the code. */
 const PROCESSORS = [
-  "Supabase: authentication, sign-in sessions, our database and file storage (résumés, photos, flyers, club images, task submissions and application attachments).",
+  "Supabase: authentication, sign-in sessions, our database and file storage (resumés, photos, flyers, club images, task submissions and application attachments).",
   "Vercel: website hosting and server logs, Vercel Web Analytics (aggregate page views, without cookies) and Vercel Speed Insights (page performance measurements).",
   "Resend: delivery of email, including sign-in codes, invitations, notifications and digests.",
   "Sentry: error reports from our servers and your browser, used to find and fix faults. We remove request bodies, cookies, headers, query strings, console output and anything you type before a report is sent, and we do not record sessions.",
@@ -73,9 +73,9 @@ export const privacyPolicy: LegalDocument = {
     ] },
     { heading: "2. Information we collect", paragraphs: ["We collect the following categories of personal information. Fields marked optional in the product are optional: you can leave them blank, and a blank field is never shared."], list: [
       "Account information: your name, your university email address, your university computing ID, sign-in credentials (passwords are stored by our authentication provider in hashed form) and, if you use Microsoft sign-in, the identifiers your university account provides.",
-      "Profile information you provide: major, expected graduation year and, if you choose to add them, a photograph (headshot), a résumé, a LinkedIn profile link, a short bio, prior experience, high school, transfer-student status, scholar program, gender, pronouns, grade point average (GPA), SAT score and ACT composite and section scores. GPA and test scores are self-reported; we do not obtain them from your university or a testing agency.",
+      "Profile information you provide: major, expected graduation year and, if you choose to add them, a photograph (headshot), a resumé, a LinkedIn profile link, a short bio, prior experience, high school, transfer-student status, scholar program, gender, pronouns, grade point average (GPA), SAT score and ACT composite and section scores. GPA and test scores are self-reported; we do not obtain them from your university or a testing agency.",
       "Application information: answers, files and other materials you submit to a Club, interview availability and bookings, offer responses, and the status of your applications.",
-      "Recruiting records created by Clubs: interview schedules, evaluations, notes, comments on résumés, scores, votes and decisions recorded by a Club's authorized members about applications submitted to that Club.",
+      "Recruiting records created by Clubs: interview schedules, evaluations, notes, comments on resumés, scores, votes and decisions recorded by a Club's authorized members about applications submitted to that Club.",
       "Club and membership information: memberships and roles, Club profiles, events, RSVPs and saved events, announcements, messages between you and a Club, tasks and task submissions, meeting attendance recorded by QR check-in, and participation in live voting.",
       "Calendar information: availability you enter, and if you choose to import them, the busy times from your Outlook calendar for a selected week. If you subscribe to your OutClass calendar feed, we issue a private feed link that you can reset.",
       "Communications: messages and requests you send to us or through the Services, including school requests submitted through our website, and records of the emails we send you and your email preferences.",
@@ -92,7 +92,7 @@ export const privacyPolicy: LegalDocument = {
     { heading: "4. What Clubs see", paragraphs: [
       "When you apply to or join a Club, that Club's authorized members can see the information needed to run its recruiting and membership, and nothing about your applications to other Clubs. Specifically:",
     ], list: [
-      "Profile fields: your name, photo, major, academic year, GPA, SAT and ACT scores, experience, résumé and LinkedIn link, but only the fields the Club has chosen to show its reviewers and only fields you filled in. A Club may also apply minimum GPA or test-score rules it sets to applications submitted to it.",
+      "Profile fields: your name, photo, major, academic year, GPA, SAT and ACT scores, experience, resumé and LinkedIn link, but only the fields the Club has chosen to show its reviewers and only fields you filled in. A Club may also apply minimum GPA or test-score rules it sets to applications submitted to it.",
       "Gender is shown only in rounds where the Club has explicitly turned it on. In anonymous review rounds, your name and photo are hidden from reviewers.",
       "Your application answers and files for that Club, your interview bookings, and your attendance at that Club's events and meetings.",
       "Your university email address and computing ID, in the Club's member roster and in applicant lists that its leaders export for their records.",
@@ -159,7 +159,7 @@ export const termsOfService: LegalDocument = {
       "Club leaders and members who access applicant information may use it only for their Club's recruiting and membership purposes, must keep it confidential, and must comply with these Terms, applicable law and their institution's policies.",
     ] },
     { heading: "4. Your content", paragraphs: [
-      "You retain ownership of the content you submit to the Services, such as your profile, applications, résumé, photos, flyers and Club content (\"Your Content\"). You grant us a worldwide, non-exclusive, royalty-free license to host, store, reproduce, display and transmit Your Content solely to operate, secure and improve the Services, including sharing your applications with the Clubs you choose and displaying Club content to the audiences the Club selects.",
+      "You retain ownership of the content you submit to the Services, such as your profile, applications, resumé, photos, flyers and Club content (\"Your Content\"). You grant us a worldwide, non-exclusive, royalty-free license to host, store, reproduce, display and transmit Your Content solely to operate, secure and improve the Services, including sharing your applications with the Clubs you choose and displaying Club content to the audiences the Club selects.",
       "You represent that you own or have the rights necessary to submit Your Content, including the rights to any photographs, logos or artwork and the permission of any identifiable person shown, and that it is accurate and does not violate any law or the rights of others.",
     ] },
     { heading: "5. Acceptable use", paragraphs: ["You agree not to:"], list: [

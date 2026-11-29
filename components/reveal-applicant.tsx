@@ -104,7 +104,7 @@ export function RevealApplicant({
                 Copy relevant essay passages and experience facts. Remove names,
                 organizations or unique details that reveal identity, links,
                 contact information, and filenames. This is manual editorial
-                review, not automatic résumé redaction.
+                review, not automatic resumé redaction.
               </p>
               <Textarea
                 id={`packet-${applicationId}`}

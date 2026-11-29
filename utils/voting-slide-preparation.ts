@@ -29,7 +29,7 @@ function denied(e:unknown){return e instanceof Error&&/unavailable|required|deni
 
 /** Gather everything the current leader may cite for one applicant. Only
  * submitted evaluations, submitted final thoughts, shared observations and saved
- * résumé highlights; private interview drafts are never read. */
+ * resumé highlights; private interview drafts are never read. */
 export async function gatherSlideSources(tx:AppTransactionClient,scope:{clubId:string;applicationId:string;roundId:string},userId:string,profile:ApplicantDisplay|null):Promise<SlideSource[]>{
   const sources:SlideSource[]=[],allowedProfile=profile&&!profile.anonymous?await roundProfileFields(tx,scope.clubId,scope.roundId):[];
   if(profile&&!profile.anonymous)for(const section of profile.sections){
@@ -44,7 +44,7 @@ export async function gatherSlideSources(tx:AppTransactionClient,scope:{clubId:s
       sources.push(source({type:"OBSERVATION",id:`observation:${o.id}`,revision:o.revision,label:o.interactionContext?`Additional observation · ${o.interactionContext}`:"Additional observation",author:o.author,roundId:o.roundId,roundName:o.roundName,text:o.body}));
   }catch(e){if(!denied(e))throw e;}
   for(const h of await votingHighlightChoices(tx,scope.clubId,scope.applicationId,userId))
-    sources.push(source({type:"RESUME",id:`resume:${h.id}`,revision:null,label:`Résumé · page ${h.page}`,author:null,roundId:null,roundName:null,text:h.quote}));
+    sources.push(source({type:"RESUME",id:`resume:${h.id}`,revision:null,label:`Resumé · page ${h.page}`,author:null,roundId:null,roundName:null,text:h.quote}));
   return sources;
 }
 

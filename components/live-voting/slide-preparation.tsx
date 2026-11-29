@@ -139,7 +139,7 @@ function ApplicantPreparation({clubId,sessionId,applicationId,name,onSaved}:{clu
     </section>
     <section aria-labelledby="prep-sources" className="space-y-3">
       <h3 id="prep-sources" className="font-medium">Sources</h3>
-      <p className="text-sm text-muted-foreground">Only material you’re allowed to see: submitted interview scores and final thoughts, shared observations, saved résumé highlights and application details. Private interview drafts are never included.</p>
+      <p className="text-sm text-muted-foreground">Only material you’re allowed to see: submitted interview scores and final thoughts, shared observations, saved resumé highlights and application details. Private interview drafts are never included.</p>
       {!data.sources.length&&<p className="text-sm">No source material is available yet for this applicant.</p>}
       {full&&editable&&<p className="text-sm font-medium" role="note">Three highlights selected. Remove one to add another.</p>}
       {slideSourceTypes.map(type=>{const group=data.sources.filter(s=>s.type===type);if(!group.length)return null;

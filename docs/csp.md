@@ -36,7 +36,7 @@ Items in brackets are added only when configured: Turnstile when `TURNSTILE_ENAB
 | Sentry ingest (from the DSN) | Browser error reports | connect-src |
 | `/_vercel/insights/*`, `/_vercel/speed-insights/*` | Vercel Analytics and Speed Insights, same origin | covered by `'self'` |
 | `challenges.cloudflare.com` | Turnstile `api.js` and its challenge frame, only when enabled | script-src, frame-src |
-| `/pdfjs/pdf.worker.min.mjs`, `/sw.js` | pdf.js worker for the résumé viewer; service worker | worker-src `'self'` |
+| `/pdfjs/pdf.worker.min.mjs`, `/sw.js` | pdf.js worker for the resumé viewer; service worker | worker-src `'self'` |
 | Self-hosted fonts (`next/font/local`) | Caslon and Source Sans | font-src `'self'` |
 
 Not needed in the browser policy:
@@ -52,7 +52,7 @@ Not needed in the browser policy:
 
 ### Routes without the document policy
 
-`lib/csp.ts` `cspAppliesTo` skips `/api/*`, `/_next/*`, `/_vercel/*`, metadata routes (robots, sitemap, manifest, icons, link-preview images), `/sw.js`, `/offline.html` and any path with a file extension (public files, the pdf.js worker). They are not HTML pages, and a document policy with `object-src 'none'` on the framed résumé PDF (`/api/recruiting-resumes`) could stop the browser's PDF viewer. They keep the `frame-ancestors` header.
+`lib/csp.ts` `cspAppliesTo` skips `/api/*`, `/_next/*`, `/_vercel/*`, metadata routes (robots, sitemap, manifest, icons, link-preview images), `/sw.js`, `/offline.html` and any path with a file extension (public files, the pdf.js worker). They are not HTML pages, and a document policy with `object-src 'none'` on the framed resumé PDF (`/api/recruiting-resumes`) could stop the browser's PDF viewer. They keep the `frame-ancestors` header.
 
 ### Static rendering
 
@@ -70,13 +70,13 @@ Nonces need per-request HTML, so a statically prerendered page cannot carry one.
 ## Rollout (owner)
 
 1. Merge with `OUTCLASS_CSP_ENFORCE` unset. Every page then sends `Content-Security-Policy-Report-Only`.
-2. Run for a few days that cover real use: sign-in, signup with Turnstile if it is on, Explore, a leader workspace with Realtime inbox, the interview résumé viewer (including a scanned PDF), QR export, and installing or updating the PWA.
+2. Run for a few days that cover real use: sign-in, signup with Turnstile if it is on, Explore, a leader workspace with Realtime inbox, the interview resumé viewer (including a scanned PDF), QR export, and installing or updating the PWA.
 3. Read the reports in Vercel runtime logs (search `CSP violation`). For each distinct `directive` + `blocked`, either add the origin to `buildCsp` with a reason in the inventory above, or fix the code that caused it. Expected noise: browser extensions (`blocked` values such as `chrome-extension`), which need no change.
-4. Known item to watch: a non-private, external https résumé link opened in the leader workspace frame will report `frame-src`. Under enforcement it would not render inline (the link still opens in a new tab).
+4. Known item to watch: a non-private, external https resumé link opened in the leader workspace frame will report `frame-src`. Under enforcement it would not render inline (the link still opens in a new tab).
 5. When a full day has no reports caused by the app, set `OUTCLASS_CSP_ENFORCE=1` in Vercel Production (and Preview first if you want) and redeploy. Middleware reads it at runtime on Vercel, but a redeploy makes the change explicit. To roll back, unset the variable and redeploy.
 
 ## Verification done
 
 - `tests/csp.test.cjs`: fresh nonce per request, the nonce forwarded to rendering, client-sent nonce headers dropped, the header switching with the flag, the origin inventory, Turnstile origins only when enabled, nonced inline scripts (rendered and checked in source), report-endpoint size, type and PII bounds, and dedupe and rate limits.
 - Real Chrome through Playwright, with the generated policy on a synthetic page. Next.js pages could not render locally without a generated Prisma client. Results: the nonced inline script, a strict-dynamic injected same-origin script, a module worker, a self-hosted font, an inline style attribute and a data: image all loaded with **zero violations** in both modes. A control script without a nonce was reported in Report-Only and blocked under enforcement, and the report reached the endpoint in the `application/csp-report` format the parser expects.
-- Not yet verified: a real deployment with Supabase Realtime, Sentry, Vercel Analytics, Turnstile and the résumé viewer. Step 2 above covers these.
+- Not yet verified: a real deployment with Supabase Realtime, Sentry, Vercel Analytics, Turnstile and the resumé viewer. Step 2 above covers these.

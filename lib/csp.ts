@@ -37,7 +37,7 @@ const origin = (value: string | undefined) => {
 }
 
 /**
- * Only HTML page routes get the policy. API routes (JSON, the résumé PDF the leader workspace
+ * Only HTML page routes get the policy. API routes (JSON, the resumé PDF the leader workspace
  * frames, file downloads), metadata routes, the service worker and public files keep only the
  * frame-ancestors header: a document policy on a PDF response can stop the browser's viewer.
  */
@@ -71,7 +71,7 @@ export function buildCsp({ nonce, env = process.env }: { nonce: string; env?: En
   const directives: [string, string][] = [
     ["default-src", "'self'"],
     // 'strict-dynamic' lets nonced scripts load their chunks; browsers without it fall back to
-    // 'self' plus the listed hosts. 'wasm-unsafe-eval' is pdf.js image decoding (scanned résumés).
+    // 'self' plus the listed hosts. 'wasm-unsafe-eval' is pdf.js image decoding (scanned resumés).
     // React Refresh needs eval in development only.
     ["script-src", list("'self'", `'nonce-${nonce}'`, "'strict-dynamic'", "'wasm-unsafe-eval'", development && "'unsafe-eval'", turnstile)],
     // React style={...} attributes and the landing audience gate need inline styles. Accepted:
@@ -81,7 +81,7 @@ export function buildCsp({ nonce, env = process.env }: { nonce: string; env?: En
     ["img-src", "'self' data: blob: https:"],
     ["font-src", "'self'"],
     ["connect-src", list("'self'", supabase, supabase?.replace(/^http/, "ws"), sentry)],
-    // The résumé frame is a same-origin route; Turnstile renders its challenge in a frame.
+    // The resumé frame is a same-origin route; Turnstile renders its challenge in a frame.
     ["frame-src", list("'self'", turnstile)],
     // The service worker and the self-hosted pdf.js worker.
     ["worker-src", "'self'"],

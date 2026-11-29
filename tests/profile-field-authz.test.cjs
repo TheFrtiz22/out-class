@@ -1,6 +1,6 @@
 const {unwrapActions}=require('./helpers/action-result.cjs');
 // Authorization review follow-ups: hidden profile fields cannot leak through voting selection,
-// voting academic years, identity reveal, direct file routes, résumé highlights or the viewer.
+// voting academic years, identity reveal, direct file routes, resumé highlights or the viewer.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -53,7 +53,7 @@ test('voting workspace returns no academic years when the club hides class year'
 // ---- 4. Direct file routes ---------------------------------------------------
 const pdf = new Blob([new Uint8Array([37, 80, 68, 70, 45, 49])], { type: 'application/pdf' })
 const storage = blob => ({ createClient: () => ({ storage: { getBucket: async () => ({ data: { public: false } }), from: () => ({ download: async () => ({ data: blob }) }) } }) })
-test('/api/recruiting-resumes returns 404 when the club hides résumés', async () => {
+test('/api/recruiting-resumes returns 404 when the club hides resumés', async () => {
   const studentId = id(51), appId = id(50)
   let visibility = null
   const tx = { $queryRaw: async () => [], application: { findFirst: async q => { assert.deepEqual(q.include.club, { select: { profileFieldVisibility: true } }); return { id: appId, clubId, roundId, studentId, round: { anonymousReview: false }, club: { profileFieldVisibility: visibility } } } }, pipelineRound: { findFirst: async () => ({ anonymousReview: false }) }, studentProfile: { findUnique: async () => ({ resumeUrl: `${studentId}/resume.pdf` }) } }
@@ -64,7 +64,7 @@ test('/api/recruiting-resumes returns 404 when the club hides résumés', async 
   })
   const get = () => route.GET(new Request(`https://out-class.net/api/recruiting-resumes?clubId=${clubId}&applicationId=${appId}`))
   process.env.SUPABASE_SECRET_KEY ??= 'test-only'
-  assert.equal((await get()).status, 200, 'control: served when résumés are shown')
+  assert.equal((await get()).status, 200, 'control: served when resumés are shown')
   visibility = { resume: false }
   const hidden = await get()
   assert.equal(hidden.status, 404)
@@ -94,27 +94,27 @@ test('/api/profile-photos returns 404 for CRM access when the club hides photos;
   assert.equal((await get({ path })).status, 200, 'the student’s own photo is not affected')
 })
 
-// ---- 5. Résumé highlights ----------------------------------------------------
-test('résumé highlights follow the résumé setting: not offered, cited or shown, and setup refuses them', async () => {
+// ---- 5. Resumé highlights ----------------------------------------------------
+test('resumé highlights follow the resumé setting: not offered, cited or shown, and setup refuses them', async () => {
   assert.equal(lib.allowedByProfileCeiling('resumeHighlight', all(true)), true)
   assert.equal(lib.allowedByProfileCeiling('resumeHighlight', { ...all(true), resume: false }), false)
   const { votingHighlightChoices } = load('utils/voting-room-presentation.ts', { '@/utils/interview-access': { authorizeInterview: async () => {} }, '@/utils/additional-observations': {} })
   let visibility = null
   const tx = { interviewResumeAnnotation: { findMany: async q => { assert.deepEqual(q.select.document.select.round, { select: { club: { select: { profileFieldVisibility: true } } } }); return [{ id: 'h1', anchor: { page: 1, quote: 'Led a fund' }, document: { id: 'd', roundId, round: { club: { profileFieldVisibility: visibility } } } }] } } }
-  assert.equal((await votingHighlightChoices(tx, clubId, id(70), 'u')).length, 1, 'control: offered when résumés are shown')
+  assert.equal((await votingHighlightChoices(tx, clubId, id(70), 'u')).length, 1, 'control: offered when resumés are shown')
   visibility = { resume: false }
   assert.deepEqual(await votingHighlightChoices(tx, clubId, id(70), 'u'), [], 'no choices, so setup, preparation and prepared slides have nothing to cite')
-  // Setup refuses resumeHighlight when résumés are hidden.
+  // Setup refuses resumeHighlight when resumés are hidden.
   const { validateVotingSetup } = load('utils/voting-room-setup.ts', { '@/utils/voting-room-presentation': { votingHighlightChoices: async () => [] } })
   const setupTx = { pipelineRound: { findFirst: async () => ({ id: roundId, clubId, anonymousReview: false, club: { profileFieldVisibility: { resume: false } } }) }, recruitmentCycle: { findFirst: async () => ({ id: id(3) }) }, application: { findMany: async () => { throw new Error('past field validation') } } }
   const input = { clubId, sessionId: id(71), cycleId: id(3), roundId, leaderMemberIds: [id(72)], participantIds: [id(72)], applicationIds: [id(73)], targetSize: null, presentationOptions: { fields: ['name', 'resumeHighlight'], highlights: {} } }
   await assert.rejects(validateVotingSetup(setupTx, input, { id: 'u' }, { rejectHiddenProfileFields: true }), /hidden by the club/)
-  // The live slide only asks for a highlight when the club shows résumés.
+  // The live slide only asks for a highlight when the club shows resumés.
   assert.match(fs.readFileSync('actions/voting-room.ts', 'utf8'), /options\?\.fields\.includes\("resumeHighlight"\)&&allowedByProfileCeiling\("resumeHighlight",normalizeProfileFieldVisibility\(app\.club\?\.profileFieldVisibility\)\)/)
 })
 
-// ---- 6. Résumé viewer --------------------------------------------------------
-test('external image résumé links are not fetched when the viewer opens', () => {
+// ---- 6. Resumé viewer --------------------------------------------------------
+test('external image resumé links are not fetched when the viewer opens', () => {
   const { resumePreviewKind } = load('lib/resume-preview-kind.ts')
   assert.equal(resumePreviewKind('https://files.example.edu/r.png'), 'external')
   assert.equal(resumePreviewKind('https://files.example.edu/r.JPG?x=1'), 'external')

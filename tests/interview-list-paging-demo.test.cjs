@@ -1,7 +1,7 @@
 // Demo Mode equivalents of the paged leadership lists: same page shape, cursor rules and per-page access check.
 const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
 const {harness}=require('./helpers/demo-harness.cjs');
-test('Demo submitted reviews and résumé moderation page 50 at a time with the server cursor rules and no live calls',()=>{
+test('Demo submitted reviews and resumé moderation page 50 at a time with the server cursor rules and no live calls',()=>{
  const h=harness(),s=h.load('lib/demo/seed.ts').createDemoSeed('2026-10-18'),store=h.load('lib/demo/store.ts').demoStore;s.perspective={role:'leader',clubId:s.clubs[0].id};
  store.start(s);const api=h.load('lib/demo/interview-foundation.ts'),cursors=h.load('lib/interview-list-page.ts');
  const clubId=s.clubs[0].id,visible=api.getSubmittedInterviewReviewPage(clubId).items[0];assert.ok(visible,'seed has a visible completed review');

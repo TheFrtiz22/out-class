@@ -7,7 +7,7 @@ function harness({ demo = false, saveError = false, extractionError = false } = 
   const review = { baseline: { major: 'Math' }, reference: 'owner/new.pdf', proposal: { fields: fields.map(field => ({ field, status: field === 'major' ? 'found' : 'missing', value: field === 'major' ? 'Economics' : null, note: 'Review before accepting.' })), experiences: [{ title: 'Intern', subtitle: 'Company', period: '2024' }], warnings: [] } };
   const react = { useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = initial; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; } };
   const api = {
-    prepareResumeImport: async input => { calls.push(['prepare', input]); return extractionError ? { ok: false, code: 'INVALID_PDF', message: 'Choose a valid PDF résumé.' } : { ok: true, ...review }; },
+    prepareResumeImport: async input => { calls.push(['prepare', input]); return extractionError ? { ok: false, code: 'INVALID_PDF', message: 'Choose a valid PDF resumé.' } : { ok: true, ...review }; },
     confirmResumeImport: async input => { calls.push(['confirm', input]); if (saveError) return { ok: false, code: 'SAVE_FAILED', message: 'Save failed' }; return { ok: true, profile: { userId: 'owner', major: input.patch.major } }; },
   };
   const contract = { resumeLabels: Object.fromEntries(fields.map(f => [f, f])), reviewPatch: (values, selected) => Object.fromEntries(selected.map(f => [f, values[f]])) };
@@ -30,7 +30,7 @@ test('cancel discards review without saving; selected experiences are independen
   const h = harness(); let tree = await prepare(h); const label = nodes(tree).find(n => n.type === 'label' && text(n).startsWith('Append entry ')); nodes(label).find(n => n.props?.type === 'checkbox').props.onChange({ target: { checked: true } });
   tree = h.render(); assert.equal(button(tree, 'Confirm selected changes').props.disabled, false); button(tree, 'Cancel').props.onClick(); tree = h.render(); assert.equal(button(tree, 'Confirm selected changes'), undefined); assert.equal(h.calls.some(c => c[0] === 'confirm'), false);
 });
-test('Demo import entry is disabled without action calls', () => { const h = harness({ demo: true }), tree = h.render(); assert.equal(button(tree, 'Import from résumé').props.disabled, true); assert.deepEqual(h.calls, []); });
+test('Demo import entry is disabled without action calls', () => { const h = harness({ demo: true }), tree = h.render(); assert.equal(button(tree, 'Import from resumé').props.disabled, true); assert.deepEqual(h.calls, []); });
 test('failed confirmation preserves editable proposal and reports an error', async () => {
   const h = harness({ saveError: true }); let tree = await prepare(h); const label = nodes(tree).find(n => n.type === 'label' && text(n) === 'Change major'); nodes(label).find(n => n.props?.type === 'checkbox').props.onChange({ target: { checked: true } }); tree = h.render(); button(tree, 'Confirm selected changes').props.onClick(); await new Promise(r => setImmediate(r)); tree = h.render(); assert.match(text(tree), /Save failed/); assert.ok(nodes(tree).some(n => n.props?.id === 'import-major')); assert.equal(h.calls.some(c => c[0] === 'saved'), false);
 });

@@ -11,18 +11,18 @@ import type { InterviewScope } from "@/lib/interview-access";
 import { resumeDownloadName, resumePreviewKind } from "@/lib/resume-preview-kind";
 import "@/components/resume-viewer.css";
 
-// pdf.js loads only when a PDF résumé is opened (public/pdfjs, copied by scripts/copy-pdfjs-assets.cjs).
+// pdf.js loads only when a PDF resumé is opened (public/pdfjs, copied by scripts/copy-pdfjs-assets.cjs).
 const ResumePdfPages = dynamic(() => import("@/components/interview-resume-preview"), {
   ssr: false,
-  loading: () => <LoadingState label="Loading résumé…" layout="inline" rows={3} />,
+  loading: () => <LoadingState label="Loading resumé…" layout="inline" rows={3} />,
 });
 
 /**
- * In-page résumé viewer for leaders. `href` must be the server-authorized reference the
+ * In-page resumé viewer for leaders. `href` must be the server-authorized reference the
  * profile read returned (the /api/recruiting-resumes proxy, a Demo asset, or a student's own
  * external link); the viewer never builds Storage or service URLs. Download uses the same href.
  */
-export function ResumeViewerDialog({ href, name, clubId, applicationId, trigger = "View résumé", triggerClassName }: {
+export function ResumeViewerDialog({ href, name, clubId, applicationId, trigger = "View resumé", triggerClassName }: {
   href: string; name: string; clubId: string; applicationId: string; trigger?: ReactNode; triggerClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -32,7 +32,7 @@ export function ResumeViewerDialog({ href, name, clubId, applicationId, trigger 
     ? new InterviewResumeResource("recruiting", { clubId, applicationId, roundId: applicationId } as InterviewScope, "resume", false, undefined, href)
     : null, [open, kind, clubId, applicationId, href]);
   useEffect(() => () => resource?.invalidate(), [resource]);
-  const title = `Résumé · ${name}`;
+  const title = `Resumé · ${name}`;
   const external = kind === "external";
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -49,16 +49,16 @@ export function ResumeViewerDialog({ href, name, clubId, applicationId, trigger 
                 : <a href={href} download={resumeDownloadName(name)} referrerPolicy="no-referrer"><Download aria-hidden="true" />Download</a>}
             </Button>
             <DialogClose asChild>
-              <Button type="button" variant="ghost" size="icon" aria-label="Close résumé"><XIcon aria-hidden="true" /></Button>
+              <Button type="button" variant="ghost" size="icon" aria-label="Close resumé"><XIcon aria-hidden="true" /></Button>
             </DialogClose>
           </div>
         </header>
         <div className="oc-resume-viewer-body">
           {resource
-            ? <ResumePdfPages resource={resource} name={name} unavailableText="This résumé couldn’t be displayed. Use Download to open it." />
+            ? <ResumePdfPages resource={resource} name={name} unavailableText="This resumé couldn’t be displayed. Use Download to open it." />
             : kind !== "pdf" && <div className="oc-resume-viewer-empty" role="status">
                 <FileText aria-hidden="true" size={24} />
-                <p className="font-medium">{external ? "Preview isn’t available for linked résumés." : "Preview isn’t available for this file type."}</p>
+                <p className="font-medium">{external ? "Preview isn’t available for linked resumés." : "Preview isn’t available for this file type."}</p>
                 <p className="text-sm text-muted-foreground">{external ? "Use Open link to view it on the site where it’s hosted." : "Use Download to open it."}</p>
               </div>}
         </div>

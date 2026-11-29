@@ -47,7 +47,7 @@ deploy <pending> | runtime errors <pending> | advisor delta <n/a, no migration> 
 - Not verified: real-device Safari/iOS, signed-out /preview in a real browser (unit-tested only), production.
 
 ## 2026-11-05 COPY-1 copy/plain-language (base 69cc83b0)
-- test 1684 total, 1625 pass, 1 fail, 58 skipped; the failure (interview-enter-browser résumé text) passes after `npm run pdf:assets` in the fresh worktree, so 1626/0/58. test:migrations 69 applied, 84 tables RLS; lint 0 errors / 22 warnings; typecheck ok; build ok.
+- test 1684 total, 1625 pass, 1 fail, 58 skipped; the failure (interview-enter-browser resumé text) passes after `npm run pdf:assets` in the fresh worktree, so 1626/0/58. test:migrations 69 applied, 84 tables RLS; lint 0 errors / 22 warnings; typecheck ok; build ok.
 
 ## 2026-11-05 NAV-A routes/student-paths (base 2427d3b8)
 - `npm run validate` (inert env): test 1687 total, 1628 pass, 0 fail, 59 skipped (58 existing env-gated + new `student-paths-e2e`, which runs only on the disposable stack); test:migrations all 70 applied, RLS on 84 tables, trigger hrefs asserted; lint 0 errors / 22 existing warnings; typecheck ok; build ok (76 pages). `test:agent-hooks` 31/31.
@@ -248,7 +248,7 @@ note: one earlier full run under machine load average ~23 had 9 Playwright click
 - tests/csp.test.cjs 8/8. Related suites (51 files touching middleware, pages, next.config or app/api): 391 tests, 378 pass, 11 fail, 2 skipped; all 11 failures are `Cannot find module '.prisma/client/default'` (no generated Prisma client in this worktree), none from this change.
 - typecheck: no errors in changed files; the remaining errors are all from the missing generated Prisma client. eslint on changed files: 0 problems. check-ui-controls ok.
 - Real Chrome (Playwright, /usr/bin/google-chrome) with the generated policy on a synthetic page: 0 violations in Report-Only and enforce mode. An un-nonced control script was reported or blocked, and its report reached the endpoint in the application/csp-report format.
-- Not run: full `pnpm run test`, test:migrations or build (no Prisma client), Next.js page render, or a deployed check with Supabase Realtime, Sentry, Analytics, Turnstile and the résumé viewer.
+- Not run: full `pnpm run test`, test:migrations or build (no Prisma client), Next.js page render, or a deployed check with Supabase Realtime, Sentry, Analytics, Turnstile and the resumé viewer.
 
 ## 2026-11-11 UI-FRIENDLY-ERRORS-1 ui/friendly-errors
 - Targeted unit run (1522 tests in files touching the changed actions, components, hooks and libs): 1384 pass, 137 fail, 1 skipped. Every failure is `Cannot find module '.prisma/client/default'` (no generated Prisma client in this worktree). New: tests/user-message 3/3, tests/user-message-guard 3/3, tests/action-results 3/3.

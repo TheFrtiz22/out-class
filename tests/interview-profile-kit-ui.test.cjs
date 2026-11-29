@@ -66,7 +66,7 @@ test('Edit profile reopens on its first section with that section\'s snapshot af
  assert.deepEqual(JSON.parse(expected).map(([key])=>key),['firstName','lastName','headshotUrl'],'the concurrency snapshot belongs to the section being saved');
 });
 
-test('a résumé import inside Edit profile loads the imported profile into the open editor',async()=>{
+test('a resumé import inside Edit profile loads the imported profile into the open editor',async()=>{
  const calls=[],profile={firstName:'Alex',lastName:'Test',headshotUrl:null,major:'Economics',gradYear:2029,gpa:3.7,satScore:null,actScore:null,scholarStatus:null,linkedinUrl:'',resumeUrl:'',experiences:[]};
  let sync;const props={profile,section:'identity',sections:['identity','links'],extra:s=>{sync=s;return 'Import'}};
  const h=ui('components/edit-student-profile-dialog.tsx',props,{'@/contexts/auth-context':{useAuth:()=>({user:{id:'u'},refreshUser:async()=>{}})},'@/lib/workspace-api':{updateStudentProfileSection:async(input,expected)=>{calls.push([input,expected]);return {profile:{...profile,...input}}}}});

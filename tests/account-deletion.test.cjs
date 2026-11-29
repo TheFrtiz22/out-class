@@ -380,7 +380,7 @@ test('the settings section hides itself in Demo Mode and support sessions', () =
   const ui = fs.readFileSync(path.join(root, 'components/settings/account-deletion.tsx'), 'utf8');
   assert.match(ui, /tone: "danger"/);
   assert.match(ui, /You can cancel within 14 days\./);
-  assert.match(ui, /Your profile, résumé, headshot, files and in-progress applications are deleted\./);
+  assert.match(ui, /Your profile, resumé, headshot, files and in-progress applications are deleted\./);
   assert.match(ui, /the club keeps its own review notes and the decision, linked to an anonymized placeholder\. Your answers are removed\./);
-  assert.match(ui, /Decision letters and interview copies of your résumé that a club already holds stay/);
+  assert.match(ui, /Decision letters and interview copies of your resumé that a club already holds stay/);
 });

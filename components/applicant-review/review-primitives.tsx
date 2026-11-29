@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 
 /**
  * One collapsed line in the applicant review: "Interview notes (2)". Content stays mounted while
- * collapsed (so counts load) unless `lazy`, which renders it only once opened (the résumé viewer).
+ * collapsed (so counts load) unless `lazy`, which renders it only once opened (the resumé viewer).
  * Callers hide the whole section when it is empty and the viewer cannot add to it.
  */
 export function ReviewSection({ id, title, count, open, onOpenChange, lazy = false, children }: {
