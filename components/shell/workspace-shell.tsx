@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { ApplicationStateProvider } from "@/lib/application-state"
 import { AuthSessionBoundary } from "@/components/auth-session-boundary"
 import { ProductShell } from "@/components/shell/product-shell"
+import { TimeZoneSync } from "@/components/time-zone/time-zone-sync"
 import { WorkspaceShellContext, useShellBindingsState, type ShellBindings } from "@/components/shell/workspace-shell-context"
 import { useAuth } from "@/contexts/auth-context"
 import { useDemoMode } from "@/contexts/demo-context"
@@ -24,7 +25,7 @@ const initialData = { applications: [], attendances: [], events: [], memberships
  * later navigation keeps the shell on screen and shows content-area placeholders.
  */
 export function WorkspaceShell({ children }: { children: ReactNode }) {
-  return <AuthSessionBoundary><ApplicationStateProvider initialData={initialData} persistLocalState={false}><RoutedShell>{children}</RoutedShell></ApplicationStateProvider></AuthSessionBoundary>
+  return <AuthSessionBoundary><ApplicationStateProvider initialData={initialData} persistLocalState={false}><TimeZoneSync /><RoutedShell>{children}</RoutedShell></ApplicationStateProvider></AuthSessionBoundary>
 }
 
 type Route = {
