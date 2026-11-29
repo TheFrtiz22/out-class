@@ -159,7 +159,7 @@ function ResumeDropZone({
         <IconButton
           size="icon-lg"
           onClick={onRemove}
-          aria-label="Remove résumé"
+          aria-label="Remove resumé"
         >
           <X className="size-4" />
         </IconButton>
@@ -366,7 +366,7 @@ export function StudentOnboardingWizard({
     defaultValues: { gradYear: "", major: "", phone: "", gpa: "", satScore: "", actScore: "" },
   })
 
-  // Optional: fill steps 3 and 4 from a résumé. Only empty fields are filled; the student reviews
+  // Optional: fill steps 3 and 4 from a resumé. Only empty fields are filled; the student reviews
   // every step before finishing, and the PDF is attached (removable) on step 4 like a manual upload.
   const [resumeFill, setResumeFill] = useState({ busy: false, message: "" })
   async function fillFromResume(file?: File) {
@@ -389,10 +389,10 @@ export function StudentOnboardingWizard({
       if (additions.length) { experienceFields.append(additions); filled += additions.length }
       setResumeFile(file)
       setResumeFill({ busy: false, message: filled
-        ? `Filled in ${filled} ${filled === 1 ? "detail" : "details"} from your résumé. Check them before you continue.`
-        : "We couldn’t find profile details in this PDF. Fill in the form below; your résumé is still attached on the next step." })
+        ? `Filled in ${filled} ${filled === 1 ? "detail" : "details"} from your resumé. Check them before you continue.`
+        : "We couldn’t find profile details in this PDF. Fill in the form below; your resumé is still attached on the next step." })
     } catch {
-      setResumeFill({ busy: false, message: "Couldn’t read this résumé. Fill in the form below, or try another PDF." })
+      setResumeFill({ busy: false, message: "Couldn’t read this resumé. Fill in the form below, or try another PDF." })
     }
   }
 
@@ -409,7 +409,7 @@ export function StudentOnboardingWizard({
 
   async function onStep3Submit(data: AcademicProfileData) {
     setConfirmNotice("")
-    // A résumé still being read would fill fields after the student moved on.
+    // A resumé still being read would fill fields after the student moved on.
     if (loading || resumeFill.busy) return
     if (termsUnsaved) {
       if (!acceptTerms) { setGlobalError(TERMS_REQUIRED_MESSAGE); return }
@@ -727,7 +727,7 @@ export function StudentOnboardingWizard({
 
               <div className="mb-5 rounded-md border border-border bg-muted p-3">
                 <Label htmlFor="onboarding-resume-fill" className="text-sm font-medium text-foreground">
-                  Have a résumé? Fill this in from your PDF
+                  Have a resumé? Fill this in from your PDF
                 </Label>
                 <p className="mt-1 text-control text-muted-foreground">
                   We read your major, graduation year, scores, phone, LinkedIn and experience. You check everything before saving.
@@ -742,7 +742,7 @@ export function StudentOnboardingWizard({
                 />
                 {(resumeFill.busy || resumeFill.message) && (
                   <p role="status" aria-live="polite" className="mt-2 text-control text-muted-foreground">
-                    {resumeFill.busy ? "Reading your résumé…" : resumeFill.message}
+                    {resumeFill.busy ? "Reading your resumé…" : resumeFill.message}
                   </p>
                 )}
               </div>

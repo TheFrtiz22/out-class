@@ -17,15 +17,15 @@ function harness(){
  return{host,resource,draws:()=>draws,loads:()=>loads,resize(width){host.clientWidth=width;host.children.forEach(sheet=>sheet.clientWidth=width);resizeCallback()},close(){cleanups.forEach(fn=>fn?.())},render(value=resource){index=0;const tree=m.exports.default({resource:value,name:'Synthetic student'});nodes(tree).find(n=>n.props?.role==='region').props.ref(host);while(effects.length)effects.shift()();return tree}};
 }
 test('first page is prioritized without loading all pages; the scroll region stays native and keyboard focusable',async()=>{
- const h=harness(),tree=h.render();await flush();await flush();assert.equal(h.host.children.length,3);assert.equal(h.draws(),1);assert.equal(h.loads(),1);assert.equal(h.host.children[2].firstElementChild.attrs['aria-label'],'Résumé page 3 of 3');assert.equal(h.host.children[0].style.aspectRatio,'612 / 792');const region=nodes(tree).find(n=>n.props?.role==='region');assert.equal(region.props.tabIndex,0);assert.equal(typeof region.props.onClick,'function');assert.equal(typeof region.props.onWheel,'function');h.close();
+ const h=harness(),tree=h.render();await flush();await flush();assert.equal(h.host.children.length,3);assert.equal(h.draws(),1);assert.equal(h.loads(),1);assert.equal(h.host.children[2].firstElementChild.attrs['aria-label'],'Resumé page 3 of 3');assert.equal(h.host.children[0].style.aspectRatio,'612 / 792');const region=nodes(tree).find(n=>n.props?.role==='region');assert.equal(region.props.tabIndex,0);assert.equal(typeof region.props.onClick,'function');assert.equal(typeof region.props.onWheel,'function');h.close();
 });
 test('overlay rerenders preserve PDF and scroll node; resize redraws without downloading or owning another worker',async()=>{
  const h=harness();h.render();await flush();await flush();h.host.scrollTop=630;const sheets=h.host.children;h.render();assert.equal(h.loads(),1);assert.equal(h.host.children,sheets);assert.equal(h.host.scrollTop,630);h.resize(410);await flush();assert.equal(h.draws(),2);assert.equal(h.host.children[0].firstElementChild.width,820);h.close();
 });
-test('interview room shows one résumé panel: summary first, this preview and the full viewer inside its Document tab',()=>{
+test('interview room shows one resumé panel: summary first, this preview and the full viewer inside its Document tab',()=>{
  const src=fs.readFileSync('components/interview-applicant-panel.tsx','utf8');
  assert.equal((src.match(/<ResumeSummaryPanel /g)||[]).length,1);
- assert.match(src,/request=\{summaryRequest\} document=\{<>[\s\S]*aria-label=\{`Open résumé for \$\{name\}`\}[\s\S]*<ResumePreview resource=\{resource\}[\s\S]*<\/>\} \/>/,'preview and the full-viewer button live in the Document tab');
- assert.equal((src.match(/<ResumePreview /g)||[]).length,1);assert.doesNotMatch(src,/DialogTrigger/,'no second, always-visible résumé entry point');
+ assert.match(src,/request=\{summaryRequest\} document=\{<>[\s\S]*aria-label=\{`Open resumé for \$\{name\}`\}[\s\S]*<ResumePreview resource=\{resource\}[\s\S]*<\/>\} \/>/,'preview and the full-viewer button live in the Document tab');
+ assert.equal((src.match(/<ResumePreview /g)||[]).length,1);assert.doesNotMatch(src,/DialogTrigger/,'no second, always-visible resumé entry point');
  assert.match(src,/kind: "interview" as const, \.\.\.scope, documentId/);
 });

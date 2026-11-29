@@ -100,21 +100,21 @@ test('a refused arrival confirmation shows the access-removed state, drops the r
  nodes(t).find(n=>n.type==='Button'&&text(n)==='Try again').props.onClick();h.render();await flush();h.render();h.render();await flush();t=h.render();
  assert.equal(kit(t).props.applicationId,'b','Try again reopens the applicant if access is current');assert.equal(h.confirmations.length,sent,'without re-sending the refused receipt');
 });
-test('the applicant panel and résumé viewer report ACCESS_REVOKED through the room, with what was not saved',async()=>{
+test('the applicant panel and resumé viewer report ACCESS_REVOKED through the room, with what was not saved',async()=>{
  const h=harness();h.render();await flush();let t=h.render();t=h.render();nodes(t).find(n=>n.props?.id==='interview-candidate').props.onChange('a');t=h.render();
  kit(t).props.onState(true,false);t=h.render();
  kit(t).props.context.props.onAccessRevoked('Strong leadership example on page 1');t=h.render();t=h.render();
  assert.equal(kit(t),undefined);assert.match(text(t),/no longer have access/);
- assert.match(text(t),/résumé comment wasn’t saved/);assert.match(text(t),/Strong leadership example on page 1/,'the refused comment is shown, not silently dropped');
+ assert.match(text(t),/resumé comment wasn’t saved/);assert.match(text(t),/Strong leadership example on page 1/,'the refused comment is shown, not silently dropped');
  assert.match(text(t),/hadn’t saved stay in this browser/,'unsaved interview notes are reported too');
- nodes(t).find(n=>n.type==='Button'&&text(n)==='Try again').props.onClick();t=h.render();assert.doesNotMatch(text(t),/résumé comment wasn’t saved/);
+ nodes(t).find(n=>n.type==='Button'&&text(n)==='Try again').props.onClick();t=h.render();assert.doesNotMatch(text(t),/resumé comment wasn’t saved/);
  const empty=harness();empty.render();await flush();t=empty.render();t=empty.render();nodes(t).find(n=>n.props?.id==='interview-candidate').props.onChange('a');t=empty.render();
- kit(t).props.context.props.onAccessRevoked('');t=empty.render();t=empty.render();assert.match(text(t),/résumé highlight wasn’t saved/,'a highlight with no comment yet is still reported');
+ kit(t).props.context.props.onAccessRevoked('');t=empty.render();t=empty.render();assert.match(text(t),/resumé highlight wasn’t saved/,'a highlight with no comment yet is still reported');
  const none=harness();none.render();await flush();t=none.render();t=none.render();nodes(t).find(n=>n.props?.id==='interview-candidate').props.onChange('a');t=none.render();
  kit(t).props.context.props.onAccessRevoked();t=none.render();t=none.render();assert.match(text(t),/no longer have access/);assert.doesNotMatch(text(t),/wasn’t saved|hadn’t saved/);
 });
-test('an open résumé comment is shown when another room part reports ACCESS_REVOKED first',async()=>{
+test('an open resumé comment is shown when another room part reports ACCESS_REVOKED first',async()=>{
  const h=harness();h.render();await flush();let t=h.render();t=h.render();nodes(t).find(n=>n.props?.id==='interview-candidate').props.onChange('a');t=h.render();
  kit(t).props.context.props.onDraftComment('Typed in the viewer');kit(t).props.onAccessRevoked(false);t=h.render();t=h.render();
- assert.match(text(t),/résumé comment wasn’t saved/);assert.match(text(t),/Typed in the viewer/);
+ assert.match(text(t),/resumé comment wasn’t saved/);assert.match(text(t),/Typed in the viewer/);
 });

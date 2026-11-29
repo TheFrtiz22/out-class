@@ -41,7 +41,7 @@ test('failed comment saves retain text and creation ID; explicit retry saves onc
   let fail=true; const calls=[], rows=[{id:'peer',kind:'GENERAL_NOTE',comment:'Peer comment',anchor:null,revision:0,authorName:'Other panelist',canEdit:false}];
   const api={getInterviewResumeAnnotations:async()=>({annotations:rows}),saveInterviewResumeAnnotation:async input=>{calls.push(input);if(fail)throw Error('Offline');rows.push({...input.content,id:input.id,revision:0,authorName:'Me',canEdit:true});},deleteInterviewResumeAnnotation:async()=>{throw Error('unexpected')}};
   const h=ui(api);h.render();await flush();let t=h.render();
-  assert.equal(button(t,'Edit'),undefined);button(t,'Add general résumé note').props.onClick();t=h.render();
+  assert.equal(button(t,'Edit'),undefined);button(t,'Add general resumé note').props.onClick();t=h.render();
   nodes(t).find(n=>n.props?.id==='resume-comment').props.onChange({target:{value:'Unsaved note retained'}});t=h.render();
   await button(t,'Save comment').props.onClick();t=h.render();assert.equal(nodes(t).find(n=>n.props?.id==='resume-comment').props.value,'Unsaved note retained');assert.match(text(t),/not saved/);
   fail=false;await button(t,'Save comment').props.onClick();t=h.render();assert.equal(calls[0].id,calls[1].id);assert.equal(rows.length,2);assert.match(text(t),/Peer comment/);assert.match(text(t),/Unsaved note retained/);h.close();
@@ -71,9 +71,9 @@ test('lazy viewer failure stays inside overlay and retry creates a fresh loader 
 test('single-page toolbar has zoom/download but no pagination or routine access refresh; multipage retains navigation',async()=>{
  for(const numPages of [1,3]){
   let calls=0;const h=ui({getInterviewResumeAnnotations:async()=>{calls++;return{annotations:[]}}},{pdf:{numPages}});h.render();await flush();h.render();await flush();const t=h.render();
-  assert.equal(nodes(t).filter(n=>n.props?.['aria-label']==='Résumé page').length,numPages>1?1:0);
+  assert.equal(nodes(t).filter(n=>n.props?.['aria-label']==='Resumé page').length,numPages>1?1:0);
   assert.equal(nodes(t).filter(n=>n.props?.['aria-label']==='Previous page').length,numPages>1?1:0);
-  assert.ok(nodes(t).find(n=>n.props?.['aria-label']==='Résumé zoom'));assert.ok(nodes(t).find(n=>n.props?.['aria-label']==='Download original PDF'));assert.equal(button(t,'Refresh access'),undefined);assert.equal(button(t,'Retry access'),undefined);assert.equal(calls,1);h.close();
+  assert.ok(nodes(t).find(n=>n.props?.['aria-label']==='Resumé zoom'));assert.ok(nodes(t).find(n=>n.props?.['aria-label']==='Download original PDF'));assert.equal(button(t,'Refresh access'),undefined);assert.equal(button(t,'Retry access'),undefined);assert.equal(calls,1);h.close();
  }
 });
 test('Applicants shows moderation only for active explicit presidents/VPs; Interviews never duplicates review destinations', () => {
@@ -83,17 +83,17 @@ test('Applicants shows moderation only for active explicit presidents/VPs; Inter
   new Function('require','module','exports',code)(n=>n in mocks?mocks[n]:n==='@/components/icons'?require('./helpers/icons.cjs'):n.endsWith('.css')?{}:n==='@/components/ui/confirm-dialog'?require('./helpers/confirm-stub.cjs'):n.startsWith('@/components/ui/')?new Proxy({},{get:(_,key)=>key}):n.startsWith('@/lib/')?h.load(n.slice(2)+'.ts'):require(n),m,m.exports);
   const render=()=>m.exports.InterviewManagementTabs({clubId:'c',onInterview(){}});
   const menu=()=>h.load('lib/product-navigation.ts').managerNavigation({clubId:'c',status,isOwner:true,permissions:['interviews.manage'],interviewOffices:offices},'c','recruiting').map(i=>i.label).join(' ');
-  assert.doesNotMatch(menu(),/Résumé moderation|Submitted reviews/); offices=['BOARD'];assert.match(menu(),/Submitted reviews/);assert.doesNotMatch(menu(),/Résumé moderation/);
-  offices=['VICE_PRESIDENT'];assert.match(menu(),/Résumé moderation/); offices=['PRESIDENT'];assert.match(menu(),/Résumé moderation/);
-  for(const office of [[],['BOARD'],['VICE_PRESIDENT'],['PRESIDENT']]){offices=office;assert.doesNotMatch(text(render()),/Résumé moderation|Submitted reviews/);}
-  status='INACTIVE';assert.doesNotMatch(menu(),/Submitted reviews|Résumé moderation/);
+  assert.doesNotMatch(menu(),/Resumé moderation|Submitted reviews/); offices=['BOARD'];assert.match(menu(),/Submitted reviews/);assert.doesNotMatch(menu(),/Resumé moderation/);
+  offices=['VICE_PRESIDENT'];assert.match(menu(),/Resumé moderation/); offices=['PRESIDENT'];assert.match(menu(),/Resumé moderation/);
+  for(const office of [[],['BOARD'],['VICE_PRESIDENT'],['PRESIDENT']]){offices=office;assert.doesNotMatch(text(render()),/Resumé moderation|Submitted reviews/);}
+  status='INACTIVE';assert.doesNotMatch(menu(),/Submitted reviews|Resumé moderation/);
 });
-// Removed from the panel while the résumé is open: the room's access-removed state takes over.
+// Removed from the panel while the resumé is open: the room's access-removed state takes over.
 const revokedError=()=>{const {UserFacingError}=harness().load('lib/action-result.ts');return new UserFacingError('You no longer have access to this interview.','ACCESS_REVOKED')};
 test('a comment save refused with ACCESS_REVOKED hands its text to the room once: no inline error, refresh or retry',async()=>{
   let reads=0,saves=0;const handed=[];
   const h=ui({getInterviewResumeAnnotations:async()=>{reads++;return{annotations:[]}},saveInterviewResumeAnnotation:async()=>{saves++;throw revokedError()},deleteInterviewResumeAnnotation:async()=>{}},{onAccessRevoked:c=>handed.push(c)});
-  h.render();await flush();let t=h.render();button(t,'Add general résumé note').props.onClick();t=h.render();
+  h.render();await flush();let t=h.render();button(t,'Add general resumé note').props.onClick();t=h.render();
   nodes(t).find(n=>n.props?.id==='resume-comment').props.onChange({target:{value:'Highlight comment typed before removal'}});t=h.render();
   const before=reads;await button(t,'Save comment').props.onClick();t=h.render();
   assert.equal(saves,1);assert.deepEqual(handed,['Highlight comment typed before removal'],'the room is told, with the text that was not saved');
@@ -110,13 +110,13 @@ test('a poll or delete refused with ACCESS_REVOKED reports to the room (with any
 });
 test('without a room handler a refused save keeps the existing inline message and text',async()=>{
   const h=ui({getInterviewResumeAnnotations:async()=>({annotations:[]}),saveInterviewResumeAnnotation:async()=>{throw revokedError()},deleteInterviewResumeAnnotation:async()=>{}});
-  h.render();await flush();let t=h.render();button(t,'Add general résumé note').props.onClick();t=h.render();nodes(t).find(n=>n.props?.id==='resume-comment').props.onChange({target:{value:'Kept'}});t=h.render();
+  h.render();await flush();let t=h.render();button(t,'Add general resumé note').props.onClick();t=h.render();nodes(t).find(n=>n.props?.id==='resume-comment').props.onChange({target:{value:'Kept'}});t=h.render();
   await button(t,'Save comment').props.onClick();t=h.render();assert.match(text(t),/not saved/);assert.equal(nodes(t).find(n=>n.props?.id==='resume-comment').props.value,'Kept');h.close();
 });
 test('the open draft is reported to the room as it changes and cleared on close; a refusal arriving after close is not reported',async()=>{
   const drafts=[],handed=[];let rejectSave;
   const h=ui({getInterviewResumeAnnotations:async()=>({annotations:[]}),saveInterviewResumeAnnotation:()=>new Promise((_,reject)=>rejectSave=reject),deleteInterviewResumeAnnotation:async()=>{}},{onAccessRevoked:c=>handed.push(c),onDraftComment:c=>drafts.push(c)});
-  h.render();await flush();let t=h.render();button(t,'Add general résumé note').props.onClick();t=h.render();
+  h.render();await flush();let t=h.render();button(t,'Add general resumé note').props.onClick();t=h.render();
   nodes(t).find(n=>n.props?.id==='resume-comment').props.onChange({target:{value:'Draft text'}});t=h.render();
   assert.equal(drafts.at(-1),'Draft text');
   const saving=button(t,'Save comment').props.onClick();h.close();assert.equal(drafts.at(-1),undefined,'cleared when the viewer closes');

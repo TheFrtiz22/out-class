@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),ts=require('typescript')
 function bundle(entry,mocks={}){
- // pdf.js is loaded on demand (dynamic import) by résumé previews and pulls in Node-only
+ // pdf.js is loaded on demand (dynamic import) by resumé previews and pulls in Node-only
  // canvas bindings; these fixtures never render a PDF, so bundle it as an empty module.
  mocks={'pdfjs-dist':'module.exports={}',...mocks}
  // The shell removes this device's push subscription on sign-out through a server action

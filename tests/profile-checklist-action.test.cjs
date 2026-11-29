@@ -18,7 +18,7 @@ test("the header button and the checklist button open the same edit dialog", () 
 })
 
 test("each checklist item maps to the editor section where it is filled in", () => {
-  for (const label of ["Name", "Education", "Résumé", "Experience", "LinkedIn"]) assert.match(src, new RegExp(`"?${label}"?: "(identity|education|links|experience)"`), label)
+  for (const label of ["Name", "Education", "Resumé", "Experience", "LinkedIn"]) assert.match(src, new RegExp(`"?${label}"?: "(identity|education|links|experience)"`), label)
 })
 
 test("autosave in the checklist editor doesn't close it", () => {

@@ -15,9 +15,9 @@ const requestSchema = z.discriminatedUnion("kind", [
 export type ResumeSummaryRequest = z.infer<typeof requestSchema>;
 
 /**
- * The section summary of a résumé the caller may already open, authorized exactly like the PDF
+ * The section summary of a resumé the caller may already open, authorized exactly like the PDF
  * routes: the interview snapshot (/api/interview-resumes) or the reviewer proxy
- * (/api/recruiting-resumes, which anonymous review never reaches). Errors carry no résumé content.
+ * (/api/recruiting-resumes, which anonymous review never reaches). Errors carry no resumé content.
  */
 export async function getResumeSummary(input: ResumeSummaryRequest): Promise<ResumeSummaryResult> {
   const data = requestSchema.parse(input);
@@ -37,10 +37,10 @@ export async function getResumeSummary(input: ResumeSummaryRequest): Promise<Res
       if (!read.ok) throw new Error("Unavailable");
       source = read;
     }
-  } catch { throw new Error("Résumé summary unavailable."); }
+  } catch { throw new Error("Resumé summary unavailable."); }
   try {
     return resumeSummaryResult(await cachedResumeSummary(source.studentId, source.bytes, { contentHash: source.contentHash }));
   } catch (error) {
-    throw new Error(error instanceof ResumeSummaryBusyError ? error.message : "Résumé summary unavailable.");
+    throw new Error(error instanceof ResumeSummaryBusyError ? error.message : "Resumé summary unavailable.");
   }
 }
