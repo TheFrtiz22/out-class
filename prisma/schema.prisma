@@ -12,6 +12,7 @@ datasource db {
 // ==========================================
 
 model User {
+  checkInPasses MeetingCheckInPass[]
   calendarFeedToken CalendarFeedToken?
   interviewAvailabilityOverrides InterviewAvailabilityOverride[]
   editorDrafts EditorDraft[]
@@ -35,6 +36,9 @@ model User {
   claimedInvitations ClubInvitation[] @relation("ClaimedInvitation")
   invitationDeliveries InvitationDelivery[]
   matchedRosterRows RosterImportRow[]
+  termsAcceptances TermsAcceptance[]
+  resumeSummaries ResumeSummary[]
+  interestProfile StudentInterestProfile?
   disabledAt DateTime? @db.Timestamptz(3)
   id         String    @id @default(uuid())
   email      String    @unique // MUST be @virginia.edu
@@ -59,6 +63,7 @@ model User {
   conversations ClubConversation[]
   sentClubMessages ClubMessage[]
   notificationEmails NotificationEmailDelivery[]
+  pushSubscriptions WebPushSubscription[]
 }
 
 enum AppRole {
@@ -86,9 +91,27 @@ model StudentProfile {
   computingId String  @unique
   major       String
   gradYear    Int
+  // Alumni lifecycle (lib/graduation.ts). graduatedAt is the instant the student becomes alumni:
+  // Aug 1 (America/New_York) of gradYear by default, or when the student confirms after it.
+  graduatedAt                 DateTime?
+  graduationConfirmedAt       DateTime?
+  graduationPromptDismissedAt DateTime?
+  // After graduation (lib/graduation.ts postGradDetailsSchema): optional employer and role, each at
+  // most 100 characters. The employer name alone is added to the "Where members go" placements of
+  // the student's clubs (utils/graduation.ts shareGraduatePlacement) unless alumniPlacementShare is
+  // off; alumniPlacementClubIds lists the clubs already shared to, so each club gets at most one
+  // entry per graduate, ever. Current members of their clubs see them in the club's Alumni tab
+  // unless alumniDirectoryVisible is off.
+  postGradEmployer       String?
+  postGradRole           String?
+  alumniPlacementClubIds String[] @default([])
+  alumniDirectoryVisible Boolean @default(true)
+  alumniPlacementShare   Boolean @default(true)
   gpa         Float?
   satScore    Int?
   linkedinUrl String?
+  // E.164. Shown only to a club's decision managers for applicants they accept (lib/phone.ts).
+  phone       String?
   bio         String?
   resumeUrl   String? // S3 URL
   headshotUrl String? // S3 URL
@@ -103,6 +126,7 @@ model Experience {
   title            String
   subtitle         String
   period           String
+  @@index([studentProfileId])
 }
 
 // ==========================================
@@ -168,6 +192,7 @@ model Club {
   conversations ClubConversation[]
   questions      ApplicationQuestion[]
   @@unique([id, schoolId])
+  @@index([schoolId])
 }
 
 model ClubMember {
@@ -182,6 +207,9 @@ model ClubMember {
   votingParticipants VotingParticipant[]
   accessRole       MembershipAccessRole @default(MEMBER)
   status           MembershipStatus     @default(ACTIVE)
+  // Set when the member graduated (lib/graduation.ts). An alumni membership stays ACTIVE on the
+  // roster but carries no club capabilities and is excluded from active-member counts and audiences.
+  alumniSince      DateTime?
   joinedAt         DateTime             @default(now())
   updatedAt        DateTime             @default(now()) @updatedAt
   groups           String[]          @default([])
@@ -258,6 +286,7 @@ model PipelineRound {
   @@index([clubId], map: "PipelineRound_clubId_idx")
   @@unique([id, clubId])
   @@index([clubId, archivedAt, order])
+  @@index([bookingCycleId, clubId])
 }
 
 model ApplicationQuestion {
@@ -326,6 +355,7 @@ model Application {
   @@index([roundId], map: "Application_roundId_idx")
   @@index([studentId], map: "Application_studentId_idx")
   @@index([clubId, status, roundId])
+  @@index([recruitmentCycleId, clubId])
 }
 
 enum AppStatus {
@@ -347,6 +377,7 @@ model ApplicationAnswer {
   response      String // Text or S3 URL for files
 
   @@unique([applicationId, questionId])
+  @@index([questionId])
 }
 
 model Evaluation {
@@ -368,6 +399,8 @@ model Evaluation {
   createdAt DateTime @default(now())
 
   @@unique([applicationId, interviewerId, roundId])
+  @@index([interviewerId])
+  @@index([roundId])
 }
 
 // ==========================================
@@ -431,6 +464,21 @@ model SavedCampusEvent {
 // ==========================================
 
 // Compact wall-clock declarations, not another scheduling/room model.
+// Optional club-interest survey answers (lib/interest-survey.ts). Private to the student: read only by
+// their own session to rank public directory clubs; never in applicant, club, export or search data.
+model StudentInterestProfile {
+  userId      String    @id
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interests   String[]  @default([])
+  goals       String[]  @default([])
+  weeklyHours String?
+  selectivity String?
+  revision    Int       @default(0)
+  completedAt DateTime?
+  dismissedAt DateTime?
+  updatedAt   DateTime  @default(now()) @updatedAt
+}
+
 model UserAvailability {
   userId String @id
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -460,6 +508,7 @@ model InterviewRoundParticipation {
   @@unique([memberId, roundId])
   @@index([clubId, roundId, confirmedAt])
   @@index([roundId])
+  @@index([memberId, clubId])
 }
 
 // This document is never an active panel assignment or an applicant booking.
@@ -486,6 +535,8 @@ model InterviewPanelProposal {
 
   @@index([clubId, updatedAt])
   @@unique([roundId, clubId])
+  @@index([createdBy])
+  @@index([modifiedBy])
 }
 
 model InterviewPanelScheduleVersion {
@@ -510,6 +561,7 @@ model InterviewPanelScheduleVersion {
   slots InterviewSlot[]
   @@unique([roundId, clubId, version])
   @@index([clubId, publishedAt])
+  @@index([publishedBy])
 }
 
 model InterviewRoom {
@@ -539,6 +591,8 @@ model InterviewRoom {
 
   @@index([approvedPanelMemberIds], type: Gin, map: "InterviewRoom_approved_members_gin")
   @@index([clubId, roundId])
+  @@index([panelApprovedBy])
+  @@index([roundId])
 }
 
 model InterviewSlot {
@@ -583,6 +637,7 @@ model InterviewBooking {
 
   @@unique([slotId, applicationId])
   @@unique([applicationId, roundId])
+  @@index([roundId])
 }
 
 // A president's attestation for one existing session/member, never a change to personal availability.
@@ -606,6 +661,9 @@ model InterviewAvailabilityOverride {
   createdAt DateTime @default(now())
   revokedAt DateTime?
   @@index([clubId, roundId, slotId, revokedAt], map: "InterviewAvailabilityOverride_clubId_roundId_slotId_revokedAt_i")
+  @@index([createdBy])
+  @@index([memberId, clubId])
+  @@index([slotId, clubId])
 }
 
 model InterviewRecord {
@@ -630,6 +688,8 @@ model InterviewRecord {
 
   @@index([evaluationId])
   @@unique([applicationId, interviewerId, roundId])
+  @@index([interviewerId])
+  @@index([roundId])
 }
 
 // Server-only collaboration metadata. Private reviews remain in InterviewRecord.
@@ -646,6 +706,8 @@ model InterviewCollaboration {
   revision Int @default(0)
   @@unique([applicationId, roundId, roomKey])
   @@index([clubId, roundId])
+  @@index([roundId])
+  @@index([selectedBy])
 }
 
 model InterviewTimer {
@@ -659,6 +721,7 @@ model InterviewTimer {
   lastRequestId String?
   updatedBy String?
   updatedAt DateTime @default(now())
+  @@index([updatedBy])
 }
 
 model InterviewPresence {
@@ -682,6 +745,9 @@ model InterviewMove {
   confirmedAt DateTime?
   expiresAt DateTime
   @@index([memberId, confirmedAt])
+  @@index([acceptedInvitationId])
+  @@index([destinationId])
+  @@index([sourceId])
 }
 
 model InterviewInvitation {
@@ -759,6 +825,11 @@ model ClubInvitation {
   @@index([schoolIdentityId, status])
   @@index([clubId, status, createdAt])
   @@unique([id, clubId])
+  @@index([claimedUserId])
+  @@index([clubId, schoolId])
+  @@index([invitedBy])
+  @@index([schoolId])
+  @@index([schoolIdentityId, schoolId])
 }
 
 model ClubClaim {
@@ -772,6 +843,7 @@ model ClubClaim {
   createdAt   DateTime @default(now())
 
   @@index([clubId, status])
+  @@index([userId])
 }
 
 model ClubTask {
@@ -796,6 +868,8 @@ model ClubTask {
   createdAt    DateTime         @default(now())
 
   @@index([clubId, status])
+  @@index([assigneeId])
+  @@index([projectId])
 }
 
 model PlatformContent {
@@ -815,6 +889,19 @@ model MeetingCheckInToken {
   createdAt DateTime @default(now())
 
   @@index([meetingId, expiresAt])
+}
+
+// Door mode: a student's personal check-in pass (short-lived, single use, hash only).
+// Issued and redeemed only by actions/check-in-pass.ts.
+model MeetingCheckInPass {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId, expiresAt])
 }
 
 model TaskAssignment {
@@ -841,6 +928,7 @@ model TaskAssignment {
   @@unique([taskId, memberId])
   @@index([memberId])
   @@index([taskId, submittedAt, reviewedAt], map: "TaskAssignment_review_queue_idx")
+  @@index([userId])
 }
 
 model TaskFile {
@@ -895,6 +983,7 @@ model RecruitingRuleFlag {
   flaggedAt     DateTime       @default(now())
 
   @@id([roundId, applicationId])
+  @@index([applicationId])
 }
 
 // Separate progress for each experience; server-only, never browser-writable.
@@ -980,6 +1069,7 @@ model RosterImport {
   @@unique([clubId, idempotencyKey])
   @@unique([id, clubId])
   @@index([clubId, createdAt])
+  @@index([uploadedById])
 }
 
 model RosterImportRow {
@@ -1005,6 +1095,10 @@ model RosterImportRow {
   updatedAt            DateTime @default(now()) @updatedAt
   @@unique([importId, rowNumber])
   @@index([invitationId])
+  @@index([importId, clubId])
+  @@index([invitationId, clubId])
+  @@index([matchedUserId])
+  @@index([schoolIdentityId])
 }
 
 model InvitationDelivery {
@@ -1122,6 +1216,9 @@ model ApplicantObservation {
 
   @@index([applicationId, createdAt])
   @@index([authorId])
+  @@index([clubId])
+  @@index([cycleId])
+  @@index([roundId])
 }
 
 model VotingObservationReference {
@@ -1135,6 +1232,7 @@ model VotingObservationReference {
   createdAt DateTime @default(now())
   @@id([sessionId, observationId])
   @@index([sessionId, applicationId])
+  @@index([observationId])
 }
 
 // Club default (roundId null) or per-round override for live voting rules.
@@ -1147,6 +1245,7 @@ model VotingRuleDefault {
   revision Int @default(1)
   updatedBy String
   updatedAt DateTime @default(now())
+  @@index([roundId])
 }
 
 // Rule and eligible electorate captured for one ballot instance; insert-only.
@@ -1204,6 +1303,7 @@ model VotingHandRaise {
   clearedBy String?
   updatedAt DateTime @default(now())
   @@id([sessionId, passNumber, applicationId, memberId])
+  @@index([sessionId, memberId])
 }
 
 // Durable decisions are separate from published application statuses.
@@ -1242,6 +1342,8 @@ model VotingSession {
   candidates VotingCandidate[]
   passes VotingPass[]
   @@index([clubId, roundId, createdAt])
+  @@index([cycleId, clubId])
+  @@index([roundId])
 }
 model VotingParticipant {
   sessionId String
@@ -1252,6 +1354,7 @@ model VotingParticipant {
   ballots VotingBallot[]
   handRaises VotingHandRaise[]
   @@id([sessionId, memberId])
+  @@index([memberId])
 }
 model VotingCandidate {
   sessionId String
@@ -1265,6 +1368,7 @@ model VotingCandidate {
   slidePreparation VotingSlidePreparation?
   @@id([sessionId, applicationId])
   @@unique([sessionId, position])
+  @@index([applicationId])
 }
 model VotingPass {
   sessionId String
@@ -1299,6 +1403,8 @@ model VotingPassCandidate {
   slideLock VotingSlideLock?
   @@id([sessionId, passNumber, applicationId])
   @@unique([sessionId, passNumber, position])
+  @@index([confirmedBy])
+  @@index([sessionId, applicationId])
 }
 model VotingBallot {
   revision Int @default(0)
@@ -1313,6 +1419,7 @@ model VotingBallot {
   decision String
   createdAt DateTime @default(now())
   @@unique([sessionId, passNumber, applicationId, memberId])
+  @@index([sessionId, memberId])
 }
 
 // Personal revisit-later links to the existing club directory, independent of subscriptions/applications.
@@ -1345,6 +1452,8 @@ model InterviewPanelAssignment {
   @@index([bookingId])
   @@unique([applicationId, roundId, memberId])
   @@index([memberId, roundId, revokedAt])
+  @@index([grantedBy])
+  @@index([roundId])
 }
 model InterviewResumeDocument {
   id String @id @default(uuid())
@@ -1361,6 +1470,7 @@ model InterviewResumeDocument {
   createdAt DateTime @default(now())
   annotations InterviewResumeAnnotation[]
   @@unique([applicationId, roundId])
+  @@index([roundId])
 }
 model InterviewResumeAnnotation {
   id String @id @default(uuid())
@@ -1377,6 +1487,7 @@ model InterviewResumeAnnotation {
   deletedAt DateTime?
   history InterviewAnnotationRevision[]
   @@index([documentId, createdAt])
+  @@index([authorId])
 }
 model InterviewAnnotationRevision {
   id String @id @default(uuid())
@@ -1388,6 +1499,7 @@ model InterviewAnnotationRevision {
   content Json
   createdAt DateTime @default(now())
   @@unique([annotationId, revision])
+  @@index([actorId])
 }
 
 model EventPublication {
@@ -1485,6 +1597,8 @@ model PlatformReport {
   reporterId String
   reporter User @relation(fields: [reporterId], references: [id], onDelete: Restrict)
   summary String
+  /// ISSUE and FEEDBACK only: page, device, build and optional screenshot path (lib/feedback-reports.ts).
+  context Json?
   status String @default("OPEN")
   resolution String?
   resolvedBy String?
@@ -1494,6 +1608,7 @@ model PlatformReport {
   updatedAt DateTime @updatedAt
   @@index([status, createdAt])
   @@index([kind, targetId])
+  @@index([reporterId])
 }
 
 // Public interest only. Never creates a School, identity, or access grant.
@@ -1517,6 +1632,7 @@ model SchoolRequest {
   @@index([status, createdAt])
   @@index([email, createdAt])
   @@index([createdAt])
+  @@index([reviewedBy])
 }
 
 // Durable club communications. Recipient notification rows are the immutable
@@ -1539,6 +1655,7 @@ model ClubAnnouncement {
 
   @@index([clubId, publishedAt])
   @@unique([clubId, requestKey])
+  @@index([authorId])
 }
 
 // The stable inbox record remains after users leave a club. Access always
@@ -1561,12 +1678,14 @@ model UserNotification {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @default(now()) @updatedAt
   emailOutbox    NotificationEmailOutbox?
+  pushDeliveries WebPushDelivery[]
 
   @@unique([userId, eventKey])
   @@index([userId, createdAt])
   @@index([userId, readAt])
   @@index([announcementId])
   @@index([userId, updatedAt])
+  @@index([clubId])
 }
 
 // This table controls OPTIONAL email only. Security/identity emails are not
@@ -1649,6 +1768,41 @@ model NotificationEmailDelivery {
   @@index([userId, createdAt])
 }
 
+// Web Push (S1-8): one row per browser push endpoint, server-only. An extra
+// delivery channel on top of the notification email outbox; never a replacement.
+model WebPushSubscription {
+  id            String    @id @default(uuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint      String    @unique
+  p256dh        String
+  auth          String
+  createdAt     DateTime  @default(now())
+  lastSuccessAt DateTime?
+  failureCount  Int       @default(0)
+  // 'WEB' (browser Web Push) or 'EXPO' (native app device; endpoint is "expo:" + token).
+  kind          String    @default("WEB")
+  // 'IOS' | 'ANDROID' | 'OTHER'; null for rows saved before native push.
+  platform      String?
+  deliveries    WebPushDelivery[]
+  @@index([userId, createdAt])
+}
+
+// At most one push per (notification, subscription): the primary key is the
+// idempotency key, and a row is claimed PENDING -> SENDING exactly once.
+model WebPushDelivery {
+  notificationId String
+  notification   UserNotification    @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  subscriptionId String
+  subscription   WebPushSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  status         String              @default("PENDING")
+  createdAt      DateTime            @default(now())
+  attemptedAt    DateTime?
+  @@id([notificationId, subscriptionId])
+  @@index([status, createdAt])
+  @@index([subscriptionId])
+}
+
 model DecisionLetter {
  id String @id @default(uuid())
  applicationId String
@@ -1686,6 +1840,8 @@ model RecipientGroupEntry {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@id([groupId, userId])
   @@index([clubId, userId])
+  @@index([groupId, clubId])
+  @@index([userId])
 }
 
 // Server-only publication intent. No notification exists before publication.
@@ -1723,6 +1879,7 @@ model ScheduledCommunication {
   @@index([status, scheduledAt])
   @@index([clubId, createdAt])
   @@index([clubId, updatedAt])
+  @@index([senderId])
 }
 
 model RecruitmentCycle {
@@ -1750,6 +1907,7 @@ model VotingRoomCommand {
   result Json
   createdAt DateTime @default(now())
   @@id([sessionId, requestId])
+  @@index([actorId])
 }
 
 // Private working copies; consequential domain actions remain separate.
@@ -1783,6 +1941,7 @@ model ApplicantRecusal {
 
   @@unique([applicationId, memberId])
   @@index([clubId, memberId])
+  @@index([applicationId, clubId])
 }
 
 // A decision recorded during applicant review but not yet sent. Application status,
@@ -1805,6 +1964,7 @@ model StagedDecision {
 
   @@unique([applicationId, clubId])
   @@index([clubId])
+  @@index([stagedById, clubId])
 }
 
 // Private calendar subscription (webcal). Only a SHA-256 hash of the secret is
@@ -1815,4 +1975,34 @@ model CalendarFeedToken {
   tokenHash  String    @unique
   createdAt  DateTime  @default(now())
   lastUsedAt DateTime?
+}
+
+/// Clickwrap acceptance of the Terms of Service and Privacy Policy (lib/legal-versions.ts).
+/// Append-only evidence: one row per user and version pair. Server-only (RLS on, no browser roles).
+model TermsAcceptance {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  termsVersion   String
+  privacyVersion String
+  /// SIGNUP (sign-up form), CLAIM (invitation claim) or PROMPT (returning-user screen).
+  source         String
+  acceptedAt     DateTime @default(now())
+
+  @@unique([userId, termsVersion, privacyVersion])
+}
+
+/// Cached deterministic section summary of a student's resumé PDF (lib/resume-summary.ts).
+/// Server-only; keyed by the PDF's SHA-256 and the parser version, owned by the resumé's student.
+model ResumeSummary {
+  id            String   @id @default(uuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentHash   String
+  parserVersion Int
+  summary       Json
+  confidence    Float
+  createdAt     DateTime @default(now())
+
+  @@unique([userId, contentHash, parserVersion])
 }

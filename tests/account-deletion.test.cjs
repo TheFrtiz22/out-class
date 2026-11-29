@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
+const { unwrapActions, refused } = require('./helpers/action-result.cjs');
 
 const root = path.resolve(__dirname, '..');
 function loader(mocks) {
@@ -57,8 +58,8 @@ function harness(opts = {}) {
     '@/utils/email': { sendAccountDeletionEmail: async input => { state.emails.push(input); if (state.emailFails) throw Error('smtp down'); return { messageId: 'm' }; } },
     '@/utils/account-deletion': { OWNER_GUARD_MESSAGE: 'only active owner', ownerGuardError: e => /Assign another active owner/.test(e.message), performAccountDeletion: async (_db, id, ctx) => { state.deletions.push({ id, ctx }); if (state.deletionError) throw state.deletionError; return { userId: id, storageObjects: 2, deletedApplications: 1, anonymizedApplications: 1, deletedMemberships: 0, anonymizedMemberships: 1, retainedDecisionLetters: 0, retainedResumeSnapshots: 0, authDeleted: true }; } },
   });
-  const actions = load('actions/account-deletion.ts');
-  return { actions, state, reports, logs };
+  const raw = load('actions/account-deletion.ts');
+  return { actions: unwrapActions(raw), raw, state, reports, logs };
 }
 
 test('password accounts always re-enter the password; only password-less accounts may use a recent sign-in', async () => {
@@ -226,13 +227,13 @@ function procedureHarness({ apps = [], members = [], authFails = 0, txFails = fa
     if (model === 'clubMember' && name === 'findMany') return members;
     return { count: 1 };
   };
-  const models = ['studentProfile', 'eventRsvp', 'savedCampusEvent', 'corkboardClub', 'userTutorial', 'userAvailability', 'editorDraft', 'calendarFeedToken', 'recipientGroupEntry', 'userNotification', 'notificationEmailDelivery', 'userNotificationPreference', 'clubConversation', 'taskAssignment', 'clubTask', 'clubClaim', 'adminElevationChallenge', 'platformAdmin', 'rosterImportRow', 'application', 'applicationAnswer', 'clubMember', 'platformReport'];
+  const models = ['studentProfile', 'eventRsvp', 'savedCampusEvent', 'corkboardClub', 'userTutorial', 'userAvailability', 'studentInterestProfile', 'resumeSummary', 'editorDraft', 'calendarFeedToken', 'webPushSubscription', 'meetingCheckInPass', 'recipientGroupEntry', 'userNotification', 'notificationEmailDelivery', 'userNotificationPreference', 'clubConversation', 'taskAssignment', 'clubTask', 'clubClaim', 'adminElevationChallenge', 'platformAdmin', 'rosterImportRow', 'application', 'applicationAnswer', 'clubMember', 'platformReport'];
   const auditModel = { create: async ({ data }) => { audit.push(data); }, findMany: async ({ where }) => audit.filter(r => r.targetId === where.targetId && r.action === where.action) };
   const db = {
     $transaction: async fn => {
       // Snapshot so a thrown transaction rolls back like Postgres would.
       const before = JSON.stringify({ user, apps, store, audit });
-      const tx = { $queryRaw: async () => [], auditLog: auditModel, user: { update: async ({ data }) => { if (txFails) throw Error('trigger refused'); events.push('tombstone'); Object.assign(user, data); } } };
+      const tx = { $queryRaw: async () => [], $executeRaw: async (strings, ...values) => { calls.push(['$executeRaw', strings.join('?'), values]); return 1; }, auditLog: auditModel, user: { update: async ({ data }) => { if (txFails) throw Error('trigger refused'); events.push('tombstone'); Object.assign(user, data); } } };
       for (const m of models) tx[m] = new Proxy({}, { get: (_, name) => op(m, name) });
       try { return await fn(tx); } catch (error) {
         const old = JSON.parse(before); Object.assign(user, old.user); apps.splice(0, apps.length, ...old.apps); Object.assign(store, old.store); audit.splice(0, audit.length, ...old.audit);
@@ -263,13 +264,18 @@ test('deletion procedure deletes personal data, anonymizes club records and dele
   });
   h.store.evaluations.push({ applicationId: 'decided' });
   const result = await h.run();
-  assert.deepEqual(result, { userId, storageObjects: 3, deletedApplications: 1, anonymizedApplications: 1, deletedMemberships: 1, anonymizedMemberships: 1, retainedDecisionLetters: 0, retainedResumeSnapshots: 0, authDeleted: true });
-  assert.deepEqual(h.removed, [['resumes', [`${userId}/resume.pdf`]], ['headshots', [`${userId}/face.png`]], ['task-submissions', ['assignment-1/file']]]);
+  assert.deepEqual(result, { userId, storageObjects: 4, deletedApplications: 1, anonymizedApplications: 1, deletedMemberships: 1, anonymizedMemberships: 1, retainedDecisionLetters: 0, retainedResumeSnapshots: 0, authDeleted: true });
+  assert.deepEqual(h.removed, [['resumes', [`${userId}/resume.pdf`]], ['headshots', [`${userId}/face.png`]], ['task-submissions', ['assignment-1/file']], ['task-submissions', [`reports/${userId}/face.png`]]]);
+  const scrub = h.calls.find(c => c[0] === '$executeRaw');
+  assert.match(scrub[1], /"context" - 'screenshotPath' WHERE "reporterId" = \? AND "context" \? 'screenshotPath'/, 'retained feedback reports lose the screenshot reference');
+  assert.deepEqual(scrub[2], [userId]);
   const find = (model, name) => h.calls.filter(c => c[0] === model && c[1] === name).map(c => c[2]);
   assert.deepEqual(find('application', 'deleteMany')[0].where.id.in, ['draft']);
   assert.deepEqual(find('clubMember', 'deleteMany')[0].where.id.in, ['quiet']);
   assert.equal(find('clubMember', 'updateMany')[0].data.status, 'LEFT');
   assert.ok(find('studentProfile', 'deleteMany').length && find('calendarFeedToken', 'deleteMany').length);
+  assert.deepEqual(find('webPushSubscription', 'deleteMany')[0].where, { userId }, 'push endpoints are deleted so devices stop receiving notifications');
+  assert.deepEqual(find('meetingCheckInPass', 'deleteMany')[0].where, { userId }, 'door-mode check-in passes are deleted so none can still be scanned');
   const notif = h.calls.findIndex(c => c[0] === 'userNotification'), delivery = h.calls.findIndex(c => c[0] === 'notificationEmailDelivery');
   assert.ok(notif < delivery, 'outbox rows go with notifications before deliveries');
   assert.equal(h.user.email, `deleted-${userId}@deleted.outclass.invalid`);
@@ -383,4 +389,14 @@ test('the settings section hides itself in Demo Mode and support sessions', () =
   assert.match(ui, /Your profile, resumé, headshot, files and in-progress applications are deleted\./);
   assert.match(ui, /the club keeps its own review notes and the decision, linked to an anonymized placeholder\. Your answers are removed\./);
   assert.match(ui, /Decision letters and interview copies of your resumé that a club already holds stay/);
+});
+
+test('refusals come back as action results so production shows the reason, not a generic error', async () => {
+  const h = harness({ passwordOk: false });
+  await refused(h.raw.requestAccountDeletion({ confirmation: 'DELETE', password: 'wrong' }), /password isn’t right/);
+  await refused(h.raw.requestAccountDeletion({ confirmation: 'delete me' }), /Type your university email or DELETE/);
+  await refused(h.raw.cancelAccountDeletion(), /no pending deletion request/);
+  const limited = harness({ passwordOk: false });
+  for (let i = 0; i < 5; i++) await refused(limited.raw.requestAccountDeletion({ confirmation: 'DELETE', password: 'x' }));
+  assert.equal((await refused(limited.raw.requestAccountDeletion({ confirmation: 'DELETE', password: 'x' }), /Too many attempts/)).code, 'RATE_LIMITED');
 });

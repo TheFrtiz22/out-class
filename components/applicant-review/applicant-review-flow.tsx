@@ -11,7 +11,8 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { SectionErrorBoundary } from "@/components/ui/section-error-boundary"
 import { useConfirm } from "@/components/ui/confirm-dialog"
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Linkedin, MoreHorizontal, Pause, X } from "@/components/icons"
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Linkedin, MoreHorizontal, Pause, Phone, X } from "@/components/icons"
+import { formatPhone, phoneHref } from "@/lib/phone"
 import { PreviouslyAppliedBadge } from "@/components/previously-applied-badge"
 import { ApplicantRecusal } from "@/components/applicant-recusal"
 import { RevealApplicant } from "@/components/reveal-applicant"
@@ -27,7 +28,8 @@ import { ReviewGrading } from "./review-grading"
 import { usePipelineApplicant } from "@/hooks/use-pipeline-applicant"
 import { useStagedDecisions, type StagedDecisions } from "@/hooks/use-staged-decisions"
 import { announceDataChanged } from "@/hooks/use-revalidate"
-import { moveApplicantRound, reconsiderRejectedApplication, revokeRecruitmentOffer } from "@/lib/workspace-api"
+import { moveApplicantRound, reconsiderRejectedApplication, revokeRecruitmentOffer, setInterviewPanelAssignment } from "@/lib/workspace-api"
+import { userMessage } from "@/lib/user-message"
 import { hasPermission } from "@/lib/permissions"
 import { interviewCapabilities } from "@/lib/interview-access"
 import { applicantInterviewHref } from "@/lib/applicant-interview-navigation"
@@ -41,7 +43,7 @@ import { schedulingDateTime, SCHEDULING_TIMEZONE } from "@/lib/scheduling-config
 import { slotTime } from "@/lib/interview-rooms"
 import { defaultProfileFieldVisibility } from "@/lib/profile-field-visibility"
 import { defaultReviewRubric } from "@/lib/review-rubric"
-import { advanceLabel, canStage, stagedLabel, type StagedOutcome } from "@/lib/staged-decisions"
+import { advanceLabel, canStage, sentDecisionHint, stagedLabel, type StagedOutcome } from "@/lib/staged-decisions"
 import type { ExtendedMembership } from "@/contexts/auth-context"
 import { ReportContentButton } from "@/components/reports/report-content-button"
 
@@ -93,7 +95,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
   const anonymous = !!app?.studentId.startsWith("anonymous-")
   const displayName = (value: NonNullable<typeof app>) => profileFields.name || value.studentId.startsWith("anonymous-") ? value.student.studentProfile ? `${value.student.studentProfile.firstName} ${value.student.studentProfile.lastName}` : value.student.email : anonymousApplicantLabel(value.id)
   const current = app ? staged?.get(app.id) : undefined
-  const decideReason = !canDecide ? "Deciding needs decision access." : !app ? "Loading applicant…" : app.studentId === membership.userId ? "You can’t decide your own application." : !canStage(app.status) ? "The decision has been sent. Use ⋯ to correct it." : busy ? "Saving…" : ""
+  const decideReason = !canDecide ? "Deciding needs decision access." : !app ? "Loading applicant…" : app.studentId === membership.userId ? "You can’t decide your own application." : !canStage(app.status) ? sentDecisionHint(app.status, "review", app.recruitmentOffer?.status === "PENDING") : busy ? "Saving…" : ""
   const go = useCallback((direction: -1 | 1) => {
     setIndex(value => { const next = value + direction; if (next < 0) return value; if (next >= ids.length) { setFinished(true); return value } return next })
   }, [ids.length])
@@ -123,7 +125,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
   const refresh = () => { setRevision(value => value + 1); onChanged?.() }
   async function run(work: () => Promise<unknown>, success: string, failure: string) {
     setBusy(true); setMessage("")
-    try { await work(); setMessage(success); setPanel(null); refresh(); announceDataChanged("applicants") } catch { setMessage(failure) } finally { setBusy(false) }
+    try { await work(); setMessage(success); setPanel(null); refresh(); announceDataChanged("applicants") } catch (error) { setMessage(userMessage(error, failure)) } finally { setBusy(false) }
   }
 
   const canReview = hasPermission(membership, "applications.review")
@@ -131,9 +133,15 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
   const activeRound = app ? rounds.find(round => round.id === app.roundId) : undefined
   const profile = app?.student.studentProfile
   const resumeUrl = app && !anonymous && profileFields.resume ? resolveRecruitingResumeUrl(profile?.resumeUrl, clubId, app.id) : undefined
+  const offerPhone = !anonymous && app && "offerPhone" in app && phoneHref(app.offerPhone) ? app.offerPhone : null
   const linkedinUrl = !anonymous && profileFields.linkedin ? safeProfileUrl(profile?.linkedinUrl) : undefined
   const observationsEligible = !!app && canReview && hasPermission(membership, "applicants.identify") && !anonymous && !!app.recruitmentCycleId && app.studentId !== membership.userId && !activeRound?.anonymousReview
-  const evaluateReason = !app || app.canEvaluate ? "" : app.studentId === membership.userId ? "You can’t grade your own application." : "Grading needs a current panel assignment for this round. Submitted grades are read-only."
+  const evaluateReason = !app || app.canEvaluate ? "" : app.studentId === membership.userId ? "You can’t grade your own application." : "Grading needs a panel assignment for this round; recruiting leads assign panels in Interviews › Scheduling. Submitted grades are read-only."
+  // Owners who could put themselves on this panel through the audited grant get Assign me; the server re-checks everything.
+  const interviewAccess = interviewCapabilities(membership)
+  const assignSelf = app && !app.canEvaluate && !anonymous && !activeRound?.anonymousReview && app.studentId !== membership.userId && interviewAccess.manageGrants && interviewAccess.participate
+    ? async () => { await setInterviewPanelAssignment({ clubId, applicationId: app.id, roundId: app.roundId, memberId: membership.id, assigned: true }); refresh(); announceDataChanged("applicants") }
+    : undefined
   const interviewLinks = [...(interviewCapabilities(membership).readClosing ? [{ tool: "reviews" as const, label: "Submitted reviews" }] : []), ...(interviewCapabilities(membership).moderateResume && !anonymous ? [{ tool: "resumes" as const, label: "Resumé moderation" }] : [])]
   const toggle = (key: string) => (open: boolean) => setOpenSections(list => open ? [...list, key] : list.filter(item => item !== key))
   const facts = app ? joinFacts(profileFields.academicYear && profile?.academicYear, activeRound?.name, ...(profile ? applicantProfileFacts({ ...profile, academicYear: null }, profileFields) : []), profileFields.major && profile?.major) : ""
@@ -176,6 +184,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
             </div>
             <div className="flex shrink-0 items-center gap-1">
               {resumeUrl && <ResumeViewerDialog href={resumeUrl} name={displayName(app)} clubId={clubId} applicationId={app.id} trigger="Resumé" />}
+              {offerPhone && <a className="inline-flex items-center gap-1.5 whitespace-nowrap px-1 text-sm tabular-nums underline underline-offset-4" href={phoneHref(offerPhone)} aria-label={`Call ${displayName(app)} at ${formatPhone(offerPhone)}`} data-testid="offer-phone"><Phone size={16} aria-hidden="true" />{formatPhone(offerPhone)}</a>}
               {linkedinUrl && <a className="oc-quick-icon-action" href={linkedinUrl} target="_blank" rel="noopener noreferrer" aria-label="LinkedIn (opens in a new tab)" title="LinkedIn"><Linkedin size={16} aria-hidden="true" /></a>}
               {anonymous && hasPermission(membership, "applicants.identify") && <RevealApplicant canPrepare={hasPermission(membership, "recruitment.manage")} key={app.id} clubId={clubId} applicationId={app.id} />}
               <ReportContentButton target={{ type: "student", clubId, applicationId: app.id }} label="Report this profile" hidden={app.studentId === membership.userId || !canReview} ownerUserId={app.studentId} />
@@ -221,8 +230,8 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
         </main>
 
         <aside className="oc-review-flow-aside" aria-label="Grade and decide">
-          <ReviewGrading key={`${app.id}:${app.roundId}`} clubId={clubId} app={app} roundName={activeRound?.name ?? ""} rounds={rounds} rubric={rubric} memberId={membership.id} reason={evaluateReason} disabled={busy} onSubmitted={refresh} />
-          {app.roundScore && <p className="text-xs text-muted-foreground">Rating {app.roundScore.average === null ? "—" : `${app.roundScore.average.toFixed(1)}/10`} · {app.roundScore.submitted}/{app.roundScore.required} reviews</p>}
+          <ReviewGrading key={`${app.id}:${app.roundId}`} clubId={clubId} app={app} roundName={activeRound?.name ?? ""} rounds={rounds} rubric={rubric} memberId={membership.id} reason={evaluateReason} disabled={busy} onSubmitted={refresh} onAssignSelf={assignSelf} />
+          {app.roundScore && <p className="text-xs text-muted-foreground">{app.roundScore.required === 0 && app.roundScore.submitted === 0 ? "Not scored yet" : <>Rating {app.roundScore.average === null ? "—" : `${app.roundScore.average.toFixed(1)}/10`} · {app.roundScore.submitted}/{app.roundScore.required} reviews</>}</p>}
 
           <section className="oc-review-decide" aria-labelledby="decide-heading">
             <div className="flex items-center justify-between gap-2">
@@ -249,7 +258,8 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
               <DisabledReason reason={decideReason || (app.status === "WAITLISTED" ? "Already on hold (waitlisted)." : "")}><Button variant="outline" className="oc-review-decision" data-outcome="hold" aria-keyshortcuts="H" data-selected={current?.outcome === "HOLD" || undefined} onClick={() => void decide("HOLD")}><Pause aria-hidden="true" />Hold<kbd>H</kbd></Button></DisabledReason>
               <DisabledReason reason={decideReason}><Button variant="outline" className="oc-review-decision" data-outcome="reject" aria-keyshortcuts="R" data-selected={current?.outcome === "REJECT" || undefined} onClick={() => void decide("REJECT")}><X aria-hidden="true" />Reject<kbd>R</kbd></Button></DisabledReason>
             </div>
-            <p className="oc-review-keys text-xs text-muted-foreground" aria-hidden="true"><kbd>A</kbd> advance · <kbd>H</kbd> hold · <kbd>R</kbd> reject · <kbd><ArrowLeft size={14} /></kbd><kbd><ArrowRight size={14} /></kbd> move · <kbd>Esc</kbd> close</p>
+            {/* A, H and R show on the decision buttons themselves; the legend lists only the keys that have no button. */}
+            <p className="oc-review-keys text-xs text-muted-foreground" aria-hidden="true"><kbd><ArrowLeft size={14} /></kbd><kbd><ArrowRight size={14} /></kbd> move · <kbd>Esc</kbd> close</p>
             <p className="text-xs text-muted-foreground">Decisions are saved, not sent. Send them from Decide › Send.</p>
             {message && <p role="status" className="text-xs">{message}</p>}
           </section>

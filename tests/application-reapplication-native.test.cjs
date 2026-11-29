@@ -37,6 +37,8 @@ test('students can re-apply after rejection in the club\'s next active cycle', {
     '@prisma/client': { ...require('@prisma/client'), PrismaClient: Client },
     'next/headers': { cookies: async () => ({ has: () => false, get: () => undefined }) },
     'next/cache': { revalidatePath() {}, revalidateTag() {}, unstable_cache: fn => fn },
+    // Fixture clubs carry the default school (school-uva), the viewer's school here.
+    '@/utils/school-scope': require('./helpers/school-scope.cjs').schoolScope(),
     '@/utils/auth': {
       requireAuth: async () => ({ user: request.getStore() }),
       requireClubPermission: async () => ({ user: request.getStore(), membership: {} }),
@@ -55,7 +57,7 @@ test('students can re-apply after rejection in the club\'s next active cycle', {
   }
   async function student() {
     const user = await operator.user.create({ data: { email: `${randomUUID()}@virginia.edu` } });
-    await operator.studentProfile.create({ data: { userId: user.id, firstName: 'Re', lastName: 'Applicant', computingId: randomUUID(), major: 'Economics', gradYear: 2028 } });
+    await operator.studentProfile.create({ data: { userId: user.id, firstName: 'Re', lastName: 'Applicant', computingId: randomUUID(), major: 'Economics', gradYear: 2028, phone: '+14345550123' } });
     return user;
   }
   const as = (user, fn) => request.run(user, fn);
@@ -119,7 +121,7 @@ test('students can re-apply after rejection in the club\'s next active cycle', {
     await operator.clubMember.create({ data: { userId: leader.id, clubId: f.club.id, isOwner: true, accessRole: 'OWNER' } });
     const old = await operator.application.create({ data: { studentId: user.id, clubId: f.club.id, roundId: f.round.id, status: 'REJECTED', submittedAt: new Date(+f.cycles[0].createdAt - 86400000) } });
     await as(user, () => directory.startClubApplication(f.club.id));
-    await assert.rejects(as(leader, () => recruitment.reconsiderRejectedApplication({ clubId: f.club.id, applicationId: old.id, expectedGuard: guard(old), reason: 'Reconsidering after review.' })), /has re-applied/);
+    assert.equal((await refused(as(leader, () => recruitment.reconsiderRejectedApplication({ clubId: f.club.id, applicationId: old.id, expectedGuard: guard(old), reason: 'Reconsidering after review.' })), /has re-applied/)).code, 'REAPPLIED');
     assert.equal((await operator.application.findUniqueOrThrow({ where: { id: old.id } })).status, 'REJECTED');
   });
 });

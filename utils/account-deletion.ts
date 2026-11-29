@@ -6,6 +6,7 @@ import {
   pendingApplicationStatuses,
   tombstoneEmail,
 } from "@/lib/account-deletion"
+import { FEEDBACK_SCREENSHOT_BUCKET, feedbackScreenshotFolder } from "@/lib/feedback-reports"
 
 /** Storage and Auth side effects, injectable for tests. */
 export type AccountDeletionServices = {
@@ -106,13 +107,18 @@ export async function performAccountDeletion(
     await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId} FOR UPDATE`
     if (taskFiles.size) await tx.auditLog.create({ data: { actorId: context.actorId, action: accountDeletionAudit.storagePending, targetId: userId, details: { taskFiles: [...taskFiles] } } })
     await tx.studentProfile.deleteMany({ where: { userId } })
+    await tx.resumeSummary.deleteMany({ where: { userId } })
     await tx.eventRsvp.deleteMany({ where: { userId } })
     await tx.savedCampusEvent.deleteMany({ where: { userId } })
     await tx.corkboardClub.deleteMany({ where: { userId } })
     await tx.userTutorial.deleteMany({ where: { userId } })
     await tx.userAvailability.deleteMany({ where: { userId } })
+    await tx.studentInterestProfile.deleteMany({ where: { userId } })
     await tx.editorDraft.deleteMany({ where: { userId } })
     await tx.calendarFeedToken.deleteMany({ where: { userId } })
+    // Push endpoints go so the person's devices stop receiving notifications (deliveries cascade).
+    await tx.webPushSubscription.deleteMany({ where: { userId } })
+    await tx.meetingCheckInPass.deleteMany({ where: { userId } })
     await tx.recipientGroupEntry.deleteMany({ where: { userId } })
     // Notifications first: their outbox rows (cascade) reference the deliveries.
     await tx.userNotification.deleteMany({ where: { userId } })
@@ -126,6 +132,8 @@ export async function performAccountDeletion(
     await tx.adminElevationChallenge.deleteMany({ where: { actorId: userId } })
     await tx.platformAdmin.deleteMany({ where: { userId, active: false } })
     await tx.rosterImportRow.updateMany({ where: { matchedUserId: userId }, data: { matchedUserId: null } })
+    // Their issue/feedback reports stay as moderation history; the screenshot reference goes (objects below).
+    await tx.$executeRaw`UPDATE "PlatformReport" SET "context" = "context" - 'screenshotPath' WHERE "reporterId" = ${userId} AND "context" ? 'screenshotPath'`
 
     // Applications: withdraw in-progress ones nothing depends on; anonymize the rest.
     // Kept rows keep the club's own evaluations, interview records and observations
@@ -178,6 +186,10 @@ export async function performAccountDeletion(
   }
   if (taskFiles.size) await services.removeObjects("task-submissions", [...taskFiles])
   storageObjects += taskFiles.size
+  // Feedback screenshots live under the person's own reports/<userId> folder (attached or abandoned uploads).
+  const screenshots = await services.listObjects(FEEDBACK_SCREENSHOT_BUCKET, feedbackScreenshotFolder(userId))
+  if (screenshots.length) await services.removeObjects(FEEDBACK_SCREENSHOT_BUCKET, screenshots)
+  storageObjects += screenshots.length
 
   let authDeleted = false
   for (let attempt = 0; attempt < AUTH_DELETE_ATTEMPTS && !authDeleted; attempt++) {

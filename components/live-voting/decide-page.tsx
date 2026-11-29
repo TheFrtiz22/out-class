@@ -7,14 +7,15 @@ import { useDemoMode } from "@/contexts/demo-context";
 import { hasPermission, type ClubAccess } from "@/lib/permissions";
 import { canLeaveWorkspace, decideAccess } from "@/lib/product-navigation";
 import { decisionsHref, legacyVotingHistoryHref } from "@/lib/voting-navigation";
-import { decideCounts, decideSteps, decideTab, decideTabs, readyToSend, roundsFromRooms, type DecideStep, type DecideTab } from "@/lib/decide";
+import { useStagedDecisions } from "@/hooks/use-staged-decisions";
+import { decideCounts, decideTab, decideTabs, overviewDefaultRound, pendingApplicantsHref, readyToSend, roundsFromRooms, type DecideStep, type DecideTab } from "@/lib/decide";
 import { listLiveVotingRooms } from "@/lib/voting-room-api";
 import { getWorkspaceRounds } from "@/lib/workspace-api";
 import { liveRoomPath } from "@/lib/voting-room";
 import { navigateWithinClub } from "@/lib/workspace-navigation";
 import { pluralize } from "@/lib/copy/terms";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Stepper, StepperNav } from "@/components/ui/stepper";
+import { RoundSelect } from "@/components/ui/round-select";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { LoadingState } from "@/components/ui/loading-state";
@@ -22,12 +23,12 @@ import { WorkspaceLoading } from "@/components/workspace-loading";
 import { DecisionSchedules } from "@/components/decision-schedules";
 import { DecideOverview } from "./decide-overview";
 const VotingRoomLanding = dynamic(() => import("./room-landing").then(m => m.VotingRoomLanding), { loading: () => <WorkspaceLoading label="Loading voting sessions…" layout="rows" rows={3} /> });
-const DecideReview = dynamic(() => import("@/components/views/leader-dashboard/live-leader-workspace").then(m => m.LiveLeaderWorkspace), { loading: () => <WorkspaceLoading label="Loading applicants needing a decision…" layout="applicants" rows={3} /> });
 const StagedDecisionsPanel = dynamic(() => import("@/components/applicant-review/staged-decisions-panel").then(m => m.StagedDecisionsPanel), { loading: () => <LoadingState label="Loading saved decisions…" layout="rows" rows={2} /> });
 const DecisionTemplateEditor = dynamic(() => import("@/components/communications/template-editor").then(m => m.DecisionTemplateEditor), { loading: () => <WorkspaceLoading label="Loading decision letters…" layout="form" rows={3} /> });
 
 type Rooms = Awaited<ReturnType<typeof listLiveVotingRooms>>;
 
+const noRounds: never[] = [];
 /**
  * Decide: pick a round, see its Overview (the default tab), then Review, Vote and Send as ordered steps. The round
  * lives in the URL (`roundId`), as does the tab (`decisionTab`). Each step reuses the existing screen: the shared
@@ -44,7 +45,7 @@ export function DecidePage({ clubId, member }: { clubId: string; member: ClubAcc
   const identity = `${clubId}:${roundId}:${cycleId}:${demo.isDemoEnabled}:${member.permissions?.join()}`;
   const [rooms, setRooms] = useState<{ identity: string; rows: Rooms; failed?: boolean } | null>(null), [retry, setRetry] = useState(0);
   const [allRooms, setAllRooms] = useState<Rooms | null>(null);
-  const [managedRounds, setManagedRounds] = useState<{ id: string; name: string }[] | null>(null);
+  const [managedRounds, setManagedRounds] = useState<{ id: string; name: string; active?: number }[] | null>(null);
   useEffect(() => {
     if (!access.canVote || !demo.ready) return;
     let current = true;
@@ -59,45 +60,74 @@ export function DecidePage({ clubId, member }: { clubId: string; member: ClubAcc
   useEffect(() => {
     if (!demo.ready) return;
     let current = true;
-    if (canManageRounds) getWorkspaceRounds(clubId).then(rows => { if (current) setManagedRounds(rows.map(r => ({ id: r.id, name: r.name }))) }).catch(() => { if (current) setManagedRounds(null) });
+    if (canManageRounds) getWorkspaceRounds(clubId, cycleId ? { cycleId } : {}).then(rows => { if (current) setManagedRounds(rows.map(r => ({ id: r.id, name: r.name, active: r.active }))) }).catch(() => { if (current) setManagedRounds(null) });
     else if (access.canVote) listLiveVotingRooms({ clubId }).then(rows => { if (current) setAllRooms(rows) }).catch(() => { if (current) setAllRooms(null) });
     return () => { current = false };
-  }, [clubId, canManageRounds, access.canVote, demo.ready]);
+  }, [clubId, cycleId, canManageRounds, access.canVote, demo.ready]);
   const rows = rooms?.identity === identity ? rooms.rows : null, roomsFailed = !!rooms?.failed && rooms.identity === identity;
-  const counts = rows ? decideCounts(rows) : null;
+  // Decisions saved during review wait on Send too, so the Send badge counts them with closed sessions.
+  const staged = useStagedDecisions(clubId, { enabled: access.canSend && !!access.canDecide, rounds: noRounds });
+  const stagedCount = [...staged.items.values()].filter(row => !roundId || row.expectedRoundId === roundId).length;
+  const counts = rows || staged.loaded ? decideCounts(rows ?? [], stagedCount) : null;
   const rounds = managedRounds ?? (allRooms ? roundsFromRooms(allRooms) : []);
   const search = params.toString();
   const go = (href: string, replace = false) => { if (!canLeaveWorkspace()) return; if (navigateWithinClub(href, replace)) return; if (replace) router.replace(href, { scroll: false }); else router.push(href, { scroll: false }) };
   const setRound = (value: string) => {
     const next = new URLSearchParams(search);
-    if (value) next.set("roundId", value); else next.delete("roundId");
+    // "All rounds" is an explicit empty roundId, so Overview never replaces that choice with a default round.
+    next.set("roundId", value);
     // Pushed, not replaced: Back and Forward restore the round as well as the tab.
     go(`/club/${encodeURIComponent(clubId)}/workspace?${next}`);
   };
+  // Overview opens on the current round when the URL names none: written into the URL (replace, so Back skips it).
+  const needsDefault = tab === "overview" && !params.has("roundId");
+  const roundsKnown = rounds.length > 0 && (!access.canVote || !!rows || roomsFailed);
+  const defaultRound = needsDefault && roundsKnown ? overviewDefaultRound(rounds, rows) : null;
+  useEffect(() => {
+    if (!defaultRound) return;
+    const next = new URLSearchParams(search);
+    next.set("roundId", defaultRound);
+    const href = `/club/${encodeURIComponent(clubId)}/workspace?${next}`;
+    if (!navigateWithinClub(href, true)) router.replace(href, { scroll: false });
+  }, [defaultRound, search, clubId, router]);
   if (!tab) return <p role="alert">Decide is unavailable with your current access.</p>;
   const label = (step: DecideStep) => {
     const count = counts?.[step];
     return count == null ? undefined : step === "voting" ? `${pluralize(count, "session")} to run` : `${pluralize(count, "applicant")} ready to send`;
   };
+  // Overview (the default tab) leads the stepper; Review, Vote and Send follow as ordered steps.
+  const steps = decideTabs.filter(step => decideTab(step.id, access) === step.id);
+  const index = steps.findIndex(step => step.id === tab);
+  const open = (step: DecideTab) => go(decisionsHref(clubId, step, search));
   return <div className="oc-decide space-y-5">
-    {rounds.length > 0 && <SegmentedControl label="Round" className="oc-command-pipeline" size="compact" value={rounds.some(r => r.id === roundId) ? roundId : ""}
-      onChange={setRound} options={[{ value: "", label: "All rounds" }, ...rounds.map(r => ({ value: r.id, label: r.name }))]} />}
-    <Tabs value={tab} onValueChange={value => go(decisionsHref(clubId, value as DecideTab, search))}>
-      <TabsList variant="segmented" aria-label="Decide steps" className="oc-decide-steps">
-        {decideTabs.filter(item => decideTab(item.id, access) === item.id).map(item => {
-          if (item.id === "overview") return <TabsTrigger key={item.id} value={item.id}>{item.label}</TabsTrigger>;
-          const step = item.id, number = decideSteps.filter(s => decideTab(s.id, access) === s.id).findIndex(s => s.id === step) + 1;
-          return <TabsTrigger key={step} value={step} aria-label={[`Step ${number}: ${item.label}`, label(step)].filter(Boolean).join(", ")}>
-            <span className="oc-decide-step-number" aria-hidden="true">{number}</span>{item.label}{counts?.[step] != null && <span className="oc-segment-count" aria-hidden="true">{" · "}{counts[step]}</span>}
-          </TabsTrigger>;
-        })}
-      </TabsList>
-      <TabsContent value="overview" className="mt-5">{tab === "overview" && <DecideOverview clubId={clubId} member={member} access={access} rows={rows} failed={roomsFailed} onRetry={() => setRetry(n => n + 1)} roundId={roundId} cycleId={cycleId} stepHref={step => decisionsHref(clubId, step, search)} />}</TabsContent>
-      {access.canDecide && <TabsContent value="review" className="mt-5">{tab === "review" && <DecideReview key={roundId} scoped decisionsOnly initialDecision="pending" />}</TabsContent>}
-      {access.canVote && <TabsContent value="voting" className="mt-5">{tab === "voting" && <VotingRoomLanding clubId={clubId} />}</TabsContent>}
-      {access.canSend && <TabsContent value="letters" className="mt-5 space-y-6">{tab === "letters" && access.canDecide && <StagedDecisionsPanel clubId={clubId} roundId={roundId || undefined} />}{tab === "letters" && <SendStep clubId={clubId} member={member} rows={rows} failed={roomsFailed} onRetry={() => setRetry(n => n + 1)} canVote={access.canVote} canScheduled={access.canScheduled} roundId={roundId} />}</TabsContent>}
-    </Tabs>
+    <div className="oc-decide-header">
+      <Stepper label="Decide steps" className="oc-decide-steps" current={tab} onSelect={open}
+        steps={steps.map(step => ({ id: step.id, label: <>{step.label}{step.id !== "overview" && label(step.id) && <span className="sr-only">, {label(step.id)}</span>}</>, badge: step.id === "overview" ? undefined : counts?.[step.id] ?? undefined }))} />
+      {rounds.length > 0 && <RoundSelect rounds={rounds} value={rounds.some(r => r.id === roundId) ? roundId : ""} onChange={setRound} className="oc-decide-round" />}
+    </div>
+    <section aria-label={steps[index]?.label} className="space-y-6">
+      {tab === "overview" && <DecideOverview clubId={clubId} member={member} access={access} rows={rows} failed={roomsFailed} onRetry={() => setRetry(n => n + 1)} roundId={roundId} cycleId={cycleId} stepHref={step => decisionsHref(clubId, step, search)} />}
+      {tab === "review" && access.canDecide && <ReviewStep clubId={clubId} roundId={roundId} rounds={managedRounds} />}
+      {tab === "voting" && access.canVote && <VotingRoomLanding clubId={clubId} />}
+      {tab === "letters" && access.canSend && <>{access.canDecide && <StagedDecisionsPanel clubId={clubId} roundId={roundId || undefined} />}<SendStep clubId={clubId} member={member} rows={rows} failed={roomsFailed} onRetry={() => setRetry(n => n + 1)} canVote={access.canVote} canScheduled={access.canScheduled} roundId={roundId} /></>}
+    </section>
+    <StepperNav onBack={index > 0 ? () => open(steps[index - 1].id) : undefined} backLabel={index > 0 ? `Back to ${steps[index - 1].label}` : undefined}
+      onNext={index >= 0 && index < steps.length - 1 ? () => open(steps[index + 1].id) : undefined} nextLabel={index < steps.length - 1 ? `Next: ${steps[index + 1]?.label}` : undefined} />
   </div>;
+}
+
+/**
+ * Step 1: a short summary and a link. The review itself is the Applicants review flow (decisions are saved, not
+ * sent), so this step does not repeat the Applicants table. The count is Pipeline by round's "in progress" count.
+ */
+function ReviewStep({ clubId, roundId, rounds }: { clubId: string; roundId: string; rounds: { id: string; name: string; active?: number }[] | null }) {
+  const round = rounds?.find(r => r.id === roundId);
+  const active = round ? round.active : rounds && !roundId ? rounds.reduce((n, r) => n + (r.active ?? 0), 0) : undefined;
+  return <Panel as="section" aria-labelledby="decide-review-heading" className="oc-workspace-stack">
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="decide-review-heading" className="oc-section-heading">Review</h2>
+      <Button asChild variant="outline" size="sm"><Link scroll={false} href={pendingApplicantsHref(clubId, roundId, true)}>Review in Applicants</Link></Button></div>
+    <p className="text-sm text-muted-foreground">{active != null ? `${pluralize(active, "applicant in progress", "applicants in progress")}${round ? ` in ${round.name}` : ""}. ` : ""}Decisions you save there wait here for Send.</p>
+  </Panel>;
 }
 
 /** Step 2: what is ready to send in this round, letters by outcome, individual decisions, and scheduled sends. */
@@ -108,8 +138,9 @@ function SendStep({ clubId, member, rows, failed, onRetry, canVote, canScheduled
   const demo = useDemoMode();
   const ready = rows?.filter(readyToSend) ?? [];
   const canLetters = hasPermission(member, "recruitment.manage");
-  const applicants = `/club/${encodeURIComponent(clubId)}/workspace?section=recruitment&tool=applicants&decision=pending${roundId ? `&roundId=${encodeURIComponent(roundId)}` : ""}`;
   return <>
+    {/* Applicants still pending a decision: a step-level link, not part of the letters card. */}
+    <div className="flex justify-end"><Button asChild variant="outline" size="sm"><Link scroll={false} href={pendingApplicantsHref(clubId, roundId)}>Open applicants</Link></Button></div>
     {canVote && <Panel as="section" aria-labelledby="decide-ready-heading" className="oc-workspace-stack">
       <h2 id="decide-ready-heading" className="oc-section-heading">Ready to send</h2>
       <p className="text-sm text-muted-foreground">Closed voting sessions whose outcomes haven’t been sent. Each one shows Accepted, Waitlisted and Not accepted counts before you send or schedule it.</p>
@@ -122,8 +153,7 @@ function SendStep({ clubId, member, rows, failed, onRetry, canVote, canScheduled
           </li>)}</ul>}
     </Panel>}
     <Panel as="section" aria-labelledby="decide-letters-heading" className="oc-workspace-stack">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="decide-letters-heading" className="oc-section-heading">Decision letters</h2>
-        <Button asChild variant="outline" size="sm"><Link href={applicants}>Open applicants</Link></Button></div>
+      <h2 id="decide-letters-heading" className="oc-section-heading">Decision letters</h2>
       {canLetters ? <DecisionTemplateEditor clubId={clubId} inline /> : <p role="status" className="text-sm text-muted-foreground">Letter template editing requires recruitment management access.</p>}
     </Panel>
     {canScheduled && <DecisionSchedules clubId={clubId} />}

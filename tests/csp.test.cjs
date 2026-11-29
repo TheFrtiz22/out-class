@@ -11,6 +11,7 @@ function load(file, mocks = {}) {
   return mod.exports
 }
 const csp = load('lib/csp.ts')
+const { getScriptNonceFromHeader } = require('next/dist/server/app-render/get-script-nonce-from-header')
 const reports = load('lib/csp-report.ts')
 const directive = (policy, name) => policy.split('; ').find(part => part === name || part.startsWith(`${name} `))
 const withEnv = async (patch, fn) => {
@@ -28,7 +29,7 @@ const loadMiddleware = (live = { calls: 0, forwarded: [] }) => load('middleware.
   '@/lib/platform-view-as': { PLATFORM_VIEW_COOKIE: 'outclass-platform-view' },
   '@/utils/supabase/middleware': { createClient: async request => {
     live.calls++
-    live.forwarded.push({ nonce: request.headers.get('x-nonce'), policy: request.headers.get('content-security-policy') || request.headers.get('content-security-policy-report-only') })
+    live.forwarded.push({ nonce: request.headers.get('x-nonce'), policy: request.headers.get('content-security-policy'), reportOnly: request.headers.get('content-security-policy-report-only') })
     return new Response('page')
   } },
   '@/lib/student-routes': require('./helpers/navigation-module.cjs'),
@@ -49,7 +50,9 @@ test('middleware sends a fresh nonce per page request and forwards the same nonc
       const nonce = /'nonce-([^']+)'/.exec(directive(policy, 'script-src'))[1]
       assert.match(nonce, /^[A-Za-z0-9+/]{22}==$/, '128-bit base64 nonce')
       assert.equal(live.forwarded[i].nonce, nonce, 'the layout reads the same nonce through x-nonce')
-      assert.equal(live.forwarded[i].policy, policy, 'Next.js reads the nonce from the forwarded policy')
+      assert.equal(live.forwarded[i].policy, policy, 'Next.js reads the nonce from the forwarded policy under the name it checks first')
+      assert.equal(live.forwarded[i].reportOnly, null)
+      assert.equal(getScriptNonceFromHeader(live.forwarded[i].policy), nonce, "Next.js's own parser finds the nonce for its framework scripts")
       assert.doesNotMatch(live.forwarded[i].policy, /attacker/)
       nonces.push(nonce)
     }
@@ -57,13 +60,13 @@ test('middleware sends a fresh nonce per page request and forwards the same nonc
   })
 })
 
-test('API routes, public files and metadata routes get no document policy; the report endpoint skips session work', async () => {
+test('API routes, public files and metadata routes get only the framing policy; the report endpoint skips session work', async () => {
   const live = { calls: 0, forwarded: [] }
   const { middleware } = loadMiddleware(live)
   for (const path of ['/api/recruiting-resumes?clubId=a', '/api/workspace', '/robots.txt', '/sw.js', '/pdfjs/pdf.worker.min.mjs', '/images/campus/a.webp', '/club/x/opengraph-image']) {
     const response = await middleware(new NextRequest(`https://outclass.example${path}`))
     assert.equal(response.headers.get('content-security-policy-report-only'), null, path)
-    assert.equal(response.headers.get('content-security-policy'), null, path)
+    assert.equal(response.headers.get('content-security-policy'), "frame-ancestors 'self'", `${path} keeps the framing policy`)
   }
   const before = live.calls
   const report = await middleware(new NextRequest('https://outclass.example/api/csp-report', { method: 'POST', headers: { cookie: 'outclass-demo=1' } }))
@@ -114,11 +117,11 @@ test('Turnstile origins appear only when Turnstile is enabled', () => {
   const on = csp.buildCsp({ nonce: 'n', env: { NODE_ENV: 'production', TURNSTILE_ENABLED: '1' } })
   assert.match(directive(on, 'script-src'), / https:\/\/challenges\.cloudflare\.com$/)
   assert.equal(directive(on, 'frame-src'), "frame-src 'self' https://challenges.cloudflare.com")
-  assert.doesNotMatch(directive(on, 'connect-src'), /cloudflare/)
+  assert.equal(directive(on, 'connect-src'), "connect-src 'self' https://challenges.cloudflare.com")
 })
 
 test('inline scripts carry the request nonce', async () => {
-  for (const file of ['app/page.tsx', 'app/about/page.tsx', 'app/uva/page.tsx']) {
+  for (const file of ['app/page.tsx', 'app/about/page.tsx', 'app/security/page.tsx', 'app/uva/page.tsx']) {
     const source = fs.readFileSync(file, 'utf8')
     const scripts = source.match(/<script\b[^>]*>/g) || []
     assert.ok(scripts.length, file)
@@ -128,7 +131,7 @@ test('inline scripts carry the request nonce', async () => {
   // No other page or component renders an inline executable script or next/script.
   const { execFileSync } = require('node:child_process')
   const files = execFileSync('git', ['ls-files', 'app', 'components', 'contexts', 'hooks'], { encoding: 'utf8' }).split('\n').filter(f => /\.tsx$/.test(f))
-  const offenders = files.filter(f => !['app/page.tsx', 'app/about/page.tsx', 'app/uva/page.tsx', 'app/(workspace)/club/[clubId]/page.tsx'].includes(f) && /<script\b|from ["']next\/script["']/.test(fs.readFileSync(f, 'utf8')))
+  const offenders = files.filter(f => !['app/page.tsx', 'app/about/page.tsx', 'app/security/page.tsx', 'app/uva/page.tsx', 'app/(workspace)/club/[clubId]/page.tsx'].includes(f) && /<script\b|from ["']next\/script["']/.test(fs.readFileSync(f, 'utf8')))
   assert.deepEqual(offenders, [])
   // Club pages emit JSON-LD (data, not executed) for indexable clubs; it still carries the nonce.
   const club = fs.readFileSync('app/(workspace)/club/[clubId]/page.tsx', 'utf8')
@@ -143,6 +146,7 @@ test('inline scripts carry the request nonce', async () => {
     '@/components/ui/button': { Button: ({ children }) => children },
     'next/image': { __esModule: true, default: () => null }, 'next/link': { __esModule: true, default: ({ children }) => children },
     '@/lib/seo': { publicPageMetadata: () => ({}), publicPageStructuredData: () => ({ '@type': 'AboutPage' }) },
+    '@/components/landing/promo-video': { PromoVideoFigure: () => null },
   })
   const html = renderToStaticMarkup(await About.default())
   assert.match(html, /<script type="application\/ld\+json" nonce="rendered-nonce">/)
@@ -181,4 +185,131 @@ test('report log is rate limited and bounded per window', () => {
   const rolled = log.accept([v(9)])
   assert.deepEqual(rolled[0], { message: 'CSP violations repeated', data: { distinct: 3, repeats: 1, dropped: 2 } })
   assert.equal(rolled[1].data.blocked, 'https://h9.example')
+})
+
+test('rendering always receives the full policy under the header name Next.js reads first, in both modes', async () => {
+  for (const enforce of [undefined, '1']) {
+    await withEnv({ OUTCLASS_CSP_ENFORCE: enforce, NODE_ENV: 'production' }, async () => {
+      const live = { calls: 0, forwarded: [] }
+      const { middleware } = loadMiddleware(live)
+      // A client-sent policy under either name, and the shape of the config-level frame-ancestors header.
+      const response = await middleware(new NextRequest('https://outclass.example/login', { headers: { 'content-security-policy': "frame-ancestors 'self'", 'content-security-policy-report-only': "script-src 'nonce-attacker'", 'x-nonce': 'attacker' } }))
+      const sent = response.headers.get(enforce ? 'content-security-policy' : 'content-security-policy-report-only')
+      const [forwarded] = live.forwarded
+      assert.equal(forwarded.policy, sent, String(enforce))
+      assert.equal(forwarded.reportOnly, null)
+      assert.equal(getScriptNonceFromHeader(forwarded.policy), forwarded.nonce)
+      assert.notEqual(forwarded.nonce, 'attacker')
+    })
+  }
+  const headers = new Headers({ 'content-security-policy': "frame-ancestors 'self'" })
+  csp.forwardCspToRendering(headers, 'abc', "script-src 'nonce-abc'")
+  assert.equal(headers.get('content-security-policy'), "script-src 'nonce-abc'")
+  assert.equal(headers.get('x-nonce'), 'abc')
+})
+
+test('production policy string: nonce-only scripts, no eval, no wildcard hosts, framing locked', () => {
+  const env = { NODE_ENV: 'production', OUTCLASS_CSP_ENFORCE: '1', TURNSTILE_ENABLED: '1', NEXT_PUBLIC_SUPABASE_URL: 'https://abc.supabase.co', NEXT_PUBLIC_SENTRY_DSN: 'https://key@o1.ingest.us.sentry.io/2' }
+  const policy = csp.buildCsp({ nonce: 'QUJD', env })
+  assert.equal(policy, [
+    "default-src 'self'",
+    "script-src 'self' 'nonce-QUJD' 'strict-dynamic' 'wasm-unsafe-eval' https://challenges.cloudflare.com",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self'",
+    "connect-src 'self' https://abc.supabase.co wss://abc.supabase.co https://o1.ingest.us.sentry.io https://challenges.cloudflare.com",
+    "frame-src 'self' https://challenges.cloudflare.com",
+    "worker-src 'self'", "manifest-src 'self'", "media-src 'self'",
+    "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'",
+    'upgrade-insecure-requests', 'report-uri /api/csp-report',
+  ].join('; '))
+  assert.doesNotMatch(policy, /'unsafe-eval'|'unsafe-hashes'|(?:^|\s)\*(?:\s|;|$)|https:\/\/\*/)
+  assert.doesNotMatch(directive(policy, 'script-src'), /'unsafe-inline'|data:|blob:|https:(?!\/\/challenges)/)
+  for (const bad of ['javascript:', 'http://abc.supabase.co ']) assert.ok(!policy.includes(bad), bad)
+  // Malformed or non-http configuration never widens the policy.
+  const odd = csp.buildCsp({ nonce: 'n', env: { NODE_ENV: 'production', NEXT_PUBLIC_SUPABASE_URL: 'javascript:alert(1)', NEXT_PUBLIC_SENTRY_DSN: 'not a url' } })
+  assert.equal(directive(odd, 'connect-src'), "connect-src 'self'")
+})
+
+test('next.config.mjs sends no Content-Security-Policy, so none can reach rendering ahead of the nonce policy', () => {
+  const config = fs.readFileSync('next.config.mjs', 'utf8')
+  assert.doesNotMatch(config, /key:\s*["']Content-Security-Policy/i)
+  assert.match(config, /key: "X-Frame-Options", value: "SAMEORIGIN"/)
+})
+
+test('report bursts are answered in middleware once an address passes the limit, without reaching the report function', async () => {
+  const { middleware } = loadMiddleware()
+  const post = ip => middleware(new NextRequest('https://outclass.example/api/csp-report', { method: 'POST', headers: { 'x-forwarded-for': ip, 'content-type': 'application/csp-report' } }))
+  const ip = '203.0.113.77'
+  for (let i = 0; i < 20; i++) assert.equal((await post(ip)).headers.get('x-middleware-next'), '1', `report ${i + 1} reaches the route`)
+  const over = await post(ip)
+  assert.equal(over.status, 204)
+  assert.equal(over.headers.get('x-middleware-next'), null, 'answered in middleware')
+  assert.equal((await post('203.0.113.78')).headers.get('x-middleware-next'), '1', 'other addresses are unaffected')
+})
+
+test('requests without the document policy never forward a client-sent policy or nonce', async () => {
+  const live = { calls: 0, forwarded: [] }
+  const { middleware } = loadMiddleware(live)
+  const forged = { 'content-security-policy': "script-src 'nonce-forged'", 'content-security-policy-report-only': "script-src 'nonce-forged'", 'x-nonce': 'forged' }
+  // A dotted last segment still reaches the page renderer (through the session layer).
+  assert.equal(csp.cspAppliesTo('/club/a.b'), false)
+  const page = await middleware(new NextRequest('https://outclass.example/club/a.b', { headers: forged }))
+  assert.deepEqual(live.forwarded.at(-1), { nonce: null, policy: null, reportOnly: null })
+  assert.equal(page.headers.get('content-security-policy'), "frame-ancestors 'self'")
+  // A route that forwards request headers itself (NextResponse.next with request headers).
+  const api = await middleware(new NextRequest('https://outclass.example/api/workspace', { headers: { ...forged, accept: 'application/json' } }))
+  const overridden = (api.headers.get('x-middleware-override-headers') || '').split(',')
+  assert.ok(overridden.includes('accept'), 'other request headers are still forwarded')
+  for (const name of Object.keys(forged)) {
+    assert.ok(!overridden.includes(name), name)
+    assert.equal(api.headers.get(`x-middleware-request-${name}`), null, name)
+  }
+})
+
+test('routes with their own sandboxed policy keep it as the only Content-Security-Policy', async () => {
+  const { middleware } = loadMiddleware()
+  assert.equal(csp.SANDBOXED_FILE_POLICY, "default-src 'none'; sandbox; frame-ancestors 'self'")
+  for (const [path, file] of [['/api/club-assets', 'app/api/club-assets/route.ts'], ['/api/decision-letter-assets', 'app/api/decision-letter-assets/route.ts']]) {
+    assert.equal(csp.routeSetsOwnCsp(path), true, path)
+    const response = await middleware(new NextRequest(`https://outclass.example${path}?reference=x`))
+    assert.equal(response.headers.get('content-security-policy'), null, `${path}: middleware leaves the route's header alone`)
+    const source = fs.readFileSync(file, 'utf8')
+    assert.match(source, /'Content-Security-Policy': ?SANDBOXED_FILE_POLICY/, file)
+    assert.doesNotMatch(source, /default-src 'none'; sandbox"/, `${file} uses the shared value`)
+  }
+  assert.equal(csp.routeSetsOwnCsp('/api/club-assets/x'), false)
+  assert.equal(csp.routeSetsOwnCsp('/api/recruiting-resumes'), false)
+})
+
+test('Turnstile origins follow the build-time flag at request time, as middleware runs on Vercel', () => {
+  // next.config.mjs `env` is compiled in where code names process.env.TURNSTILE_ENABLED literally;
+  // it is never a runtime variable. Simulate that build step, with the runtime variable unset.
+  const source = fs.readFileSync('lib/csp.ts', 'utf8')
+  assert.match(source, /process\.env\.TURNSTILE_ENABLED/, 'the flag is read by its literal name')
+  const compiled = (flag) => {
+    const mod = { exports: {} }
+    const code = ts.transpileModule(source.replaceAll('process.env.TURNSTILE_ENABLED', JSON.stringify(flag)), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+    new Function('require', 'module', 'exports', code)(require, mod, mod.exports)
+    return mod.exports
+  }
+  return withEnv({ TURNSTILE_ENABLED: undefined, NODE_ENV: 'production' }, () => {
+    const on = compiled('1').buildCsp({ nonce: 'n' })
+    for (const name of ['script-src', 'frame-src', 'connect-src']) assert.match(directive(on, name), / https:\/\/challenges\.cloudflare\.com(?: |$)/, name)
+    assert.doesNotMatch(compiled('').buildCsp({ nonce: 'n' }), /cloudflare/)
+    // The middleware builds the policy with the default environment, not a copy of process.env.
+    assert.match(fs.readFileSync('middleware.ts', 'utf8'), /buildCsp\(\{ nonce \}\)/)
+  })
+})
+
+test('reports keep the public build file a violation is about, and never other URL detail', () => {
+  const body = (report) => JSON.stringify({ 'csp-report': { 'document-uri': 'https://www.out-class.net/club/7f0e0c1e-1111-4222-8333-944444444444/workspace?section=members&email=a@b.c', disposition: 'report', ...report } })
+  const [chunk] = reports.parseCspReports(body({ 'effective-directive': 'script-src-elem', 'blocked-uri': 'https://www.out-class.net/_next/static/chunks/app/(workspace)/club/[clubId]/workspace/page-abc123.js?dpl=dpl_X', 'source-file': 'https://www.out-class.net/_next/static/chunks/webpack-1f2e.js?dpl=dpl_X' }))
+  assert.deepEqual(chunk, { directive: 'script-src-elem', blocked: 'https://www.out-class.net', path: '/club/:id/workspace', disposition: 'report', asset: '/_next/static/chunks/app/(workspace)/club/[clubId]/workspace/page-abc123.js', source: '/_next/static/chunks/webpack-1f2e.js' })
+  const [media] = reports.parseCspReports(body({ 'effective-directive': 'media-src', 'blocked-uri': 'https://ssl.gstatic.com/dictionary/static/sounds/oxford/word.mp3?token=secret', 'source-file': 'chrome-extension://abcdefghijklmnop/content.js' }))
+  assert.deepEqual(media, { directive: 'media-src', blocked: 'https://ssl.gstatic.com', path: '/club/:id/workspace', disposition: 'report', source: 'chrome-extension' })
+  const [plain] = reports.parseCspReports(body({ 'effective-directive': 'img-src', 'blocked-uri': 'https://example.com/u/123/avatar.png?sig=x' }))
+  assert.equal(plain.asset, undefined)
+  assert.equal(plain.source, undefined)
+  assert.doesNotMatch(JSON.stringify([chunk, media, plain]), /email|secret|sig=|dpl=|7f0e0c1e|abcdefghijklmnop/)
 })

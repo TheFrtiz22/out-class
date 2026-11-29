@@ -5,6 +5,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 
+
+// The refusal an account without mailbox proof gets when it acts on an invitation (shared copy, lib/invitation-access.ts).
+const invitationAccess=(()=>{const mod={exports:{}};new Function('require','module','exports',ts.transpileModule(fs.readFileSync('lib/invitation-access.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(require,mod,mod.exports);return mod.exports})();
+const verificationRefusal=error=>error.code==='UNIVERSITY_VERIFICATION_REQUIRED'&&[null,'University of Virginia'].some(school=>error.message===invitationAccess.verificationRequiredMessage({remedy:'password',school,purpose:'respond'}))&&/^To respond to this invitation, confirm your /.test(error.message);
+
 function loader(mocks) {
   const cache = {};
   function load(file) {
@@ -33,7 +38,8 @@ function setup() {
   const tx = {
     $queryRaw: async () => [],
     user: { findUnique: async ({where}) => ({ id: where.id, email: where.id+'@virginia.edu', disabledAt: where.id==='inviter' && state.disabledInviter ? new Date() : null }), create: () => { throw Error('Fake User creation forbidden'); } },
-    club: { findUniqueOrThrow: async () => ({ id: clubId, schoolId: 'school-uva', claimedAt: null }), update: async args => { state.writes.push(['club',args]); } },
+    // findUnique: markClubClaimed checks whether this is the club's first claim (an imported club on NULL defaults).
+    club: { findUniqueOrThrow: async () => ({ id: clubId, schoolId: 'school-uva', claimedAt: null }), findUnique: async () => ({ claimedAt: null, profileFieldVisibility: {} }), update: async args => { state.writes.push(['club',args]); } },
     schoolIdentifierType: { findMany: async () => [{id:'computing',schoolId:'school-uva',normalization:'TRIM_LOWERCASE',validationRegex:'^[a-z0-9]+$'}], findUniqueOrThrow: async () => ({ id: 'computing', schoolId: 'school-uva', normalization: 'TRIM_LOWERCASE', validationRegex: '^[a-z0-9]+$', verification: 'EMAIL_LOCAL_PART', emailDomain: 'virginia.edu', school: { active: true } }) },
     schoolIdentity: { findUniqueOrThrow: async () => ({id:'identity',userId:state.actorId}), findMany: async ({where}) => {
       // Read-only preview: derived identities by school/type/identifier, bound or not yet bound.
@@ -64,7 +70,7 @@ function setup() {
   const load = loader({
     '@/utils/verified-email-policy': { ...loader({})('utils/verified-email-policy.ts'), requireVerifiedEmailPolicy: async () => {} },
     '@/utils/prisma': { prisma },
-    '@/utils/auth': { requireAuth: async () => account(), requireClubPermission: async (_id,permissions) => {
+    '@/utils/graduation':{alumniRefusal:async()=>null,assertNotAlumni:async()=>{}},'@/utils/auth': { requireAuth: async () => account(), requireClubPermission: async (_id,permissions) => {
       assert.deepEqual(permissions,['members.manage']);
       if (!state.recipient?.isOwner && !state.recipient?.permissions.includes('members.manage')) throw Error('Roster access denied');
       return account();
@@ -120,9 +126,9 @@ test('pending imports cannot silently upgrade a pending invitation', async () =>
 });
 
 test('wrong, unverified, and verification-skipped identities cannot accept invitations', async () => {
-  for (const modify of [s=>{s.identityIds=['other-identity'];},s=>{s.verified=false;},s=>{s.skipped=true;}]) {
+  for (const [modify,unverified] of [[s=>{s.identityIds=['other-identity'];},false],[s=>{s.verified=false;},true],[s=>{s.skipped=true;},true]]) {
     const h=setup();modify(h.state);
-    await assert.rejects(h.api.acceptIdentityClubInvitation(inviteId),/unavailable|Verify/);
+    await assert.rejects(h.api.acceptIdentityClubInvitation(inviteId),unverified?verificationRefusal:/unavailable/);
     assert.equal(h.state.writes.length,0);
   }
 });
@@ -295,7 +301,7 @@ test('concurrent claiming attempts revalidate after the organization transaction
   // Model the database transaction lock with a queue, including two concurrent callers.
   let tail=Promise.resolve();
   const prisma={...h.tx,$transaction:fn=>{const result=tail.then(()=>fn(h.tx));tail=result.catch(()=>{});return result;}};
-  const load=loader({'@/utils/verified-email-policy':{...loader({})('utils/verified-email-policy.ts'),requireVerifiedEmailPolicy:async()=>{}},'@/utils/prisma':{prisma},'@/utils/auth':{requireAuth:async()=>({user:{id:'recipient',email:'recipient@virginia.edu'},supabaseUser:{id:'recipient',email:'recipient@virginia.edu',confirmation_sent_at: '2026-09-01', email_confirmed_at:'2026-10-01'}})},'@/utils/platform-admin':{}});
+  const load=loader({'@/utils/verified-email-policy':{...loader({})('utils/verified-email-policy.ts'),requireVerifiedEmailPolicy:async()=>{}},'@/utils/prisma':{prisma},'@/utils/graduation':{alumniRefusal:async()=>null,assertNotAlumni:async()=>{}},'@/utils/auth':{requireAuth:async()=>({user:{id:'recipient',email:'recipient@virginia.edu'},supabaseUser:{id:'recipient',email:'recipient@virginia.edu',confirmation_sent_at: '2026-09-01', email_confirmed_at:'2026-10-01'}})},'@/utils/platform-admin':{}});
   const api=unwrapActions(load('actions/club-onboarding.ts'));
   const results=await Promise.allSettled([api.acceptIdentityClubInvitation(inviteId),api.acceptIdentityClubInvitation(inviteId)]);
   assert.equal(results.filter(result=>result.status==='fulfilled').length,2);
@@ -305,9 +311,9 @@ test('concurrent claiming attempts revalidate after the organization transaction
 });
 
 test('dismiss and restore revalidate identity and terminal state without any mutation on failure',async()=>{
-  for(const modify of [s=>{s.identityIds=['someone-else'];},s=>{s.verified=false;},s=>{s.invitation.status='REVOKED';},s=>{s.invitation.expiresAt=new Date(Date.now()-1);}]) {
+  for(const [modify,unverified] of [[s=>{s.identityIds=['someone-else'];},false],[s=>{s.verified=false;},true],[s=>{s.invitation.status='REVOKED';},false],[s=>{s.invitation.expiresAt=new Date(Date.now()-1);},false]]) {
     for(const dismissed of [true,false]) {
-      const h=setup();modify(h.state);await assert.rejects(h.api.setOrganizationInvitationDismissed(inviteId,dismissed),/Verify|unavailable/);assert.equal(h.state.writes.length,0);
+      const h=setup();modify(h.state);await assert.rejects(h.api.setOrganizationInvitationDismissed(inviteId,dismissed),unverified?verificationRefusal:/unavailable/);assert.equal(h.state.writes.length,0);
     }
   }
 });

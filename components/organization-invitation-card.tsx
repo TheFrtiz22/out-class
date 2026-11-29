@@ -1,5 +1,7 @@
 "use client";
 
+import { useAuth } from "@/contexts/auth-context";
+import { ALUMNI_REFUSALS, isAlumniProfile } from "@/lib/graduation";
 import { useRef, useState } from "react";
 import { acceptIdentityClubInvitation as acceptIdentityClubInvitationAction, declineIdentityClubInvitation as declineIdentityClubInvitationAction, setOrganizationInvitationDismissed as setOrganizationInvitationDismissedAction, type getOrganizationInvitations } from "@/actions/club-onboarding";
 import { ClubLogo } from "@/components/club-logo";
@@ -8,6 +10,7 @@ import Link from "next/link";
 import { clubWorkspaceHref } from "@/lib/club-workspace";
 import { DEFAULT_CLUB_COLOR } from "@/lib/club-colors"
 import { unwrapped } from "@/lib/action-result"
+import { clubMonogram } from "@/lib/club-monogram"
 const acceptIdentityClubInvitation = unwrapped(acceptIdentityClubInvitationAction)
 const declineIdentityClubInvitation = unwrapped(declineIdentityClubInvitationAction)
 const setOrganizationInvitationDismissed = unwrapped(setOrganizationInvitationDismissedAction)
@@ -29,6 +32,8 @@ export function OrganizationInvitationCard({ invitation, onChanged, allowDecline
   const [hidden, setHidden] = useState<boolean | null>(null);
   const dismissed = hidden ?? !!invitation.dismissedAt;
   const working = useRef(false);
+  // Alumni accounts are read-only (lib/graduation.ts): no accept, decline or "Not now".
+  const alumni = isAlumniProfile(useAuth().user?.profile);
   const owner = invitation.requestedRole === "OWNER";
   const actionClass = compact ? "h-auto min-h-11 whitespace-normal px-3" : "h-auto min-h-11 min-w-0 flex-1 whitespace-normal px-3 sm:flex-none";
   const role = ({ ADMIN: "an administrator", RECRUITING_ADMIN: "a recruiting administrator", INTERVIEWER: "an interviewer", MEMBER: "a member", OWNER: "an owner" } as const)[invitation.requestedRole];
@@ -59,7 +64,7 @@ export function OrganizationInvitationCard({ invitation, onChanged, allowDecline
   return <li className={compact ? "rounded-lg border border-brand-orange/20 oc-glass-surface px-4 py-3" : "rounded-xl border oc-glass-surface p-4 sm:p-5"} aria-busy={!!busy}>
     <article className="flex flex-col gap-4 lg:flex-row lg:items-center">
       <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-4">
-        <ClubLogo clubId={invitation.club.id} logoUrl={invitation.club.logoUrl} marketing={invitation.club.marketing} color={invitation.club.color || DEFAULT_CLUB_COLOR} text={invitation.club.name.slice(0, 2)} />
+        <ClubLogo clubId={invitation.club.id} logoUrl={invitation.club.logoUrl} marketing={invitation.club.marketing} color={invitation.club.color || DEFAULT_CLUB_COLOR} text={clubMonogram(invitation.club.name)} />
         <div className="min-w-0 space-y-1">
           <h3 className={compact ? "break-words text-sm font-semibold text-primary" : "oc-card-heading break-words"}>{compact ? owner ? `You’ve been invited to claim ${invitation.club.name}` : `You’ve been invited to join ${invitation.club.name}` : invitation.club.name}</h3>
           <p className="text-sm leading-6 text-muted-foreground">{owner ? `You’re the designated administrator for ${invitation.club.name}.`
@@ -70,13 +75,13 @@ export function OrganizationInvitationCard({ invitation, onChanged, allowDecline
       </div>
       <div className={compact ? "flex shrink-0 flex-wrap gap-2" : "flex shrink-0 flex-wrap gap-2 lg:max-w-72"} aria-label={`Respond to ${invitation.club.name}`}>
         {compact && <Button tabIndex={tabIndex} asChild variant="ghost" className="min-h-11 px-3"><Link tabIndex={tabIndex} href={`/invitations/${invitation.id}`}>View invitation</Link></Button>}
-        <Button tabIndex={tabIndex} className={actionClass} disabled={!!busy} aria-describedby={error ? `invitation-error-${invitation.id}` : undefined} onClick={() => void respond("accepted")}>
+        {alumni ? <p role="status" className="text-sm text-muted-foreground">{ALUMNI_REFUSALS.respond}</p> : <Button tabIndex={tabIndex} className={actionClass} disabled={!!busy} aria-describedby={error ? `invitation-error-${invitation.id}` : undefined} onClick={() => void respond("accepted")}>
           {busy === "accepted" ? owner ? "Claiming…" : "Accepting…" : owner ? "Claim organization" : "Accept"}
-        </Button>
-        <Button tabIndex={tabIndex} className={actionClass} variant="outline" disabled={!!busy} onClick={() => void respond(dismissed ? "restored" : "dismissed")}>
+        </Button>}
+        {!alumni && <Button tabIndex={tabIndex} className={actionClass} variant="outline" disabled={!!busy} onClick={() => void respond(dismissed ? "restored" : "dismissed")}>
           {dismissed ? "Show on dashboard" : "Not now"}
-        </Button>
-        {allowDecline && <Button tabIndex={tabIndex} className="min-h-11" variant="ghost" disabled={!!busy} aria-expanded={confirmDecline} aria-controls={`invitation-decline-${invitation.id}`} onClick={() => setConfirmDecline(true)}>Decline</Button>}
+        </Button>}
+        {allowDecline && !alumni && <Button tabIndex={tabIndex} className="min-h-11" variant="ghost" disabled={!!busy} aria-expanded={confirmDecline} aria-controls={`invitation-decline-${invitation.id}`} onClick={() => setConfirmDecline(true)}>Decline</Button>}
       </div>
     </article>
     {confirmDecline && <div id={`invitation-decline-${invitation.id}`} role="group" aria-label={`Confirm decline from ${invitation.club.name}`} className="mt-4 space-y-3 rounded-lg border bg-muted/30 p-4">

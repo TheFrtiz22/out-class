@@ -20,6 +20,7 @@ export async function controlInterviewTimer(s){await delay();const t=record(s.ap
 export async function leaveInterviewCollaboration(){} export async function dismissInterviewInvitation(){} export function simulateDemoInterviewSelection(){} export function simulateDemoInterviewAdvance(){}
 export async function getPreviousInterviewScores(){return []} export async function getEarlierInterviewReviews(){return []} export async function getInterviewRoundScore(){return {average:8,submitted:1,required:2,provisional:true}}
 export function panel(s){return {profile:{firstName:'Fictional',lastName:s.applicationId===scope.applicationId?'Applicant one':'Applicant two',headshotUrl:null,scholarStatus:{selections:['JEFFERSON'],other:''}},document:{id:s.applicationId,source:'/demo/sample-resume.pdf'}}}
+export async function getResumeSummary(){await delay();return {status:'unreadable'}}
 export async function getInterviewApplicantPanel(s){await delay();return panel(s)} export async function pinInterviewResume(s){return panel(s).document}
 export async function getInterviewResumeAnnotations(s){await delay();return {document:{id:s.documentId,source:params.has('scanned')?'/demo/sample-scanned-resume.pdf':'/demo/sample-resume.pdf'},annotations:structuredClone(fixture.annotations)}}
 export async function saveInterviewResumeAnnotation(s){await delay();if(fixture.fail)throw Error('Synthetic failure');const old=fixture.annotations.find(a=>a.id===s.id);if(old&&s.revision!==old.revision)throw Error('Conflict');fixture.annotations=fixture.annotations.filter(a=>a.id!==s.id);fixture.annotations.push({...s.content,id:s.id,revision:(old?.revision||0)+1,authorName:'Fictional reviewer',canEdit:true})}
@@ -39,7 +40,7 @@ function measure(){if(!pending)return;const p=pending,editor=document.querySelec
 if(p.name.startsWith('Fictional question'))ready=heading===p.name&&editor&&!editor.disabled;
 else if(p.name==='Save & close')ready=!!document.querySelector('.oc-question-agenda')&&![...document.querySelectorAll('.oc-question-agenda button')].some(b=>b.disabled);
 else if(p.name==='End current interview')ready=!!document.querySelector('[aria-label="Post-interview"]');
-else if(p.name==='End post-interview')ready=!!document.querySelector('[aria-label="Submitted review"]');
+else if(p.name==='Submit review')ready=!!document.querySelector('[aria-label="Submitted review"]');
 else if(p.name==='Expand resumé')ready=!!document.querySelector('[role="dialog"]');
 else if(p.name==='Start'||p.name==='Resume')ready=[...document.querySelectorAll('button')].some(b=>b.textContent==='Pause');
 else if(p.name==='Pause')ready=[...document.querySelectorAll('button')].some(b=>b.textContent==='Resume');

@@ -38,7 +38,9 @@ test("student workspace paths: old URLs redirect, back/forward and reload stay o
       ["/?workspace=student&view=inbox&tab=preferences", "/inbox?tab=preferences"],
       ["/settings/notifications", "/inbox?tab=preferences"],
       ["/?workspace=student&view=student-profile", "/profile"],
-      ["/interviews?applicationId=a", "/applications?applicationId=a&tab=in-review"],
+      // /interviews and /decisions open their own Applications stage tab (PR #358), not In review.
+      ["/interviews?applicationId=a", "/applications?applicationId=a&tab=interviews"],
+      ["/decisions?applicationId=a", "/applications?applicationId=a&tab=decisions"],
       ["/applications/status?applicationId=a", "/applications?applicationId=a&tab=in-review"],
       ["/clubs/meetings", "/calendar?type=meeting"],
       ["/", "/home"],
@@ -73,7 +75,8 @@ test("student workspace paths: old URLs redirect, back/forward and reload stay o
   })
 
   await t.test("reloading or opening a path directly renders that view", async () => {
-    for (const [path, id] of [["/clubs/tasks", "clubs"], ["/applications", "applications"], ["/explore", "explore"]]) {
+    // /clubs/tasks has its own rail item (Tasks, under Applications) since the rail foot change (#384).
+    for (const [path, id] of [["/clubs/tasks", "tasks"], ["/applications", "applications"], ["/explore", "explore"]]) {
       await page.goto(config.appUrl + path); await shell()
       assert.equal(here(), path)
       assert.equal(await page.locator(`[data-tour="nav-${id}"]`).filter({ visible: true }).first().getAttribute("aria-current"), "page", path)

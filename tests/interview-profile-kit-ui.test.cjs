@@ -30,7 +30,7 @@ test('master kit denies non-office editing and retains local text after version 
  let office=false,fail=true;const calls=[];
  const auth={useAuth:()=>({user:{memberships:[{clubId:'c',status:'ACTIVE',permissions:['interviews.manage','applications.review','applicants.identify'],interviewOffices:office?['BOARD']:[]}]}})};
  const api={getInterviewKit:async()=>({version:1,questions:[{id:'q1',prompt:'Original',guidance:''},{id:'q2',prompt:'Second',guidance:''}]}),saveInterviewKit:async(...input)=>{calls.push(input);if(fail)throw Error('Kit changed. Reload before editing.');return{version:2}}};
- const props={clubId:'c',roundInfo:{id:'r',name:'Round A'},initiallyOpen:true};const h=ui('components/interview-kit-editor.tsx',props,{'@/contexts/auth-context':auth,'@/lib/workspace-api':api},'RoundKitEditor');h.render();await flush();let t=h.render();assert.match(text(t),/Read-only question bank/);assert.equal(button(t,'Save kit'),undefined);assert.ok(nodes(t).find(n=>n.type==='fieldset').props.disabled);
+ const props={clubId:'c',roundInfo:{id:'r',name:'Round A'},initiallyOpen:true};const h=ui('components/interview-kit-editor.tsx',props,{'@/contexts/auth-context':auth,'@/lib/workspace-api':api},'RoundKitEditor');h.render();await flush();let t=h.render();assert.match(text(t),/You can read these questions/);assert.equal(button(t,'Save kit'),undefined);assert.ok(nodes(t).find(n=>n.type==='fieldset').props.disabled);
  office=true;t=h.render();nodes(t).find(n=>n.props?.id==='prompt-r-q1').props.onChange({target:{value:'Changed locally'}});t=h.render();button(t,'Move down').props.onClick();t=h.render();await nodes(t).find(n=>n.type==='AutosaveStatus').props.save.flush().catch(()=>{});t=h.render();assert.match(nodes(t).find(n=>n.type==='AutosaveStatus').props.save.error,/still here/);assert.equal(nodes(t).find(n=>n.props?.id==='prompt-r-q1').props.value,'Changed locally');assert.deepEqual(calls[0][3].map(q=>q.id),['q2','q1']);fail=false;await nodes(t).find(n=>n.type==='AutosaveStatus').props.save.flush().catch(()=>{});t=h.render();assert.equal(nodes(t).find(n=>n.type==='AutosaveStatus').props.save.state,'saved');
 })
 test('actual interview actions isolate two panel members, persist completion and preserve snapshots during kit edits',async()=>{
@@ -39,7 +39,7 @@ test('actual interview actions isolate two panel members, persist completion and
  h.as(12);const b=await api.openInterviewSession(h.scope);assert.deepEqual(b.draft.completedQuestionIds || [],[]);assert.deepEqual(b.draft.questionNotes,[]);await assert.rejects(api.saveInterviewKit(h.scope.clubId,h.scope.roundId,0,[{id:id(4),prompt:'Denied',guidance:''}]),/denied/);
  h.as(10);await api.saveInterviewKit(h.scope.clubId,h.scope.roundId,0,[{id:id(4),prompt:'Master edited',guidance:''}]);
  h.as(11);const reloaded=await api.openInterviewSession(h.scope);assert.equal(reloaded.questions[0].prompt,'Original');assert.deepEqual(reloaded.draft.completedQuestionIds,[id(4)]);assert.equal(reloaded.draft.questionNotes[0].notes,'Only interviewer A');
- h.assignments[1].revokedAt=new Date();await assert.rejects(api.openInterviewSession(h.scope),/panel/);
+ h.assignments[1].revokedAt=new Date();await assert.rejects(api.openInterviewSession(h.scope),/no longer have access/);
 });
 test('workspace queue query scopes identity to current panel and projects no academic, answer, or private review fields',async()=>{
  const {harness,id}=require('./helpers/interview-harness.cjs');const h=harness(),api=h.load('actions/interview-kits.ts');let query;

@@ -5,6 +5,7 @@ const path = require("node:path")
 const ts = require("typescript")
 
 function load(file, mocks = {}) {
+  mocks = { '@/utils/school-scope': require('./helpers/school-scope.cjs').schoolScope(), '@/lib/school-host': require('./helpers/school-scope.cjs').schoolHost(), ...mocks }
   const resolved = [file, `${file}.ts`, `${file}.tsx`].find(candidate => fs.existsSync(candidate) && fs.statSync(candidate).isFile())
   const mod = { exports: {} }
   const code = ts.transpileModule(fs.readFileSync(resolved, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText
@@ -81,7 +82,7 @@ test("application code links to student paths, not the old homepage workspace UR
   const offenders = files.filter(file => !allowed.has(file) && /workspace=student|[?&]view=(student-|explore|tracker|status|inbox|calendar|my-clubs|corkboard|categories)/.test(fs.readFileSync(file, "utf8")))
   assert.deepEqual(offenders, [])
   const shell = fs.readFileSync("components/app-shell.tsx", "utf8")
-  assert.match(shell, /const href = embedded \? `\/preview\?\$\{params\}` : studentPath\(next, nextSection\)/)
+  assert.match(shell, /const href = embedded \? `\/preview\?\$\{params\}` : studentPath\(next, nextSection, carry\)/)
 })
 
 // Authorization: every student path gates exactly as the homepage did for each actor.

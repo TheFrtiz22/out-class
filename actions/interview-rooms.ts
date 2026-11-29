@@ -9,10 +9,12 @@ import { Prisma } from "@prisma/client"
 import { z } from "zod"
 import { prisma } from "@/utils/prisma"
 import { requireAuth, requireClubPermission } from "@/utils/auth"
-import { hasPermission } from "@/lib/permissions"
+import { hasPermission, activeMemberWhere } from "@/lib/permissions"
+import { interviewCapabilities } from "@/lib/interview-access"
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization"
-import { roomInputSchema, roomRenameSchema, roomExternalBookingSchema, roomSlots, overlaps, isPublishedBookingSlot, type RoomInput, type InterviewRoom, type RoomWorkspace, type ApplicantSchedule } from "@/lib/interview-rooms";
+import { roomInputSchema, roomTimesInputSchema, roomTimeRemovalSchema, slotHasInterviewers, roomRenameSchema, roomExternalBookingSchema, roomSlots, overlaps, isPublishedBookingSlot, type RoomInput, type InterviewRoom, type RoomWorkspace, type ApplicantSchedule } from "@/lib/interview-rooms";
 import { revalidatePath } from "next/cache"
+import { SCHEDULING_TIMEZONE } from "@/lib/scheduling-config"
 
 
 import { syncBookingPanel } from "@/utils/interview-scheduling-access"
@@ -20,6 +22,7 @@ import { notifyInterviewBookingChange } from "@/utils/interview-assignment-notif
 import { interviewBookingCoverage } from "@/utils/interview-booking"
 import { boundedParse } from "@/lib/bounded-input"
 import { ActionError, actionResult } from "@/lib/action-result";
+import { assertNotAlumni } from "@/utils/graduation";
 
 const uuid = z.string().uuid()
 const roomInclude = { slots: { include: { _count: { select: { bookings: true } } }, orderBy: { startTime: "asc" as const } } }
@@ -53,27 +56,41 @@ async function atomic<T>(fn: (tx: AppTransactionClient) => Promise<T>, freshRead
 export async function getRoomWorkspace(clubId: string): Promise<RoomWorkspace> {
   uuid.parse(clubId)
   const { membership } = await requireClubPermission(clubId, ["interviews.manage"])
-  const [club, rounds, members, rooms, bookings, cycles] = await Promise.all([
+  const [club, rounds, members, rooms, bookings, cycles, finalists] = await Promise.all([
     prisma.club.findUniqueOrThrow({ where: { id: clubId }, select: { name: true } }),
-    prisma.pipelineRound.findMany({ where: { clubId, archivedAt: null }, orderBy: { order: "asc" }, select: { id: true, name: true, configuration: true, type: true, bookingPublishedAt: true, bookingPaused: true, bookingRevision: true, bookingCycleId: true, bookingAllowCancellation: true, bookingAllowRescheduling: true } }),
-    prisma.clubMember.findMany({ where: { clubId, status: "ACTIVE", user: { disabledAt: null } }, select: { id: true, user: { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } } } } } }),
+    prisma.pipelineRound.findMany({ where: { clubId, archivedAt: null }, orderBy: { order: "asc" }, select: { id: true, name: true, configuration: true, type: true, bookingPublishedAt: true, bookingPaused: true, bookingRevision: true, bookingCycleId: true, bookingAllowCancellation: true, bookingAllowRescheduling: true, bookingSlots: true } }),
+    prisma.clubMember.findMany({ where: { clubId, ...activeMemberWhere, user: { disabledAt: null } }, select: { id: true, user: { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } } } } } }),
     prisma.interviewRoom.findMany({ where: { clubId }, include: roomInclude, orderBy: { createdAt: "desc" } }),
     prisma.interviewBooking.findMany({ where: { slot: { clubId, roomId: { not: null } } }, include: { slot: true, round: { select: { anonymousReview: true } }, application: { select: { round: { select: { anonymousReview: true } }, student: { select: { studentProfile: { select: { firstName: true, lastName: true } } } } } } } }),
     prisma.recruitmentCycle.findMany({ where: { clubId, archivedAt: null }, select: { id: true, name: true }, orderBy: { createdAt: "desc" } }),
+    prisma.application.findMany({ where: { clubId, status: "INTERVIEWING", student: { disabledAt: null } }, select: { id: true, roundId: true, recruitmentCycleId: true } }),
   ])
-  return { clubName: club.name, cycles, rounds: rounds.map(r=>({id:r.id,name:r.name,type:r.type,configuration:r.configuration,booking:{...r,bookingPublishedAt:r.bookingPublishedAt?.toISOString()??null}})), members: members.map(m => ({ id: m.id, name: m.user.studentProfile ? `${m.user.studentProfile.firstName} ${m.user.studentProfile.lastName}` : m.user.email })), rooms: rooms.map(r => presentRoom(r)), bookings: bookings.map(b => ({ id: b.id, slotId: b.slotId, roomId: b.slot.roomId!, roundId: b.roundId!, applicationId: b.applicationId, candidate: hasPermission(membership, "applicants.identify") && b.round?.anonymousReview === false && b.application.round.anonymousReview === false && b.application.student.studentProfile ? `${b.application.student.studentProfile.firstName} ${b.application.student.studentProfile.lastName}` : `Applicant ${b.applicationId.slice(-6)}`, startTime: b.slot.startTime.toISOString(), endTime: b.slot.endTime.toISOString(), location: b.slot.location })) }
+  // Booking progress counts one cohort: finalists invited to the round in the cycle its booking is published for,
+  // and how many of them hold a booking. Open seats are only the times applicants can actually pick: published,
+  // staffed, still ahead, in open rooms.
+  const progress = (r: (typeof rounds)[number]) => {
+    if (!r.bookingPublishedAt) return undefined
+    const cohort = new Set(finalists.filter(a => a.roundId === r.id && a.recruitmentCycleId === r.bookingCycleId).map(a => a.id))
+    const booked = new Set(bookings.filter(b => b.roundId === r.id && cohort.has(b.applicationId)).map(b => b.applicationId)).size
+    const now = Date.now()
+    const open = rooms.filter(room => room.roundId === r.id && room.isOpen).flatMap(room => room.slots.filter(s => +s.startTime > now && (!s.panelScheduleVersionId || s.publishedPanelMemberIds.length > 0) && isPublishedBookingSlot(r.bookingSlots, s, room)).map(s => Math.max(0, s.capacity - s._count.bookings))).reduce((n, v) => n + v, 0)
+    return { invited: cohort.size, booked, open }
+  }
+  return { clubName: club.name, cycles, rounds: rounds.map(({ bookingSlots: _published, ...r })=>({id:r.id,name:r.name,type:r.type,configuration:r.configuration,booking:{...r,bookingPublishedAt:r.bookingPublishedAt?.toISOString()??null},progress:progress({ ...r, bookingSlots: _published })})), members: members.map(m => ({ id: m.id, name: m.user.studentProfile ? `${m.user.studentProfile.firstName} ${m.user.studentProfile.lastName}` : m.user.email })), rooms: rooms.map(r => presentRoom(r)), bookings: bookings.map(b => ({ id: b.id, slotId: b.slotId, roomId: b.slot.roomId!, roundId: b.roundId!, applicationId: b.applicationId, candidate: hasPermission(membership, "applicants.identify") && b.round?.anonymousReview === false && b.application.round.anonymousReview === false && b.application.student.studentProfile ? `${b.application.student.studentProfile.firstName} ${b.application.student.studentProfile.lastName}` : `Applicant ${b.applicationId.slice(-6)}`, startTime: b.slot.startTime.toISOString(), endTime: b.slot.endTime.toISOString(), location: b.slot.location })) }
 }
 async function createInterviewRoomCommand(raw: RoomInput) {
   const input = boundedParse(roomInputSchema, raw)
   const { user } = await requireClubPermission(input.clubId, ["interviews.manage"])
   const slots = roomSlots(input)
   const result = await atomic(async tx => {
+    // Re-check the live grant inside the write, as the other room writes do: access removed after the pre-check stops it.
+    await authorizeClubTransaction(tx, input.clubId, user.id, ["interviews.manage"])
     // Serialize competing room creation and overlap checks within this club.
     await lockOperationalClub(tx, input.clubId)
     const round = await tx.pipelineRound.findFirst({ where: { id: input.roundId, clubId: input.clubId, archivedAt: null } })
     if (!round) throw new ActionError("Choose a recruitment round from this club.")
     const panelIds = [...new Set(input.panelMemberIds)]
-    if (await tx.clubMember.count({ where: { id: { in: panelIds }, clubId: input.clubId, status: "ACTIVE", user: { disabledAt: null } } }) !== panelIds.length) throw new ActionError("Choose interviewers who belong to this club.")
+    if (await tx.clubMember.count({ where: { id: { in: panelIds }, clubId: input.clubId, ...activeMemberWhere, user: { disabledAt: null } } }) !== panelIds.length) throw new ActionError("Choose interviewers who belong to this club.")
     const existing = await tx.interviewSlot.findMany({ where: { clubId: input.clubId, startTime: { lt: new Date(+slots[slots.length - 1].endTime + 3600000) }, endTime: { gt: new Date(+slots[0].startTime - 3600000) }, OR: [{ roomId: null }, { room: { isOpen: true } }, { bookings: { some: {} } }] }, include: { room: true } })
     for (const slot of slots) for (const other of existing) {
       // Names are free-text labels; the location identifies the physical room.
@@ -88,16 +105,107 @@ async function createInterviewRoomCommand(raw: RoomInput) {
   revalidatePath(`/club/${input.clubId}/workspace`)
   return result
 }
+type RoomRow = Prisma.InterviewRoomGetPayload<object>
+/**
+ * Slots without a published panel fall back to the room-level approval in every reader. In a room
+ * that also uses panel publication that approval is outdated, so it is retired: slots without a
+ * published panel stay unstaffed until a publication staffs them. Retiring revokes booking access
+ * that still rests on the approval, so it refuses instead when any such booking exists. In a room
+ * that only uses the room approval, every approved panelist must still be able to interview
+ * (same rule as approveInterviewRoomPanel) and is held to their other official commitments.
+ */
+async function settleRoomApproval(tx: AppTransactionClient, room: RoomRow, newSlots: { startTime: Date; endTime: Date }[], bookedMessage: string) {
+  if (!room.panelApprovedBy) return null
+  if (await tx.interviewSlot.count({ where: { roomId: room.id, panelScheduleVersionId: { not: null } } })) {
+    if (await tx.interviewBooking.count({ where: { slot: { roomId: room.id, panelScheduleVersionId: null } } })) throw new ActionError(bookedMessage)
+    const unstaffedSlotIds = (await tx.interviewSlot.findMany({ where: { roomId: room.id, panelScheduleVersionId: null }, select: { id: true } })).map(s => s.id)
+    const round = await tx.pipelineRound.findFirst({ where: { id: room.roundId, clubId: room.clubId }, select: { bookingSlots: true, bookingPublishedAt: true } })
+    const offered = round?.bookingPublishedAt && Array.isArray(round.bookingSlots) ? new Set((round.bookingSlots as { id?: unknown }[]).map(s => s?.id)) : new Set<unknown>()
+    await tx.interviewRoom.update({ where: { id: room.id }, data: { approvedPanelMemberIds: [], panelApprovedBy: null, panelApprovalRevision: { increment: 1 } } })
+    return { previousApprovedBy: room.panelApprovedBy, approvedPanelMemberIds: room.approvedPanelMemberIds, unstaffedSlotIds, noLongerOfferedSlotIds: unstaffedSlotIds.filter(id => offered.has(id)) }
+  }
+  const legacy = room.approvedPanelMemberIds.filter(id => room.panelMemberIds.includes(id))
+  if (!legacy.length) return null
+  const members = await tx.clubMember.findMany({ where: { id: { in: legacy }, clubId: room.clubId, ...activeMemberWhere, user: { disabledAt: null } } })
+  if (members.length !== legacy.length || members.some(m => !interviewCapabilities(m).participate)) throw new ActionError("Someone on this room's approved panel can no longer interview. Ask the owner to re-approve the panel first.")
+  if (newSlots.length) {
+    await lockSchedulingPeople(tx, { exclusive: members.map(m => m.userId) })
+    await assertOfficialPanelConflicts(tx, members.map(m => m.userId), newSlots.map((s, i) => ({ id: `new:${i}`, startTime: s.startTime.toISOString(), endTime: s.endTime.toISOString(), buffer: room.buffer })))
+  }
+  return null
+}
+/**
+ * "Add dates" from Manage room. Adds times to this room instead of creating a same-named copy.
+ * New times start without an official panel; staffing them goes through panel publication.
+ */
+async function addInterviewRoomTimesCommand(raw: unknown) {
+  const input = boundedParse(roomTimesInputSchema, raw)
+  const { user } = await requireAuth()
+  const result = await atomic(async tx => {
+    await authorizeClubTransaction(tx, input.clubId, user.id, ["interviews.manage"])
+    // Same club-wide serialization as room creation, so overlap checks see every competing write.
+    await lockOperationalClub(tx, input.clubId)
+    const room = await tx.interviewRoom.findFirst({ where: { id: input.roomId, clubId: input.clubId } })
+    if (!room) throw new ActionError("Room unavailable.")
+    if (!await tx.pipelineRound.findFirst({ where: { id: room.roundId, clubId: input.clubId, archivedAt: null } })) throw new ActionError("Archived rounds cannot add interview times.")
+    let slots: ReturnType<typeof roomSlots>
+    try { slots = roomSlots({ ...input, timezone: SCHEDULING_TIMEZONE, duration: room.duration, buffer: room.buffer }) }
+    catch (error) { throw new ActionError(error instanceof Error ? error.message : "Check the interview times.") }
+    const existing = await tx.interviewSlot.findMany({ where: { clubId: input.clubId, startTime: { lt: new Date(+slots[slots.length - 1].endTime + 3600000) }, endTime: { gt: new Date(+slots[0].startTime - 3600000) }, OR: [{ roomId: room.id }, { roomId: null }, { room: { isOpen: true } }, { bookings: { some: {} } }] }, include: { room: true } })
+    for (const slot of slots) for (const other of existing) {
+      const sameRoom = other.roomId === room.id || other.location.trim().toLowerCase() === room.location.trim().toLowerCase()
+      const sharedPanel = other.roomId !== room.id && other.room?.panelMemberIds.some(id => room.panelMemberIds.includes(id))
+      if ((sameRoom || sharedPanel) && overlaps(slot, other, Math.max(room.buffer, other.room?.buffer ?? 0))) throw new ActionError(sharedPanel ? "An interviewer already has an overlapping room schedule." : "This room already has interview times that overlap these.")
+    }
+    const approval = await settleRoomApproval(tx, room, slots, "Some interviews in this room still use its earlier interviewer approval, so dates can't be added here. Add them as a new room.")
+    await tx.interviewSlot.createMany({ data: slots.map(s => ({ ...s, clubId: input.clubId, roomId: room.id, location: room.location })) })
+    await tx.auditLog.create({ data: { actorId: user.id, clubId: input.clubId, targetId: room.id, action: "interview.room.times.add", details: { count: slots.length, dates: [...new Set(input.dates)].sort(), ...(approval ? { retiredRoomApproval: approval } : {}) } } })
+    return { id: room.id, count: slots.length, noLongerOffered: approval?.noLongerOfferedSlotIds.length ?? 0 }
+  })
+  revalidatePath(`/club/${input.clubId}/workspace`)
+  return result
+}
+/**
+ * "Remove time" from Manage room. Hard-deletes one time that nobody booked and nobody staffs.
+ * Published panel history keeps its immutable record of the session; times with availability
+ * exceptions (append-only, ON DELETE RESTRICT) cannot be removed.
+ */
+async function removeInterviewRoomTimeCommand(raw: unknown) {
+  const input = roomTimeRemovalSchema.parse(raw)
+  const { user } = await requireAuth()
+  const result = await atomic(async tx => {
+    await authorizeClubTransaction(tx, input.clubId, user.id, ["interviews.manage"])
+    // Club row exclusively (reservations hold it FOR SHARE), then the same slot row lock a
+    // reservation takes before counting bookings, so no booking can land in between.
+    await lockOperationalClub(tx, input.clubId)
+    await tx.$queryRaw`SELECT id FROM "InterviewSlot" WHERE id=${input.slotId} AND "clubId"=${input.clubId} FOR UPDATE`
+    const slot = await tx.interviewSlot.findFirst({ where: { id: input.slotId, clubId: input.clubId, roomId: input.roomId }, include: { room: true } })
+    if (!slot?.room || slot.room.clubId !== input.clubId) throw new ActionError("Time unavailable.")
+    if (await tx.interviewBooking.count({ where: { slotId: slot.id } })) throw new ActionError("This time has been booked, so it can't be removed.")
+    if (slotHasInterviewers(slot, slot.room)) throw new ActionError("Remove this time's interviewers in Edit Panels first, then remove the time.")
+    if (await tx.interviewAvailabilityOverride.count({ where: { slotId: slot.id } })) throw new ActionError("This time has an availability exception on record, so it can't be removed. With no interviewers it isn't offered to applicants.")
+    await tx.interviewSlot.delete({ where: { id: slot.id } })
+    await tx.auditLog.create({ data: { actorId: user.id, clubId: input.clubId, targetId: slot.room.id, action: "interview.room.time.remove", details: { slotId: slot.id, startTime: slot.startTime.toISOString(), endTime: slot.endTime.toISOString(), panelScheduleVersionId: slot.panelScheduleVersionId } } })
+    return { removed: slot.id }
+  })
+  revalidatePath(`/club/${input.clubId}/workspace`)
+  return result
+}
 async function setInterviewRoomOpenCommand(raw: { roomId: string; open: boolean }) {
   const input = z.object({ roomId: uuid, open: z.boolean() }).parse(raw)
   const room = await prisma.interviewRoom.findUnique({ where: { id: input.roomId } })
   if (!room) throw new ActionError("Room not found.")
   const { user } = await requireClubPermission(room.clubId, ["interviews.manage"])
-  await atomic(async tx => {
+  const result = await atomic(async tx => {
     await authorizeClubTransaction(tx,room.clubId,user.id,["interviews.manage"])
+    let approval: Awaited<ReturnType<typeof settleRoomApproval>> = null
     if (input.open) {
       const round = await tx.pipelineRound.findFirst({ where: { id: room.roundId, clubId: room.clubId, archivedAt: null } })
       if (!round) throw new ActionError("Archived rounds cannot reopen interview rooms.")
+      // Reopening must not revive an outdated room approval (see settleRoomApproval); read it in-transaction.
+      Object.assign(room, await tx.interviewRoom.findUniqueOrThrow({ where: { id: room.id } }))
+      approval =await settleRoomApproval(tx, room, [], "Some interviews in this room still use its earlier interviewer approval. Ask the owner to review the room's panel before reopening.")
+      if (approval) Object.assign(room, { approvedPanelMemberIds: [], panelApprovedBy: null })
       const slots = await tx.interviewSlot.findMany({ where: { roomId: room.id, startTime: { gt: new Date() } } })
       const members=await tx.clubMember.findMany({where:{id:{in:[...new Set(slots.flatMap(s=>s.panelScheduleVersionId?s.publishedPanelMemberIds:room.approvedPanelMemberIds))]},clubId:room.clubId},select:{id:true,userId:true}})
       // Reopening adds these panelists' official commitments across clubs.
@@ -112,9 +220,11 @@ async function setInterviewRoomOpenCommand(raw: { roomId: string; open: boolean 
       await tx.$queryRaw`SELECT id FROM "Application" WHERE id=${booking.applicationId} FOR UPDATE`;
       await syncBookingPanel(tx, booking.applicationId, room.roundId, user.id);
     }
-    await tx.auditLog.create({ data: { actorId: user.id, clubId: room.clubId, targetId: room.id, action: input.open ? "interview.room.open" : "interview.room.close" } })
+    await tx.auditLog.create({ data: { actorId: user.id, clubId: room.clubId, targetId: room.id, action: input.open ? "interview.room.open" : "interview.room.close", ...(approval ? { details: { retiredRoomApproval: approval } } : {}) } })
+    return { noLongerOffered: approval?.noLongerOfferedSlotIds.length ?? 0 }
   })
   revalidatePath(`/club/${room.clubId}/workspace`)
+  return result
 }
 /** Rename only. Slots keep their stored location, so confirmed reservations are unchanged. */
 async function renameInterviewRoomCommand(raw: unknown) {
@@ -152,9 +262,25 @@ async function setInterviewRoomExternallyBookedCommand(raw: unknown) {
   revalidatePath(`/club/${input.clubId}/workspace`)
   return result
 }
-export async function getApplicantSchedule(applicationId: string): Promise<ApplicantSchedule> {
+export async function getApplicantSchedule(applicationId: string) {
+  // Returned, not thrown, so the "many people are booking" message survives the server action boundary.
+  return actionResult(() => getApplicantScheduleCommand(applicationId), "getApplicantSchedule")
+}
+async function getApplicantScheduleCommand(applicationId: string): Promise<ApplicantSchedule> {
   uuid.parse(applicationId)
   const { user } = await requireAuth()
+  try { return await applicantScheduleRead(applicationId, user.id) }
+  catch (error) {
+    // When booking opens, many finalists load their times at once. Waiting for a pooled
+    // connection is allowed longer than Prisma's two-second default; if it still runs out,
+    // the applicant gets a calm retry message instead of a server error.
+    if (!isWriteContention(error)) throw error
+    logContentionExhausted("interview.applicant-schedule", error, "timeout")
+    throw new ActionError("Many people are booking right now. Please try again in a moment.")
+  }
+}
+async function applicantScheduleRead(applicationId: string, userId: string): Promise<ApplicantSchedule> {
+  const user = { id: userId }
   return prisma.$transaction(async tx => {
     const application = await tx.application.findFirst({ where: { id: applicationId, studentId: user.id }, include: { club: { select: { name: true, suspendedAt: true } }, round: { include: { bookingCycle: true } } } })
     if (!application || application.status !== "INTERVIEWING" || application.club.suspendedAt) throw new ActionError("An interview invitation is required to book a time.")
@@ -175,7 +301,7 @@ export async function getApplicantSchedule(applicationId: string): Promise<Appli
       return true
     }) })).filter(r => r.slots.length)
     return { applicationId, clubName: application.club.name, roundName: round.name, publicationState, allowCancellation: round.bookingAllowCancellation, allowRescheduling: round.bookingAllowRescheduling, conflictingTimes, rooms: bookable, booking: booking ? { id: booking.id, applicationId, slotId: booking.slotId, roomId: booking.slot.roomId!, roundId: booking.roundId!, candidate: "You", startTime: booking.slot.startTime.toISOString(), endTime: booking.slot.endTime.toISOString(), location: booking.slot.location } : null }
-  }, { timeout: 60000 })
+  }, { timeout: 60000, maxWait: 10000 })
 }
 async function reserveInterviewCommand(raw: { applicationId: string; slotId: string }) {
   const input = z.object({ applicationId: uuid, slotId: uuid }).parse(raw)
@@ -183,6 +309,8 @@ async function reserveInterviewCommand(raw: { applicationId: string; slotId: str
   const booking = await atomic(async tx => {
     const initial = await tx.application.findFirst({ where: { id: input.applicationId, studentId: user.id } });
     if (!initial) throw new ActionError("Application unavailable.");
+    // Alumni cannot book or move an interview (lib/graduation.ts); cancelling stays available.
+    await assertNotAlumni(tx, user.id, "book")
     // Refuse before taking any lock on other people or sessions; re-checked under lock below.
     if (initial.status !== "INTERVIEWING") throw new ActionError("An interview invitation is required to book a time.")
     // Club-wide scheduling changes (panels, rooms, booking policy, membership) lock the
@@ -235,6 +363,8 @@ async function cancelRoomBookingCommand(bookingId: string) {
   await atomic(async tx => {
     const initial = await tx.interviewBooking.findFirst({ where: { id: bookingId, application: { studentId: user.id } }, include: { slot: true } });
     if (!initial) throw new ActionError("We couldn’t find that interview.");
+    // Alumni accounts are read-only (lib/graduation.ts): a booked interview stays as it is.
+    await assertNotAlumni(tx, user.id, "book")
     await lockOperationalClub(tx, initial.slot.clubId);
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`
     await tx.$queryRaw`SELECT id FROM "Application" WHERE id = ${initial.applicationId} FOR UPDATE`;
@@ -293,6 +423,12 @@ export async function createInterviewRoom(...args: Parameters<typeof createInter
   return actionResult(() => createInterviewRoomCommand(...args), "createInterviewRoom")
 }
 
+export async function addInterviewRoomTimes(...args: Parameters<typeof addInterviewRoomTimesCommand>) {
+  return actionResult(() => addInterviewRoomTimesCommand(...args), "addInterviewRoomTimes")
+}
+export async function removeInterviewRoomTime(...args: Parameters<typeof removeInterviewRoomTimeCommand>) {
+  return actionResult(() => removeInterviewRoomTimeCommand(...args), "removeInterviewRoomTime")
+}
 export async function setInterviewRoomOpen(...args: Parameters<typeof setInterviewRoomOpenCommand>) {
   return actionResult(() => setInterviewRoomOpenCommand(...args), "setInterviewRoomOpen")
 }

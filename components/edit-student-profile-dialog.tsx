@@ -1,18 +1,19 @@
 "use client"
 import { UserFacingError } from "@/lib/action-result"
 import { userMessage } from "@/lib/user-message"
+import { graduationYearOptions } from "@/lib/graduation-years"
 import { useAutosave } from "@/hooks/use-autosave"
 import { AutosaveStatus } from "@/components/ui/autosave-status"
 
 import { useEffect, useRef, useState, type ReactNode, type FormEvent } from "react"
 import { profilePhotoSource } from "@/lib/profile-photo"
 import { ProfilePhotoCrop } from "@/components/profile-photo-crop"
-import { Plus, Trash2 } from "@/components/icons"
+import { Camera, Plus, Trash2, Upload } from "@/components/icons"
 import { getStudentProfile, updateStudentProfileSection } from "@/lib/workspace-api"
 import { uploadProfileFile } from "@/lib/workspace-api"
 import { useAuth } from "@/contexts/auth-context"
 import { useDemoMode } from "@/contexts/demo-context"
-import { profileSectionSnapshot, gpaSchema, genderValues, pronounValues, type FullStudentProfile, type ProfileSection } from "@/lib/student-profile"
+import { profileSectionSnapshot, hasExperienceContent, gpaSchema, genderValues, pronounValues, type FullStudentProfile, type ProfileSection } from "@/lib/student-profile"
 import {
   Dialog,
   DialogContent,
@@ -33,6 +34,7 @@ const titles = {
   education: "Education",
   experience: "Experience",
   links: "Links & resumé",
+  contact: "Phone",
 }
 export function EditStudentProfileDialog({
   trigger,
@@ -41,6 +43,7 @@ export function EditStudentProfileDialog({
   onSaved,
   sections,
   extra,
+  onOpenChange,
 }: {
   trigger?: ReactNode
   profile?: FullStudentProfile
@@ -50,24 +53,29 @@ export function EditStudentProfileDialog({
   sections?: ProfileSection[]
   /** Extra tools shown in the dialog, e.g. "Import from resumé". A function receives `sync`, which loads a profile saved elsewhere into the open editor. */
   extra?: ReactNode | ((sync: (profile: FullStudentProfile) => void) => ReactNode)
+  /** Told when the editor opens and closes, so a parent can keep its trigger on screen while it's open. */
+  onOpenChange?: (open: boolean) => void
 }) {
   const [section, setSection] = useState<ProfileSection>(initialSection)
   const { user } = useAuth(), demo = useDemoMode()
   const expected = useRef("")
+  const photoInput = useRef<HTMLInputElement>(null), resumeInput = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<FullStudentProfile | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [originalPhoto, setOriginalPhoto] = useState<string | null>(null)
   const [originalGpa, setOriginalGpa] = useState<number | null>(null)
+  const [storedGradYear, setStoredGradYear] = useState<number | null>(null)
   const scholarship = draft?.scholarStatus as { selections: string[]; other: string } | null | undefined
   const [scholarYes, setScholarYes] = useState(false)
   const [photoSource, setPhotoSource] = useState<string | null>(null)
   useEffect(() => () => { if (photoSource?.startsWith("blob:")) URL.revokeObjectURL(photoSource) }, [photoSource])
   async function begin(value: boolean) {
     if (busy) return
-    if (!value) { try { await autosave.flush(); setOpen(false) } catch { return }; return }
+    if (!value) { try { await autosave.flush(); setOpen(false); onOpenChange?.(false) } catch { return }; return }
     setOpen(value)
+    onOpenChange?.(true)
     if (value) setSection(initialSection)
     setPhotoSource(null)
     setError("")
@@ -76,6 +84,7 @@ export function EditStudentProfileDialog({
     // The dialog always reopens on `initialSection`; snapshot that section, not the one shown last time.
     if (profile) expected.current = profileSectionSnapshot(profile, initialSection)
     setOriginalGpa(profile?.gpa ?? null)
+    setStoredGradYear(profile?.gradYear ?? null)
     setOriginalPhoto(profile?.headshotUrl ?? null)
     setScholarYes(!!(profile?.scholarStatus as { selections?: string[] } | null)?.selections?.some(v => v !== "NOT_APPLICABLE"))
     if (!profile && user) {
@@ -84,6 +93,7 @@ export function EditStudentProfileDialog({
         setDraft(loaded)
         if (loaded) expected.current = profileSectionSnapshot(loaded, initialSection)
         setOriginalGpa(loaded?.gpa ?? null)
+        setStoredGradYear(loaded?.gradYear ?? null)
         setOriginalPhoto(loaded?.headshotUrl ?? null)
         setScholarYes(!!(loaded?.scholarStatus as { selections?: string[] } | null)?.selections?.some(v => v !== "NOT_APPLICABLE"))
         if (!loaded) setError("Complete student onboarding before editing your profile.")
@@ -109,8 +119,11 @@ export function EditStudentProfileDialog({
                 actScore: snapshot.actScore, actEnglish: snapshot.actEnglish, actMath: snapshot.actMath, actReading: snapshot.actReading, actScience: snapshot.actScience,
               }
             : section === "experience"
-              ? { section, experiences: snapshot.experiences }
-              : { section, linkedinUrl: snapshot.linkedinUrl, resumeUrl: snapshot.resumeUrl }
+              // An entry the student has just added and not typed into yet is not sent; it would only fail the save.
+              ? { section, experiences: snapshot.experiences.filter(hasExperienceContent) }
+              : section === "contact"
+                ? { section, phone: snapshot.phone ?? "" }
+                : { section, linkedinUrl: snapshot.linkedinUrl, resumeUrl: snapshot.resumeUrl }
       const result = await updateStudentProfileSection(payload, expected.current)
       if ("error" in result) throw new UserFacingError(result.error || "Unable to save.")
       expected.current = profileSectionSnapshot(result.profile, section)
@@ -123,7 +136,7 @@ export function EditStudentProfileDialog({
   })
   async function save(event: FormEvent) {
     event.preventDefault()
-    try { await autosave.flush(); setOpen(false) } catch { /* Retry remains beside the editor. */ }
+    try { await autosave.flush(); setOpen(false); onOpenChange?.(false) } catch { /* Retry remains beside the editor. */ }
   }
   async function upload(file?: File, kind: "resume" | "headshot" = "resume") {
     if (!file || !draft) return
@@ -167,7 +180,8 @@ export function EditStudentProfileDialog({
       </DialogTrigger>
       <DialogContent
         className="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
-        style={{ width: "min(36rem, calc(100vw - 2rem))", maxHeight: "calc(100dvh - 2rem)", minHeight: 0, overflowY: "auto" }}
+        // Switching sections keeps one height, so the window doesn't jump as content changes.
+        style={{ width: "min(36rem, calc(100vw - 2rem))", ...(sections ? { height: "min(46rem, calc(100dvh - 2rem))", alignContent: "start" } : {}), maxHeight: "calc(100dvh - 2rem)", minHeight: 0, overflowY: "auto" }}
         showCloseButton={!busy}
         onEscapeKeyDown={(event) => {
           if (busy) event.preventDefault()
@@ -176,14 +190,15 @@ export function EditStudentProfileDialog({
       >
         <DialogHeader>
           <DialogTitle>{sections ? "Edit profile" : titles[section]}</DialogTitle>
-          <DialogDescription>{sections ? "Choose a section. Changes save as you go." : "Update this section of your recruiting profile."}</DialogDescription>
+          <DialogDescription>{sections ? "Choose a section. Changes save as you go." : "Changes save as you go."}</DialogDescription>
         </DialogHeader>
-        {sections && <SegmentedControl label="Profile section" size="compact" value={section} onChange={async next => {
+        {/* The wrapper lets the dialog grid row grow when the sections wrap onto two rows on phones. */}
+        {sections && <div className="oc-profile-section-picker"><SegmentedControl label="Profile section" size="compact" value={section} onChange={async next => {
           if (next === section || busy) return
           try { await autosave.flush() } catch { return }
           if (draft) expected.current = profileSectionSnapshot(draft, next as ProfileSection)
           setSection(next as ProfileSection)
-        }} options={sections.map(id => ({ value: id, label: titles[id] }))} />}
+        }} options={sections.map(id => ({ value: id, label: titles[id] }))} /></div>}
         {typeof extra === "function" ? extra(synced => { setDraft(synced); expected.current = profileSectionSnapshot(synced, section); setOriginalGpa(synced.gpa ?? null); setOriginalPhoto(synced.headshotUrl ?? null) }) : extra}
         {error && (
           <p role="alert" className="text-sm text-destructive">
@@ -206,9 +221,14 @@ export function EditStudentProfileDialog({
                   {field("lastName", "Last name", true)}
                   <div className="space-y-2">
                     <Label htmlFor="profile-headshot">Profile photo (JPEG, PNG or WebP, up to 5 MB)</Label>
-                    <Input
+                    {/* The browser's own file control reads "Choose File · No file chosen"; an OutClass button opens it instead.
+                        The input keeps its label for assistive tech and tests but takes no tab stop of its own. */}
+                    <input
+                      ref={photoInput}
                       id="profile-headshot"
                       type="file"
+                      className="sr-only"
+                      tabIndex={-1}
                       accept="image/jpeg,image/png,image/webp"
                       onChange={event => {
                         const file = event.target.files?.[0]
@@ -217,9 +237,12 @@ export function EditStudentProfileDialog({
                       }}
                     />
                     {photoSource && <ProfilePhotoCrop source={photoSource} onCancel={() => setPhotoSource(null)} onSave={async file => { await upload(file, "headshot"); setPhotoSource(null) }} />}
-                    {draft.headshotUrl && <Button type="button" variant="outline" onClick={() => setPhotoSource(profilePhotoSource(draft.headshotUrl) ?? null)}>Re-edit photo</Button>}
-                    <Button type="button" variant="ghost" onClick={() => { setPhotoSource(null); setDraft({ ...draft, headshotUrl: null }) }}>Remove photo</Button>
-                    <p className="text-xs text-muted-foreground">Save changes to update your photo.</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button type="button" variant="outline" data-file-picker="photo" onClick={() => photoInput.current?.click()}><Camera className="size-4" aria-hidden="true" />{draft.headshotUrl ? "Replace photo" : "Choose photo"}</Button>
+                      {draft.headshotUrl && <Button type="button" variant="outline" onClick={() => setPhotoSource(profilePhotoSource(draft.headshotUrl) ?? null)}>Re-edit photo</Button>}
+                      {draft.headshotUrl && <Button type="button" variant="ghost" onClick={() => { setPhotoSource(null); setDraft({ ...draft, headshotUrl: null }) }}>Remove photo</Button>}
+                    </div>
+                    <p className="text-xs text-muted-foreground">Your photo saves with your other changes.</p>
                   </div>
                   <p className="text-xs text-muted-foreground">
                     Your computing ID is managed by your university account.
@@ -231,31 +254,33 @@ export function EditStudentProfileDialog({
                   {field("major", "Major / intended major", true)}
                   <div className="space-y-2">
                     <Label htmlFor="profile-year">Graduation year</Label>
-                    <Input
+                    {/* Current range plus the year on file, which an existing profile may keep. */}
+                    <NativeSelect
                       id="profile-year"
-                      type="number"
+                      className="w-full"
                       required
-                      min={2020}
-                      max={2030}
-                      value={draft.gradYear}
+                      value={String(draft.gradYear)}
                       onChange={(event) =>
                         setDraft({ ...draft, gradYear: Number(event.target.value) })
                       }
-                    />
+                    >
+                      {graduationYearOptions(new Date(), storedGradYear).map((year) => <option key={year} value={year}>{year}</option>)}
+                    </NativeSelect>
                   </div>
                   {field("highSchool", "High school (optional)")}
                   <div className="grid gap-4 sm:grid-cols-2">{([["gender", "Gender", genderValues], ["pronouns", "Pronouns", pronounValues]] as const).map(([key, label, values]) => <div className="space-y-2" key={key}><Label htmlFor={`profile-${key}`}>{label}</Label><NativeSelect id={`profile-${key}`} className="w-full" value={draft[key] ?? ""} onChange={e => setDraft({ ...draft, [key]: e.target.value || null })}><option value="">Not provided</option>{values.map(v => <option key={v}>{v}</option>)}</NativeSelect></div>)}</div>
-                  <p className="text-xs text-muted-foreground">Gender is shared with recruitment reviewers only when explicitly enabled for the round. Pronouns and high school stay on your personal profile.</p>
+                  <p className="text-xs text-muted-foreground">Clubs see your gender only when they turn it on for a round. Pronouns and high school stay on your profile.</p>
                   <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={draft.transferStudent} onChange={e => setDraft({ ...draft, transferStudent: e.target.checked })} />Transfer student</label>
                   <fieldset className="space-y-3"><legend className="text-sm font-medium">Are you a scholar?</legend>
                     <NativeSelect aria-label="Are you a scholar?"  value={scholarYes ? "yes" : draft.scholarStatus ? "no" : ""} onChange={e => { setScholarYes(e.target.value === "yes"); setDraft({ ...draft, scholarStatus: e.target.value === "no" ? { selections: ["NOT_APPLICABLE"], other: "" } : null }) }}><option value="">Not provided</option><option value="yes">Yes</option><option value="no">No</option></NativeSelect>
                     {scholarYes && <div className="grid gap-3 sm:grid-cols-2">{([...scholarPrograms, "OTHER"] as const).map(selection => <label key={selection} className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={!!(draft.scholarStatus as { selections?: string[] } | null)?.selections?.includes(selection)} onChange={e => setDraft({ ...draft, scholarStatus: toggleScholar(draft.scholarStatus, selection, e.target.checked) })} />{scholarLabels[selection]}</label>)}</div>}
                     {scholarYes && scholarship?.selections.includes("OTHER") && <label className="block space-y-2 text-sm">Scholarship name<Input aria-label="Other scholarship name" maxLength={200} value={scholarship.other || ""} onChange={e => setDraft({ ...draft, scholarStatus: { ...scholarship!, other: e.target.value } })} /></label>}
+                    <p className="text-xs text-muted-foreground">Clubs you apply to may see this.</p>
                   </fieldset>
                   <div className="grid grid-cols-2 gap-4">
                     {(
                       [
-                        ["gpa", "GPA out of 4.0 (optional)", 0, 4, ".001"],
+                        ["gpa", "GPA out of 4.0 (optional): college, or high school until you have one", 0, 4, ".001"],
                         ["satScore", "SAT (optional)", 400, 1600, "1"],
                         ["actScore", "ACT composite (optional)", 1, 36, "1"],
                         ["actEnglish", "ACT English (optional)", 1, 36, "1"],
@@ -357,25 +382,45 @@ export function EditStudentProfileDialog({
                   </Button>
                 </>
               )}
+              {section === "contact" && (
+                <div className="space-y-2">
+                  <Label htmlFor="profile-phone">Phone number</Label>
+                  <Input
+                    id="profile-phone"
+                    required
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    placeholder="(434) 555-0123"
+                    aria-describedby="profile-phone-note"
+                    value={draft.phone || ""}
+                    onChange={(event) => setDraft((current) => (current ? { ...current, phone: event.target.value } : current))}
+                  />
+                  <p id="profile-phone-note" className="text-xs text-muted-foreground">Required to apply. Clubs call applicants they accept; only a club that accepts you sees it.</p>
+                </div>
+              )}
               {section === "links" && (
                 <>
                   {field("linkedinUrl", "LinkedIn URL")}
                   {field("resumeUrl", "Resumé URL")}
                   <div className="space-y-2">
                     <Label htmlFor="profile-upload">Or upload a resumé (PDF, up to 10 MB)</Label>
-                    <Input
+                    <input
+                      ref={resumeInput}
                       id="profile-upload"
                       type="file"
+                      className="sr-only"
+                      tabIndex={-1}
                       accept="application/pdf"
                       onChange={(event) => {
                         void upload(event.target.files?.[0])
                         event.target.value = ""
                       }}
                     />
+                    <Button type="button" variant="outline" data-file-picker="resume" onClick={() => resumeInput.current?.click()}><Upload className="size-4" aria-hidden="true" />Upload resumé</Button>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    The document attachment saves automatically. Clear the resumé URL to remove the
-                    attachment. LinkedIn and resumé details are not imported automatically.
+                    Uploads save as you go. Clear the resumé URL to remove the attachment.
                   </p>
                 </>
               )}

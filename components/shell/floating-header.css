@@ -36,10 +36,13 @@
   -webkit-backdrop-filter: var(--oc-glass-light-filter);
   backdrop-filter: var(--oc-glass-light-filter);
 }
-.oc-product-header .oc-floating-circle { position: relative; flex: 0 0 48px; width: 48px; height: 48px; min-width: 48px; min-height: 48px; padding: 0; color: var(--primary); transition: background-color 180ms var(--oc-floating-ease), border-color 180ms var(--oc-floating-ease), box-shadow 180ms var(--oc-floating-ease); }
+.oc-product-header .oc-floating-circle { position: relative; flex: 0 0 48px; width: 48px; height: 48px; min-width: 48px; min-height: 48px; padding: 0; color: var(--primary); transition: background-color 180ms var(--oc-floating-ease), border-color 180ms var(--oc-floating-ease), box-shadow 180ms var(--oc-floating-ease), transform var(--oc-spring-quick) var(--oc-spring); }
 .oc-floating-circle > svg { width: 20px; height: 20px; }
 .oc-product-header .oc-floating-drawer { display: none; }
-.oc-floating-unread { position: absolute; right: 10px; top: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--brand-orange); box-shadow: 0 0 0 2px var(--oc-glass-light-solid); }
+/* Unread count on the bell: hidden at 0, capped at "9+". */
+.oc-floating-unread { position: absolute; right: -2px; top: -2px; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--brand-orange); color: #fff; font-size: var(--oc-size-12); font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--oc-glass-light-solid); pointer-events: none; }
+.oc-floating-unread::after { content: attr(data-count); }
+@media (forced-colors: active) { .oc-floating-unread { forced-color-adjust: none; background: Highlight; color: HighlightText; } }
 .oc-account-initials { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--oc-surface-sage); font-size: var(--oc-text-caption); color: var(--primary); font-weight: 600; }
 .oc-floating-profile [data-slot="avatar"] { width: 32px; height: 32px; border-radius: 50%; }
 .oc-product-header .oc-floating-search { position: relative; isolation: isolate; display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 232px; height: 48px; min-height: 48px; padding: 12px 16px; border: 0; border-radius: 999px; background: transparent; color: var(--muted-foreground); box-shadow: none; font-size: var(--oc-size-13); }
@@ -72,15 +75,14 @@
 .oc-evolving-toggle .oc-evolving-segments .oc-workspace-option { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 2px 4px; border-radius: 999px; color: var(--primary); background: transparent; font-size: var(--oc-size-13); font-weight: 500; line-height: 1.3846; text-decoration: none; text-align: center; }
 .oc-evolving-toggle .oc-evolving-segments .oc-workspace-option[aria-current="page"] { color: #fff7ec; }
 .oc-workspace-option-label { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-workspace-segment[data-placeholder] .oc-workspace-option { opacity: 0.55; cursor: default; }
 .oc-evolving-toggle .oc-evolving-segments .oc-workspace-option::before, .oc-evolving-toggle .oc-evolving-segments .oc-workspace-option::after { display: none; }
 .oc-evolving-toggle :is(a,button):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; box-shadow: var(--focus-halo-inset-4) }
-/* A leader of several clubs picks another club beside the pill, in the same row. */
-.oc-workspace-club-switch { display: flex; flex: 0 1 auto; min-width: 0; justify-content: flex-start; }
-.oc-header-club { display: flex; align-items: center; justify-content: center; gap: 6px; width: min(100%,240px); min-width: 0; min-height: 44px; padding: 4px 8px; border-radius: 12px; color: var(--muted-foreground); font-size: var(--oc-size-12); font-weight: 500; text-align: center; }
-.oc-header-club > :first-child { display: none; }
-.oc-header-club-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.oc-header-club > svg:last-child { flex-shrink: 0; width: 12px; }
-button.oc-header-club:hover { color: var(--primary); background: color-mix(in srgb, var(--school-primary) 4%, transparent); }
+/* A leader of several clubs switches club from the selected club segment: the arrows follow the name. */
+.oc-evolving-toggle .oc-evolving-segments .oc-workspace-option-menu { flex-direction: row; gap: 6px; }
+.oc-workspace-option-menu .oc-workspace-option-label { min-width: 0; }
+.oc-workspace-option-chevron { flex-shrink: 0; width: 14px; height: 14px; opacity: 0.8; }
+.oc-workspace-option-menu:hover .oc-workspace-option-chevron, .oc-workspace-option-menu[data-state="open"] .oc-workspace-option-chevron { opacity: 1; }
 .oc-header-club-menu [role="menuitem"] { min-height: 48px; }
 .oc-header-club-menu [role="menuitem"] > :first-child { width: 28px; height: 28px; flex-shrink: 0; }
 .oc-evolving-guest { border-radius: 999px; background: var(--primary); }
@@ -96,7 +98,6 @@ button.oc-header-club:hover { color: var(--primary); background: color-mix(in sr
   .oc-product-header-row { gap: 12px; }
   .oc-product-utilities { gap: 8px; }
   .oc-evolving-toggle .oc-evolving-segments .oc-workspace-option { padding-inline: 2px; }
-  .oc-header-club { width: auto; max-width: 160px; }
 }
 @media (max-width: 1023px) { [data-product-shell] { --oc-shell-gutter: 20px; } .oc-product-header { margin-left: 0; } .oc-product-header .oc-floating-drawer { display: none; } }
 @media (max-width: 759px) {
@@ -122,7 +123,6 @@ button.oc-header-club:hover { color: var(--primary); background: color-mix(in sr
   /* One label in the DOM: the phone pill swaps in the short label visually (the name already starts with it). */
   .oc-workspace-option-label[data-mini] { font-size: 0; }
   .oc-workspace-option-label[data-mini]::after { content: attr(data-mini); font-size: var(--oc-size-12); }
-  .oc-workspace-club-switch { display: none; }
 }
 @media (max-width: 639px) {
   .oc-product-header { padding: 10px 12px; }

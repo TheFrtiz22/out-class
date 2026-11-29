@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { clubWorkspaceHref } from "@/lib/club-workspace"
 import type { PersonalSection } from "@/lib/product-navigation"
 import { useDemoMode } from "@/contexts/demo-context"
-import { signInReturnPath, authEntryHref } from "@/lib/auth"
+import { signInReturnPath, authEntryHref, EMAIL_CODE_REQUIRED_MESSAGE, TWO_STEP_REQUIRED_MESSAGE } from "@/lib/auth"
 import { useAuth } from "@/contexts/auth-context"
 import { loadedDemoStore } from "@/lib/demo/loader"
 import { useState, useEffect, useMemo, useRef } from "react"
@@ -81,6 +81,8 @@ const adminViewIds: ViewId[] = [
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
   "uva_only": "Please sign in using your UVA email (@virginia.edu).",
   "auth-code-expired": "Your sign-in link has expired. Please try again.",
+  "email-code-required": EMAIL_CODE_REQUIRED_MESSAGE,
+  "two-step-required": TWO_STEP_REQUIRED_MESSAGE,
 }
 
 export type AppShellProps = { launchClubs?: import("@/lib/launch-clubs").LaunchClub[]; initialView?: ViewId; embedded?: boolean; initialSession?: any; initialData?: any; hasProfile?: boolean; initialAuthRole?: "student" | "leader"; initialDirectory?: ExploreDirectory; serverNow?: number; views?: StudentViews }
@@ -124,15 +126,15 @@ export function AppShell({ launchClubs = [], initialView = "landing", embedded =
       : initialView
   )
   const [appMode, setAppMode] = useState<AppMode>(initialAuthRole ? initialAuthRole === "leader" ? "admin" : "student" : demo.isDemoEnabled ? (!wantsStudent && demo.state?.perspective.role === "leader" ? "admin" : "student") : adminViewIds.includes(initialView) ? "admin" : "student")
-  function navigate(next: ViewId, section?: PersonalSection) {
+  function navigate(next: ViewId, section?: PersonalSection, carry?: Record<string, string>) {
     if (isImpersonating && next === "auth") return
     if (demo.isDemoEnabled && ["auth", "student-onboarding"].includes(next)) { demo.viewAs("student"); return }
     if (resolveStudentView(next)) {
       const nextSection = sectionForStudentView(next, section ?? (next === "calendar" ? personalSection : null))
       setPersonalSection(nextSection)
-      const params = new URLSearchParams({ workspace: "student", view: next })
+      const params = new URLSearchParams({ ...carry, workspace: "student", view: next })
       if (!["explore", "corkboard"].includes(nextSection)) params.set("section", nextSection)
-      const href = embedded ? `/preview?${params}` : studentPath(next, nextSection)
+      const href = embedded ? `/preview?${params}` : studentPath(next, nextSection, carry)
       // Already-open student workspaces share a persistent client shell. Native
       // history keeps URL/back navigation in sync without reloading homepage data.
       if (user && resolveStudentView(view)) window.history.pushState(null, "", href)
@@ -231,7 +233,7 @@ export function AppShell({ launchClubs = [], initialView = "landing", embedded =
   return (
     <StudentState serverData={initialData} initialData={initialData ?? (initialSession ? { applications: [], attendances: [] } : null)} persistLocalState={!demo.isDemoEnabled && !initialSession && initialData == null}>
       {view === "interview-workspace" ? <FocusFrame task="Interview" width="full"><AuthSessionBoundary><InterviewWorkspaceView onExit={() => navigate("leader-dashboard")} /></AuthSessionBoundary></FocusFrame> : <DashboardLayout view={view} appMode={appMode} onNavigate={navigate} onModeChange={switchMode} personalSection={personalSection} onPersonalSection={setPersonalSection}>
-            {view === "student-dashboard" && <><View.OrganizationOwnershipRequests enabled={!!initialSession && !demo.isDemoEnabled} /><View.StudentDashboardView onNavigate={navigate} initialData={initialData} authenticated={!!initialSession} /></>}
+            {view === "student-dashboard" && <><View.OrganizationOwnershipRequests enabled={!!initialSession && !demo.isDemoEnabled} /><View.StudentDashboardView onNavigate={navigate} initialData={initialData} authenticated={!!initialSession} serverNow={serverNow} /></>}
             {view === "student-profile" && <View.UnifiedStudentProfileView />}
             {view === "inbox" && <View.InboxView onNavigate={navigate} />}
             {view === "my-clubs" && <View.PersonalClubs section={personalSection} />}

@@ -32,15 +32,41 @@ export function readyToSend(room: DecideRoom) {
   return room.state === "COMPLETED" && !room.publishedAt && room.mode !== "LEGACY"
 }
 
+export type VotingSessionGroup = "draft" | "scheduled" | "active" | "past"
+type GroupedRoom = Pick<DecideRoom, "state" | "mode"> & { meeting?: { status?: string | null } | null }
+
+/**
+ * The one grouping of voting sessions, shared by the Vote badge, Overview and the Voting room lists:
+ *   past      — closed, or a board (LEGACY) session (read-only history), or its meeting was cancelled;
+ *   scheduled — a draft with a scheduled meeting;
+ *   draft     — a draft with no scheduled meeting yet;
+ *   active    — open or paused.
+ * A room belongs to exactly one group; null only for a state this list does not know.
+ */
+export function votingSessionGroup(room: GroupedRoom): VotingSessionGroup | null {
+  if (room.state === "COMPLETED" || room.mode !== "LIVE" || room.meeting?.status === "CANCELLED") return "past"
+  if (room.state === "DRAFT") return room.meeting?.status === "SCHEDULED" ? "scheduled" : "draft"
+  return room.state === "OPEN" || room.state === "PAUSED" ? "active" : null
+}
+
+/** Sessions still to run: not yet scheduled, scheduled, or running. The Vote badge and Overview count the same set. */
+export const sessionToRun = (room: GroupedRoom) => { const group = votingSessionGroup(room); return group === "draft" || group === "scheduled" || group === "active" }
+
 /**
  * Tab counts for the selected round (rooms are already filtered to it by the server read):
- * Vote = sessions still to run or running; Send = applicants in closed sessions waiting to be sent.
+ * Vote = sessions still to run (see sessionToRun); Send = applicants in closed sessions waiting to be sent, plus
+ * `staged` decisions saved during review for this round (Decide › Send lists both).
  */
-export function decideCounts(rooms: DecideRoom[]): Partial<Record<DecideTab, number>> {
+export function decideCounts(rooms: DecideRoom[], staged = 0): Partial<Record<DecideTab, number>> {
   return {
-    voting: rooms.filter(room => room.state !== "COMPLETED").length,
-    letters: rooms.filter(readyToSend).reduce((total, room) => total + room.applicantCount, 0),
+    voting: rooms.filter(sessionToRun).length,
+    letters: rooms.filter(readyToSend).reduce((total, room) => total + room.applicantCount, 0) + staged,
   }
+}
+
+/** Where Decide's Review and Send open the applicants still pending a decision: Applicants, filtered to the round. */
+export function pendingApplicantsHref(clubId: string, roundId: string, review = false) {
+  return `/club/${encodeURIComponent(clubId)}/workspace?section=recruitment&tool=applicants&decision=pending${roundId ? `&roundId=${encodeURIComponent(roundId)}` : ""}${review ? "&review=1" : ""}`
 }
 
 /** Rounds that have voting sessions, in first-seen order: the picker for members who can't read the round list. */
@@ -52,14 +78,10 @@ export function roundsFromRooms(rooms: Pick<DecideRoom, "roundId" | "roundName">
 
 export type OverviewRoom = DecideRoom & { view?: "leader" | "present" | "member"; meeting?: { status?: string | null } | null }
 
-/**
- * Overview's session list, with the same grouping as the Voting room: Scheduled = a draft with a scheduled
- * meeting; Active = open or paused. Board (LEGACY) sessions, cancelled meetings and unscheduled drafts are left out.
- */
-export function overviewSessionGroup(room: OverviewRoom): "active" | "scheduled" | null {
-  if (room.mode !== "LIVE" || room.meeting?.status === "CANCELLED") return null
-  if (room.state === "DRAFT") return room.meeting?.status === "SCHEDULED" ? "scheduled" : null
-  return room.state === "OPEN" || room.state === "PAUSED" ? "active" : null
+/** Overview's session list: the sessions still to run, grouped as the Voting room groups them. Past sessions are left out. */
+export function overviewSessionGroup(room: OverviewRoom): Exclude<VotingSessionGroup, "past"> | null {
+  const group = votingSessionGroup(room)
+  return group === "past" ? null : group
 }
 
 /** The session's action, as the Voting room labels it: a leader resumes, a voter joins; otherwise view details. */
@@ -69,14 +91,34 @@ export function overviewSessionAction(room: OverviewRoom): "Resume" | "Join" | "
 }
 
 /**
- * Closed live sessions in the selected round: ready to send (unpublished) and sent. Sessions, never applicants:
- * one applicant can sit in several sessions, and none of this is a letter count.
+ * The delivery marker every decision send writes (utils/decision-communications.ts, voting-room-finalization.ts):
+ * one notification per application and decision version. Its presence means this exact decision was sent.
  */
-export function overviewSendCounts(rooms: DecideRoom[]) {
-  return {
-    ready: rooms.filter(readyToSend).length,
-    sent: rooms.filter(room => room.mode !== "LEGACY" && room.state === "COMPLETED" && !!room.publishedAt).length,
-  }
+export const decisionEventKey = (app: { id: string; decisionVersion: number }) => `decision:${app.id}:${app.decisionVersion}`
+
+/**
+ * Decision letters for a round, each applicant once: applicants with a letter-bearing decision whose current
+ * version has been sent, and those still to send (a changed decision is a new version, so it counts as ready again).
+ */
+export function roundLetterCounts(apps: { id: string; decisionVersion: number }[], sentKeys: Iterable<string>) {
+  const sent = new Set(sentKeys)
+  const done = apps.filter(app => sent.has(decisionEventKey(app))).length
+  return { ready: apps.length - done, sent: done }
+}
+
+/**
+ * The round Overview opens on when the URL names none: the round of an active live session, else of a scheduled
+ * one, else of the most recent session (rooms arrive newest first), else the first round in pipeline order.
+ */
+export function overviewDefaultRound(rounds: { id: string; active?: number }[], rooms: OverviewRoom[] | null): string | null {
+  const known = (room?: OverviewRoom) => room && rounds.some(round => round.id === room.roundId) ? room.roundId : null
+  // With no session running or scheduled, the round holding the most applicants still waiting on a decision.
+  const current = [...rounds].filter(round => (round.active ?? 0) > 0).sort((a, b) => (b.active ?? 0) - (a.active ?? 0))[0]?.id ?? null
+  return known(rooms?.find(room => overviewSessionGroup(room) === "active"))
+    ?? known(rooms?.find(room => overviewSessionGroup(room) === "scheduled"))
+    ?? current
+    ?? known(rooms?.find(room => rounds.some(round => round.id === room.roundId)))
+    ?? rounds[0]?.id ?? null
 }
 
 /** A read keyed by its scope (club, cycle, round, demo, access): a response for another scope is never shown. */

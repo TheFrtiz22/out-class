@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {chromium}=require('playwright'),{fixture}=require('./helpers/voting-room-ui-fixture.cjs');
 const {sessionId,apps,leaderId}=require('./helpers/voting-room-harness.cjs');
 // Applicant-to-applicant motion: the confirmed outcome shows beside the outgoing applicant's name (~200 ms), then the
-// outgoing applicant moves left and fades while the next arrives from the right (~520 ms), with no blank frame.
+// outgoing applicant moves left and fades while the next arrives from the right (a ~440 ms spring), with no blank frame.
 // Synthetic applicants only. The fixture's applicants have no photos, so every slide uses the reserved placeholder.
 
 const roomUrl=(f,view,actor)=>`${f.url}/voting/rooms/${sessionId}?clubId=${f.clubId}&view=${view}&actor=${actor}`;
@@ -16,7 +16,9 @@ const sample=p=>p.evaluate(()=>{const shown=e=>!!e&&e.checkVisibility({visibilit
   const mark=stage.querySelector('.vr-slide-out .vr-outcome');if(shown(mark)){const text=mark.textContent;if(s.outcomes.at(-1)!==text)s.outcomes.push(text);s.firstOutcome||=t;}
   if(stage.classList.contains('vr-slide-sliding')){s.slideStart||=t;s.outX.push(x(stage.querySelector('.vr-slide-out')));s.inX.push(x(stage.querySelector('.vr-slide-in')));}else if(s.slideStart&&!s.slideEnd)s.slideEnd=t;}
   if(s.on)requestAnimationFrame(tick);};requestAnimationFrame(tick);});
-const stop=p=>p.evaluate(()=>{window.__s.on=false;return window.__s;});
+// A ready DOM can precede the sampler's next frame, especially across four CI pages.
+// Let that already-scheduled sample observe the settled phase before freezing its timestamps.
+const stop=p=>p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>{window.__s.on=false;resolve(window.__s);})));
 const unlocked=(p,name)=>p.waitForFunction(n=>{const b=[...document.querySelectorAll('.vr-leader button')].find(b=>b.textContent.trim()===n);return !!b&&!b.closest('fieldset')?.disabled;},name);
 
 test('decision motion: outcome beside the name, then a same-direction slide on every view; Undo; reduced motion; repeated clicks',{timeout:600000},async()=>{
@@ -62,14 +64,14 @@ test('decision motion: outcome beside the name, then a same-direction slide on e
    assert.deepEqual(r.outcomes,['Passed'],`${name}: outcome shown beside the name`);
    assert.equal(r.blank,0,`${name}: no blank frame`);assert.equal(r.loading,0,`${name}: no loading placeholder between applicants`);
    assert.ok(r.slideStart-r.firstOutcome>=150,`${name}: outcome holds ~200 ms (${Math.round(r.slideStart-r.firstOutcome)} ms)`);
-   assert.ok(r.slideEnd-r.slideStart>=400&&r.slideEnd-r.slideStart<=900,`${name}: slide ~520 ms (${Math.round(r.slideEnd-r.slideStart)} ms)`);
+   assert.ok(r.slideEnd-r.slideStart>=400&&r.slideEnd-r.slideStart<=900,`${name}: slide ~440 ms spring (${Math.round(r.slideEnd-r.slideStart)} ms)`);
    assert.ok(r.outX.some(v=>v<-1)&&r.outX.every(v=>v<=0.5),`${name}: outgoing moves left only`);
    assert.ok(r.inX.some(v=>v>1)&&r.inX.every(v=>v>=-0.5),`${name}: incoming arrives from the right and settles without overshoot`);
   }
   for(const [p,size] of [[small,'1366×768'],[large,'1920×1080']])assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.documentElement.scrollHeight<=innerHeight),`projector fits at ${size}`);
   assert.ok(await member.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'phone: no horizontal scroll');
   // Counters come from the confirmed room state.
-  await leader.getByText('Reviewed 1 of 3 this pass · Pass 1',{exact:true}).waitFor();
+  await leader.locator('.vr-lead-queue li').first().getByText(/^(Passed|Held|Not passed)$/).waitFor();
   // Focus lands on the new applicant's name, never on a decision control.
   assert.equal(await leader.evaluate(()=>document.activeElement?.textContent),'QA Applicant Two');
 
@@ -148,7 +150,7 @@ test('decision motion: failed and delayed saves, failed next slide, Hold, reserv
   await sample(leader);
   f.h.as(leaderId);assert.equal((await f.h.command('DECIDE_WITHOUT_VOTE_AND_ADVANCE',{applicationId:apps[2],passNumber:1,choice:'REJECT',reason:'Decided on another device',confirmed:true})).ok,true);
   await focus([leader]);
-  await leader.locator('.vr-slide-in [data-applicant-heading]',{hasText:'Pass complete'}).waitFor({timeout:20000});
+  await leader.locator('.vr-slide-in [data-applicant-heading]',{hasText:'Review held applicants'}).waitFor({timeout:20000});
   const l=await stop(leader);assert.deepEqual(l.outcomes,['Not passed without a vote']);assert.equal(l.blank,0);
   assert.deepEqual(errors,[]);
  }finally{for(const c of contexts)await c.close();await browser.close();await f.close();}

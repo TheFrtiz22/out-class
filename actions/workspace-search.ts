@@ -1,8 +1,11 @@
 "use server"
+import { activeMemberWhere, hasPermission } from "@/lib/permissions";
+import { graduateClubAccess, readGraduation, type GraduationReader } from "@/lib/graduate-access";
 
 import { prisma } from "@/utils/prisma"
 import { requireAuth } from "@/utils/auth"
 import { searchPublicClubIds } from "@/actions/typesense-search"
+import { resolveViewerSchool } from "@/utils/school-scope"
 
 export type WorkspaceSearchResult = {
   id: string
@@ -11,27 +14,37 @@ export type WorkspaceSearchResult = {
   detail: string
   clubId: string
 }
+/**
+ * One search for the whole account, wherever it is opened: public clubs, the account's own applications, and the
+ * applicants and rounds of every club whose membership allows identifying applicants. The server derives those
+ * clubs from memberships on each call; nothing the browser sends widens access.
+ * `_leader` is the retired "only search records from a club workspace" flag, still accepted from older clients.
+ */
 export async function searchWorkspace(
   query: string,
-  leader = false,
+  _leader?: boolean,
 ): Promise<WorkspaceSearchResult[]> {
   const { user } = await requireAuth()
   const text = query.trim().slice(0, 120)
   if (text.length < 2) return []
-  const memberships = leader
-    ? await prisma.clubMember.findMany({
-        where: { userId: user.id, status: "ACTIVE", OR: [{ isOwner: true }, { permissions: { has: "applicants.identify" } }] },
-        select: { clubId: true },
-      })
-    : []
-  const clubIds = memberships.map((item) => item.clubId)
+  const memberships = await prisma.clubMember.findMany({
+    // A suspended club's workspace is closed (as in actions/availability.ts), so its records stay out of search.
+    where: { userId: user.id, ...activeMemberWhere, club: { suspendedAt: null }, OR: [{ isOwner: true }, { permissions: { has: "applicants.identify" } }] },
+  })
+  // A graduate kept as owner is hand-over only (lib/graduate-access.ts): no applicant search.
+  // Every row is the viewer's own membership, so their graduation date is read once.
+  let graduation: ReturnType<GraduationReader> | undefined
+  const read: GraduationReader = (userId) => (graduation ??= readGraduation(prisma)(userId))
+  const graded = await Promise.all(memberships.map((member) => graduateClubAccess(prisma, member, read)))
+  const clubIds = graded.filter((member) => hasPermission(member, "applicants.identify")).map((item) => item.clubId)
   const contains = { contains: text, mode: "insensitive" as const }
-  const typesenseClubIds = await searchPublicClubIds(text)
+  const [typesenseClubIds, school] = await Promise.all([searchPublicClubIds(text), resolveViewerSchool()])
+  // Public clubs are the viewer's school only; Typesense IDs are re-validated against it here.
   const [clubs, applications, applicants, rounds] = await Promise.all([
     prisma.club.findMany({
       where: typesenseClubIds === null
-        ? { isDiscoverable: true, suspendedAt: null, OR: [{ name: contains }, { category: contains }] }
-        : { isDiscoverable: true, suspendedAt: null, id: { in: typesenseClubIds.slice(0, 250) } },
+        ? { schoolId: school.id, isDiscoverable: true, suspendedAt: null, OR: [{ name: contains }, { category: contains }] }
+        : { schoolId: school.id, isDiscoverable: true, suspendedAt: null, id: { in: typesenseClubIds.slice(0, 250) } },
       select: { id: true, name: true, category: true },
       take: typesenseClubIds === null ? 6 : 250,
       orderBy: { name: "asc" },

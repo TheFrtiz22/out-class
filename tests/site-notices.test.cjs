@@ -1,3 +1,4 @@
+const { unwrapActions } = require('./helpers/action-result.cjs');
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -109,7 +110,7 @@ function writeHarness({ action = true, maintenance = true } = {}) {
   }
   mocks['@/utils/site-settings'] = s.settings
   const auth = load('utils/auth.ts', mocks); mocks['@/utils/auth'] = auth
-  return { auth, writes, settings: s, signIn: id => { signedIn = id; s.newRequest() }, workspace: load('actions/club-workspace.ts', mocks) }
+  return { auth, writes, settings: s, signIn: id => { signedIn = id; s.newRequest() }, workspace: unwrapActions(load('actions/club-workspace.ts', mocks)) }
 }
 const input = { clubId, name: 'Test club', tagline: 'Test', description: 'Description' }
 
@@ -227,6 +228,7 @@ test('route handlers: every app/api write handler is guarded by the maintenance 
     'app/api/auth/student-claim/route.ts': 'account claim is an auth flow',
     'app/api/auth/password-recovery/route.ts': 'password recovery is an auth flow',
     'app/api/auth/two-step/route.ts': 'two-step sign-in and set-up are auth flows',
+    'app/api/auth/confirm-email/route.ts': 'email-code sign-in and first confirmation are auth flows',
     'app/api/demo/route.ts': 'demo mode toggle; demo never writes production data',
     'app/api/school-requests/route.ts': 'unauthenticated public marketing form',
     'app/api/platform/view-as/route.ts': 'platform admin only (requirePlatformAdmin)',
@@ -234,9 +236,12 @@ test('route handlers: every app/api write handler is guarded by the maintenance 
     'app/api/internal/scheduled-communications/route.ts': 'cron, bearer secret',
     'app/api/internal/notification-delivery/route.ts': 'cron, bearer secret',
     'app/api/internal/invitation-delivery/route.ts': 'cron, bearer secret',
+    'app/api/internal/graduation/route.ts': 'cron, bearer secret; off unless OUTCLASS_GRADUATION_JOB_ENABLED',
     'app/api/email/unsubscribe/route.ts': 'legal email opt-out (RFC 8058 one-click) must work during maintenance; signed token, optional email only',
     'app/api/csp-report/route.ts': 'browser CSP reports; logs a bounded summary, writes no data',
+    'app/api/mobile/v1/[operation]/route.ts': 'native app API; handleMobileRequest (utils/mobile-api.ts) calls assertSiteWritable after authentication for every POST (asserted below)',
   }
+  assert.match(fs.readFileSync('utils/mobile-api.ts', 'utf8'), /if \(found\.method === "POST"\) await \(await import\("@\/utils\/site-settings"\)\)\.assertSiteWritable\(user\.id\)/, 'the mobile API applies the maintenance check to writes')
   const routes = []
   const walk = dir => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = `${dir}/${e.name}`; if (e.isDirectory()) walk(f); else if (/^route\.tsx?$/.test(e.name)) routes.push(f) } }
   walk('app/api')

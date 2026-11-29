@@ -19,6 +19,7 @@ import { SortControl } from "@/components/ui/sort-control"
 import { useDemoMode } from "@/contexts/demo-context"
 import { hasPermission } from "@/lib/permissions"
 import { canExport, clubExportHref } from "@/lib/club-exports-access"
+import { isFeatureEnabled } from "@/lib/club-features"
 import { useRouter } from "next/navigation"
 import { saveVotingSelection, votingSetupHref, decisionsHref } from "@/lib/voting-navigation"
 import { RankedReviewList, type RankedReviewApi } from "@/components/ranked-review-list"
@@ -46,10 +47,13 @@ import { SearchField } from "@/components/ui/search-field"
 import { readApplicantView, writeApplicantView, type ApplicantView } from "@/lib/applicant-view"
 import { FilterPopover } from "@/components/ui/filter-popover"
 import { PillSelect } from "@/components/ui/pill-select"
+import { RoundSelect } from "@/components/ui/round-select"
 import { PillGroup } from "@/components/ui/segmented-control"
 import { RangeSlider } from "@/components/ui/range-slider"
 import { Toggle } from "@/components/ui/toggle"
 import { pluralize } from "@/lib/copy/terms"
+import { FilterChips } from "@/components/ui/filter-chips"
+import { scholarFilterAvailable, scholarFilterLabels, scholarFilterPrograms, scholarFilterStates, scholarLabels, type ScholarFilterProgram, type ScholarFilterState } from "@/lib/scholar-status"
 
 type Pipeline = Awaited<ReturnType<typeof getClubPipelinePage>>
 type Candidate = Pipeline["applications"][number]
@@ -65,11 +69,11 @@ const name = (app: { student: { email?: string; studentProfile?: { firstName: st
     : app.student.email ?? "Applicant"
 /** The club workspace page header renders an element with this id in its action slot; page actions portal into it. */
 const PAGE_HEADER_ACTIONS_ID = "workspace-page-actions"
-const applicantSortKeys: readonly ApplicantSort[] = ["name", "year", "status", "gpa", "sat", "act", "round", "score"]
+const applicantSortKeys: readonly ApplicantSort[] = ["name", "year", "status", "gpa", "sat", "act", "round", "score", "scholar"]
 /** Numbers and class year read best from the top. */
 const applicantSortsDescending = (key: ApplicantSort) => ["score", "gpa", "sat", "act", "year"].includes(key)
 /** Sorting by a hidden profile field is not offered; its values are withheld by the server. */
-const sortableByProfile = (key: ApplicantSort, fields: ProfileFieldVisibility) => key === "gpa" ? fields.gpa : key === "sat" ? fields.sat : key === "act" ? fields.act : key === "year" ? fields.academicYear : true
+const sortableByProfile = (key: ApplicantSort, fields: ProfileFieldVisibility) => key === "gpa" ? fields.gpa : key === "sat" ? fields.sat : key === "act" ? fields.act : key === "year" ? fields.academicYear : key === "scholar" ? fields.scholarStatus : true
 
 export function LiveLeaderWorkspace({ scoped = false, decisionsOnly = false, rejectedOnly = false, initialDecision = "all", initialData, onData, validatedInitialData = false }: { validatedInitialData?: boolean; scoped?: boolean; decisionsOnly?: boolean; rejectedOnly?: boolean; initialDecision?: DecisionFilter; initialData?: { clubId: string; pipeline: Pipeline }; onData?: (clubId: string, data: Pipeline | null) => void }) {
   const { user, activeClubId, selectClub } = useAuth()
@@ -127,7 +131,11 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   const { leaderFocus, clearLeaderFocus } = useApplicationState()
   const auth = useAuth()
   const { readAuthority, isReadAuthorityCurrent } = auth
-  const authority = useMemo(() => ({ user: auth.user, readAuthority: auth.readAuthority, support: auth.isImpersonating, loading: auth.loading, membership, demoReady: demo.ready, demoEnabled: demo.isDemoEnabled }), [auth.user, auth.readAuthority, auth.isImpersonating, auth.loading, membership, demo.ready, demo.isDemoEnabled])
+  // By content, not object identity: Back/Forward re-sends an identical account (components/selected-club-workspace.tsx),
+  // which must not hide the shown applicants and read them again. Any real account or membership change still changes it.
+  const account = useMemo(() => auth.user ? JSON.stringify(auth.user) : null, [auth.user])
+  const membershipKey = useMemo(() => JSON.stringify(membership), [membership])
+  const authority = useMemo(() => ({ user: account, readAuthority: auth.readAuthority, support: auth.isImpersonating, loading: auth.loading, membership: membershipKey, demoReady: demo.ready, demoEnabled: demo.isDemoEnabled }), [account, auth.readAuthority, auth.isImpersonating, auth.loading, membershipKey, demo.ready, demo.isDemoEnabled])
   const canStartVoting = hasPermission(membership, "applications.review") && hasPermission(membership, "decisions.manage") && hasPermission(membership, "decisions.start")
   const canReview = hasPermission(membership, "applications.review")
   const canDecide = hasPermission(membership, "decisions.manage") && hasPermission(membership, "applicants.identify")
@@ -161,7 +169,9 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   const [sat, setSat] = useState("")
   const [act, setAct] = useState("")
   const [rating, setRating] = useState("")
-  const clearApplicantFilters = () => { setQuery(""); setRound(""); setStatus(""); setReview(""); setMajor(""); setYear(""); setGpa(""); setSat(""); setAct(""); setRating("") }
+  const [scholar, setScholar] = useState<ScholarFilterState | "">("")
+  const [scholarPrograms, setScholarPrograms] = useState<ScholarFilterProgram[]>([])
+  const clearApplicantFilters = () => { setQuery(""); setRound(""); setStatus(""); setReview(""); setMajor(""); setYear(""); setGpa(""); setSat(""); setAct(""); setRating(""); setScholar(""); setScholarPrograms([]) }
   const [compact, setCompact] = useState(false)
   // The layout lives in the URL (`applicantView=`) like the decision filter; Decide's list has no layout choice.
   const [view, setViewState] = useState<ApplicantView>(() => decisionsOnly ? "list" : readApplicantView(initialParams.current))
@@ -193,8 +203,9 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
     ...(round ? { roundId: round } : {}), ...(gender ? { gender: gender as (typeof genderValues)[number] } : {}), genderCounts: showGenderCounts,
     ...(status ? { status: status as PipelinePageQuery["status"] } : {}), ...(review ? { review: review as PipelinePageQuery["review"] } : {}),
     ...(major ? { major } : {}), ...(year ? { year } : {}),
-    ...(gpa ? { gpa: Number(gpa) } : {}), ...(sat ? { sat: Number(sat) } : {}), ...(act ? { act: Number(act) } : {}), ...(rating ? { rating: Number(rating) } : {}), sort, descending,
-  }), [query, decisionGroup, round, gender, showGenderCounts, status, review, major, year, gpa, sat, act, rating, sort, descending])
+    ...(gpa ? { gpa: Number(gpa) } : {}), ...(sat ? { sat: Number(sat) } : {}), ...(act ? { act: Number(act) } : {}), ...(rating ? { rating: Number(rating) } : {}),
+    ...(scholar ? { scholar } : {}), ...(scholarPrograms.length ? { scholarPrograms } : {}), sort, descending,
+  }), [query, decisionGroup, round, gender, showGenderCounts, status, review, major, year, gpa, sat, act, rating, scholar, scholarPrograms, sort, descending])
   const selectionKey = JSON.stringify([membership.clubId, membership.id, membership.userId, readQuery])
   const cursor = position?.key === selectionKey ? position.cursor : undefined
   // A changed filter starts a new selection. Clearing that filter later must
@@ -241,9 +252,9 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   publish.current = onData
   useEffect(() => { publish.current?.(ready ? listData : null) }, [listData, ready])
   // Everything inside the Filters menu, so its summary can show how many apply.
-  const menuFilters = [round, status, review, gender, major, year, gpa, sat, act, rating].filter(Boolean).length
+  const menuFilters = [round, status, review, gender, major, year, gpa, sat, act, rating, scholar, scholarPrograms.length].filter(Boolean).length
   const anyFilter = !!(query || menuFilters)
-  const clearMenuFilters = () => { setRound(""); setStatus(""); setReview(""); setGender(""); setShowGenderCounts(false); setMajor(""); setYear(""); setGpa(""); setSat(""); setAct(""); setRating("") }
+  const clearMenuFilters = () => { setRound(""); setStatus(""); setReview(""); setGender(""); setShowGenderCounts(false); setMajor(""); setYear(""); setGpa(""); setSat(""); setAct(""); setRating(""); setScholar(""); setScholarPrograms([]) }
   const search = useRef<HTMLInputElement>(null)
   useEffect(() => { setError(""); setRevalidateFailures(0) }, [authority, revision, pageQuery])
   const selectionRequestKey = JSON.stringify([selectionKey, revision])
@@ -280,6 +291,10 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   const baseTotal = pageInfo?.baseTotal ?? applicants.length
   const displayed = { items: ready ? applicants : [], page: pageInfo?.index ?? 0, count: pageInfo?.count ?? 1, start: pageInfo?.start ?? 0 }
   const profileFields = data?.profileFields ?? defaultProfileFieldVisibility()
+  // Scholar status is profile data: hidden with the club's field setting, without identify access, and in anonymous rounds.
+  const scholarVisible = !!data && scholarFilterAvailable(profileFields.scholarStatus, hasPermission(membership, "applicants.identify"), data.rounds, round || undefined)
+  // Bail out when already clear, so a reload never produces a new query object.
+  useEffect(() => { if (data && !scholarVisible) { setScholar(""); setScholarPrograms(value => value.length ? [] : value) } }, [data, scholarVisible])
   function changePage(next: PipelineCursor | null) {
     if (!next || busy) return
     focusPage.current = true
@@ -391,10 +406,12 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
         </Button>
       </div>
     )
-  const exportable = !demo.isDemoEnabled && canExport(membership, "applicants")
+  // Same display rule as ClubExportLink: the server re-checks access and the club's csvExport switch,
+  // so the menu item is only offered when the download would succeed.
+  const exportable = !demo.isDemoEnabled && canExport(membership, "applicants") && isFeatureEnabled(membership.club?.features, "csvExport")
   const settingsAllowed = canOpenRecruitingSettings(membership)
   const reviewButton = (canReview || canDecide) && !rejectedOnly && <Button disabled={busy} onClick={() => void startReview()}>{opening ? "Loading…" : decisionsOnly ? "Review applicants needing a decision" : "Review applicants"}</Button>
-  const statusTabs = view !== "ranked" && !decisionsOnly && !rejectedOnly && <SegmentedControl label="Decision" size="compact" className="oc-status-tabs" value={decisionGroup} onChange={value => setDecisionGroup(value as DecisionFilter)} options={decisionFilters.map(group => ({ value: group.id, label: group.label, count: group.id === "all" ? listData?.page.baseTotal ?? 0 : listData?.facets.decisions[group.id] ?? 0 }))} />
+  const statusSelect = view !== "ranked" && !decisionsOnly && !rejectedOnly && <PillSelect label="Decision" prefix="Status" size="compact" className="oc-status-select" active={decisionGroup !== "all"} value={decisionGroup} onChange={value => setDecisionGroup(value as DecisionFilter)} options={decisionFilters.map(group => ({ value: group.id, label: `${group.label} (${group.id === "all" ? listData?.page.baseTotal ?? 0 : listData?.facets.decisions[group.id] ?? 0})` }))} />
   return (
     <div ref={workspaceElement} className="oc-live-pipeline oc-workspace-stack" data-saving={busy}>
       <div className={votingBarShown ? "oc-voting-bar-clearance" : undefined}>
@@ -408,11 +425,11 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
           { value: "kanban", label: null, ariaLabel: "Kanban", icon: <Kanban /> },
           { value: "ranked", label: null, ariaLabel: "Ranked", icon: <Trophy /> },
         ]} />}
-        {statusTabs}
+        {statusSelect}
         {view !== "ranked" && <><SearchField
             ref={search}
             aria-label="Search applicants"
-            placeholder="Name, anonymous ID, or major"
+            placeholder="Name, ID or major"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onClear={() => setQuery("")}
@@ -421,14 +438,11 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
             containerClassName="oc-toolbar-search"
           />
         {/* Sort at every width; the table's column headers drive the same state. */}
-        <div className="oc-toolbar-sort flex items-center"><SortControl label="Sort applicants" options={applicantSortOptions.filter(option => sortableByProfile(option.key, profileFields))} value={sort} descending={descending} descendingByDefault={applicantSortsDescending} onChange={listSort.set} /></div></>}
+        <div className="oc-toolbar-sort flex items-center"><SortControl label="Sort applicants" options={applicantSortOptions.filter(option => sortableByProfile(option.key, profileFields)).filter(option => option.key !== "scholar" || scholarVisible)} value={sort} descending={descending} descendingByDefault={applicantSortsDescending} onChange={listSort.set} /></div></>}
         <div className="oc-toolbar-tools flex items-center gap-2">
         {view !== "ranked" && <FilterPopover count={menuFilters} title="Applicant filters"
           footer={<><Button variant="ghost" size="sm" disabled={!menuFilters} onClick={clearMenuFilters}>Clear filters</Button>{view === "list" && <Button size="sm" variant="ghost" aria-pressed={compact} onClick={() => setCompact((value) => !value)}>Compact rows</Button>}</>}>
-        <div className="oc-filter-field"><span className="oc-filter-field-label">Round</span>
-          <PillSelect label="Filter round" size="compact" allLabel="All rounds" value={round} onChange={value => { setRound(value); setGender(""); setShowGenderCounts(false) }}
-            options={data.rounds.map(item => ({ value: item.id, label: item.name }))} />
-        </div>
+        <RoundSelect label="Filter round" value={round} onChange={value => { setRound(value); setGender(""); setShowGenderCounts(false) }} rounds={data.rounds} />
         {!decisionsOnly && (decisionGroup === "all" || decisionGroup === "pending") && <div className="oc-filter-field"><span className="oc-filter-field-label">Stage</span>
           <PillSelect label="Filter stage" size="compact" allLabel={decisionGroup === "pending" ? "All pending" : "All stages"} value={status} onChange={setStatus}
             options={pendingStatuses.map(key => ({ value: key, label: applicationStatusLabels[key] }))} />
@@ -451,6 +465,13 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
           {profileFields.act && <RangeSlider label="ACT greater than" min={1} max={36} step={1} value={numberFilter(act)} onChange={value => setAct(filterText(value))} />}
           <RangeSlider label="Minimum rating (out of 10)" min={0} max={10} step={0.1} value={numberFilter(rating)} onChange={value => setRating(filterText(value))} />
       </section>}
+      {!decisionsOnly && scholarVisible && <div className="oc-filter-field"><span className="oc-filter-field-label">Scholar</span>
+        <PillGroup label="Filter scholar status" size="compact" value={scholar} onChange={value => { setScholar(value as ScholarFilterState | ""); if (value !== "scholar") setScholarPrograms([]) }}
+          options={[{ value: "", label: "Any" }, ...scholarFilterStates.map(value => ({ value, label: scholarFilterLabels[value] }))]} />
+        {scholar === "scholar" && <FilterChips<ScholarFilterProgram> multiple label="Filter scholar program" value={scholarPrograms} onChange={setScholarPrograms} visible={4}
+          options={scholarFilterPrograms.map(value => ({ value, label: scholarLabels[value] }))} />}
+        {(scholar || scholarPrograms.length > 0) && !round && data?.rounds.some(r => r.anonymousReview) && <p className="text-xs text-muted-foreground">Applicants in blind rounds aren’t included.</p>}
+      </div>}
         </FilterPopover>}
         {!decisionsOnly && (exportable || settingsAllowed) && <DropdownMenu>
           <DropdownMenuTrigger asChild><IconButton ref={moreTools} variant="outline" aria-label="More applicant tools" title="More"><MoreHorizontal aria-hidden="true" /></IconButton></DropdownMenuTrigger>
@@ -473,11 +494,11 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
         {revalidateFailures >= 2 && <p role="status" className="flex w-full flex-wrap items-center gap-2 text-xs text-muted-foreground">Couldn’t update applicants. Showing the last loaded list.<Button variant="ghost" size="sm" disabled={busy} onClick={() => void revalidate()}>Try again</Button></p>}
       </div>
       {decisionGroup === "rejected" && <p className="text-sm text-muted-foreground">Reconsidering returns an application to review; its history is kept.</p>}
-      {invalidFilter ? <p role="alert">Enter filters within the displayed numeric ranges.</p> : updating ? <p role="status" aria-live="polite">Updating applicants…</p> : !displayed.items.length ? <div role="status" className="space-y-3 border-y py-10 text-sm text-muted-foreground"><p>{baseTotal ? (decisionsOnly ? "Every applicant here has a decision. Send them from the Send step." : "No applicants match these filters.") : rejectedOnly ? "No applications have been rejected." : decisionsOnly ? "No applications are waiting for a decision." : "No one has submitted an application yet. Student drafts stay private until they submit."}</p>{baseTotal && !decisionsOnly ? <Button variant="outline" size="sm" onClick={clearApplicantFilters}>Clear filters</Button> : !decisionsOnly && <Button variant="outline" size="sm" asChild><Link href={rejectedOnly ? `/club/${encodeURIComponent(membership.clubId)}/workspace?section=recruitment&tool=applicants` : `/club/${encodeURIComponent(membership.clubId)}/workspace?section=settings&setting=application`}>{rejectedOnly ? "View all applicants" : "Review your application form"}</Link></Button>}</div>
+      {invalidFilter ? <p role="alert">Enter filters within the displayed numeric ranges.</p> : updating ? <p role="status" aria-live="polite">Updating applicants…</p> : !displayed.items.length ? <div role="status" className="space-y-3 border-y py-10 text-sm text-muted-foreground"><p>{baseTotal ? (decisionsOnly ? "Every applicant here has a decision. Send them from the Send step." : "No applicants match these filters.") : rejectedOnly ? "No applications have been rejected." : decisionsOnly ? "No applications are waiting for a decision." : "No one has submitted an application yet. Student drafts stay private until they submit."}</p>{baseTotal && !decisionsOnly ? <Button variant="outline" size="sm" onClick={clearApplicantFilters}>Clear filters</Button> : !decisionsOnly && <Button variant="outline" size="sm" asChild><Link href={rejectedOnly ? `/club/${encodeURIComponent(membership.clubId)}/workspace?section=recruitment&tool=applicants` : `/club/${encodeURIComponent(membership.clubId)}/workspace?section=recruitment&tool=application`}>{rejectedOnly ? "View all applicants" : "Review your application form"}</Link></Button>}</div>
         : decisionsOnly ? <LiveDecisionList sort={sort} descending={descending} sortBy={listSort.toggle} applicants={displayed.items} rounds={data.rounds} open={open} compact={compact} name={name} staged={staged.items} />
-        : view === "kanban" ? <ApplicantBoard applicants={displayed.items} rounds={data.rounds} counts={boardCounts} staged={canDecide ? staged : null} canDecide={canDecide} name={name} open={open}
+        : view === "kanban" ? <ApplicantBoard showScholar={scholarVisible} applicants={displayed.items} rounds={data.rounds} counts={boardCounts} staged={canDecide ? staged : null} canDecide={canDecide} name={name} open={open}
             note={displayed.count > 1 ? `Showing ${displayed.items.length} of ${total} on this page. Column counts cover all ${total}.` : undefined} />
-        : <LiveApplicantList profileFields={profileFields} votingSelection={votingChoice} sort={sort} descending={descending} sortBy={listSort.toggle} applicants={displayed.items} rounds={data.rounds} open={open} compact={compact} name={name} staged={staged.items} />}
+        : <LiveApplicantList showScholar={scholarVisible} profileFields={profileFields} votingSelection={votingChoice} sort={sort} descending={descending} sortBy={listSort.toggle} applicants={displayed.items} rounds={data.rounds} open={open} compact={compact} name={name} staged={staged.items} />}
       {displayed.count > 1 && <nav aria-label="Applicant pages" className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="outline" aria-label="Previous applicant page" disabled={busy || !pageInfo?.previous} onClick={() => changePage(pageInfo?.previous ?? null)}>Previous page</Button>
         <p role="status" className="text-sm">Page {displayed.page + 1} of {displayed.count} · Showing {displayed.start + 1}–{displayed.start + displayed.items.length} of {total}</p>

@@ -1,8 +1,9 @@
+import { graduateClubAccessOrNull } from "@/lib/graduate-access";
 import { assertClubOperational } from "@/lib/club-suspension";
 import { randomUUID } from 'node:crypto';
 import { nextDigestAt, optionalEmailAllowed } from '@/lib/communications-policy';
 import { prisma, type AppTransactionClient } from '@/utils/prisma';
-import { canManageOrganizationInvitation } from '@/lib/organization-authorization';
+import { canManageOfferInvitation, canManageOrganizationInvitation } from '@/lib/organization-authorization';
 import { invitationEmailConfig, sendInvitationEmail } from '@/utils/email';
 
 export const EMAIL_COOLDOWN_MS = 15 * 60 * 1000;
@@ -11,7 +12,7 @@ export const EMAIL_HOURLY_LIMIT = 1000;
 async function resolveDeliveryActor(tx: AppTransactionClient, clubId: string, userId: string, authorizeRequest: boolean) {
   await assertClubOperational(tx, clubId);
   const account = await tx.user.findUnique({ where: { id: userId }, select: { disabledAt: true } });
-  const actor = await tx.clubMember.findUnique({ where: { userId_clubId: { userId, clubId } } });
+  const actor = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId, clubId } } }));
   if (!account || account.disabledAt) throw new Error('Invitation sending access denied.');
   if ((process.env.OUTCLASS_PLATFORM_ADMIN_IDS || '').split(',').map(value => value.trim()).includes(userId) &&
       (await tx.platformAdmin.findUnique({ where: { userId } }))?.active) {
@@ -40,7 +41,7 @@ export async function enqueueInvitationEmail(tx: AppTransactionClient, invitatio
   const existing = await tx.invitationDelivery.findUnique({ where: { idempotencyKey: key } });
   if (existing) return { queued: false, reused: true };
   const invitation = await tx.clubInvitation.findFirst({ where: { id: invitationId, clubId } });
-  if (!invitation || invitation.status !== 'PENDING' || invitation.expiresAt <= new Date() || invitation.acceptedAt || invitation.revokedAt || invitation.declinedAt || !canManageOrganizationInvitation(actor, invitation)) throw new Error('Invitation unavailable or above your authority.');
+  if (!invitation || invitation.status !== 'PENDING' || invitation.expiresAt <= new Date() || invitation.acceptedAt || invitation.revokedAt || invitation.declinedAt || !canManageOrganizationInvitation(actor, invitation) || !canManageOfferInvitation(actor, invitation)) throw new Error('Invitation unavailable or above your authority.');
   const pending = await tx.invitationDelivery.findFirst({ where: { invitationId, status: { in: ['QUEUED', 'SENDING'] } } });
   if (pending) return { queued: false, reused: true };
   const recent = await tx.invitationDelivery.findFirst({ where: { invitationId, createdAt: { gt: new Date(Date.now() - EMAIL_COOLDOWN_MS) }, status: { not: 'CANCELLED' } } });
@@ -70,7 +71,8 @@ async function eligible(tx: AppTransactionClient, deliveryId: string) {
     const grant = await tx.platformAdmin.findUnique({ where: { userId: invitation.invitedBy } });
     if (!grant?.active || !(process.env.OUTCLASS_PLATFORM_ADMIN_IDS || '').split(',').map(s => s.trim()).includes(invitation.invitedBy)) return null;
   } else {
-    const inviter = await tx.clubMember.findUnique({ where: { userId_clubId: { userId: invitation.invitedBy, clubId: invitation.clubId } } });
+    // An inviter who has since graduated is handOverOnly, which canManageOrganizationInvitation refuses.
+    const inviter = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId: invitation.invitedBy, clubId: invitation.clubId } } }));
     if (!canManageOrganizationInvitation(inviter, invitation)) return null;
   }
   if (invitation.schoolIdentity) {
@@ -159,7 +161,7 @@ export async function enqueueInvitationEmails(tx: AppTransactionClient, clubId: 
   const pending = [];
   for (const request of requests) {
     const invitation = byId.get(request.invitationId), history = deliveriesByInvite.get(request.invitationId) || [];
-    if (!invitation || invitation.status !== 'PENDING' || invitation.expiresAt <= now || invitation.acceptedAt || invitation.revokedAt || invitation.declinedAt || !canManageOrganizationInvitation(actor,invitation) || skipUnavailable && invitation.emailSendCount > 0) {
+    if (!invitation || invitation.status !== 'PENDING' || invitation.expiresAt <= now || invitation.acceptedAt || invitation.revokedAt || invitation.declinedAt || !canManageOrganizationInvitation(actor,invitation) || !canManageOfferInvitation(actor,invitation) || skipUnavailable && invitation.emailSendCount > 0) {
       if (skipUnavailable) { skipped++; continue; }
       throw new Error('Selection contains unavailable invitations or grants above your authority.');
     }

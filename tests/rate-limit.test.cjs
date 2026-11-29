@@ -7,6 +7,7 @@ const ts = require("typescript")
 const root = path.resolve(__dirname, "..")
 const read = file => fs.readFileSync(path.join(root, file), "utf8")
 function load(file, mocks = {}) {
+  mocks = { '@/utils/school-scope': require('./helpers/school-scope.cjs').schoolScope(), '@/lib/school-host': require('./helpers/school-scope.cjs').schoolHost(), '@/utils/mobile-request': { mobileRequest: () => undefined }, ...mocks }
   const mod = { exports: {} }
   const code = ts.transpileModule(read(file), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   new Function("require", "module", "exports", code)(name => name in mocks ? mocks[name] : name.startsWith("@/lib/") ? load(name.slice(2) + ".ts", mocks) : require(name), mod, mod.exports)
@@ -111,6 +112,7 @@ const POST_EXEMPT = {
   "app/api/internal/invitation-delivery/route.ts": "cron",
   "app/api/internal/notification-delivery/route.ts": "cron",
   "app/api/internal/scheduled-communications/route.ts": "cron",
+  "app/api/internal/graduation/route.ts": "cron",
   // Signing out must always work; it only tears down the caller's own session.
   "app/api/auth/logout/route.ts": "sign-out",
   // Browser CSP violation reports: body capped at CSP_REPORT_MAX_BYTES, nothing stored, and lib/csp-report
@@ -252,7 +254,7 @@ test("search: one signed-in user at the limit does not null out other users on t
   process.env.TYPESENSE_SEARCH_KEY = "public-search-key"
   const savedFetch = global.fetch
   let fetches = 0
-  global.fetch = async () => { fetches++; return { ok: true, json: async () => ({ hits: [{ document: { id: "club-1" } }] }) } }
+  global.fetch = async () => { fetches++; return { ok: true, json: async () => ({ hits: [{ document: { id: "club-1", schoolId: "school-uva" } }] }) } }
   let current = "user-a"
   try {
     const { searchPublicClubIds } = load("actions/typesense-search.ts", {

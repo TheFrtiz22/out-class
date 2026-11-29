@@ -7,6 +7,9 @@ export const TERMS = {
   /** Club broadcast posts. Not "Post update", "Club updates" or "Messages". */
   announcements: "Announcements",
   newAnnouncement: "New announcement",
+  /** Create actions read "New …", with the Plus icon, never a typed "+". */
+  newMeeting: "New meeting",
+  newEvent: "New event",
   /** Personal notification feed. Not "Notifications" or "Updates for you". */
   inbox: "Inbox",
   openInbox: "Open inbox",
@@ -15,11 +18,17 @@ export const TERMS = {
   yourTasks: "Your tasks",
   teamTasks: "Team tasks",
   createTask: "Create task",
-  /** Every link into interview scheduling, always to the Scheduling tab. */
+  /** Every link into interview scheduling, always to the Schedule tab. */
   scheduleInterviews: "Schedule interviews",
-  /** The live interview page. The Interviews tab that lists rooms is "Rooms". */
+  /**
+   * Interviews has one word per thing: a Room is a place with its time slots and interviewers,
+   * the people asking are Interviewers, what they ask is Questions, and the student is the Applicant.
+   * Tab URL values stay rooms / schedule / kits.
+   */
   interviewRoom: "Interview room",
-  roomsTab: "Rooms",
+  myInterviewsTab: "My interviews",
+  scheduleTab: "Schedule",
+  questionsTab: "Questions",
   /** Every link into voting goes to the Voting room. Session rows say "Open session". */
   openVoting: "Open voting",
   openSession: "Open session",
@@ -34,6 +43,8 @@ export const TERMS = {
   events: "Events",
   browseEvents: "Browse events",
   recruiting: "Recruiting",
+  /** The recruiting Overview page in the rail and the document title; its H1 stays "Recruiting". */
+  recruitingOverview: "Recruiting overview",
   clubHome: "Club home",
   applicants: "Applicants",
   publicProfile: "Public profile",
@@ -50,6 +61,13 @@ export type MembershipRole = keyof typeof membershipRoleLabels
 export function membershipRoleLabel(member: { accessRole?: string | null; isOwner?: boolean | null }) {
   if (member.isOwner) return membershipRoleLabels.OWNER
   return membershipRoleLabels[(member.accessRole ?? "MEMBER") as MembershipRole] ?? membershipRoleLabels.MEMBER
+}
+
+/** A member's club title, or their legacy role in words ("General member", not "GENERAL MEMBER"). */
+export const memberRoleTitles: Record<string, string> = { PRESIDENT: "President", RECRUITMENT_LEAD: "Recruitment lead", GENERAL_MEMBER: "General member" }
+export function memberTitleLabel(member: { title?: string | null; role: string }) {
+  if (member.title?.trim()) return member.title.trim()
+  return memberRoleTitles[member.role] ?? member.role.charAt(0) + member.role.slice(1).toLowerCase().replaceAll("_", " ")
 }
 
 /**

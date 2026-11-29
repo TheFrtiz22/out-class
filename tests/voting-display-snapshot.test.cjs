@@ -10,7 +10,7 @@ function harness(live=false){
  const tx={applicantRecusal:{findFirst:async()=>null},clubMember:{findFirst:async()=>({id:memberId,status:'ACTIVE',permissions:caps})},application:{findFirst:async()=>app},applicantObservation:{findMany:async()=>[]},votingSession:{findFirst:async({where})=>where.id===sessionId&&where.clubId===clubId?{...session,participants:participant?session.participants:[]}:null}};
  if(live){
   Object.assign(app,{recruitmentCycleId:uuid(20)});Object.assign(session,{id:sessionId,clubId,cycleId:uuid(20),roundId:round.id,mode:'LIVE',leaderMemberIds:[memberId],activeApplicationId:applicationId,passes:[]});
-  Object.assign(tx,{$queryRaw:async()=>[],club:{findUnique:async()=>({suspendedAt:null})},user:{findUnique:async()=>({disabledAt:null})},pipelineRound:{findFirst:async()=>round},recruitmentCycle:{findFirst:async()=>({id:uuid(20)})}});
+  Object.assign(tx,{$queryRaw:async()=>[],votingBallot:{findMany:async()=>[]},club:{findUnique:async()=>({suspendedAt:null})},user:{findUnique:async()=>({disabledAt:null})},pipelineRound:{findFirst:async()=>round},recruitmentCycle:{findFirst:async()=>({id:uuid(20)})}});
   tx.clubMember.findUnique=async()=>({id:memberId,status:'ACTIVE',permissions:caps});
  }
  const api=load('actions/applicant-intelligence.ts',{'@/utils/auth':{requireClubPermission:async(c,required)=>{if(c!==clubId||!required.every(v=>caps.includes(v)))throw Error('Denied');return{user:{id:memberId},membership:{id:memberId}}}},'@/utils/prisma':{prisma:{$transaction:f=>f(tx)}}});
@@ -37,4 +37,11 @@ test('LIVE display reloads privacy after acquiring the club lock rather than ret
 test('voting display and previews require real server capabilities and correct session/candidate scope',async()=>{
  const h=harness();h.caps(['applications.review','applicants.identify','decisions.vote']);await assert.rejects(h.api.getApplicantDisplay({clubId,applicationId,previewConfig:{version:1,fields:['name']}}),/setup permission/);await h.api.getApplicantDisplay({clubId,applicationId,sessionId});h.uninvite();await assert.rejects(h.api.getApplicantDisplay({clubId,applicationId,sessionId}),/unavailable/);
  await assert.rejects(h.api.getApplicantDisplay({clubId,applicationId,sessionId:uuid(99)}),/unavailable/);h.session.candidates=[];h.caps(['applications.review','applicants.identify','decisions.manage']);await assert.rejects(h.api.getApplicantDisplay({clubId,applicationId,sessionId}),/unavailable/);h.caps(['applications.review','decisions.vote']);h.round.anonymousReview=false;await assert.rejects(h.api.getApplicantDisplay({clubId,applicationId,sessionId}),/reviewer/);
+});
+
+test('a voting slide or setup preview never shows a member their own application',async()=>{
+ const h=harness(true),scope={clubId,applicationId,sessionId};h.app.studentId=memberId;
+ await assert.rejects(h.api.getApplicantDisplay(scope),/Applicant unavailable/);
+ await assert.rejects(h.api.getApplicantDisplay({clubId,applicationId,previewConfig:{version:1,fields:['name']}}),/Applicant unavailable/);
+ h.app.studentId=uuid(6);assert.ok((await h.api.getApplicantDisplay(scope)).visible,'someone else\'s application still presents');
 });

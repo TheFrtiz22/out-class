@@ -1,5 +1,6 @@
 "use server";
 
+import { graduateClubAccessOrNull } from "@/lib/graduate-access";
 import { finalRecruitmentStatuses, isInterviewRecruitmentRound } from "@/lib/recruitment-lifecycle";
 import { lockOperationalClub } from "@/lib/club-suspension";
 import { z } from "zod";
@@ -15,6 +16,7 @@ import { normalizeProfileFieldVisibility, sameProfileFieldVisibility, saveProfil
 import { revalidatePath, revalidateTag } from "next/cache";
 import { boundedParse } from "@/lib/bounded-input";
 import { ActionError, actionResult } from "@/lib/action-result";
+import { deadlineInstant } from "@/lib/application-deadline";
 async function authorize(
   tx: AppTransactionClient,
   clubId: string,
@@ -26,7 +28,8 @@ async function authorize(
     tx.clubMember.findUnique({ where: { userId_clubId: { userId, clubId } } }),
     tx.user.findUnique({ where: { id: userId }, select: { disabledAt: true } }),
   ]);
-  if (!user || user.disabledAt || !hasPermission(member, permission))
+  // A graduate kept as owner is handOverOnly here too (lib/graduate-access.ts).
+  if (!user || user.disabledAt || !hasPermission(await graduateClubAccessOrNull(tx, member), permission))
     throw new ActionError("Settings access changed. Reload before editing.");
 }
 function invalidate(clubId: string) {
@@ -145,7 +148,8 @@ async function saveApplicationSettingsCommand(input: unknown) {
         where: { id: data.clubId },
         data: {
           applicationOpen: data.open,
-          applicationDeadline: data.deadline ? new Date(data.deadline) : null,
+          // Eastern Time, resolved the same way the editor shows it (never the server's zone).
+          applicationDeadline: data.deadline ? deadlineInstant(data.deadline) : null,
           applicationVersion: { increment: 1 },
         },
       });

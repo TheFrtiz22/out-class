@@ -30,7 +30,7 @@ function entry({ session = user, account = { studentProfile: { id: 'profile' }, 
     '@/utils/auth': { getSessionUser: async () => ({ data: { user: session }, error }) },
     '@/utils/prisma': { prisma: { user: { findUnique: async query => {
       reads++
-      assert.deepEqual(query.select.memberships.where, { status: 'ACTIVE', club: { suspendedAt: null } })
+      assert.deepEqual(query.select.memberships.where, { status: 'ACTIVE', alumniSince: null, club: { suspendedAt: null } })
       return account
     } } } },
     'next/navigation': { redirect: path => { throw Object.assign(Error('redirect'), { destination: path }) } },
@@ -50,6 +50,7 @@ test('public header exposes separate signup and login links without identity-dep
     react: { useState: v => [v, () => {}], useRef: () => ({ current: null }), useId: () => 'public-mobile-menu', useEffect() {} },
     'next/navigation': { usePathname: () => '/' },
     './rolling-navigation-label': { RollingNavigationLabel: 'RollingNavigationLabel' },
+    '@/contexts/auth-context': { useOptionalAuth: () => undefined },
     './perspective-switcher': { PerspectiveSwitcher: 'PerspectiveSwitcher' },
   })
   for (const hero of [true, false]) {

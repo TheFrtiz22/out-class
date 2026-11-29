@@ -1,6 +1,7 @@
 // Real Next production build + Supabase Auth + PostgreSQL on the reserved disposable stack only.
 // FE-3: saved clubs load only where a page shows them, and saving still works end to end.
 const { test } = require("node:test")
+const { satisfyAvailabilityRequirement } = require('./helpers/availability-requirement-fixture.cjs')
 const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const path = require("node:path")
@@ -18,7 +19,7 @@ test("saved clubs load only where shown; saving works on club profile, Explore a
   const service = createClient(config.status.API_URL, config.status.SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
   const email = `saved.${randomUUID()}@virginia.edu`, password = "Disposable-saved!" + randomUUID()
   const created = await service.auth.admin.createUser({ email, password, email_confirm: true }); assert.equal(created.error, null)
-  await db.user.upsert({ where: { id: created.data.user.id }, create: { id: created.data.user.id, email }, update: {} })
+  await db.user.upsert({ where: { id: created.data.user.id }, create: { id: created.data.user.id, email }, update: {} }); await satisfyAvailabilityRequirement(db,created.data.user.id);
   const actor = new Actor(config); await actor.signIn(email, password); await actor.profile("Saved Student", 2028)
 
   const browser = await chromium.launch({ headless: true }); t.after(() => browser.close())
@@ -29,7 +30,7 @@ test("saved clubs load only where shown; saving works on club profile, Explore a
   let reads = 0
   page.on("request", request => { const url = new URL(request.url()); if (url.pathname === "/api/workspace" && url.searchParams.get("kind") === "corkboard") reads++ })
   const visit = async route => { const response = await page.goto(config.appUrl + route, { waitUntil: "networkidle" }); assert.ok(response && response.status() < 400, `${route} loads`) }
-  const saveButton = () => page.getByRole("button", { name: `Save to saved clubs: ${club.name}` })
+  const saveButton = () => page.getByRole("button", { name: `Save club: ${club.name}` })
   const removeButton = () => page.getByRole("button", { name: `Remove from saved clubs: ${club.name}` })
   const savedRows = () => db.corkboardClub.count({ where: { userId: created.data.user.id, clubId: club.id } })
   // Poll the database until it reaches the expected count; fail with the last value otherwise.

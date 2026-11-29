@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { NativeSelect } from "@/components/ui/native-select"
 import { TurnstileWidget } from "@/components/security/turnstile-widget"
 import { turnstileRequired, TURNSTILE_PENDING } from "@/lib/turnstile"
-import { schoolRequestSchema, schoolRequestRoles, schoolRequestRoleLabels } from "@/lib/school-requests"
+import { schoolRequestSchema, schoolRequestRoles, schoolRequestRoleLabels, schoolRequestFormValues, schoolRequestFormError } from "@/lib/school-requests"
 
 export function SchoolRequestForm() {
   const [busy, setBusy] = useState(false)
@@ -35,13 +35,15 @@ export function SchoolRequestForm() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    const input = schoolRequestSchema.safeParse(Object.fromEntries(new FormData(event.currentTarget)))
+    const input = schoolRequestSchema.safeParse(schoolRequestFormValues(new FormData(event.currentTarget)))
     if (!input.success) {
       const errors: Record<string, string> = {}
-      input.error.issues.forEach(issue => { const name = String(issue.path[0]); if (!errors[name]) errors[name] = issue.message })
+      input.error.issues.forEach(issue => { const name = issue.path[0]; if (typeof name === "string" && !errors[name]) errors[name] = issue.message })
       setFieldErrors(errors)
-      setError("")
       const first = Object.keys(errors)[0]
+      // A problem that belongs to no field still needs a visible message.
+      if (!first) { setError(schoolRequestFormError); return }
+      setError("")
       form.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus()
       return
     }
@@ -62,7 +64,7 @@ export function SchoolRequestForm() {
     <span className="oc-request-success-mark"><Check size={24} aria-hidden="true" /></span><p className="oc-public-kicker">A new campus conversation</p><h2 id="request-success-title">Your school is<br />on our radar.</h2><p className="oc-request-success-school">{submitted?.university}</p><p role="status">{confirmation}</p><p className="oc-public-note">Contact email: <span className="break-all">{submitted?.email}</span></p><div className="oc-public-actions"><Button variant="outline" asChild><Link href="/about" prefetch={false}>Explore the OutClass story</Link></Button></div>
   </div>
   return <form ref={form} noValidate onSubmit={submit} className="oc-request-form oc-public-glass" aria-labelledby="request-form-title" aria-describedby="request-contact-note" aria-busy={busy}>
-    <div className="oc-request-form-heading"><p className="oc-public-kicker">Campus interest</p><h3 id="request-form-title">Tell us where you’d like to see OutClass.</h3><p>Four required details. The rest is up to you.</p></div>
+    <div className="oc-request-form-heading"><p className="oc-public-kicker">Campus interest</p><h3 id="request-form-title">Where should OutClass go next?</h3><p>Four required details. The rest is up to you.</p></div>
     <fieldset disabled={busy} className="oc-request-fields"><legend className="sr-only">Your school and contact details</legend>
       <div className="oc-request-field"><label htmlFor="request-university">University or college</label><Input {...fieldProps("university")} required minLength={2} maxLength={200} placeholder="Your university’s name" />{fieldError("university")}</div>
       <div className="oc-request-field"><label htmlFor="request-role">Your role</label><NativeSelect {...fieldProps("role")} required defaultValue=""><option value="" disabled>Select your role</option>{schoolRequestRoles.map(role => <option key={role} value={role}>{schoolRequestRoleLabels[role]}</option>)}</NativeSelect>{fieldError("role")}</div>
@@ -71,7 +73,7 @@ export function SchoolRequestForm() {
       <div className="oc-request-field"><label htmlFor="request-message">What could OutClass help with? <span>(optional)</span></label><Textarea {...fieldProps("message")} maxLength={2000} rows={3} placeholder="A little about your campus or club…" />{fieldError("message")}</div>
       <div hidden aria-hidden="true"><label>Website<Input name="website" tabIndex={-1} autoComplete="off" maxLength={200} /></label></div>
     </fieldset>
-    <p id="request-contact-note" className="text-sm leading-6 text-muted-foreground">Your contact details will be shared with OutClass administrators to review your request and follow up. A request does not approve your university or create an account.</p>
+    <p id="request-contact-note" className="text-sm leading-6 text-muted-foreground">Your contact details will be shared with OutClass administrators to review your request and follow up. A request does not approve your university or create an account. <Link href="/privacy" prefetch={false} className="underline underline-offset-2">Privacy Policy</Link></p>
     <TurnstileWidget action="school-request" onToken={setTurnstileToken} resetKey={turnstileReset} />
     {error && <div ref={errorSummary} tabIndex={-1} role="alert" className="oc-request-error"><p>{error}</p><span>Your details are still here. You can try again.</span></div>}
     <Button className="oc-request-submit" type="submit" disabled={busy} loading={busy}>Submit school request</Button>

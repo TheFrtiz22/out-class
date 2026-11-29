@@ -87,9 +87,9 @@ test('mock recruiting cycle: 50 synthetic applicants from application to roster 
   t.after(() => { if (previousBase === undefined) delete global.outclassPrismaBase; else global.outclassPrismaBase = previousBase; });
   const load = loader(mocks);
   ({ hasPermission } = load('lib/permissions.ts'));
-  const applications = unwrapActions(load('actions/applications.ts')), evaluations = load('actions/evaluations.ts'), crm = unwrapActions(load('actions/crm.ts'));
+  const applications = unwrapActions(load('actions/applications.ts')), evaluations = unwrapActions(load('actions/evaluations.ts')), crm = unwrapActions(load('actions/crm.ts'));
   const display = load('actions/applicant-intelligence.ts'), rooms = unwrapActions(load('actions/interview-rooms.ts'));
-  const proposals = load('actions/panel-proposals.ts'), publication = load('actions/panel-publication.ts'), booking = load('actions/interview-booking-publication.ts');
+  const proposals = unwrapActions(load('actions/panel-proposals.ts')), publication = load('actions/panel-publication.ts'), booking = load('actions/interview-booking-publication.ts');
   const voting = { ...load('actions/voting-room.ts'), ...load('actions/voting-room-setup.ts'), ...load('actions/voting-room-finalization.ts') };
   const offers = unwrapActions(load('actions/recruitment-offers.ts')), exportsRoute = load('app/api/club-exports/route.ts');
   const as = (user, fn) => request.run(user, fn);
@@ -125,7 +125,7 @@ test('mock recruiting cycle: 50 synthetic applicants from application to roster 
   for (let i = 0; i < APPLICANTS; i++) {
     const n = String(i).padStart(2, '0');
     const user = await person(`applicant-${n}`);
-    await operator.studentProfile.create({ data: { userId: user.id, firstName: 'Testfirst', lastName: `Fakeperson${n}`, computingId: `mock${tag}${n}`, major: 'Undeclared', gradYear: 2029 } });
+    await operator.studentProfile.create({ data: { userId: user.id, firstName: 'Testfirst', lastName: `Fakeperson${n}`, computingId: `mock${tag}${n}`, major: 'Undeclared', gradYear: 2029, phone: '+14345550123' } });
     applicants.push({ index: i, user, applicationId: null });
   }
   const applicantText = /Testfirst|Fakeperson|mock-applicant-/;

@@ -1,5 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const { unwrapActions } = require('./helpers/action-result.cjs')
 const fs = require('node:fs')
 const ts = require('typescript')
 
@@ -37,18 +38,18 @@ function profileHarness(recentCount, listError = null) {
   const recent = Array.from({ length: recentCount }, () => ({ created_at: new Date().toISOString() }))
   const admin = { storage: {
     getBucket: async () => ({ data: { public: false } }),
-    from: bucket => ({ list: async (folder, options) => { calls.push({ step: 'list', bucket, folder, options }); return listError ? { data: null, error: listError } : { data: recent, error: null } } }),
+    from: bucket => ({
+      list: async (folder, options) => { calls.push({ step: 'list', bucket, folder, options }); return listError ? { data: null, error: listError } : { data: recent, error: null } },
+      createSignedUploadUrl: async path => { calls.push({ step: 'sign', path }); return { data: { token: 't' } } },
+      uploadToSignedUrl: async () => ({ error: null }),
+    }),
   } }
-  const api = load('actions/storage.ts', {
-    '@/utils/auth': { requireAuth: async () => ({ user: { id: owner } }) },
+  const api = unwrapActions(load('actions/storage.ts', {
+    '@/utils/mobile-request':{mobileRequest:()=>undefined},'@/utils/auth': { requireAuth: async () => ({ user: { id: owner } }) },
     '@/utils/support-audit': { auditSupportAction: async () => {} },
     'next/headers': { cookies: async () => ({}) },
     '@supabase/supabase-js': { createClient: () => admin },
-    '@/utils/supabase/server': { createClient: async () => ({ storage: { from: () => ({
-      createSignedUploadUrl: async path => { calls.push({ step: 'sign', path }); return { data: { token: 't' } } },
-      uploadToSignedUrl: async () => ({ error: null }),
-    }) } }) },
-  })
+  }))
   const form = new FormData(); form.set('kind', 'headshot'); form.set('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'portrait.png')
   return { api, calls, form }
 }
@@ -85,15 +86,15 @@ function flyerHarness({ userRecent = 0, clubRecent = 0, clubBytes = 0 } = {}) {
     },
     eventPublication: { update: async () => ({}) },
   }
-  const api = load('actions/event-flyers.ts', {
+  const api = unwrapActions(load('actions/event-flyers.ts', {
     '@/lib/club-transaction-authorization': { authorizeClubTransaction: async () => {} },
-    '@/utils/auth': { requireClubPermission: async () => ({ user: { id: owner } }) },
+    '@/utils/mobile-request':{mobileRequest:()=>undefined},'@/utils/auth': { requireClubPermission: async () => ({ user: { id: owner } }) },
     '@/utils/prisma': { prisma: { $transaction: async fn => fn(tx), $executeRaw: async () => {} } },
     '@/utils/event-flyer-storage': { privateFlyerStorage: async () => ({ upload: async () => { calls.push({ step: 'upload' }); return { error: null } }, remove: async () => ({ error: null }) }) },
     '@/utils/support-audit': { auditSupportAction: async () => {} },
     '@/utils/event-flyer-cleanup': { cleanupEventFlyers: async () => {} },
     'next/cache': { revalidatePath() {}, revalidateTag() {} },
-  })
+  }))
   const form = new FormData()
   form.set('eventId', eventId); form.set('clubId', clubId); form.set('revision', '1')
   form.set('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'flyer.png')
@@ -156,19 +157,19 @@ function clubHarness({ failSum = false } = {}) {
   })
   const common = {
     '@/utils/prisma': { prisma }, '@/utils/club-asset-storage': storageModule,
-    '@/utils/auth': { requireAuth: async () => ({ user: { id: owner } }), requireClubPermission: async () => ({ user: { id: owner } }) },
+    '@/utils/mobile-request':{mobileRequest:()=>undefined},'@/utils/auth': { requireAuth: async () => ({ user: { id: owner } }), requireClubPermission: async () => ({ user: { id: owner } }) },
     '@/lib/club-transaction-authorization': { authorizeClubTransaction: async () => {} },
   }
-  const assets = load('actions/club-assets.ts', { ...common,
+  const assets = unwrapActions(load('actions/club-assets.ts', { ...common,
     '@/utils/platform-admin': { requirePlatformAdmin: async () => ({ id: owner }) },
     '@/utils/admin-transaction': { authorizeAdminTransaction: async () => {} },
     '@/lib/club-image': { prepareClubImage: async () => ({ bytes: new Uint8Array(SIX_MB), mime: 'image/png', contentType: 'image/webp' }) },
-  })
-  const workspace = load('actions/club-workspace.ts', { ...common,
+  }))
+  const workspace = unwrapActions(load('actions/club-workspace.ts', { ...common,
     '@/lib/club-suspension': { lockOperationalClub: async () => {} },
     '@/utils/club-write-transaction': { clubWriteTransaction: async fn => fn(tx) },
     'next/cache': { revalidatePath() {}, revalidateTag() {} },
-  })
+  }))
   const upload = () => { const f = new FormData(); f.set('clubId', clubId); f.set('admin', 'false'); f.set('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'logo.png'); return assets.uploadClubAsset(f) }
   const saveLogo = logoUrl => workspace.updateClubSettings({ clubId, name: 'Club', tagline: '', description: '', logoUrl })
   return { upload, saveLogo, objects, removed, logs, club }

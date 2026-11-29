@@ -3,15 +3,18 @@
 /* Full-screen review: one applicant at a time. */
 :root [data-slot="dialog-content"].oc-review-flow {
   inset: 0; top: 0; left: 0; translate: none; transform: none; width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh;
-  display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden;
+  display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden;
   background: var(--background);
   -webkit-backdrop-filter: none; backdrop-filter: none;
 }
 @media (min-width: 1024px) {
   :root [data-slot="dialog-content"].oc-review-flow { inset: 1.5rem; width: auto; max-width: none; height: auto; max-height: none; border: 1px solid var(--oc-content-edge); border-radius: var(--oc-overlay-radius); box-shadow: var(--shadow-modal, var(--oc-glass-menu-depth)); }
 }
-.oc-review-flow-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .625rem 1rem .625rem 1.25rem; border-bottom: 1px solid var(--border); background: var(--oc-content-surface); }
-:root .oc-review-flow .oc-review-flow-title { font-family: inherit; font-size: var(--oc-text-body); font-weight: var(--oc-weight-semibold); }
+/* The bar wraps on narrow screens (navigation moves to its own line); the column above never grows past the dialog. */
+.oc-review-flow-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .375rem 1rem; padding: .625rem 1rem .625rem 1.25rem; border-bottom: 1px solid var(--border); background: var(--oc-content-surface); }
+.oc-review-flow-bar > :first-child { flex: 1 1 10rem; }
+.oc-review-flow-bar > nav { flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; }
+:root .oc-review-flow .oc-review-flow-title { overflow-wrap: anywhere; font-family: inherit; font-size: var(--oc-text-body); font-weight: var(--oc-weight-semibold); }
 .oc-review-flow-body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 @media (min-width: 1024px) {
   .oc-review-flow-body { grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem); overflow: hidden; }
@@ -61,33 +64,66 @@
 
 /* Staged decision marker (list, board, review) */
 .oc-staged-chip { display: inline-flex; align-items: center; gap: .25rem; max-width: 100%; padding: .0625rem .5rem; border: 1px dashed var(--oc-content-edge); border-radius: var(--oc-radius-full); color: var(--muted-foreground); font-size: var(--oc-text-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oc-staged-chip[data-stale] { border-style: solid; border-color: var(--warning); background: var(--warning-subtle); color: var(--foreground); }
 
 /* Applicants toolbar: view · status · search · sort · filters · more, one card. When the card is too narrow for one
-   line (container query, so sidebars and page width both count), the status tabs take their own row inside the card
-   and scroll sideways instead of squishing. */
+   line (container query, so sidebars and page width both count), search and sort move to their own row. */
 .oc-applicants-toolbar-wrap { container-type: inline-size; }
 .oc-applicants-toolbar { flex-wrap: nowrap; }
-.oc-applicants-toolbar .oc-status-tabs { flex: none; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
-.oc-applicants-toolbar .oc-status-tabs::-webkit-scrollbar { display: none; }
-.oc-applicants-toolbar .oc-status-tabs button { flex: none; white-space: nowrap; }
+.oc-applicants-toolbar .oc-status-select { flex: none; }
 .oc-applicants-toolbar .oc-toolbar-search { flex: 1 1 12rem; min-width: 9rem; }
-@container (max-width: 1180px) {
+/* At every width the sort control fits its slot and the pill gives way (the control is inline-flex, sized to its
+   content, by default), so Filters is never painted over the sort arrow. */
+.oc-applicants-toolbar .oc-toolbar-sort { min-width: 0; }
+.oc-applicants-toolbar .oc-toolbar-sort .oc-sort-control { display: flex; width: 100%; min-width: 0; }
+.oc-applicants-toolbar .oc-toolbar-sort .oc-pill-select-trigger { flex: 1 1 auto; width: auto; min-width: 0; }
+.oc-applicants-toolbar .oc-toolbar-sort .oc-sort-direction { flex-shrink: 0; }
+.oc-applicants-toolbar .oc-toolbar-sort [data-slot="select-value"] { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* One row needs about 820px (view, status, a readable search, sort, filters, more); below 860px it takes two. */
+@container (max-width: 860px) {
+  /* View · status · filters · more, then search · sort. */
   .oc-applicants-toolbar { flex-wrap: wrap; }
-  .oc-applicants-toolbar::after { content: ""; order: 9; flex-basis: 100%; height: 0; }
-  .oc-applicants-toolbar .oc-status-tabs { order: 10; }
-}
-@container (max-width: 520px) {
-  /* Phones: view · filters · more, then search · sort, then the status tabs. */
   .oc-applicants-toolbar .oc-view-switch { order: 1; }
-  .oc-applicants-toolbar .oc-toolbar-tools { order: 2; margin-inline-start: auto; }
+  .oc-applicants-toolbar .oc-status-select { order: 2; }
+  .oc-applicants-toolbar .oc-toolbar-tools { order: 3; margin-inline-start: auto; }
   .oc-applicants-toolbar::before { content: ""; order: 4; flex-basis: 100%; height: 0; }
   .oc-applicants-toolbar .oc-toolbar-search { order: 5; flex-basis: 7rem; min-width: 7rem; }
   .oc-applicants-toolbar .oc-toolbar-sort { order: 6; }
+}
+@container (max-width: 520px) {
+  /* Phones: view · status, then search on its own row so its placeholder stays readable, then sort · filters · more.
+     Filters and More share the sort row instead of wrapping onto a row of their own. */
+  .oc-applicants-toolbar .oc-toolbar-search { flex-basis: 100%; }
+  .oc-applicants-toolbar .oc-toolbar-tools { order: 7; gap: .25rem; }
+  /* Search already breaks the line; the spacer would add a second row gap above it. */
+  .oc-applicants-toolbar::before { display: none; }
+  .oc-applicants-toolbar { column-gap: .5rem; }
+  /* Sort takes what Filters and More leave and truncates its value, so the three never wrap apart on a phone. */
+  .oc-applicants-toolbar .oc-toolbar-sort { flex: 1 1 0; min-width: 0; }
+  /* The control fills its slot (it is inline-flex, sized to its content, by default), and the pill is what gives
+     way: without this the control kept its full width and Filters was painted over the sort arrow. */
+  .oc-applicants-toolbar .oc-toolbar-sort .oc-sort-control { display: flex; width: 100%; min-width: 0; }
+  .oc-applicants-toolbar .oc-toolbar-sort .oc-pill-select-trigger { flex: 1 1 auto; width: auto; min-width: 0; }
+  /* The field name matters more than the word "Sort" here; the prefix is aria-hidden and the group keeps its name. */
+  .oc-applicants-toolbar .oc-toolbar-sort .oc-pill-select-prefix { display: none; }
+  .oc-applicants-toolbar .oc-toolbar-sort .oc-sort-direction { flex-shrink: 0; }
+  .oc-applicants-toolbar .oc-toolbar-sort [data-slot="select-value"] { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
 /* Compact board */
 .oc-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(16.5rem, 1fr); gap: .75rem; overflow-x: auto; padding-bottom: .5rem; scroll-snap-type: x proximity; }
 @media (max-width: 639px) { .oc-board { grid-auto-columns: 82%; } }
+/* More columns off to the side (UI audit item 34): a visible scrollbar everywhere, plus edge fades where the browser can
+   tie them to the scroll position (each fade disappears at its end). Reduced motion keeps the static scrollbar only. */
+.oc-board { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .oc-board { --oc-board-fade-start: 0rem; --oc-board-fade-end: 2.5rem; mask-image: linear-gradient(to right, transparent 0, var(--foreground) var(--oc-board-fade-start), var(--foreground) calc(100% - var(--oc-board-fade-end)), transparent 100%); animation: oc-board-fade linear both; animation-timeline: scroll(self inline); }
+  }
+}
+@property --oc-board-fade-start { syntax: "<length>"; inherits: false; initial-value: 0rem; }
+@property --oc-board-fade-end { syntax: "<length>"; inherits: false; initial-value: 0rem; }
+@keyframes oc-board-fade { 0% { --oc-board-fade-start: 0rem; --oc-board-fade-end: 2.5rem; } 8% { --oc-board-fade-start: 2.5rem; } 92% { --oc-board-fade-end: 2.5rem; } 100% { --oc-board-fade-start: 2.5rem; --oc-board-fade-end: 0rem; } }
 .oc-board-column { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; max-height: min(72dvh, 46rem); border-radius: var(--oc-radius-lg); background: var(--oc-content-soft); scroll-snap-align: start; }
 .oc-board-column[data-over="true"] { outline: 2px solid var(--ring); outline-offset: -2px; }
 .oc-board-column > header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .625rem .75rem .375rem; font-size: var(--oc-text-small); font-weight: var(--oc-weight-semibold); }

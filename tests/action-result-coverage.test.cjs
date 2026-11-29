@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 // Shared guards used by nearly every action. Their refusals are safe, but an
 // unwrapped action that hits one shows the screen's fallback, which is the
 // accepted behaviour until that action is converted.
-const sharedGuards = new Set(['requireAuth', 'requireClubPermission', 'assertClubOperational', 'lockOperationalClub', 'authorizeClubTransaction']);
+const sharedGuards = new Set(['requireAuth', 'requireClubPermission', 'assertClubOperational', 'lockOperationalClub', 'authorizeClubTransaction', 'graduateMemberFor', 'assertGraduateMayUse', 'assertGraduateMayOperate']);
 
 // Reviewed exclusions: exported actions that can throw ActionError but are
 // intentionally not wrapped. Reads surface failures as the screen's load
@@ -22,19 +22,27 @@ const exclusions = new Map([
   ['actions/campus-events.ts#toggleCampusEventRsvp', 'already returns { ok, error } through RsvpResult'],
   ['actions/decision-schedules.ts#getDecisionSchedules', 'read; failures show the load fallback'],
   ['actions/crm.ts#getClubPipeline', 'read through /api/workspace'],
+  ['actions/availability.ts#getMeetingTimePlanner', 'read through /api/workspace'],
+  ['actions/availability.ts#getMeetingTimeRoster', 'read through /api/workspace; RATE_LIMITED answers 429'],
   ['actions/crm.ts#getClubPipelineList', 'read through /api/workspace'],
   ['actions/crm.ts#getClubPipelinePage', 'read through /api/workspace'],
   ['actions/crm.ts#getClubPipelineSelection', 'read through /api/workspace'],
   ['actions/crm.ts#getRankedReviewRound', 'read through /api/workspace'],
   ['actions/interview-rooms.ts#getApplicantSchedule', 'read; failures show the load fallback'],
+  ['actions/scheduling.ts#bookInterviewSlot', 'legacy endpoint with no screen caller; throws plain errors for old clients, and its alumni refusal is a refusal either way'],
   ['actions/organization-members.ts#getOrganizationMemberManagement', 'read through /api/workspace'],
+  ['actions/profile.ts#updateStudentProfileSection', 'already returns { error }; the graduation-year support refusal is returned as that message'],
+  ['actions/resume-import.ts#prepareResumeImport', 'already returns { ok, code, message }; file-check and upload refusals are caught and returned as INVALID_PDF or IMPORT_REJECTED'],
+  ['actions/resume-import.ts#readResumeForOnboarding', 'already returns { ok, code, message } like prepareResumeImport; it shares the same file checks and refusal mapping and stores nothing'],
+  ['actions/resume-import.ts#confirmResumeImport', 'already returns { ok, code, message }; the graduation-year support refusal is returned as FORBIDDEN'],
   ['actions/campus-events.ts#setCampusEventRsvp', 'already returns { ok, error } through RsvpResult'],
   ['actions/campus-events.ts#getCampusEventAttendees', 'read; failures show the load fallback'],
+  ['actions/recruiting-rules.ts#getRecruitingRuleFlags', 'read; failures show the screen\'s load message'],
   ['actions/club-overview.ts#getClubWorkspaceOverview', 'read; failures show the load fallback'],
   ['actions/club-overview.ts#getDashboardReviewQueue', 'read; failures show the load fallback'],
   ['actions/tasks.ts#getTaskWorkspace', 'read; failures show the load fallback'],
+  ['actions/account-deletion.ts#getAccountDeletionRequest', 'read by the Settings page on the server, which skips it for support sessions; its only refusals are those guards'],
   ['actions/admin-workspace.ts#changeAdminDesignatedLeader', 'platform admin tool, not yet converted; shows its fallback'],
-  ['actions/platform-admin.ts#changePlatformResource', 'platform admin tool, not yet converted; shows its fallback'],
   ['actions/voting-room-finalization.ts#finalizeLiveVotingRoom', 'live voting is out of scope for this change'],
   ['actions/voting-room-finalization.ts#previewLiveVotingFinalization', 'live voting is out of scope for this change'],
 ]);
@@ -100,7 +108,9 @@ function throwersOf(file) {
   return result;
 }
 
-const wrapped = body => /^\{\s*return\s+actionResult\(/.test(body);
+// interviewActionResult (utils/interview-access) is actionResult plus the uniform ACCESS_REVOKED mapping;
+// adminActionResult (lib/admin-failure) is actionResult plus returning AdminAccessError refusals.
+const wrapped = body => /^\{\s*return\s+(?:interviewActionResult|adminActionResult|actionResult)\(/.test(body);
 
 test('every exported action that can throw ActionError returns through actionResult', () => {
   const unwrapped = [], stale = [];

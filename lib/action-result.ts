@@ -32,6 +32,16 @@ export function isActionError(error: unknown): error is ActionError {
   return error instanceof Error && (error as unknown as Record<symbol, unknown>)[actionErrorBrand] === true
 }
 
+/** Refusal code for a viewer whose access was removed while the page was open (for example an
+ * interviewer taken off the panel). Clients treat it as "access removed": stop polling and
+ * autosave retries and show the access state, never "Couldn't save". */
+export const ACCESS_REVOKED = "ACCESS_REVOKED"
+/** True for a failure whose code is ACCESS_REVOKED: a returned refusal unwrapped into a
+ * `UserFacingError`, or the result itself. */
+export function isAccessRevoked(error: unknown): boolean {
+  return !!error && typeof error === "object" && (error as { code?: unknown }).code === ACCESS_REVOKED
+}
+
 export type ActionSuccess<T> = { $action: typeof ACTION_RESULT_BRAND; ok: true; data: T }
 export type ActionFailure = { $action: typeof ACTION_RESULT_BRAND; ok: false; error: string; code: string }
 export type ActionResult<T> = ActionSuccess<T> | ActionFailure
@@ -68,6 +78,13 @@ export function unwrapAction<T>(value: T): Unwrapped<T> {
   if (!isActionResult(value)) return value as Unwrapped<T>
   if (value.ok) return value.data as Unwrapped<T>
   throw new UserFacingError(value.error, value.code)
+}
+
+/** For code that runs in the browser (demo implementations, local validation):
+ * an `ActionError` thrown there was never serialized by Next, so its message is
+ * as safe to show as a returned one. Any other value is returned unchanged. */
+export function browserRefusal(error: unknown): unknown {
+  return isActionError(error) ? new UserFacingError(error.message, error.code) : error
 }
 
 /** A client-side binding of a Server Action that unwraps its result. */

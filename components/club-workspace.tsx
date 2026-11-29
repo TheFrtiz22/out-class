@@ -1,4 +1,5 @@
 "use client"
+import { LoadingState } from "@/components/ui/loading-state"
 import { PillSelect } from "@/components/ui/pill-select"
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { ClubCalendar } from "@/components/events/club-meetings-workspace";
@@ -13,11 +14,11 @@ import { ManagerOverview } from "@/components/manager-overview";
 import { ClubHomeActions } from "@/components/club-home/club-home-actions";
 import { ShellState } from "@/components/shell/shell-state";
 import { useShellBindings } from "@/components/shell/workspace-shell-context";
-import { canLeaveWorkspace, managerNavigation, mobileDestinations } from "@/lib/product-navigation";
+import { canLeaveWorkspace, managerNavigation, mobileDestinations, workspacePageIds } from "@/lib/product-navigation";
 const ScreeningDashboardView = dynamic(() => import("@/components/views/screening-dashboard-view").then(m => m.ScreeningDashboardView), { loading: () => <WorkspaceLoading label="Loading recruiting rules…" layout="form" rows={3} /> });
 import { HomeAnnouncements } from "@/components/club-home/home-announcements";
 import type { ViewId } from "@/lib/views";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRevalidate } from "@/hooks/use-revalidate";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
@@ -26,6 +27,7 @@ import { clubInterviewHref, legacyInterviewRoomHref } from "@/lib/interview-entr
 import { applicantInterviewHref, legacyApplicantInterviewHref } from "@/lib/applicant-interview-navigation";
 import { interviewCapabilities } from "@/lib/interview-access";
 import { hasPermission, hasWorkspace } from "@/lib/permissions";
+import { isAlumniProfile } from "@/lib/graduation";
 import {
   clubWorkspaceHref,
   recruitmentTools,
@@ -34,12 +36,14 @@ import {
   getClubWorkspaceOverview,
   getWorkspaceRounds,
 } from "@/lib/workspace-api";
+const ClubAlumni = dynamic(() => import("@/components/club-alumni").then(m => m.ClubAlumni), { loading: () => <WorkspaceLoading label="Loading alumni…" layout="table" rows={3} /> });
 const ClubMembers = dynamic(() => import("@/components/club-members").then(m => m.ClubMembers), { loading: () => <WorkspaceLoading label="Loading club members…" layout="table" rows={3} /> });
 import { ClubSettingsWorkspace } from "@/components/club-settings-workspace";
 const ClubTasks = dynamic(() => import("@/components/club-tasks").then(m => m.ClubTasks), { loading: () => <WorkspaceLoading label="Loading club tasks…" layout="rows" rows={3} /> });
 import { MeetingList } from "@/components/meeting-workspace";
 const LiveLeaderWorkspace = dynamic(() => import("@/components/views/leader-dashboard/live-leader-workspace").then(m => m.LiveLeaderWorkspace), { loading: () => <WorkspaceLoading label="Preparing your applicant pipeline…" layout="applicants" rows={3} /> });
 const InterviewManagementTabs = dynamic(() => import("@/components/interview-management-tabs").then(m => m.InterviewManagementTabs), { loading: () => <WorkspaceLoading label="Loading interview scheduling…" layout="calendar" rows={3} /> });
+const RecruitingApplication = dynamic(() => import("@/components/recruiting-application").then(m => m.RecruitingApplication), { loading: () => <WorkspaceLoading label="Loading application settings…" layout="form" rows={3} /> });
 const ApplicantInterviewReviews = dynamic(() => import("@/components/applicant-interview-reviews").then(m => m.ApplicantInterviewReviews), { loading: () => <WorkspaceLoading label="Loading submitted reviews…" layout="rows" rows={3} /> });
 import { legacyDecisionTab } from "@/lib/voting-navigation";
 import { canonicalClubWorkspaceHref } from "@/lib/workspace-routes";
@@ -66,11 +70,14 @@ const OVERVIEW_SCOPES = ["overview", "tasks", "meetings", "recruiting"];
 
 export function ClubWorkspace({
   clubId,
+  initialOverview = null,
 }: {
   clubId: string;
   section: string;
   taskView?: string;
   tool?: string;
+  /** Dashboard read on the server for this request (app/(workspace)/club/[clubId]/workspace/page.tsx). */
+  initialOverview?: { view: "club" | "recruiting"; userId: string; value: Overview } | null;
 }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -102,8 +109,13 @@ export function ClubWorkspace({
   }, [settingsSection]);
   const { user, loading, activeClubId, selectClub } = useAuth(),
     demo = useDemoMode();
-  const membership = user?.memberships.find((m) => m.clubId === clubId);
+  const storedMembership = user?.memberships.find((m) => m.clubId === clubId);
+  // A graduate whose membership is still current (an owner kept so the club has one) sees the club
+  // read-only, with only the hand-over controls (lib/graduation.ts); the server enforces the same.
+  const graduatedMember = !demo.isDemoEnabled && !!storedMembership && !storedMembership.alumniSince && isAlumniProfile(user?.profile);
+  const membership = useMemo(() => storedMembership && graduatedMember ? { ...storedMembership, handOverOnly: true } : storedMembership, [storedMembership, graduatedMember]);
   const manager = !!membership && hasWorkspace(membership);
+  const graduatedOwner = graduatedMember && !!membership?.isOwner;
   const preferenceKey = user ? clubWorkspacePreferenceKey(user.id, clubId, demo.isDemoEnabled ? "demo" : user.impersonating ? "preview" : "live") : "";
   const suspended = !demo.isDemoEnabled && !!membership?.club.suspendedAt;
   // Resolve only general entries. Explicit page URLs always retain their destination.
@@ -120,11 +132,18 @@ export function ClubWorkspace({
   // Account, grant or privacy changes immediately hide prior resources.
   const authorizationScope = `${demo.isDemoEnabled ? "demo" : "live"}:${user?.id}:${clubId}:${authorizationKey}`;
   const scope = `${authorizationScope}:${membershipKey}:${privacyRevision}`;
+  // Configuration pages (Settings, and Recruiting › Application since it moved out of Settings) stay mounted across
+  // their own saves: publishing bumps the club's applicationVersion, which must not remount the editor and drop its
+  // confirmation. Authorization changes still remount them.
+  const configurationPage = section === "settings" || (section === "recruitment" && tool === "application");
   const owner = useRef(scope); owner.current = scope;
   // Each dashboard reads only what it shows: Club home the club view, the Recruiting Overview the recruiting view.
   // Both stay cached for this mounted workspace, so switching back shows the last read while it refreshes.
   const overviewView = section === "overview" ? "club" : "recruiting";
-  const [cache, setData] = useState<Record<string, { scope: string; value: Overview }>>({}),
+  // A server-read dashboard is shown only for the account it was read for, outside Demo Mode, and under the
+  // scope of this first render; any later account, grant or privacy change replaces it like any other read.
+  const seed = initialOverview && !demo.isDemoEnabled && user?.id === initialOverview.userId && initialOverview.value.club.id === clubId ? initialOverview : null;
+  const [cache, setData] = useState<Record<string, { scope: string; value: Overview }>>(() => seed ? { [seed.view]: { scope, value: seed.value } } : {}),
     [error, setError] = useState(""),
     [retry, setRetry] = useState(0),
     [overviewPending, setOverviewPending] = useState(false);
@@ -139,6 +158,9 @@ export function ClubWorkspace({
   }, [clubId, needsSelection]);
   useEffect(() => {
     if (!needsOverview || !demo.ready || loading || !canLoadWorkspace || needsSelection) return;
+    // With a server-read dashboard this is a background refresh (stale-while-revalidate): the page keeps showing
+    // it, marked busy for assistive technology only, so a Back-button restore of an older payload is brought up
+    // to date. A refused read still clears it, as for any refresh, because membership may have changed.
     let current = true;
     setError("");
     setOverviewPending(true);
@@ -179,6 +201,7 @@ export function ClubWorkspace({
     { id: "overview", label: "Overview", href: clubWorkspaceHref(clubId, "overview") },
     { id: "calendar", label: "Meetings", href: `${clubWorkspaceHref(clubId, "calendar")}&type=meetings` },
     { id: "tasks", label: "Tasks", href: clubWorkspaceHref(clubId, "tasks") },
+    { id: "alumni", label: "Alumni", href: clubWorkspaceHref(clubId, "alumni") },
   ];
   // The persistent shell (app/(workspace)/layout.tsx) draws the rail from the URL; this page adds its title and drawers.
   useShellBindings({ title: nav.find(n => n.id === active)?.label || "Club workspace", onSelect: () => {}, onNavigate: navigate,
@@ -197,7 +220,10 @@ export function ClubWorkspace({
   }
   if (suspended) return <div className="max-w-[var(--oc-reading-width)] space-y-4"><PageHeader title="This club is suspended" /><p className="mt-3">Club operations are unavailable until an administrator restores it. Your membership and existing records are preserved.</p><Link href="/" className="mt-6 inline-block underline">Return to Personal</Link></div>;
   if (resolvingEntry || moved || legacyRoom) return <WorkspaceLoading label="Opening club workspace…" />;
-  const allowed = mode === "recruiting" ? manager && recruitmentTools(membership!).length > 0 && nav.some(n => n.id === active) : nav.some(n => n.id === active);
+  const unknownPage = !(workspacePageIds[mode === "recruiting" ? "recruiting" : "club"] as readonly string[]).includes(active);
+  // Send a stale link to a page this member can open: their first recruiting page, or club home.
+  const recoveryPage = mode === "recruiting" ? nav.find(n => n.href && !n.hidden) : undefined;
+  const allowed = mode === "recruiting" ? manager && (recruitmentTools(membership!).length > 0 || active === "application") && nav.some(n => n.id === active) : nav.some(n => n.id === active);
   function navigate(view: ViewId) {
     if (view === "interview-workspace") { openInterviewRoom(); return }
     if (["leader-dashboard", "interview-scheduler", "club-manager", "broadcast-messages"].includes(view)) {
@@ -210,12 +236,14 @@ export function ClubWorkspace({
   const allClubs = <Link className="text-sm text-muted-foreground underline underline-offset-4" href="/clubs">All my clubs</Link>;
   return <ShellState>
     <RecruitmentFocus />
-        {loading || needsSelection ? <p role="status">Opening club workspace…</p> : !membership ? <div className="space-y-4"><PageHeader title="Club workspace unavailable" /><p>Sign in with a current club membership to access this workspace.</p><Link href="/" className="underline">Return to OutClass</Link></div> : <>
+        {loading || needsSelection ? <LoadingState label="Opening club workspace…" layout="workspace" /> : !membership ? <div className="space-y-4"><PageHeader title="Club workspace unavailable" /><p>Sign in with a current club membership to access this workspace.</p><Link href="/" className="underline">Return to OutClass</Link></div> : <>
           {section === "overview" && allowed
-            ? <DashboardHero className="oc-club-home-hero" ambientClassName="oc-club-home-ambient"><ClubOverviewHeader className="oc-club-home-greeting" density="expressive" clubName={current?.club.name || membership.club.name} context={{ mode: "club", clubId, membership, data: error ? null : current }} action={manager ? <ClubHomeActions clubId={clubId} membership={membership} /> : allClubs} /></DashboardHero>
+            ? <DashboardHero className="oc-club-home-hero" ambientClassName="oc-club-home-ambient"><ClubOverviewHeader className="oc-club-home-greeting" density="expressive" clubName={current?.club.name || membership.club.name} context={{ mode: "club", clubId, membership, data: error ? null : current }} action={manager ? <ClubHomeActions clubId={clubId} clubName={current?.club.name || membership.club.name} membership={membership} /> : allClubs} /></DashboardHero>
             : active === "overview" && allowed
             ? <RecruitingHero clubId={clubId} clubName={current?.club.name || membership.club.name} membership={membership} data={error ? null : current} />
-            : <PageHeader density={section === "overview" ? "expressive" : "compact"} eyebrow={membership.club.name} title={nav.find(n => n.id === active)?.label || "Workspace"} action={active === "applicants" ? <div id="workspace-page-actions" data-page-header-slot className="contents" /> : manager ? undefined : allClubs} />}
+            : <PageHeader density={section === "overview" ? "expressive" : "compact"} eyebrow={membership.club.name} title={nav.find(n => n.id === active)?.label || "Workspace"} action={active === "applicants" || section === "members" ? <div id="workspace-page-actions" data-page-header-slot className="contents" /> : manager ? undefined : allClubs} />}
+          {/* A graduate the graduation job kept as owner can hand over the club, not review or decide (lib/graduation.ts). */}
+          {graduatedOwner && <p role="status" className="mb-4 rounded-md border border-border bg-info-subtle px-3 py-2 text-sm">You’ve graduated. Hand this club to a current member to keep it running. <Link href={clubWorkspaceHref(clubId, "members")} className="font-medium underline">Transfer ownership</Link></p>}
           {/* URL-driven tabs live outside the keyed section below, so changing a tab slides its indicator instead of remounting it. */}
           {allowed && !(needsOverview && (error || !current)) && <>
           {/* Phones reach recruiting through one bottom-bar item, so its pages show here as tabs. The rail covers wide screens. */}
@@ -223,15 +251,16 @@ export function ClubWorkspace({
               items={mobileDestinations(nav.filter(n => n.id !== "settings")).map(n => ({ id: n.id, label: n.id === "overview" ? TERMS.recruiting : n.label, href: n.href! }))}
               onNavigate={(event, href) => { if (!canLeaveWorkspace()) { event.preventDefault(); return } handleClubLink(event, href) }} /></div>}
           </>}
-          {needsOverview && error ? <Card variant="glass" role="alert" className="oc-dashboard-error"><div className="oc-dashboard-state px-[var(--oc-content-padding)]"><p>{error}</p><Button variant="outline" onClick={() => setRetry(n => n + 1)}>Retry</Button></div></Card> : needsOverview && !current ? <DashboardLoading mode={mode === "recruiting" ? "recruiting" : "club"} /> : !allowed ? <p role="alert">This section isn’t available with your current access.</p> : <section key={`${section === "settings" ? authorizationScope : scope}:${section}:${active}`} className="shell-content-enter" aria-label={nav.find(n => n.id === active)?.label}>
+          {needsOverview && error ? <Card variant="glass" role="alert" className="oc-dashboard-error"><div className="oc-dashboard-state px-[var(--oc-content-padding)]"><p>{error}</p><Button variant="outline" onClick={() => setRetry(n => n + 1)}>Retry</Button></div></Card> : needsOverview && !current ? <DashboardLoading mode={mode === "recruiting" ? "recruiting" : "club"} /> : !allowed ? (unknownPage ? <div role="alert" className="space-y-3"><p>This page doesn’t exist. The link may be out of date.</p><Link href={recoveryPage?.href ?? clubWorkspaceHref(clubId, "overview")} className="inline-flex min-h-11 items-center underline underline-offset-4">{recoveryPage ? "Go to Recruiting" : "Go to club home"}</Link></div> : <p role="alert">This section isn’t available with your current access.</p>) : <section key={`${configurationPage ? authorizationScope : scope}:${section}:${active}`} className="shell-content-enter" aria-label={nav.find(n => n.id === active)?.label}>
             {/* Club home: the same page for leaders and members, gated by the overview's permission-scoped data. */}
             {section === "overview" && current && <ManagerOverview data={current} refreshing={overviewPending} onChanged={() => setRetry(n => n + 1)} />}
             {section === "overview" && current && manager && hasPermission(membership, "meetings.manage") && <HomeAnnouncements clubId={clubId} privacyScope={scope} />}
             {section === "tasks" && (demo.isDemoEnabled ? <ClubTasks clubId={clubId} embedded personalOnly={!manager} initialScope={taskView === "mine" ? "mine" : manager ? "team" : "mine"} /> : <SelectedClubWorkspace kind="tasks" clubId={clubId} privacyScope={scope} personalOnly={!manager} initialScope={taskView === "mine" ? "mine" : manager ? "team" : "mine"} />)}
             {section === "calendar" && <ClubCalendar key={clubId} clubId={clubId} clubName={membership.club.name} canManage={hasPermission(membership, "meetings.manage")} canSeeAttendees={hasPermission(membership, "meetings.attendance")} membership={membership} personalOnly={!manager} />}
             {section === "members" && (demo.isDemoEnabled ? <ClubMembers key={clubId} clubId={clubId} /> : <SelectedClubWorkspace kind="members" clubId={clubId} privacyScope={scope} />)}
+            {section === "alumni" && (demo.isDemoEnabled ? <p className="text-sm text-muted-foreground">Club alumni are available outside Demo Mode.</p> : <ClubAlumni key={clubId} clubId={clubId} />)}
             {section === "settings" && <ClubSettingsWorkspace key={clubId} clubId={clubId} onSaved={() => { setRetry(n => n + 1); setPrivacyRevision(n => n + 1) }} />}
-            {section === "recruitment" && (active === "decisions" ? <DecidePage clubId={clubId} member={membership} /> : active === "resumes" || active === "reviews" ? <ApplicantInterviewReviews clubId={clubId} tool={active} /> : active === "overview" && current ? <RecruitingOverview data={current} refreshing={overviewPending} onChanged={() => setRetry(n => n + 1)} /> : active === "interviews" ? <div className="space-y-3">{(hasPermission(membership, "interviews.manage") || interviewCapabilities(membership).editKit || interviewCapabilities(membership).participate || interviewCapabilities(membership).readClosing) && <RecruitmentWorkspace clubId={clubId} member={membership} onInterview={openInterviewRoom} initialTool="kits" />}</div> : <>{(demo.isDemoEnabled ? <LiveLeaderWorkspace key={privacyRevision} scoped initialDecision={decisionFilter(params.get("decision"))} /> : <SelectedClubWorkspace kind="pipeline" clubId={clubId} privacyScope={scope} decision={decisionFilter(params.get("decision"))} />)}</>)}
+            {section === "recruitment" && (active === "decisions" ? <DecidePage clubId={clubId} member={membership} /> : active === "application" ? <RecruitingApplication clubId={clubId} member={membership} /> : active === "resumes" || active === "reviews" ? <ApplicantInterviewReviews clubId={clubId} tool={active} /> : active === "overview" && current ? <RecruitingOverview data={current} refreshing={overviewPending} onChanged={() => setRetry(n => n + 1)} /> : active === "interviews" ? <div className="space-y-3">{(hasPermission(membership, "interviews.manage") || interviewCapabilities(membership).editKit || interviewCapabilities(membership).participate || interviewCapabilities(membership).readClosing) && <RecruitmentWorkspace clubId={clubId} member={membership} onInterview={openInterviewRoom} initialTool="kits" />}</div> : <>{(demo.isDemoEnabled ? <LiveLeaderWorkspace key={privacyRevision} scoped initialDecision={decisionFilter(params.get("decision"))} /> : <SelectedClubWorkspace kind="pipeline" clubId={clubId} privacyScope={scope} decision={decisionFilter(params.get("decision"))} />)}</>)}
           </section>}
         </>}
         {membership && <RecruitingSettingsDrawer open={settingsOpen} section={settingsSection ?? "anonymous"} clubId={clubId} canIdentify={hasPermission(membership, "applicants.identify")}
@@ -345,7 +374,7 @@ function RoundSettings({ clubId, embedded = false, canIdentify = true, onChanged
       {!rounds.length && (
         <div className="space-y-2 text-sm text-muted-foreground">
           <p>Recruiting has no rounds yet, so there is nothing to review or schedule.</p>
-          <Link className="inline-flex min-h-11 items-center underline underline-offset-4" href={`/club/${encodeURIComponent(clubId)}/workspace?section=settings&setting=cycles`}>Set up recruitment rounds</Link>
+          <Link className="inline-flex min-h-11 items-center underline underline-offset-4" href={`/club/${encodeURIComponent(clubId)}/workspace?section=settings&setting=pipeline`}>Set up recruitment rounds</Link>
         </div>
       )}
       <RecruitmentReviewSettings

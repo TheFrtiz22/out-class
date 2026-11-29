@@ -20,6 +20,8 @@ export const RATE_LIMITS = {
   searchUser: { name: "search-user", limit: 120, windowMs: minute },
   searchAnonymous: { name: "search-anonymous", limit: 300, windowMs: minute },
   clubExports: { name: "club-exports", limit: 10, windowMs: 10 * minute },
+  // Each import fetches an outside page and up to two images, so keep it to a handful per account.
+  clubWebsiteImport: { name: "club-website-import", limit: 20, windowMs: 10 * minute },
   // Generous: a 200-person check-in can put every phone behind one campus network address.
   shortLinks: { name: "short-links", limit: 600, windowMs: minute },
   clubAssets: { name: "club-assets", limit: 300, windowMs: minute },
@@ -32,14 +34,31 @@ export const RATE_LIMITS = {
   studentClaim: { name: "student-claim", limit: 30, windowMs: 15 * minute },
   // Per address, on top of the per-account attempt count the two-step route keeps in the database.
   twoStep: { name: "two-step", limit: 30, windowMs: 15 * minute },
+  // Per address, before the per-email and per-network attempt counts the email-code route keeps in the database.
+  emailCode: { name: "email-code", limit: 120, windowMs: 15 * minute },
   signup: { name: "signup", limit: 60, windowMs: 60 * minute },
   adminElevation: { name: "admin-elevation", limit: 20, windowMs: 15 * minute },
   adminViewAs: { name: "admin-view-as", limit: 60, windowMs: 10 * minute },
   adminViewAsBlocked: { name: "admin-view-as-blocked", limit: 60, windowMs: minute },
   demoMode: { name: "demo-mode", limit: 30, windowMs: 10 * minute },
+  // Screenshot upload URLs for issue reports and feedback, per account; reports themselves also count in Postgres.
+  feedbackScreenshots: { name: "feedback-screenshots", limit: 10, windowMs: 60 * minute },
+  // "Find a meeting time" names per start time, per leader and club (actions/availability.ts getMeetingTimeRoster).
+  meetingPlannerRoster: { name: "meeting-planner-roster", limit: 30, windowMs: minute },
   // RFC 8058 one-click POSTs come from mail providers' shared servers, so this only bounds a flood of writes;
   // the signed token, not the limit, is what stops forged requests.
   emailUnsubscribe: { name: "email-unsubscribe", limit: 300, windowMs: minute },
+  // Graduation confirmation and later alumni employer edits (actions/graduation.ts), per account.
+  alumniDetails: { name: "alumni-details", limit: 20, windowMs: 10 * minute },
+  // Browser CSP reports, per address, answered in middleware so a burst never reaches the report
+  // function. One page with a real problem sends a few distinct reports; the log dedupes the rest.
+  cspReports: { name: "csp-reports", limit: 20, windowMs: minute },
+  // The native app's API (app/api/mobile/v1), per account. A screen issues a handful of reads; a door-mode
+  // scanner checking in a 200-person line stays well under this.
+  mobileApi: { name: "mobile-api", limit: 600, windowMs: minute },
+  // Before authentication, per address, so a flood of bad tokens cannot reach Auth verification. A campus
+  // network can put hundreds of phones behind one address, so this stays well above the per-account limit.
+  mobileApiAddress: { name: "mobile-api-address", limit: 6000, windowMs: minute },
 } as const satisfies Record<string, RateLimitPolicy>
 
 export const RATE_LIMIT_MESSAGE = "Too many requests. Please wait a moment and try again."

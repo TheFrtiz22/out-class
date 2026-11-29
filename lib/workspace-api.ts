@@ -5,6 +5,7 @@ import * as interviewEntry from "@/actions/interview-entry";
 import * as availabilitySchedules from "@/actions/availability-schedules";
 import * as panelApi from "@/actions/panel-proposals";
 import * as publicationApi from "@/actions/panel-publication";
+import * as approvalRequestApi from "@/actions/panel-approval-request";
 import * as availabilityOverrideApi from "@/actions/interview-availability-overrides";
 import * as bookingPublicationApi from "@/actions/interview-booking-publication";
 import * as invitationSchedules from "@/actions/invitation-schedules";
@@ -26,6 +27,7 @@ import * as recruitingRules from "@/actions/recruiting-rules"
 import * as clubOverview from "@/actions/club-overview"
 import * as tasksApi from "@/actions/tasks"
 import * as interviewResumes from "@/actions/interview-resumes"
+import * as resumeSummaries from "@/actions/resume-summary"
 import * as interviewGrants from "@/actions/organization-members"
 import * as interviewKits from "@/actions/interview-kits"
 import * as collaboration from "@/actions/interview-collaboration"
@@ -36,14 +38,17 @@ import * as crm from "@/actions/crm"
 import * as reviewDecisions from "@/actions/review-decisions"
 import * as evaluation from "@/actions/evaluations"
 import * as profile from "@/actions/profile"
+import * as interestSurvey from "@/actions/interest-survey"
 import * as directory from "@/actions/club-directory"
 import * as storage from "@/actions/storage"
 import * as search from "@/actions/workspace-search"
 import * as rankedReview from "@/actions/ranked-review"
 import * as interviewFeedbackApi from "@/actions/interview-feedback"
 import * as votingTargetSummary from "@/actions/voting-target-summary"
+import * as feedbackReports from "@/actions/feedback-reports"
+import { getAdminReportsPulse as adminReportsPulse } from "@/actions/admin-workspace"
 import { demoGate, loadDemoWorkspace, type DemoWorkspaceModule } from "@/lib/demo/loader"
-import { unwrapAction, UserFacingError, type Unwrapped } from "@/lib/action-result"
+import { browserRefusal, unwrapAction, unwrapped, UserFacingError, type Unwrapped } from "@/lib/action-result"
 export type { WorkspaceSearchResult } from "@/actions/workspace-search"
 // The sole client data boundary: demo operations never invoke a server action,
 // and demo implementations load only while Demo Mode is active.
@@ -68,7 +73,11 @@ function adapt<F extends (...args: never[]) => Promise<unknown>>(real: F, key: D
 // messages are written for people (the Demo counterpart of `ActionError`). Mark
 // those user-facing so `userMessage` shows them; Zod, runtime and other typed
 // errors pass through unchanged and still get the caller's fallback.
+// Shared validators that throw ActionError (lib/tasks, lib/interview-kits and
+// others) are shown the same way through browserRefusal.
 function demoRefusal(error: unknown): unknown {
+  const refusal = browserRefusal(error)
+  if (refusal !== error) return refusal
   if (!(error instanceof Error) || error.constructor !== Error || (error as { userFacing?: unknown }).userFacing === true) return error
   return Object.assign(new UserFacingError(error.message, "DEMO_REFUSED"), { cause: error })
 }
@@ -81,6 +90,7 @@ export const beginPanelScheduleRevision = adapt(publicationApi.beginPanelSchedul
 export const revalidatePanelDraft = adapt(publicationApi.revalidatePanelDraft, "revalidatePanelDraft")
 export const reviewPanelPublication = adapt(publicationApi.reviewPanelPublication, "reviewPanelPublication")
 export const publishPanelSchedule = adapt(publicationApi.publishPanelSchedule, "publishPanelSchedule")
+export const requestPanelApproval = adapt(approvalRequestApi.requestPanelApproval, "requestPanelApproval")
 export const assignPanelAvailabilityOverride = adapt(availabilityOverrideApi.assignPanelAvailabilityOverride, "assignPanelAvailabilityOverride")
 export const revokePanelAvailabilityOverride = adapt(availabilityOverrideApi.revokePanelAvailabilityOverride, "revokePanelAvailabilityOverride")
 export const getInterviewBookingPublication = adapt((...args: Parameters<typeof bookingPublicationApi.getInterviewBookingPublication>) => readWorkspace<Awaited<ReturnType<typeof bookingPublicationApi.getInterviewBookingPublication>>>("bookingPublication", args), "getInterviewBookingPublication")
@@ -109,6 +119,10 @@ export const startClubApplication = adapt(directory.startClubApplication, "start
 export const saveApplicationDraft = adapt(apps.saveApplicationDraft, "saveApplicationDraft")
 export const submitApplication = adapt(apps.submitApplication, "submitApplication")
 export const getStudentProfile = adapt(profile.getStudentProfile, "getStudentProfile")
+// The student's own, private club-interest survey (never read or written in Demo Mode).
+export const getMyInterestSurvey = adapt(interestSurvey.getMyInterestSurvey, "getMyInterestSurvey")
+export const saveMyInterestSurvey = adapt(interestSurvey.saveMyInterestSurvey, "saveMyInterestSurvey")
+export const dismissInterestSurveyPrompt = adapt(interestSurvey.dismissInterestSurveyPrompt, "dismissInterestSurveyPrompt")
 export const updateStudentProfileSection = adapt(profile.updateStudentProfileSection, "updateStudentProfileSection")
 export const uploadProfileFile = adapt(storage.uploadProfileFile, "uploadProfileFile")
 export const searchWorkspace = adapt(search.searchWorkspace, "searchWorkspace")
@@ -143,6 +157,7 @@ export const getInterviewApplicantPanel = adapt(interviewResumes.getInterviewApp
 export const getInterviewResumeModerationQueue = adapt(interviewResumes.getInterviewResumeModerationQueue, "getInterviewResumeModerationQueue")
 export const getInterviewResumeModerationPage = adapt(interviewResumes.getInterviewResumeModerationPage, "getInterviewResumeModerationPage")
 export const pinInterviewResume = adapt(interviewResumes.pinInterviewResume, "pinInterviewResume")
+export const getResumeSummary = adapt(resumeSummaries.getResumeSummary, "getResumeSummary")
 export const getInterviewResumeAnnotations = adapt(interviewResumes.getInterviewResumeAnnotations, "getInterviewResumeAnnotations")
 export const saveInterviewResumeAnnotation = adapt(interviewResumes.saveInterviewResumeAnnotation, "saveInterviewResumeAnnotation")
 export const deleteInterviewResumeAnnotation = adapt(interviewResumes.deleteInterviewResumeAnnotation, "deleteInterviewResumeAnnotation")
@@ -190,6 +205,8 @@ export const clearRecruitingRuleFlags = adapt(recruitingRules.clearRecruitingRul
 
 export const getRoomWorkspace = adapt((...args: Parameters<typeof roomApi.getRoomWorkspace>) => readWorkspace<Awaited<ReturnType<typeof roomApi.getRoomWorkspace>>>("roomWorkspace", args), "getRoomWorkspace")
 export const createInterviewRoom = adapt(roomApi.createInterviewRoom, "createInterviewRoom")
+export const addInterviewRoomTimes = adapt(roomApi.addInterviewRoomTimes, "addInterviewRoomTimes")
+export const removeInterviewRoomTime = adapt(roomApi.removeInterviewRoomTime, "removeInterviewRoomTime")
 export const setInterviewStaffingRequirement = adapt(roomApi.setInterviewStaffingRequirement, "setInterviewStaffingRequirement")
 export const setInterviewRoomOpen = adapt(roomApi.setInterviewRoomOpen, "setInterviewRoomOpen")
 export const renameInterviewRoom = adapt(roomApi.renameInterviewRoom, "renameInterviewRoom")
@@ -284,3 +301,11 @@ export const getRankedReviewSettings = adapt((...args: Parameters<typeof rankedR
 export const saveRankedReviewBands = adapt(rankedReview.saveRankedReviewBands, "saveRankedReviewBands")
 /** Entire-round target and decision counts (counts only). Demo implementation loads only in Demo Mode. */
 export const getRoundTargetSummary = adapt(votingTargetSummary.getRoundTargetSummary, "getRoundTargetSummary")
+
+// Issue reports and feedback: live accounts only, so no demo implementation (the server refuses
+// Demo Mode and support sessions; the shell hides the entry point there).
+export const prepareFeedbackScreenshot = unwrapped(feedbackReports.prepareFeedbackScreenshot)
+export const submitFeedbackReport = unwrapped(feedbackReports.submitFeedbackReport)
+export const getFeedbackScreenshot = unwrapped(feedbackReports.getFeedbackScreenshot)
+/** Admin shell: open issue/feedback count and a queue fingerprint (no report content). */
+export const getAdminReportsPulse = unwrapped(adminReportsPulse)

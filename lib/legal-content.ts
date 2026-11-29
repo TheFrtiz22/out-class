@@ -17,6 +17,17 @@ import { LEGAL_ORGANIZATION_NAME } from "@/lib/seo"
 export const LEGAL_PAGES_PUBLIC = false
 export const CONTACT_EMAIL = "hello@out-class.net"
 export const CONTACT_HREF = `mailto:${CONTACT_EMAIL}`
+/**
+ * Placeholders (owner, 2026-11-22: the Terms and Privacy Policy are not finished). While LEGAL_PAGES_PUBLIC
+ * is off, /terms and /privacy show a clearly marked placeholder instead of a 404, so sign-up, the footer,
+ * Settings and the mobile app can link to them. The drafts below stay unpublished; /cookies and /legal stay 404.
+ * The placeholders make no legal promises: replace them by turning LEGAL_PAGES_PUBLIC on after counsel review.
+ */
+export type LegalPlaceholder = { title: string; summary: string }
+export const legalPlaceholders: Record<"terms" | "privacy", LegalPlaceholder> = {
+  terms: { title: "Terms of Service", summary: "Placeholder. The OutClass Terms of Service are still being written and are not in effect yet. This page will show them once they are published." },
+  privacy: { title: "Privacy Policy", summary: "Placeholder. The OutClass Privacy Policy is still being written. This page will show it once it is published." },
+}
 const COMPANY = LEGAL_ORGANIZATION_NAME
 const SERVICE = "OutClass"
 
@@ -24,15 +35,35 @@ const SERVICE = "OutClass"
 export const LEGAL_PLACEHOLDERS = {
   effectiveDate: "[effective date]",
   mailingAddress: "[mailing address: set OUTCLASS_POSTAL_ADDRESS]",
-  dmcaAgentName: "[DMCA designated agent name]",
-  dmcaAgentAddress: "[DMCA designated agent mailing address]",
-  dmcaAgentPhone: "[DMCA designated agent telephone]",
-  dmcaAgentEmail: "[DMCA designated agent email, e.g. copyright@out-class.net]",
   minorsClause: "[counsel: terms for users under 18, e.g. first-year students aged 17]",
   retentionPeriod: "[counsel/owner: retention period after account closure]",
   formationState: "[confirm state of organization: Virginia]",
 } as const
 export const LEGAL_EFFECTIVE_DATE = LEGAL_PLACEHOLDERS.effectiveDate
+
+/**
+ * The DMCA designated agent, as filed with the U.S. Copyright Office (registration DMCA-1087353, owner 2026-11-24).
+ * 17 U.S.C. § 512(c)(2) requires the agent's name, address, phone number and email to be public on the site;
+ * /copyright shows them, and the Terms and /legal repeat them. Every value must match the Copyright Office
+ * filing: change one here only together with the filing.
+ * A value still in [brackets] is not decided yet; tests/copyright-page.test.cjs fails until none is left.
+ */
+export const DMCA_AGENT = {
+  name: "Copyright Agent",
+  serviceProvider: COMPANY,
+  addressLines: ["301 15th St NW, Apt 1005", "Charlottesville, VA 22903"] as readonly string[],
+  phone: "240-812-1683",
+  email: CONTACT_EMAIL,
+} as const
+export const DMCA_AGENT_ADDRESS = DMCA_AGENT.addressLines.join(", ")
+const dmcaPhoneDigits = DMCA_AGENT.phone.replace(/\D/g, "")
+/** A tel: link for a 10-digit U.S. number, or null while the number is not set. */
+export const DMCA_AGENT_PHONE_HREF: string | null = dmcaPhoneDigits.length === 10 ? `tel:+1${dmcaPhoneDigits}` : null
+/** True once every agent detail is filled in (no [bracketed] placeholder left). */
+export const DMCA_AGENT_COMPLETE = ![DMCA_AGENT.name, DMCA_AGENT.phone, DMCA_AGENT.email, ...DMCA_AGENT.addressLines].some(value => /\[|\]/.test(value))
+export const DMCA_AGENT_EMAIL_HREF = `mailto:${DMCA_AGENT.email}`
+/** The public page with the agent's details and the notice and counter-notice steps. */
+export const COPYRIGHT_PAGE_PATH = "/copyright"
 
 export type LegalSection = { heading: string; paragraphs?: string[]; list?: string[] }
 export type LegalDocument = { title: string; summary: string; sections: LegalSection[] }
@@ -61,6 +92,8 @@ const PROCESSORS = [
   "Cloudflare: Cloudflare Turnstile checks that sign-up, sign-in, password recovery and school-request forms are used by a person rather than an automated program. Turnstile receives technical information about your browser and device.",
   "Typesense (when enabled): search of the public club directory. It receives only public club information, never applicant or profile data.",
   "GitHub: images in our emails (such as our logo) are served from GitHub, which receives your IP address and email client details when your email client loads them.",
+  "Expo, Apple and Google: if you turn on push notifications in the OutClass app, Expo's push service relays each notification (its title, a short summary and the page it opens) to Apple Push Notification service or Google Firebase Cloud Messaging, which deliver it to your device. They receive your device's push token, not your name or email address.",
+  "Browser push services: if you turn on notifications in your web browser, the browser's vendor (for example Google, Apple or Mozilla) delivers them. The notification content is encrypted so the vendor cannot read it.",
 ]
 
 export const privacyPolicy: LegalDocument = {
@@ -73,13 +106,17 @@ export const privacyPolicy: LegalDocument = {
     ] },
     { heading: "2. Information we collect", paragraphs: ["We collect the following categories of personal information. Fields marked optional in the product are optional: you can leave them blank, and a blank field is never shared."], list: [
       "Account information: your name, your university email address, your university computing ID, sign-in credentials (passwords are stored by our authentication provider in hashed form) and, if you use Microsoft sign-in, the identifiers your university account provides.",
-      "Profile information you provide: major, expected graduation year and, if you choose to add them, a photograph (headshot), a resumé, a LinkedIn profile link, a short bio, prior experience, high school, transfer-student status, scholar program, gender, pronouns, grade point average (GPA), SAT score and ACT composite and section scores. GPA and test scores are self-reported; we do not obtain them from your university or a testing agency.",
+      "Profile information you provide: major, expected graduation year, a phone number and, if you choose to add them, a photograph (headshot), a resumé, a LinkedIn profile link, a short bio, prior experience, high school, transfer-student status, scholar program, gender, pronouns, grade point average (GPA), SAT score and ACT composite and section scores. GPA and test scores are self-reported; we do not obtain them from your university or a testing agency.",
+      "Optional interests you choose in the club-interest survey, used only to suggest clubs to you; clubs cannot see them.",
+      "If you tell us when you graduate, optionally where you are going to work and your role or title, and your choices about sharing them with your former clubs.",
       "Application information: answers, files and other materials you submit to a Club, interview availability and bookings, offer responses, and the status of your applications.",
       "Recruiting records created by Clubs: interview schedules, evaluations, notes, comments on resumés, scores, votes and decisions recorded by a Club's authorized members about applications submitted to that Club.",
       "Club and membership information: memberships and roles, Club profiles, events, RSVPs and saved events, announcements, messages between you and a Club, tasks and task submissions, meeting attendance recorded by QR check-in, and participation in live voting.",
       "Calendar information: availability you enter, and if you choose to import them, the busy times from your Outlook calendar for a selected week. If you subscribe to your OutClass calendar feed, we issue a private feed link that you can reset.",
       "Communications: messages and requests you send to us or through the Services, including school requests submitted through our website, and records of the emails we send you and your email preferences.",
-      "Technical and usage information: IP address, browser and device information, pages viewed, performance measurements, error reports and security logs collected automatically when you use the Services.",
+      "Issue reports and feedback: when you report an issue or send feedback, your message is stored with the page you were on, your browser and device type, screen size, the app version and any screenshot you choose to attach.",
+      "Technical and usage information: IP address, browser and device information, pages viewed, performance measurements, error reports (including crash reports from the OutClass app) and security logs collected automatically when you use the Services.",
+      "Notification tokens: if you turn on push notifications on a phone or in a browser, the push token or subscription that lets us deliver them, and which device or browser it belongs to. Turning notifications off, or deleting your account, removes it.",
     ] },
     { heading: "3. How we use personal information", paragraphs: ["We use personal information to:"], list: [
       "provide, operate and maintain the Services, including creating and managing your account and profile;",
@@ -92,11 +129,14 @@ export const privacyPolicy: LegalDocument = {
     { heading: "4. What Clubs see", paragraphs: [
       "When you apply to or join a Club, that Club's authorized members can see the information needed to run its recruiting and membership, and nothing about your applications to other Clubs. Specifically:",
     ], list: [
-      "Profile fields: your name, photo, major, academic year, GPA, SAT and ACT scores, experience, resumé and LinkedIn link, but only the fields the Club has chosen to show its reviewers and only fields you filled in. A Club may also apply minimum GPA or test-score rules it sets to applications submitted to it.",
+      "Profile fields: your name, photo, major, academic year, GPA, SAT and ACT scores, experience, resumé and LinkedIn link, but only the fields the Club has chosen to show its reviewers and only fields you filled in. Reviewers see your profile as it is now, so a resumé you replace after applying is the one they see. A Club may also apply minimum GPA or test-score rules it sets to applications submitted to it.",
+      "Your phone number is required to submit an application. It is shown only to a Club that accepts you, and only to the members of that Club who manage its decisions, so they can call you about the offer. Reviewers and interviewers do not see it. We do not use it to send text messages.",
       "Gender is shown only in rounds where the Club has explicitly turned it on. In anonymous review rounds, your name and photo are hidden from reviewers.",
       "Your application answers and files for that Club, your interview bookings, and your attendance at that Club's events and meetings.",
       "Your university email address and computing ID, in the Club's member roster and in applicant lists that its leaders export for their records.",
       "Evaluations, notes, scores and votes are visible to the Club's members according to the roles the Club assigns. They are not shown to applicants.",
+      "After you graduate, your name, university email address, employer, role and graduation year are shown to the current members of the Clubs you were a member of, in each Club's alumni list, unless you turn off \"Show me in my clubs' alumni list\" in your profile. Your phone number is not shown there.",
+      "If you add an employer, its name (without your name or any other detail about you) is added to the public \"Where members go\" list on the profile of each Club you were a member of, once per Club, unless you turn sharing off. In a small Club, members may be able to tell who it is. A Club's leaders can edit or remove entries on that list. Changing your employer later updates your profile and the alumni list only, and turning sharing off later does not remove a name already listed.",
     ] },
     { heading: "5. How we disclose personal information", paragraphs: ["We do not sell personal information and we do not share it for cross-context behavioral advertising. We disclose personal information only as follows:"], list: [
       "To Clubs you apply to or join, as described in section 4.",
@@ -122,7 +162,7 @@ export const privacyPolicy: LegalDocument = {
     ], list: [
       `Access: you can see your profile in the Services at any time, and you can ask us for a copy of the personal information we hold about you by emailing ${CONTACT_EMAIL}.`,
       "Correction: you can edit your profile in the Services, or ask us to correct information you cannot edit yourself.",
-      `Deletion: you can ask us to delete your account and personal information by emailing ${CONTACT_EMAIL}. Deleting your account does not remove copies of application materials that a Club has exported into its own records outside the Services.`,
+      `Deletion: you can delete your account in Settings, under Account & Security, on the website or in the OutClass app, or ask us by emailing ${CONTACT_EMAIL}. Deleting your account does not remove copies of application materials that a Club has exported into its own records outside the Services.`,
       `Export: you can ask for a copy of your profile and application information in a commonly used, machine-readable format by emailing ${CONTACT_EMAIL}.`,
       "Email choices: you can turn off optional email, such as Club announcements, task reminders and daily digests, in your email preferences or with the unsubscribe link in those emails. Unsubscribing does not stop email about your applications, decisions and interviews, which you can manage separately in your preferences, or emails needed to operate your account, such as sign-in codes and security notices.",
     ] },
@@ -179,7 +219,7 @@ export const termsOfService: LegalDocument = {
     ] },
     { heading: "8. Copyright and DMCA notices", paragraphs: [
       "We respect intellectual property rights and respond to notices of alleged copyright infringement under the Digital Millennium Copyright Act (17 U.S.C. § 512). If you believe content on the Services infringes your copyright, send a written notice to our designated agent that includes: (a) your physical or electronic signature; (b) identification of the copyrighted work; (c) identification of the material you claim is infringing and information reasonably sufficient for us to locate it, such as a link; (d) your name, address, telephone number and email address; (e) a statement that you have a good-faith belief that the use is not authorized by the copyright owner, its agent or the law; and (f) a statement, under penalty of perjury, that the information in your notice is accurate and that you are the copyright owner or authorized to act on its behalf.",
-      `Designated agent: ${LEGAL_PLACEHOLDERS.dmcaAgentName}, ${COMPANY}, ${LEGAL_PLACEHOLDERS.dmcaAgentAddress}; telephone ${LEGAL_PLACEHOLDERS.dmcaAgentPhone}; email ${LEGAL_PLACEHOLDERS.dmcaAgentEmail}.`,
+      `Designated agent: ${DMCA_AGENT.name}, ${COMPANY}, ${DMCA_AGENT_ADDRESS}; telephone ${DMCA_AGENT.phone}; email ${DMCA_AGENT.email}. The same details and steps are on our Copyright page (${COPYRIGHT_PAGE_PATH}).`,
       "When we receive a valid notice we will remove or disable access to the material and notify the person who posted it. If you believe material was removed by mistake or misidentification, you may send our designated agent a counter-notice that includes your signature, identification of the removed material and its former location, a statement under penalty of perjury that you have a good-faith belief it was removed by mistake or misidentification, and your name, address and telephone number with your consent to the jurisdiction of the federal court for your district (or, if you are outside the United States, any district in which we may be found) and to accept service from the person who sent the notice. We may restore the material in 10 to 14 business days unless the complainant tells us it has filed a court action.",
       "We will terminate, in appropriate circumstances, the accounts of users who are repeat infringers. Sending a knowingly false notice or counter-notice may make you liable for damages.",
     ] },
@@ -222,9 +262,9 @@ export function legalDetails(postalAddress: string | null | undefined): LegalDoc
         `Mailing address: ${address}`,
         `Email: ${CONTACT_EMAIL}`,
       ] },
-      { heading: "Policies", list: ["Privacy Policy: /privacy", "Terms of Service: /terms", "Cookie Policy: /cookies"] },
+      { heading: "Policies", list: ["Privacy Policy: /privacy", "Terms of Service: /terms", "Cookie Policy: /cookies", `Copyright and DMCA notices: ${COPYRIGHT_PAGE_PATH}`] },
       { heading: "Reporting content", paragraphs: [`To report content that breaks our Terms, email ${CONTACT_EMAIL} (Terms section 6).`] },
-      { heading: "Copyright agent", paragraphs: [`DMCA notices: ${LEGAL_PLACEHOLDERS.dmcaAgentName}, ${LEGAL_PLACEHOLDERS.dmcaAgentAddress}; ${LEGAL_PLACEHOLDERS.dmcaAgentEmail} (Terms section 8).`] },
+      { heading: "Copyright agent", paragraphs: [`DMCA notices: ${DMCA_AGENT.name}, ${DMCA_AGENT_ADDRESS}; ${DMCA_AGENT.phone}; ${DMCA_AGENT.email} (see ${COPYRIGHT_PAGE_PATH} and Terms section 8).`] },
       { heading: "Independence", paragraphs: [`${SERVICE} is not an official service of the University of Virginia or any other institution and is not owned, sponsored or endorsed by any university.`] },
     ],
   }

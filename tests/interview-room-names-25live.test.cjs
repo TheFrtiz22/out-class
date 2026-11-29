@@ -139,7 +139,7 @@ test("the 25Live flag reaches managers but never applicants", async () => {
   const core = harness().load("lib/interview-rooms.ts")
   const round = { id: id(2), name: "Interview", type: "INTERVIEW", bookingPublishedAt: new Date(), bookingPaused: false, archivedAt: null, anonymousReview: false, bookingCycleId: null, bookingCycle: null, bookingAllowCancellation: true, bookingAllowRescheduling: true, bookingSlots: [core.bookingSlotSnapshot(room.slots[0], room)] }
   const tx = { application: { findFirst: async () => ({ id: id(5), studentId: id(6), clubId: id(1), roundId: id(2), status: "INTERVIEWING", recruitmentCycleId: null, club: { name: "Club", suspendedAt: null }, round }) }, interviewBooking: { findFirst: async () => null, findMany: async () => [] }, interviewRoom: { findMany: async () => [room] } }
-  const prisma = { $transaction: async fn => fn(tx), recruitmentCycle: { findMany: async () => [] }, club: { findUniqueOrThrow: async () => ({ name: "Club" }) }, pipelineRound: { findMany: async () => [] }, clubMember: { findMany: async () => [] }, interviewRoom: { findMany: async () => [room] }, interviewBooking: { findMany: async () => [] } }
+  const prisma = { $transaction: async fn => fn(tx), recruitmentCycle: { findMany: async () => [] }, application: { findMany: async () => [] }, club: { findUniqueOrThrow: async () => ({ name: "Club" }) }, pipelineRound: { findMany: async () => [] }, clubMember: { findMany: async () => [] }, interviewRoom: { findMany: async () => [room] }, interviewBooking: { findMany: async () => [] } }
   const mocks = { "@/utils/auth": { requireAuth: async () => ({ user: { id: id(6) } }), requireClubPermission: async () => ({ membership: { status: "ACTIVE", permissions: ["interviews.manage"] } }) }, "@/utils/prisma": { prisma }, "@/utils/applicant-booking-notifications": { notifyApplicantBooking: async () => {} }, "@/utils/interview-booking": { interviewBookingCoverage: async () => [{ slotId: id(4), bookable: true }] }, "next/cache": { revalidatePath() {} } }
   const cache = {}
   const load = file => { const absolute = path.resolve(file); if (cache[absolute]) return cache[absolute].exports; const mod = { exports: {} }; cache[absolute] = mod; new Function("require", "module", "exports", ts.transpileModule(fs.readFileSync(absolute, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(n => n in mocks ? mocks[n] : n.startsWith("@/") ? load(n.slice(2) + ".ts") : n.startsWith(".") ? load(path.resolve(path.dirname(absolute), n) + ".ts") : require(n), mod, mod.exports); return mod.exports }
@@ -157,19 +157,21 @@ test("migration only adds the nullable tracking column", () => {
   assert.doesNotMatch(migration, /DROP|GRANT|POLICY|UPDATE "InterviewRoom"|NOT NULL|DEFAULT/)
 })
 
-test("room manager shows the 25Live notice, link, post-create reminder and per-room tracking", () => {
+test("room manager shows the 25Live link, post-create reminder and per-room tracking once, on the room card", () => {
   const ui = fs.readFileSync("components/interviews/room-external-booking.tsx", "utf8")
   assert.match(ui, /Booking a room here only saves it in OutClass\. It does not reserve the room with UVA\. You still need to book it through 25Live\./)
   assert.match(ui, /Saved in OutClass\. Don’t forget to book this room on 25Live\./)
   assert.match(ui, /href=\{UVA_ROOM_BOOKING_URL\} target="_blank" rel="noopener noreferrer"/)
-  assert.match(ui, /Not booked on 25Live yet/)
   assert.match(ui, /event\.key === "Enter"/); assert.match(ui, /event\.key === "Escape"/); assert.match(ui, /onBlur=/)
   const manager = fs.readFileSync("components/interviews/room-manager.tsx", "utf8")
-  // The notice stays on every scheduling step, and every room kind gets the reminder and tracking.
-  assert.match(manager, /<RoomBookingNotice \/>/); assert.doesNotMatch(manager, /&& <RoomBookingNotice/)
+  // 25Live is mentioned once, on the room card: the tracking box, and the booking link until it is ticked.
+  assert.doesNotMatch(manager, /RoomBookingNotice|NotBookedTag/)
+  assert.match(manager, /<ExternalBookingToggle room=\{room\} disabled=\{props\.busy\} onChange=\{onExternalBooked\} \/>\{!room\.externallyBookedAt && <RoomBookingLink \/>\}/)
   assert.match(manager, /setRoomReminder\(true\)/); assert.doesNotMatch(manager, /inPerson|kind === "IN_PERSON"/)
   // Rename from the room card, the Manage room sheet heading and the bookings list, through one handler.
   assert.equal(manager.match(/<EditableRoomName /g).length, 3)
+  // The sheet names the room once: its title says what the sheet is, the heading is the name.
+  assert.match(manager, /<ActionWorkflow title="Manage room"/)
   assert.equal(manager.match(/renameInterviewRoom\(/g).length, 1)
   assert.match(ui, /Booked on 25Live\{room\.externallyBookedAt && <Check /)
 })

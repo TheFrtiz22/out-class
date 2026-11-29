@@ -1,4 +1,5 @@
 import { profilePhotoSource } from "@/lib/profile-photo";
+import { isReviewRound } from "@/lib/interview-round-kind"
 import { interviewHistoryWindow, previousApplicantScores } from "@/lib/interview-score-history";
 import { validateFinalInterviewThoughts } from "@/lib/interview-final-thoughts";
 import { anonymousApplicantLabel } from "@/lib/anonymous-review";
@@ -6,9 +7,11 @@ import { demoStore, demoMember } from "./store";
 import { annotationContentSchema, interviewCapabilities, interviewOfficesSchema, interviewScopeSchema, interviewScoreSchema, type InterviewScope } from "@/lib/interview-access";
 import { emptyInterviewDraft, interviewDraftSchema, kitSchema, validateQuestionNotes, validateAdditionalQuestionSnapshots } from "@/lib/interview-kits";
 import { z } from "zod";
-import { anchorMatchesText } from "@/lib/resume-anchors";
-import { demoResumeText } from "./resume-fixture";
-import { snapshotSubmittedQuestions, submittedQuestionsSchema, submittedScoreSummary } from "@/lib/interview-review-summary";
+import { anchorMatchesText, isAreaAnchor } from "@/lib/resume-anchors";
+import { demoResumeSummaryLines, demoResumeText } from "./resume-fixture";
+import { resumeSummaryResult, summarizeResumeLines, type ResumeSummaryResult } from "@/lib/resume-summary";
+import { hasPermission } from "@/lib/permissions";
+import { canReadRoundScore, snapshotSubmittedQuestions, submittedQuestionsSchema, submittedScoreSummary, type ListRoundScore } from "@/lib/interview-review-summary";
 import { demoAssignmentNotice } from "./interview-improvements";
 import { interviewTiming } from "@/lib/interview-session-timing";
 import { canDiscoverInterviewSetup, type InterviewSetupRounds } from "@/lib/interview-setup";
@@ -62,7 +65,7 @@ export function getInterviewWorkspace(clubId: string) {
     const p = s.students.find(p => p.id === a.studentId)?.profile;
     return { id: a.id, roundId: a.roundId, name: p ? `${p.firstName} ${p.lastName}` : "Profile not provided", assignedRoundIds: s.interviewFoundation.assignments.filter(x => x.applicationId === a.id && x.memberId === member.id && !x.revokedAt && !club.rounds.find(r => r.id === x.roundId)?.anonymousReview).map(x => x.roundId), completedRoundIds: s.interviews.filter(r => r.applicationId === a.id && r.interviewerId === member.id && r.completedAt && !r.anonymousReview).map(r => r.roundId) };
   }).filter(a => a.assignedRoundIds.length);
-  return { applications, rounds: club.rounds.filter(r => !r.anonymousReview && applications.some(a => a.assignedRoundIds.includes(r.id))).map(r => ({ id: r.id, name: r.name, archived: false })) };
+  return { applications, rounds: club.rounds.filter(r => !r.anonymousReview && applications.some(a => a.assignedRoundIds.includes(r.id))).map(r => ({ id: r.id, name: r.name, archived: false, review: isReviewRound(r.type) })) };
 }
 export function saveInterviewKit(clubId: string, roundId: string, version: number, questions: unknown) {
   if (!actor(clubId).caps.editKit) throw new Error("Explicit leadership office required.");
@@ -149,7 +152,7 @@ export function getSubmittedInterviewReviewPage(clubId: string, filters: Applica
   const page = pageSortedInterviewList(records, r => r.id, position, "reviews", listScope, take);
   return { ...page, items: page.items.map(r => {
     const app = s.applications.find(a => a.id === r.applicationId)!, profile = s.students.find(p => p.id === app.studentId)?.profile;
-    const club = s.clubs.find(c => c.id === clubId)!; const round = club.rounds.find(round => round.id === r.roundId)!; const anonymous = !!(r.anonymousReview || round.anonymousReview || club.rounds.find(round => round.id === app.roundId)?.anonymousReview); return { id: r.id, applicationId: r.applicationId, roundId: r.roundId, interviewerId: r.interviewerId, anonymous, roundName: anonymous ? "Interview review" : round.name, applicantName: anonymous ? anonymousApplicantLabel(app.id) : profile ? `${profile.firstName} ${profile.lastName}` : "Profile not provided", photo: demoApplicantPhoto(anonymous, profile?.headshotUrl) };
+    const club = s.clubs.find(c => c.id === clubId)!; const round = club.rounds.find(round => round.id === r.roundId)!; const anonymous = !!(r.anonymousReview || round.anonymousReview || club.rounds.find(round => round.id === app.roundId)?.anonymousReview); return { id: r.id, applicationId: r.applicationId, roundId: r.roundId, interviewerId: r.interviewerId, anonymous, roundName: anonymous ? "Interview review" : round.name, applicantName: anonymous ? anonymousApplicantLabel(app.id) : profile ? `${profile.firstName} ${profile.lastName}` : "Profile not provided", photo: demoApplicantPhoto(anonymous, profile?.headshotUrl), score: demoListRoundScore({ clubId, applicationId: r.applicationId, roundId: r.roundId }) };
   }) };
 }
 export function getSubmittedInterviewReviews(clubId: string, filters: ApplicantInterviewFilters = {}) {
@@ -203,9 +206,13 @@ export function getInterviewRoundScore(input: unknown) {
   const { s, app, member, caps } = access(scope, "closingReview");
   const own = app.evaluations.find(e => e.interviewerId === member.id && e.roundId === scope.roundId && e.submittedAt);
   const assignment = s.interviewFoundation.assignments.find(a => a.applicationId === app.id && a.roundId === scope.roundId && a.memberId === member.id && !a.revokedAt);
-  if ((!caps.readClosing || app.roundId === scope.roundId && assignment) && !own) throw Error("Submit your own review before viewing round scores.");
+  if (!canReadRoundScore({ readClosing: caps.readClosing, currentRound: app.roundId === scope.roundId, assigned: !!assignment, ownSubmitted: !!own })) throw Error("Submit your own review before viewing round scores.");
   const assigned = s.interviewFoundation.assignments.filter(a => a.applicationId === app.id && a.roundId === scope.roundId && !a.revokedAt && s.memberships.some(m => m.id === a.memberId && m.clubId === scope.clubId && interviewCapabilities(m).participate));
   return submittedScoreSummary(app.evaluations.filter(e => e.roundId === scope.roundId), assigned.map(a => a.memberId));
+}
+/** A list row carries only what getInterviewRoundScore would show this viewer; denied is null. */
+function demoListRoundScore(scope: InterviewScope): ListRoundScore | null {
+  try { const { average, submitted } = getInterviewRoundScore(scope); return { average, submitted }; } catch { return null; }
 }
 export function setMemberInterviewOffices(input: unknown) {
   const d = z.object({ clubId: z.string(), memberId: z.string(), offices: interviewOfficesSchema }).parse(input); const { member, caps } = actor(d.clubId);
@@ -226,7 +233,21 @@ export function setInterviewPanelAssignment(input: unknown) {
 }
 export function pinInterviewResume(input: InterviewScope) {
   const { app } = access(input, "resume");
-  return demoStore.mutate(s => { const f = s.interviewFoundation; let d = f.documents.find(d => d.applicationId === input.applicationId && d.roundId === input.roundId); if (!d) { if(app.roundId !== input.roundId) throw new Error("Past round snapshot unavailable."); d = { id: crypto.randomUUID(), applicationId: app.id, roundId: input.roundId, source: "/demo/sample-resume.pdf", createdAt: new Date().toISOString() }; f.documents.push(d); } return structuredClone(d); });
+  return demoStore.mutate(s => { const f = s.interviewFoundation; let d = f.documents.find(d => d.applicationId === input.applicationId && d.roundId === input.roundId); if (!d) { if(app.roundId !== input.roundId) throw new Error("Past round snapshot unavailable."); const scanned = s.students.find(p => p.id === app.studentId)?.profile.resumeUrl === "/demo/sample-scanned-resume.pdf"; d = { id: crypto.randomUUID(), applicationId: app.id, roundId: input.roundId, source: scanned ? "/demo/sample-scanned-resume.pdf" : "/demo/sample-resume.pdf", createdAt: new Date().toISOString() }; f.documents.push(d); } return structuredClone(d); });
+}
+/** Demo counterpart of actions/resume-summary.ts: the same access rules, summarized from the fictional Demo resumé text. */
+export function getResumeSummary(input: { kind: "interview"; clubId: string; applicationId: string; roundId: string; documentId: string } | { kind: "recruiting"; clubId: string; applicationId: string }): ResumeSummaryResult {
+  let source: string | undefined;
+  if (input.kind === "interview") source = documentAccess(input).document.source;
+  else {
+    const { s, member } = actor(input.clubId);
+    const app = s.applications.find(a => a.id === input.applicationId && a.clubId === input.clubId && a.status !== "DRAFTING");
+    const round = s.clubs.find(c => c.id === input.clubId)?.rounds.find(r => r.id === app?.roundId);
+    if (!app || !round || round.anonymousReview || !hasPermission(member, "applications.review") || !hasPermission(member, "applicants.identify")) throw new Error("Resumé summary unavailable.");
+    source = s.students.find(p => p.id === app.studentId)?.profile.resumeUrl ?? undefined;
+  }
+  // The scanned sample has no text layer, like a real image-only PDF.
+  return source === "/demo/sample-resume.pdf" ? resumeSummaryResult(summarizeResumeLines(demoResumeSummaryLines)) : { status: "unreadable" };
 }
 function documentAccess(input: InterviewScope & { documentId: string }) {
   const a = access(input, "resume"), d = a.s.interviewFoundation.documents.find(d => d.id === input.documentId && d.applicationId === input.applicationId && d.roundId === input.roundId);
@@ -234,7 +255,7 @@ function documentAccess(input: InterviewScope & { documentId: string }) {
 }
 export function getInterviewApplicantPanel(input: InterviewScope) {
   const { s, app } = access(input); const p = s.students.find(p => p.id === app.studentId)!.profile;
-  return { profile: { firstName: p.firstName, lastName: p.lastName, headshotUrl: p.headshotUrl, scholarStatus: p.scholarStatus }, document: s.interviewFoundation.documents.find(d => d.applicationId === app.id && d.roundId === input.roundId) || null };
+  return { profile: { firstName: p.firstName, lastName: p.lastName, headshotUrl: p.headshotUrl, scholarStatus: p.scholarStatus }, document: s.interviewFoundation.documents.find(d => d.applicationId === app.id && d.roundId === input.roundId) || null, resumeOnFile: true };
 }
 /** Same contract as the server page: re-checks access and filters on every page; a cursor is only a position. */
 export function getInterviewResumeModerationPage(clubId: string, filters: ApplicantInterviewFilters = {}, cursor: string | null = null, limit?: number) {
@@ -272,7 +293,9 @@ export async function saveInterviewResumeAnnotation(input: unknown) {
   return annotationMutation(() => {
   const d = interviewScopeSchema.extend({ documentId: z.string(), id: z.string(), revision: z.number().int().min(0).optional(), content: annotationContentSchema }).parse(input);
   const { member, caps, document } = documentAccess(d);
-  if (d.content.anchor && (document.source !== "/demo/sample-resume.pdf" || !anchorMatchesText(d.content.anchor, demoResumeText, 1))) throw new Error("Highlight does not match the saved demo document.");
+  // Both bundled demo PDFs are one page. Areas carry no text, so they work on the scanned fixture too.
+  if (isAreaAnchor(d.content.anchor)) { if (d.content.anchor.page !== 1) throw new Error("Area highlight page is not in the saved demo document."); }
+  else if (d.content.anchor && (document.source !== "/demo/sample-resume.pdf" || !anchorMatchesText(d.content.anchor, demoResumeText, 1))) throw new Error("Highlight does not match the saved demo document.");
   return demoStore.mutate(s => {
     const f = s.interviewFoundation, old = f.annotations.find(a => a.id === d.id);
     if (old && (old.documentId !== d.documentId || old.deletedAt || (old.authorId !== member.id && !caps.moderateResume))) throw new Error("Annotation unavailable.");

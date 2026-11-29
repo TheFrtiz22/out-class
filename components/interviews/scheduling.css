@@ -36,6 +36,7 @@
 .ir-times button span { font-size: var(--oc-size-12); overflow-wrap: anywhere; }
 .ir-times button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); }
 .ir-times button:disabled { opacity: .4; border-style: dashed; }
+.ir-times button[data-booked]:not([aria-pressed="true"]) { border-color: var(--success); background: var(--success-subtle); color: var(--success); }
 .ir-calendar button:focus-visible,.ir-times button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .ir-confirmed { display: flex; gap: 12px; margin-bottom: 22px; padding: 16px; border: 1px solid var(--oc-content-edge); background: var(--success-subtle); border-radius: var(--oc-content-radius); color: var(--success); font-size: var(--oc-text-small); }
 .ir-confirmed > svg { flex-shrink: 0; }
@@ -48,21 +49,33 @@
 .oc-application-detail .ir-booking-intro { padding: 20px; }
 .oc-application-detail .ir-select { min-height: 44px; border-radius: var(--oc-radius-md); }
 .oc-application-detail .ir-confirmed { background: var(--success-subtle); color: var(--success); border-color: var(--border); border-radius: var(--oc-radius-md); }
+/* The application page already names the club, so the panel skips its eyebrow. */
+.oc-application-detail .ir-booking-intro .ir-eyebrow { display: none; }
 @media (max-width: 639px) {
-  .oc-application-detail .ir-booking-intro .ir-symbol { margin-bottom: 12px; }
-  .oc-application-detail .ir-booking-intro .ir-detail { margin-top: 10px; }
+  /* On a phone the details sit in one compact block so the calendar starts sooner. */
+  .oc-application-detail .ir-booking-intro { padding: 16px; }
+  .oc-application-detail .ir-booking-intro .ir-symbol { display: none; }
+  .oc-application-detail .ir-booking-intro h2 { margin-top: 0; font-size: var(--oc-text-body); }
+  .oc-application-detail .ir-booking-intro > p:not(.ir-eyebrow) { margin-top: 6px; }
+  .oc-application-detail .ir-booking-intro .ir-detail { display: inline-flex; margin: 10px 16px 0 0; }
+  .oc-application-detail .ir-booking-intro > p.mt-6 { margin-top: 10px; }
   .oc-application-detail .ir-booking-action > button { width: 100%; min-height: 44px; }
 }
 .oc-application-detail .ir-booking-intro :is(.ir-eyebrow, .ir-detail),
 .oc-application-detail .ir-booking-intro > p:not(.ir-eyebrow) { color: var(--foreground); }
-.ir-manager button:not([data-slot="sheet-close"]):not([data-slot="dialog-close"]) { min-height: 36px; }
+/* Checkboxes keep their square 16px box; their label carries the touch target. */
+.ir-manager button:not([data-slot="sheet-close"]):not([data-slot="dialog-close"]):not([data-slot="checkbox"]) { min-height: 36px; }
 .ir-schedule-row { display:grid; grid-template-columns: minmax(9rem,1fr) minmax(0,2fr) auto; align-items:center; gap:12px; width:100%; min-height:48px; padding:12px 4px; text-align:left; font-size:var(--oc-size-14); font-weight:400; border-radius:var(--oc-radius-md); }
 .ir-schedule-row:hover { background:var(--muted); }
 .ir-schedule-row:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
+.ir-assignment-chip[data-draggable] { cursor:grab; border-radius:var(--oc-radius-sm); -webkit-touch-callout:none; user-select:none; }
+.ir-assignment-chip[data-dragging] { opacity:.35; }
+.ir-assignment-chip.is-overlay { display:inline-flex; align-items:center; min-height:32px; padding:4px 10px; border:1px solid var(--border); border-radius:var(--oc-radius-full); background:var(--card); box-shadow:var(--oc-shadow-popover); font-weight:600; cursor:grabbing; }
+li[data-drop-over] > .ir-schedule-row { background:var(--muted); outline:2px dashed var(--ring); outline-offset:-2px; }
 .ir-schedule-row:disabled { cursor:wait; opacity:.7; }
 .ir-slot-editor .ir-field, .ir-slot-editor .grid { min-width:0; max-width:100%; }
 .ir-slot-editor select { min-width:0; width:100%; max-width:100%; }
-@media (max-width:639px) { .ir-schedule-row { grid-template-columns:minmax(0,1fr) auto; } .ir-schedule-row > :nth-child(2) { grid-row:2; grid-column:1 / -1; } .ir-manager button { min-height:44px; } }
+@media (max-width:639px) { .ir-schedule-row { grid-template-columns:minmax(0,1fr) auto; } .ir-schedule-row > :nth-child(2) { grid-row:2; grid-column:1 / -1; } .ir-manager button:not([data-slot="checkbox"]) { min-height:44px; } }
 
 /* Date disclosure is presentation only; slot editors and the draft remain mounted. */
 .ir-panel-day { border-bottom: 1px solid var(--border); }

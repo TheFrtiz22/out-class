@@ -7,8 +7,9 @@ import { UserFacingError } from "@/lib/action-result"
  * round, offer, letter and notification change only then. Pure rules shared by the server, Demo and the UI.
  *
  * Mapping (statuses: SUBMITTED, IN_REVIEW, INTERVIEWING, WAITLISTED, ACCEPTED, REJECTED):
- *   Advance  → the next active round by order (status becomes IN_REVIEW; INTERVIEWING stays only when the next
- *              round is also an interview round). In the last round, or from the waitlist: ACCEPTED.
+ *   Advance  → the next active round by order. Into an interview round the status becomes INTERVIEWING (the
+ *              applicant is invited and can book once the schedule is published); otherwise IN_REVIEW.
+ *              In the last round, or from the waitlist: ACCEPTED.
  *   Hold     → IN_REVIEW, same round (nothing is published).
  *   Reject   → REJECTED.   Waitlist → WAITLISTED.   Accept → ACCEPTED.
  * Final decisions (ACCEPTED, REJECTED) are never staged again: they are corrected through the applicant menu.
@@ -26,6 +27,8 @@ export type StagedDecisionView = {
   stagedBy: string; stagedByMe: boolean; createdAt: string
   /** Display only: the applicant (anonymized in anonymous-review rounds) and round names at read time. */
   applicant: string; roundName: string; targetRoundName: string | null
+  /** The applicant's phone (E.164), only on a decision that accepts an identified applicant: for the offer call. */
+  phone?: string | null
 }
 
 export const pendingDecisionStatuses: readonly DecisionStatus[] = ["SUBMITTED", "IN_REVIEW", "INTERVIEWING"]
@@ -36,6 +39,18 @@ export function canStage(status: string) {
   return isPendingDecision(status) || status === "WAITLISTED"
 }
 
+/**
+ * What a reviewer can still do about a decision that has been sent, naming only actions that exist:
+ * a rejection can be reconsidered, and a pending membership offer can be rescinded (both in the review's ⋯ menu).
+ * `where` is the surface asking: the review dialog has the menu; the board sends people to the applicant.
+ */
+export function sentDecisionHint(status: string, where: "review" | "board", offerPending = false) {
+  const sent = "The decision has been sent."
+  if (status === "REJECTED") return where === "review" ? `${sent} To revisit it, choose Reconsider application in ⋯.` : `${sent} Open the applicant to reconsider it.`
+  if (status === "ACCEPTED" && offerPending && where === "review") return `${sent} The pending offer can be rescinded from ⋯.`
+  return sent
+}
+
 /** Resolve an outcome into the status and round it will apply on send. Throws a reader-facing reason. */
 export function resolveStagedTarget(app: { status: string; roundId: string }, roundsInput: readonly StageRound[], outcome: StagedOutcome, roundId?: string | null): StagedTarget {
   if (!canStage(app.status)) throw new UserFacingError("Final decisions can't be staged. Use the applicant menu to correct them.")
@@ -43,8 +58,8 @@ export function resolveStagedTarget(app: { status: string; roundId: string }, ro
   const current = rounds.find(round => round.id === app.roundId)
   const moveTo = (target: StageRound): StagedTarget => {
     if (app.status === "WAITLISTED") throw new UserFacingError("Waitlisted applicants can be accepted or rejected, not moved between rounds.")
-    const keepInterview = app.status === "INTERVIEWING" && isInterviewRecruitmentRound(target.type)
-    return { targetStatus: keepInterview ? "INTERVIEWING" : "IN_REVIEW", targetRoundId: target.id }
+    // Entering an interview round is the interview invitation: booking requires INTERVIEWING.
+    return { targetStatus: isInterviewRecruitmentRound(target.type) ? "INTERVIEWING" : "IN_REVIEW", targetRoundId: target.id }
   }
   switch (outcome) {
     case "ADVANCE": {
@@ -76,9 +91,10 @@ export function advanceLabel(app: { status: string; roundId: string }, rounds: r
   } catch { return "Advance" }
 }
 
-/** Short description of a staged decision: "Advance to Interview", "Reject", "Hold". */
+/** Short description of a staged decision: "Advance to Interview", "Move to Round 1", "Reject", "Hold". */
 export function stagedLabel(staged: Pick<StagedDecisionView, "outcome" | "targetStatus" | "targetRoundId"> & { targetRoundName?: string | null }, rounds: readonly { id: string; name: string }[]) {
-  if (staged.targetRoundId) return `Advance to ${rounds.find(round => round.id === staged.targetRoundId)?.name ?? staged.targetRoundName ?? "another round"}`
+  // A chosen round can be an earlier one, so only Advance says "Advance".
+  if (staged.targetRoundId) return `${staged.outcome === "ROUND" ? "Move" : "Advance"} to ${rounds.find(round => round.id === staged.targetRoundId)?.name ?? staged.targetRoundName ?? "another round"}`
   switch (staged.targetStatus) {
     case "ACCEPTED": return staged.outcome === "ADVANCE" ? "Advance to Accepted" : "Accept"
     case "REJECTED": return "Reject"

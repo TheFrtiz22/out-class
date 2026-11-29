@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ts = require('typescript');
 function load(file, mocks) {
+  mocks = { '@/utils/school-scope': require('./helpers/school-scope.cjs').schoolScope(), ...mocks };
   const m = {exports:{}};
   const code = ts.transpileModule(fs.readFileSync(file,'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   new Function('require','module','exports',code)(n => n in mocks ? mocks[n] : n.startsWith('@/lib/') ? load(n.slice(2)+'.ts',mocks) : require(n),m,m.exports);
@@ -24,7 +25,7 @@ function harness() {
   };
   const api=unwrapActions(load('actions/campus-events.ts',{
     '@/utils/prisma':{prisma:{$transaction:async fn=>fn(tx)}},
-    '@/utils/auth':{requireClubPermission:async()=>({user:{id:'leader'}})},
+    '@/utils/graduation':{alumniRefusal:async()=>null,assertNotAlumni:async()=>{}},'@/utils/auth':{requireClubPermission:async()=>({user:{id:'leader'}})},
     '@/utils/platform-admin':{},'next/cache':{},'@/utils/club-write-transaction':{},
   }));
   return {state,api};

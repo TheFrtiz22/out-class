@@ -1,4 +1,5 @@
 "use client"
+import { userMessage } from "@/lib/user-message"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { LoadingState } from "@/components/ui/loading-state"
@@ -26,7 +27,7 @@ export function ScreeningDashboardView({ clubId, onReview }: { clubId?: string; 
     }).catch(() => { if (current) setError(true) })
     return () => { current = false }
   }, [clubId, reload])
-  if (!clubId) return <p className="py-6 text-sm text-muted-foreground">Open Review Tools in a managed club workspace to configure persisted recruiting rules.</p>
+  if (!clubId) return <p className="py-6 text-sm text-muted-foreground">Open Review Tools from a club you manage to set its recruiting rules.</p>
   if (error) return <div role="alert" className="py-6"><p>Rules could not be loaded. Check your access and try again.</p><Button onClick={() => setReload(n => n + 1)}>Retry</Button></div>
   if (!data) return <LoadingState label="Loading recruiting rules…" layout="form" rows={3} />
   const round = data.rounds.find(round => round.id === roundId)
@@ -68,9 +69,9 @@ function RuleEditor({ clubId, round, data, onSaved, onReload, onReview }: { club
   async function run(action: () => Promise<void>) {
     if (busy) return
     setBusy(true); setMessage(""); setError("")
-    try { await action() } catch {
+    try { await action() } catch (failure) {
       setPreview(null)
-      setError("Could not complete this action. Check the score ranges and test requirement. Rules, applicants, or access may have changed; reload and preview again.")
+      setError(userMessage(failure, "Could not complete this action. Check the score ranges and test requirement. Rules, applicants, or access may have changed; reload and preview again."))
     } finally { setBusy(false) }
   }
   const matches = preview?.results.filter(result => result.outcome === "flag") ?? []

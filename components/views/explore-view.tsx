@@ -30,6 +30,7 @@ import { clubRecruitment } from "@/lib/recruitment-presentation"
 import { useServerAnchoredNow } from "@/hooks/use-server-now"
 import "@/components/clubs/club-discovery.css"
 import "@/components/clubs/explore-directory.css"
+import { pluralize } from "@/lib/copy/terms"
 
 const recruitmentOptions = [
   { value: "all", label: "All clubs" },
@@ -93,6 +94,15 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
   }, [selected])
   const lastClub = useRef<string | null>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
+  // An open club lives in the address (?club=), so Back, swipe-back, refresh and copied links all land on it.
+  const pushedClub = useRef(false)
+  useEffect(() => {
+    if (isDemoActive()) return
+    const id = new URLSearchParams(filterQuery).get("club")
+    if (!id) { pushedClub.current = false; setSelected(null); return }
+    const club = clubs.find(item => item.id === id)
+    if (club) setSelected(current => current?.id === club.id ? current : club)
+  }, [filterQuery, clubs])
   const { isDemoEnabled } = useDemoMode()
 
   useEffect(() => {
@@ -127,7 +137,9 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
         ?.focus({ preventScroll: true })
     }
   }, [selected])
-  useEffect(() => { setSelected(null) }, [section])
+  // Switching sections closes an open club; the first render keeps a club opened from ?club= in the URL.
+  const shownSection = useRef(section)
+  useEffect(() => { if (shownSection.current === section) return; shownSection.current = section; setSelected(null) }, [section])
   const categories = useMemo(
     () => [...new Set(clubs.map((club) => club.category).filter(Boolean))].sort(),
     [clubs],
@@ -139,7 +151,7 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
   const primaryCategories = rankedCategories.slice(0, PRIMARY_CATEGORIES)
   if (selectedCategory !== "all" && categories.includes(selectedCategory) && !primaryCategories.includes(selectedCategory)) primaryCategories.push(selectedCategory)
   const moreCategories = rankedCategories.filter((category) => !primaryCategories.includes(category))
-  const { suggestions } = useSuggestedClubs(loading || error ? null : clubs)
+  const { suggestions, basis } = useSuggestedClubs(loading || error ? null : clubs)
   // Typesense is an optional relevance/typo index, never an authority on visibility.
   // Cross-check every ID against the current public directory before rendering.
   useEffect(() => {
@@ -156,9 +168,11 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
   const filtered = useMemo(() => {
     const match = searchMatches?.query === filters.query.trim() ? searchMatches : null
     if (!match) return filterDirectory(clubs, filters, now)
-    const visible = new Set(match.ids)
+    // The index covers name, category, tagline and description; local matches (event locations, placements) are added after its results.
+    const visible = new Set([...match.ids, ...filterDirectory(clubs, filters, now).map(club => club.id)])
+    const rank = (id: string) => { const index = match.ids.indexOf(id); return index < 0 ? Infinity : index }
     const matches = filterDirectory(clubs.filter(club => visible.has(club.id)), { ...filters, query: "" }, now)
-    return filters.sort === "name" ? matches.sort((a, b) => match.ids.indexOf(a.id) - match.ids.indexOf(b.id)) : matches
+    return filters.sort === "name" ? matches.sort((a, b) => rank(a.id) - rank(b.id) || 0) : matches
   }, [clubs, filters, now, searchMatches])
   const active = Object.entries(filters).filter(
     ([key, value]) =>
@@ -183,6 +197,17 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
   function open(club: DirectoryClub, entry = club.id) {
     lastClub.current = entry
     setSelected(club)
+    if (isDemoActive()) return
+    const url = new URL(window.location.href)
+    url.searchParams.set("club", club.id)
+    window.history.pushState(null, "", url.pathname + url.search + url.hash)
+    pushedClub.current = true
+  }
+  function closeClub() {
+    if (pushedClub.current) { window.history.back(); return }
+    setSelected(null)
+    const url = new URL(window.location.href)
+    if (url.searchParams.has("club")) { url.searchParams.delete("club"); window.history.replaceState(null, "", url.pathname + url.search + url.hash) }
   }
   const featured = clubs.filter(club => club.recommended).slice(0, 3)
   const available = filterDirectory(clubs, emptyDirectoryFilters, now).filter(club => clubRecruitment(club, now).available)
@@ -195,7 +220,7 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
     // listed summary rather than nothing.
     const loaded = isDemoActive() ? selected : profile?.id === selected.id ? profile.club ?? selected : null
     return loaded
-      ? <ClubProfileView club={loaded} onBack={() => setSelected(null)} onNavigate={onNavigate} />
+      ? <ClubProfileView club={loaded} onBack={closeClub} onNavigate={onNavigate} />
       : <LoadingState label="Loading club profile…" layout="workspace" rows={3} />
   }
   return (
@@ -221,7 +246,7 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
       </div>
       <div id="directory-tools" className="oc-directory-tools oc-toolbar" data-phone-open={phoneFilters || undefined}>
         {/* Filters with fewer than two real options are hidden; acceptance needs at least three clubs reporting a rate. */}
-        <FilterPopover label="Filter" title="Filter clubs" count={refined} align="start">
+        <FilterPopover title="Filter clubs" count={refined} align="start">
             <div className="oc-filter-field"><span className="oc-filter-field-label">Availability</span>
               <PillSelect label="Availability" size="compact" active={filters.recruitment !== emptyDirectoryFilters.recruitment} describedBy="directory-availability-note" value={filters.recruitment} onChange={(value) => change("recruitment", value)}
                 options={recruitmentOptions.map(option => ({ value: option.value, label: `${option.label} (${recruitmentCounts[option.value]})` }))} />
@@ -311,19 +336,18 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
           {!active.length && suggestions.length > 0 && (
             <section className="oc-explore-section oc-explore-suggested" aria-labelledby="suggested-title">
               <div className="oc-explore-section-heading"><div><h2 id="suggested-title">Suggested for you</h2></div>
-              <p>Based on the clubs you saved and your major.</p></div>
+              {basis && <p>{basis}</p>}</div>
               <SuggestedClubTiles suggestions={suggestions} onOpen={open} />
             </section>
           )}
           {/* Only clubs the directory actually highlights; an alphabetical slice would repeat "All clubs" below. */}
           {!active.length && filters.sort === "name" && featured.length > 0 && (
             <section className="oc-explore-section" aria-labelledby="curated-title">
-              <div className="oc-explore-section-heading"><div><h2 id="curated-title">Featured clubs</h2></div>
-              <p>Clubs highlighted in the directory.</p></div>
+              <div className="oc-explore-section-heading"><div><h2 id="curated-title">Featured clubs</h2></div></div>
               <ul className="oc-explore-grid">{featured.map(club => card(club, "featured"))}</ul>
             </section>
           )}
-          {!active.length && available.length > 0 && <details className="oc-explore-available group"><summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden"><ChevronDown aria-hidden="true" className="size-4 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0 motion-reduce:transition-none" />Applications open · {available.length} clubs</summary>
+          {!active.length && available.length > 0 && <details className="oc-explore-available group"><summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden"><ChevronDown aria-hidden="true" className="size-4 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0 motion-reduce:transition-none" />Applications open · {pluralize(available.length, "club")}</summary>
             <p>An A–Z selection of clubs accepting applications. Check their profiles for requirements.</p>
             <ul>{available.slice(0, 6).map(club => <li key={club.id}><button data-directory-entry={`available-${club.id}`} onClick={() => open(club, `available-${club.id}`)}><DirectoryLogo club={club} /><span><strong>{club.name}</strong><small>Applications open</small></span><ArrowRight size={16} aria-hidden="true" /></button></li>)}</ul>
           </details>}

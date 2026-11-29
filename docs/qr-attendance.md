@@ -41,6 +41,14 @@ database-backed end-to-end test of issue → `/q` → check-in → leader report
 current coverage is `tests/meetings.test.cjs` and
 `tests/qr-branded-system.test.cjs` with mocked Prisma.
 
+## Door mode and the personal check-in pass: removed (2026-11-19)
+
+The native app briefly had a personal check-in pass that a leader scanned in "door mode". The owner
+asked for it to be removed, so the pass screen, door mode, the Home row, the app-icon shortcut and the
+`checkInPass.*` mobile operations are gone. Students check in only by scanning the room's code.
+The `MeetingCheckInPass` table (migration `20261118120000_meeting_check_in_pass`) stays: it is empty,
+server-only and deleted with an account; dropping it would need a new migration.
+
 ## Short-link security boundary
 
 - `actions/short-links.ts` exports a single browser-callable action,
@@ -61,8 +69,9 @@ current coverage is `tests/meetings.test.cjs` and
 ## Universal Branded QR Architecture
 
 All QR codes across OutClass use the centralized branded QR system located in `@/lib/qr` and `@/components/qr/outclass-qr-code`:
-- **Visual Identity:** Deep OutClass Navy (`#142d4e`), organic rounded modules with smooth connected pill/capsule shapes, circular concentric finder patterns (1:1:3:1:1 radial ratio), and the official OutClass interlocking OC monogram centered in an Apple-style squircle badge (rx ~20.5%).
+- **Visual Identity:** Deep OutClass Navy (`#142d4e`), organic rounded modules with smooth connected pill/capsule shapes, circular concentric finder patterns (1:1:3:1:1 radial ratio), and the OutClass mark (the active app icon's ivory interlocking serif OC, `public/brand/premium-board/11_app_icon_white.svg`) centered on a navy Apple-style squircle badge (rx ~20.5%). Web (`lib/qr/constants.ts` `OC_MARK_PATH`) and the native app (`packages/shared/src/qr.ts` `QR_MARK_PATH`) draw the same path; tests check it is the app icon's. (Until Nov 24 the badge held a leftover placeholder that read as "V0".)
 - **Error Correction:** QR error correction level H (~30% recovery) is strictly enforced to protect data payload integrity while accommodating the center monogram badge.
 - **Short-link Optimization:** Meeting check-in and voting-join QR codes use compact OutClass short URLs (`/q/[code]`) stored server-side in `PlatformContent` (see the security boundary above). This keeps QR matrix dimensions compact (e.g. 33x33) with large, highly legible modules for reliable mobile, projection, and print scanning.
 - **Export Capabilities:** 2048px high-resolution PNG downloads, vector SVG downloads, and one shared projector view, `QrPresenterDialog` (`@/components/qr/qr-presenter-dialog`): viewport-sized QR, readable short link with copy, PNG/SVG export and a browser full-screen toggle. Pass it to `OutClassQRCode` through the `actions` slot.
+- **Where the club code lives:** web leader Home and Recruiting headers (Club QR code button, `components/clubs/club-qr-button.tsx`), Settings › Public profile (first panel), and the public club page (Share › QR code); in the app, My club (Club QR code), Leader tools (Share the club › Club QR code) and the club page (Share). Meeting check-in codes: Home's next meeting card and the meeting page (web), Leader tools › Check-in (app). Voting join codes: the voting room's Show join QR and projector slides.
 - **Standard Component:** Developers must always use `<OutClassQRCode value={url} ... />` from `@/components/qr/outclass-qr-code` rather than introducing external or generic QR code libraries.

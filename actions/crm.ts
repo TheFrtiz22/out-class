@@ -7,17 +7,21 @@ import { pipelineDetailInclude, pipelineDetailProjection } from "@/lib/pipeline-
 import { rankedReviewSelect, rankedReviewProjection } from "@/lib/ranked-review-read";
 import { loadPriorApplications, mayShowPriorApplications, mayShowPriorOutcome, type PriorApplication } from "@/lib/prior-applications";
 import { readPipelineSelection } from "@/lib/pipeline-selection-read";
+import { boundedParse } from "@/lib/bounded-input";
 import { pipelinePageQuery, pipelineSelectionKey, type PipelinePageQuery } from "@/lib/pipeline-page";
 import {decisionPublicationGuard} from "@/lib/decision-publication-guard";
 import { clubWriteTransaction } from "@/utils/club-write-transaction";
 import { publishRecruitmentDecision } from "@/utils/recruitment-offers";
-import { assertRecruitmentRoundMove, isInterviewRecruitmentRound } from "@/lib/recruitment-lifecycle";
+import { assertRecruitmentRoundMove, statusAfterRoundMove } from "@/lib/recruitment-lifecycle";
 import { genderValues } from "@/lib/student-profile";
 import { genderVisibility } from "@/lib/recruitment-profile";
 import { normalizeProfileFieldVisibility, restrictApplicationProfile, type ProfileFieldVisibility } from "@/lib/profile-field-visibility";
 import { normalizeReviewRubric } from "@/lib/review-rubric";
 
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization";
+import { assertMayDecideApplicant, isRecused } from "@/lib/recusal";
+import { applicationReviewVisibility } from "@/lib/application-review-visibility";
+import { visibleQuestionIds } from "@/lib/student-applications";
 
 import { testRequirements } from "@/lib/test-scores";
 import {
@@ -43,7 +47,7 @@ export async function getClubPipelineList(clubId: string, input: z.infer<typeof 
 }
 
 export async function getClubPipelinePage(clubId: string, input: PipelinePageQuery = {}) {
-  const query = pipelinePageQuery.parse(input);
+  const query = boundedParse(pipelinePageQuery, input);
   const { pipeline } = await readPipeline(clubId, { roundId: query.gender || query.genderCounts ? query.roundId : undefined, gender: query.gender, genderCounts: query.genderCounts }, async (tx, where, membership, rounds, roundPrivacy, profileFields) => {
     // Scope binding only. Both ranking and bounded hydration share this fresh
     // guarded Repeatable Read snapshot; the cursor never grants authority.
@@ -69,7 +73,7 @@ export async function getRankedReviewRound(clubId: string, roundId: string) {
 
 /** Explicit whole-selection read for the review queue, board counts and voting, without identities. */
 export async function getClubPipelineSelection(clubId: string, input: PipelinePageQuery = {}) {
-  const query = pipelinePageQuery.omit({ cursor: true }).parse(input);
+  const query = boundedParse(pipelinePageQuery.omit({ cursor: true }), input);
   const { pipeline } = await readPipeline(clubId, { roundId: query.roundId, gender: query.gender, genderCounts: false },
     (tx, where, membership, rounds, roundPrivacy, profileFields) => readPipelineSelection(tx, where, membership, query, rounds, roundPrivacy, profileFields));
   return pipeline.applications;
@@ -87,7 +91,7 @@ async function loadPipelineDetails(tx: AppTransactionClient, where: Prisma.Appli
   return applications.map(raw => {
     // The club's profile field choice is applied on the server: hidden values never leave it.
     const projected = restrictApplicationProfile(pipelineDetailProjection(raw, membership, prior.get(raw.id) ?? []), profileFields);
-    return recused.has(raw.id) ? { ...projected, evaluations: [], answers: [], roundScore: null, priorApplications: [], canEvaluate: false, recused: true } : projected;
+    return recused.has(raw.id) ? { ...projected, evaluations: [], answers: [], roundScore: null, priorApplications: [], offerPhone: null, canEvaluate: false, recused: true } : projected;
   });
 }
 
@@ -189,22 +193,24 @@ async function moveApplicantRoundCommand(
 
   const application = await prisma.$transaction(async (tx) => {
     // Serialize progression with pipeline reordering/archive.
-    await authorizeClubTransaction(tx, parsed.clubId, user.id, ["recruitment.manage", "applicants.identify"]);
+    const member = await authorizeClubTransaction(tx, parsed.clubId, user.id, ["recruitment.manage", "applicants.identify"]);
     const round = await tx.pipelineRound.findFirst({
       where: { id: parsed.newRoundId, clubId: parsed.clubId, archivedAt: null },
     });
     if (!round) throw new ActionError("Round is not available for this club.");
     const current = await tx.application.findFirst({ where: { id: parsed.applicationId, clubId: parsed.clubId } });
     if (!current) throw new ActionError("Application unavailable.");
+    await assertMayDecideApplicant(tx, current, { userId: user.id, memberId: member.id });
     assertRecruitmentRoundMove(current.status);
     const result = await tx.application.updateMany({
       where: {
         id: parsed.applicationId,
         clubId: parsed.clubId,
-        status: { not: "DRAFTING" },
+        // The new status is derived from this one, so the move applies only to the state it was computed from.
+        status: current.status,
         ...(parsed.expectedRoundId ? { roundId: parsed.expectedRoundId } : {}),
       },
-      data: { roundId: parsed.newRoundId, ...(current.status === "INTERVIEWING" && !isInterviewRecruitmentRound(round.type) ? { status: "IN_REVIEW" as const } : {}) },
+      data: { roundId: parsed.newRoundId, status: statusAfterRoundMove(current.status, round.type) },
     });
     if (result.count !== 1)
       throw new ActionError("Application changed or is not available for this club. Reload the page and try again.");
@@ -267,7 +273,10 @@ async function setApplicationStatusCommand(
   ]);
 
   const application = await clubWriteTransaction(async (tx) => {
-    await authorizeClubTransaction(tx, parsed.clubId, user.id, ["decisions.manage", "applicants.identify"]);
+    const member = await authorizeClubTransaction(tx, parsed.clubId, user.id, ["decisions.manage", "applicants.identify"]);
+    const target = await tx.application.findFirst({ where: { id: parsed.applicationId, clubId: parsed.clubId }, select: { id: true, studentId: true } });
+    if (!target) throw new ActionError("Application changed or is not available for this club. Reload the page and try again.");
+    await assertMayDecideApplicant(tx, target, { userId: user.id, memberId: member.id });
     const decision = await publishRecruitmentDecision(tx, parsed, user.id);
     const updated = await tx.application.findFirst({
       where: { id: parsed.applicationId, clubId: parsed.clubId },
@@ -313,12 +322,21 @@ async function revealApplicantIdentityCommand(
           include: { studentProfile: { include: { experiences: true } } },
         },
         evaluations: { omit: { notes: true, applicantQuestions: true } },
-        answers: { include: { question: true } },
+        interviewAssignments: { where: { revokedAt: null }, include: { member: true } },
+        // Question order matters: a follow-up is visible only after its parent is (visibleQuestionIds).
+        answers: { include: { question: true }, orderBy: [{ question: { order: "asc" } }, { id: "asc" }] },
         bookings: { include: { slot: true } },
       },
     });
     if (!application) throw new ActionError("Application unavailable.");
-    const { club, ...revealed } = application;
+    const { club, interviewAssignments: _assignments, ...identified } = application;
+    // A reveal shows who the applicant is. Review data follows the canonical detail read (lib/pipeline-detail.ts):
+    // only the evaluations this member may see, only visible answers, and nothing once they stepped out.
+    const recused = await isRecused(tx, application.id, membership.id);
+    const visibleQuestions = visibleQuestionIds(application.answers.flatMap(a => a.question ? [a.question] : []), application.answers);
+    const revealed = { ...identified,
+      evaluations: recused ? [] : applicationReviewVisibility(application, membership).evaluations,
+      answers: recused ? [] : application.answers.filter(a => !a.question || visibleQuestions.has(a.questionId)) };
     await tx.auditLog.create({
       data: {
         actorId: user.id,

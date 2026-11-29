@@ -2,7 +2,7 @@
 
 import Image from "next/image"
 import { ClubLogo } from "@/components/club-logo"
-import { clubAssetSource } from "@/lib/club-assets"
+import { clubAssetSource, clubMonogram } from "@/lib/club-assets"
 import { ReportContentButton } from "@/components/reports/report-content-button"
 import type { ReactNode } from "react"
 import { Globe, Instagram, Linkedin, Mail, ExternalLink, Play } from "@/components/icons"
@@ -10,6 +10,7 @@ import "@/components/clubs/profile-presentation.css"
 import { profileStatistics, readMarketing, type ClubMarketing, type ClubProfileDraft } from "@/lib/club-marketing"
 import { presentPublicMarketing } from "@/lib/public-club-content"
 import { employerMark, SHOW_EMPLOYER_MARKS } from "@/lib/employer-marks"
+import { EmployerCarousel } from "@/components/clubs/employer-carousel"
 
 /** The public view of a profile's marketing: unknown placeholders and research links hidden. */
 export function publicMarketing(value: unknown): ClubMarketing {
@@ -25,6 +26,17 @@ function socials(m: ClubMarketing) {
   ].filter(s => s.url)
 }
 
+/** Two links to the same page: ignores protocol, "www.", the host's case and a slash at the end of the path. Paths and queries keep their case, and queries are compared as written. */
+const samePage = (a: string, b: string) => {
+  const key = (url: string) => {
+    const rest = url.trim().replace(/^https?:\/\//i, ""), cut = rest.search(/[/?#]/), q = rest.search(/[?#]/)
+    const host = (cut < 0 ? rest : rest.slice(0, cut)).toLowerCase().replace(/^www\./, "")
+    const path = cut < 0 ? "" : rest.slice(cut, q < 0 ? undefined : q).replace(/\/+$/, "")
+    return host + path + (q < 0 ? "" : rest.slice(q))
+  }
+  return !!a && !!b && key(a) === key(b)
+}
+
 /**
  * Identity block: banner, logo, name (h1 on the public page), one-line description, category,
  * club-reported figures, social links and the primary action.
@@ -36,12 +48,12 @@ export function MarketingProfile({ profile, action, compact = false, assetPrevie
   return <div className="oc-marketing-profile overflow-hidden rounded-2xl border oc-glass-surface">
     <div className={`oc-marketing-cover ${compact ? "h-32" : "h-44 sm:h-56"}`} style={{ background: `linear-gradient(120deg, ${profile.color}, var(--input))` }}>{profile.bannerUrl && <img src={clubAssetSource(profile.bannerUrl, assetPreview)} alt="" className="size-full object-cover" style={{ objectPosition: `${m.bannerPosition.x}% ${m.bannerPosition.y}%` }} />}</div>
     <div className={compact ? "px-5 pb-5" : "px-5 pb-6 sm:px-8"}>
-      <ClubLogo logoUrl={profile.logoUrl} marketing={profile.marketing} assetPreview={assetPreview} text={profile.name.split(/\s+/).map(w => w[0]).slice(0, 3).join("")} color={profile.color} size="xl" alt={`${profile.name} logo`} className="-mt-10 mb-4 relative z-10 border-4 border-card !rounded-2xl" />
+      <ClubLogo logoUrl={profile.logoUrl} marketing={profile.marketing} assetPreview={assetPreview} text={clubMonogram(profile.name)} color={profile.color} size="xl" alt={`${profile.name} logo`} className="-mt-10 mb-4 relative z-10 border-4 border-card !rounded-2xl" />
       <Heading className="oc-club-profile-title font-serif text-3xl font-semibold tracking-tight sm:text-4xl">{profile.name || "Your club name"}</Heading>
       {profile.tagline && <p className="mt-2 text-base leading-7 text-muted-foreground">{profile.tagline}</p>}
       {profile.category && <p className="oc-club-category mt-3"><span className="sr-only">Category: </span>{profile.category}</p>}
       <ProfileStatistics profile={profile} compact={compact} />
-      {(links.length > 0 || action) && <div className="oc-club-hero-actions mt-6 flex flex-wrap items-center justify-between gap-4 border-t pt-4">
+      {(links.length > 0 || action) && <div className={`oc-club-hero-actions mt-6 flex flex-wrap items-center ${action ? "justify-between" : "justify-start"} gap-4 border-t pt-4`}>
         {action && <div className="oc-club-primary-action min-w-0 flex-1">{action}</div>}
         {links.length > 0 && <ul className="flex gap-1" aria-label="Club links">{links.map(({ label, url, icon: Icon }) => <li key={label}><a href={url} target="_blank" rel="noopener noreferrer" aria-label={`${profile.name} ${label}${label === "Email" ? "" : " (opens in a new tab)"}`} className="oc-tap-target inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted focus-visible:outline-2"><Icon size={20} aria-hidden="true" /></a></li>)}</ul>}
       </div>}
@@ -56,7 +68,7 @@ const sectionClass = "oc-club-section"
 export function AboutSection({ profile, children, assetPreview = false }: SectionProps & { children?: ReactNode }) {
   const m = publicMarketing(profile.marketing)
   const sections = m.sections.filter(s => s.visible && s.kind === "about")
-  const links = [...(m.videoUrl ? [{ label: "Watch our introduction", url: m.videoUrl, video: true }] : []), ...m.links.filter(l => l.url).map(l => ({ label: l.label || "Club website", url: l.url, video: false }))]
+  const links = [...(m.videoUrl ? [{ label: "Watch our introduction", url: m.videoUrl, video: true }] : []), ...m.links.filter(l => l.url && !samePage(l.url, m.website)).map(l => ({ label: l.label || "Club website", url: l.url, video: false }))]
   if (!profile.description && !sections.length && !links.length && !children) return null
   return <section className={sectionClass} aria-labelledby="club-about">
     <h2 id="club-about">About</h2>
@@ -146,7 +158,10 @@ export function ProfileStatistics({ profile, compact = false }: { profile: Param
   </dl> : null
 }
 
-/** Member destinations as a text list labelled club-reported. Employer logos are hidden (SHOW_EMPLOYER_MARKS). */
+/** Member destinations labelled club-reported, as firm names only. Employer logos are hidden (SHOW_EMPLOYER_MARKS).
+ * Full profiles with enough destinations show them in the 3D carousel; cards and short lists stay a static chip list. */
+const CAROUSEL_MIN = 6
+/** Member destinations, labelled club-reported. */
 export function MemberOutcomes({ profile, compact = false }: { profile: { marketing?: unknown }; compact?: boolean }) {
   const m = readMarketing(profile.marketing)
   const names = [...new Set(m.placements.map(name => name.trim()).filter(Boolean))]
@@ -154,6 +169,6 @@ export function MemberOutcomes({ profile, compact = false }: { profile: { market
   const Heading = compact ? "p" : "h3"
   return <div className={compact ? "oc-member-outcomes" : "oc-member-outcomes oc-club-subsection"}>
     <Heading className="oc-member-outcomes-title">Where members go <span>Club-reported</span></Heading>
-    <ul>{names.slice(0, compact ? 6 : undefined).map(name => { const mark = SHOW_EMPLOYER_MARKS ? employerMark(name) : undefined; return <li key={name}>{mark && <Image src={mark} alt="" width={90} height={28} loading="lazy" className="oc-member-outcome-mark" />}{name}</li> })}</ul>
+    {!compact && names.length >= CAROUSEL_MIN ? <EmployerCarousel names={names} /> : <ul>{names.slice(0, compact ? 6 : undefined).map(name => { const mark = SHOW_EMPLOYER_MARKS ? employerMark(name) : undefined; return <li key={name}>{mark && <Image src={mark} alt="" width={90} height={28} loading="lazy" className="oc-member-outcome-mark" />}{name}</li> })}</ul>}
   </div>
 }

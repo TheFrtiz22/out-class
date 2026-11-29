@@ -144,7 +144,7 @@ test('settings and authenticated navigation across roles, saves, history and res
     await open(studentPage, `/club-claims/${unclaimed.id}`);
     await studentPage.getByLabel('Your role and supporting evidence').fill('I am the elected president. The university organization directory lists my leadership role.');
     await studentPage.getByRole('button', { name: 'Submit for review', exact: true }).click();
-    await studentPage.getByText('Your latest request: pending.', { exact: true }).waitFor();
+    await studentPage.getByText('Your request is pending review. No management access is granted until an administrator approves it.', { exact: true }).waitFor();
     assert.equal(await db.clubClaim.count({ where: { clubId: unclaimed.id, userId: student.user.id, status: 'PENDING' } }), 1);
   });
   await t.test('ordinary members cannot see configuration via navigation or direct URLs/actions', async () => {
@@ -164,23 +164,27 @@ test('settings and authenticated navigation across roles, saves, history and res
     await leaderPage.getByText('Application settings saved. Students now see this configuration.', { exact: true }).waitFor();
     assert.equal((await db.club.findUniqueOrThrow({ where: { id: first.id } })).applicationOpen, false);
     assert.equal((await db.club.findUniqueOrThrow({ where: { id: second.id } })).applicationOpen, true);
-    await leaderPage.getByRole('button', { name: /^Switch club:/ }).click();
+    await leaderPage.locator('header [data-workspace-kind="leader"] a[aria-haspopup="menu"]').click();
     await leaderPage.getByRole('menuitem').filter({ hasText: second.name }).click();
-    await leaderPage.waitForURL(`**/club/${second.id}/workspace?section=settings&setting=application`);
-    await leaderPage.waitForFunction(name => document.querySelector('header .oc-header-club-name')?.textContent === name, second.name);
+    // Settings › Recruitment & applications moved to Recruiting › Application; the old URL redirects there.
+    await leaderPage.waitForURL(`**/club/${second.id}/workspace?section=recruitment&tool=application`);
+    await leaderPage.waitForFunction(name => document.querySelector('header [data-workspace-kind="leader"]')?.dataset.workspaceLabel === name, second.name);
     await openApplications.waitFor(); assert.equal(await openApplications.isChecked(), true);
     await leaderPage.reload(); await openApplications.waitFor();
-    assert.ok((await leaderPage.getByRole('button', { name: /^Switch club:/ }).textContent()).includes(second.name));
+    assert.ok((await leaderPage.locator('header [data-workspace-kind="leader"] a[aria-haspopup="menu"]').getAttribute('aria-label')).includes(second.name));
     await noOverflow(leaderPage);
     await leaderPage.screenshot({ path: path.join(artifacts, 'desktop-organization.png'), fullPage: true });
     await open(leaderPage, `/club/${first.id}/workspace?section=recruitment&tool=cycles`);
     await leaderPage.waitForURL('**/workspace?section=settings&setting=cycles');
     await open(leaderPage, `/club/${first.id}/workspace?section=recruitment&tool=letters`);
     await leaderPage.waitForURL('**/workspace?section=recruitment&tool=decisions&decisionTab=letters');
-    // Decide: Vote and Send are tabs; the old letters link lands on Send, which links to individual decisions.
-    await leaderPage.getByRole('tablist', { name: 'Decide steps' }).waitFor();
-    assert.equal(await leaderPage.getByRole('tab', { name: /^Step 2: Send/ }).getAttribute('aria-selected'), 'true');
-    await leaderPage.getByRole('link', { name: 'Send individual decisions', exact: true }).waitFor();
+    // Decide: Overview, then Review, Vote and Send as numbered steps (numbering follows the member's access); the old letters
+    // link lands on Send, which links to the applicants still pending a decision.
+    // #333 made the steps a stepper (navigation with step buttons, aria-current="step") instead of a tablist.
+    const decideSteps = leaderPage.getByRole('navigation', { name: 'Decide steps', exact: true });
+    await decideSteps.waitFor();
+    assert.equal(await decideSteps.getByRole('button', { name: /^Send/ }).getAttribute('aria-current'), 'step');
+    await leaderPage.getByRole('link', { name: 'Open applicants', exact: true }).waitFor();
     await open(leaderPage, `/club/${first.id}/tasks?taskView=mine`);
     assert.ok(new URL(leaderPage.url()).searchParams.get('section') === 'tasks');
     assert.equal(new URL(leaderPage.url()).searchParams.get('taskView'), 'mine');
@@ -190,13 +194,16 @@ test('settings and authenticated navigation across roles, saves, history and res
     // Settings → Interviews only repeated the Interviews tool; it redirects there (kits tab).
     await open(page, `/club/${first.id}/workspace?section=settings&setting=interviews`);
     await page.waitForURL(url => url.searchParams.get('tool') === 'interviews' && url.searchParams.get('interviewTab') === 'kits');
-    await page.getByRole('tab', { name: 'Interview master kit', exact: true }).waitFor();
+    // Someone who only interviews has no tab bar; the questions open as a page with a way back.
+    // (This club has no interview round, so the Questions page shows its empty state rather than the editor heading.)
+    await page.getByRole('navigation', { name: 'Interviews', exact: true }).getByRole('button', { name: 'Back to my interviews', exact: true }).waitFor();
+    assert.equal(await page.getByRole('tablist', { name: 'Interviews' }).count(), 0);
     await open(page, `/club/${first.id}/workspace?section=settings&setting=general`);
     await page.getByText(/isn’t available with your current access/).first().waitFor();
     assert.equal(await page.getByRole('button', { name: 'Publish profile', exact: true }).count(), 0);
     await db.clubMember.update({ where: { userId_clubId: { userId: interviewer.user.id, clubId: first.id } }, data: { permissions: ['interviews.manage'] } });
     await open(page, `/club/${first.id}/workspace?section=recruitment&tool=interviews&interviewTab=schedule`);
-    await page.getByRole('tab', { name: 'Scheduling', exact: true }).waitFor();
+    await page.getByRole('tab', { name: 'Schedule', exact: true }).waitFor();
   });
   await t.test('remaining detail routes retain shell, while interview schedules stay operational', async () => {
     for (const route of ['/meetings', `/meetings/${meeting.id}`, '/settings/availability', '/settings/interviews', '/corkboard', '/saved-clubs', `/club/${first.id}`, `/invitations/${invitation.id}`]) {
@@ -232,8 +239,9 @@ test('settings and authenticated navigation across roles, saves, history and res
       await studentPage.keyboard.press('Escape');
       await studentPage.screenshot({ path: path.join(artifacts, `${width === 390 ? 'mobile' : 'tablet'}-notifications.png`), fullPage: true });
       await leaderPage.setViewportSize({ width, height: 900 });
-      await open(leaderPage, `/club/${first.id}/workspace?section=settings&setting=application`);
-      await leaderPage.locator('#organization-settings-section').selectOption('members');
+      await open(leaderPage, `/club/${first.id}/workspace?section=settings&setting=general`);
+      // A streamed page can leave a hidden second copy of the selector in the DOM; use the one on screen.
+      await leaderPage.locator('#organization-settings-section').filter({ visible: true }).selectOption('members');
       await leaderPage.getByRole('heading', { name: 'Interviewer eligibility', exact: true }).waitFor();
       await noOverflow(leaderPage);
     }

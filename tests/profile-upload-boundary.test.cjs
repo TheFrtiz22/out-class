@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { unwrapActions } = require('./helpers/action-result.cjs')
 const fs = require('node:fs');
 const ts = require('typescript');
 const owner = '123e4567-e89b-12d3-a456-426614174000';
@@ -26,7 +27,8 @@ function harness({ account = 'active', signingError = false, uploadError = false
   };
   process.env.SUPABASE_SECRET_KEY = 'test-only-secret';
   const mocks = {
-    '@supabase/supabase-js': { createClient: () => ({storage: {getBucket: async () => ({data:{public:false}}), from: () => ({ list: async () => ({ data: [], error: null }) })}}) },
+    // Profile uploads are signed only with the server key; the session client never touches Storage.
+    '@supabase/supabase-js': { createClient: (url, key) => (calls.push({ step: 'client', key }), {storage: {getBucket: async () => ({data:{public:false}}), from: name => { calls.push({ step: 'bucket', name }); return { ...bucket, list: async () => ({ data: [], error: null }) }; }}}) },
     '@/utils/platform-view-as': { platformViewSession: async () => null },
     'next/headers': { headers: async () => new Headers(), cookies: async () => ({ has: () => false, get: () => undefined }) },
     'next/navigation': { redirect: () => { throw Error('Authentication required'); } },
@@ -34,7 +36,7 @@ function harness({ account = 'active', signingError = false, uploadError = false
     '@/utils/support-audit': { auditSupportAction: async () => calls.push({ step: 'audit' }) },
     '@/utils/supabase/server': { createClient: async () => ({
       auth: { getSession: async () => account === 'unauthenticated' ? { data: { session: null }, error: null } : require('./helpers/auth-session.cjs').sessionFor(owner), getUser: async () => ({ data: { user: account === 'unauthenticated' ? null : { id: owner, email: 'student@virginia.edu', email_confirmed_at: account === 'unverified' ? null : '2026-01-01' } } }) },
-      storage: { from: name => { calls.push({ step: 'bucket', name }); return bucket; } },
+      storage: { from: () => { throw Error('Session client must not reach Storage'); } },
     }) },
     '@/utils/prisma': { prisma: {
       $queryRaw: async strings => strings.join('').includes('FROM auth.sessions') ? [{ live: true }] : [],
@@ -42,7 +44,7 @@ function harness({ account = 'active', signingError = false, uploadError = false
       studentProfile: { update: async ({ where, data }) => { profiles.set(where.userId, data); return data; }, findUnique: async ({ where }) => profiles.get(where.userId) },
     } },
   };
-  return { api: load('actions/storage.ts', mocks), profile: load('actions/profile.ts', mocks), calls };
+  return { api: unwrapActions(load('actions/storage.ts', mocks)), profile: load('actions/profile.ts', mocks), calls };
 }
 for (const [type, image] of Object.entries(images)) test(`exported upload accepts validated ${type} with a fresh owner path and no returned capability`, async () => {
   const h = harness(); const result = await h.api.uploadProfileFile(form(type));
@@ -51,7 +53,9 @@ for (const [type, image] of Object.entries(images)) test(`exported upload accept
   assert.match(sign.path, new RegExp(`^${owner}/[a-f0-9-]+\\.${image.extension}$`));
   assert.deepEqual(sign.options, { upsert: false }); assert.equal(upload.path, sign.path);
   assert.equal(upload.options.contentType, type); assert.deepEqual([...upload.bytes], image.bytes);
-  assert.deepEqual(h.calls.filter(c => c.step === 'bucket').map(c => c.name), ['headshots']);
+  assert.deepEqual([...new Set(h.calls.filter(c => c.step === 'bucket').map(c => c.name))], ['headshots']);
+  // Every Storage client in the upload is built with the server key, never the publishable one.
+  assert.deepEqual([...new Set(h.calls.filter(c => c.step === 'client').map(c => c.key))], ['test-only-secret']);
   assert.ok(h.calls.findIndex(c => c.step === 'audit') < h.calls.findIndex(c => c.step === 'sign'));
   const again = await h.api.uploadProfileFile(form(type)); assert.notEqual(again.reference, result.reference);
 });

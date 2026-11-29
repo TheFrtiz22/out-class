@@ -114,21 +114,21 @@
 /* Photographs sit in round light-glass frames (docs/public-site/redesign/About.mockup.html). */
 .oc-about-hero-photo, .oc-about-grounded figure { --oc-public-glass-radius: 1.625rem; padding: 14px; }
 .oc-about-hero-image { position: relative; }
-.oc-about-hero-photo img { display: block; position: relative; width: 100%; aspect-ratio: 4 / 4.6; object-fit: cover; object-position: center 55%; border-radius: var(--oc-radius-xl); }
+.oc-about-hero-photo img { display: block; position: relative; width: 100%; aspect-ratio: 4 / 4.6; object-fit: cover; object-position: center 50%; border-radius: var(--oc-radius-xl); }
 .oc-about-hero-photo figcaption { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 12px 4px 2px; font-size: var(--oc-size-13); line-height: 1.5; color: var(--muted-foreground); }
 .oc-about-problem { border-bottom: 1px solid var(--border); }
 .oc-about-idea .oc-public-section > h2 { max-width: 24ch; }
 /* Two workspaces: a light-glass student card and a navy-glass leader card. */
 .oc-about-perspectives { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 40px 0 32px; }
 .oc-about-perspective { --oc-public-glass-radius: 1.25rem; padding: 32px; }
-.oc-about-margin-label { display: block; margin-bottom: 16px; font-size: var(--oc-size-13); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); }
+.oc-about-margin-label { display: block; margin-bottom: 16px; font-size: var(--oc-size-13); font-weight: 600; letter-spacing: var(--oc-tracking-caps); text-transform: uppercase; color: var(--muted-foreground); }
 .oc-about-perspectives h3 { max-width: 24ch; }
 .oc-about-perspectives p { max-width: 42ch; font-size: var(--oc-size-16); color: var(--muted-foreground); }
 .oc-about-perspective.oc-public-glass-navy :is(h3, .oc-about-margin-label, p) { color: inherit; }
 .oc-about-perspective.oc-public-glass-navy :is(.oc-about-margin-label, p) { color: var(--oc-rail-muted); }
 .oc-about-grounded { align-items: center; }
 .oc-about-grounded figure { margin: 0; }
-.oc-about-grounded img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; object-position: center; border-radius: var(--oc-radius-xl); }
+.oc-about-grounded img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; object-position: 40% center; border-radius: var(--oc-radius-xl); }
 .oc-about-grounded figcaption { margin: 12px 4px 2px; font-size: var(--oc-size-13); line-height: 1.5; color: var(--muted-foreground); }
 .oc-about-independence { width: min(var(--oc-public-width), calc(100% - var(--oc-public-gutter) * 2)); margin: auto; border-block: 1px solid var(--border); padding-block: 24px; }
 .oc-about-independence p { max-width: 85ch; margin: auto; font-size: var(--oc-size-13); color: var(--muted-foreground); line-height: 1.8; }
@@ -143,8 +143,20 @@
   .oc-about-grounded figure { order: 2; }
   .oc-about-grounded img { aspect-ratio: 5 / 4; }
   .oc-about-perspectives { margin-block: 36px; }
-  .oc-public-section.oc-about-next { padding: 28px 22px; }
+  /* One column on phones: the two-column rule above is more specific than the shared stacking rule. */
+  .oc-public-section.oc-about-next { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 28px 22px; }
   .oc-about-perspective { padding: 24px; }
+}
+
+/* The overview video closes About's product section. For universities (unlisted; docs/public-site/videos.md):
+   the campus video, then one card per audience, reusing the About cards and closing panel. */
+.oc-about-video { margin-bottom: 28px; }
+.oc-universities-video { padding-block: 56px 0; }
+.oc-universities-points ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 40px 0 0; padding: 0; list-style: none; }
+.oc-universities-points li p { font-size: var(--oc-size-16); color: var(--muted-foreground); }
+@media (max-width: 800px) {
+  .oc-universities-video { padding-top: 36px; }
+  .oc-universities-points ul { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* UVA: a balanced opening with the Lawn photograph beside the introduction. */
@@ -154,6 +166,9 @@
 .oc-campus-hero-photo img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: contain; }
 .oc-campus-context { padding-bottom: 64px; }
 .oc-campus-context h2 { max-width: 15ch; }
+.oc-campus-clubs ul { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 20px 0 0; padding: 0; list-style: none; }
+.oc-campus-clubs a { font-size: 1.0625rem; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 4px; }
+.oc-campus-clubs a:hover, .oc-campus-clubs a:focus-visible { text-decoration-color: currentColor; }
 /* FAQ: a compact index and readable, individually addressable answers. */
 .oc-information .oc-information-faq { padding-top: 64px; border-top: 1px solid var(--border); }
 .oc-faq-heading { margin-bottom: 48px; }
@@ -196,7 +211,7 @@
 .oc-request-page .oc-information-hero { background: var(--oc-public-linen); padding-block: 64px; }
 /* The campus note is a navy glass card; upright, no line art, no orange. */
 .oc-campus-letter { --oc-public-glass-radius: 1.625rem; padding: 28px; max-width: 440px; margin-left: auto; }
-.oc-campus-letter-top, .oc-campus-letter-bottom { display: flex; justify-content: space-between; gap: 20px; font-size: var(--oc-size-12); letter-spacing: .06em; color: var(--oc-rail-muted); }
+.oc-campus-letter-top, .oc-campus-letter-bottom { display: flex; justify-content: space-between; gap: 20px; font-size: var(--oc-size-12); letter-spacing: var(--oc-tracking-caps); color: var(--oc-rail-muted); }
 .oc-campus-letter-art { display: none; }
 .oc-campus-letter > p { font-family: var(--oc-font-display); font-size: clamp(1.5rem, 3vw, 2.25rem); line-height: 1.25; text-align: center; margin: 32px 0; }
 .oc-campus-letter > p > em { font-style: normal; color: var(--oc-rail-muted); }
@@ -271,3 +286,24 @@
 .oc-faq-next h2 { margin: 0 0 8px; font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem); }
 /* The framed main is width-limited, so it must not paint its own panel over the page background. */
 .oc-information main.oc-public-frame-main { background: transparent; }
+
+/* Security: compact topic rows (each a kicker and heading beside its prose) and one card grid. */
+.oc-security-page .oc-public-section.oc-security-topic { padding-block: clamp(28px, 4vw, 48px); border-top: 1px solid var(--border); }
+/* On phones a topic stacks; its heading sits right above its prose instead of 36px away. */
+@media (max-width: 800px) { .oc-security-page .oc-security-topic.oc-editorial-split { gap: 12px; } }
+.oc-security-page .oc-security-topic:first-child { border-top: 0; }
+.oc-security-list { display: grid; gap: 12px; margin: 0 0 20px; padding-left: 20px; list-style: disc; }
+.oc-security-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 32px 0 0; padding: 0; list-style: none; }
+.oc-security-card { padding: 24px; background: var(--background); border: 1px solid var(--border); border-radius: var(--oc-radius-lg); }
+.oc-security-card .oc-icon { color: var(--primary); }
+.oc-security-page .oc-public-section .oc-security-card h3 { margin: 16px 0 8px; font-size: var(--oc-size-18); }
+.oc-security-card p { font-size: 0.9375rem; color: var(--muted-foreground); }
+.oc-security-link { color: var(--primary); text-decoration: underline; text-underline-offset: 4px; }
+.oc-security-updated { width: min(var(--oc-public-width), calc(100% - var(--oc-public-gutter) * 2)); margin: 0 auto var(--oc-public-space); padding-top: 24px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.oc-security-updated p { font-size: var(--oc-size-13); color: var(--muted-foreground); }
+@media (max-width: 800px) {
+  .oc-security-cards { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 801px) and (max-width: 1040px) {
+  .oc-security-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

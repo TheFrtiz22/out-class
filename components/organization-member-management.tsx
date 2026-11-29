@@ -1,5 +1,6 @@
 "use client";
 import { userMessage } from "@/lib/user-message"
+import { memberTitleLabel, pluralize } from "@/lib/copy/terms"
 import { LoadingState } from "@/components/ui/loading-state"
 import { getOrganizationMemberManagement } from "@/lib/workspace-read";
 import { MemberGroupBuilder } from "@/components/member-group-builder";
@@ -26,7 +27,8 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { MoreHorizontal, Copy, Plus, ChevronDown } from "@/components/icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRevalidate } from "@/hooks/use-revalidate";
 import { useAuth } from "@/contexts/auth-context";
 import {
@@ -70,6 +72,7 @@ import { PillSelect } from "@/components/ui/pill-select"
 import { Toggle } from "@/components/ui/toggle"
 import { useConfirmOnce } from "@/components/ui/confirm-dialog"
 import { unwrapped } from "@/lib/action-result"
+import { graduationYearOptions } from "@/lib/graduation-years"
 const changeOrganizationMemberRole = unwrapped(changeOrganizationMemberRoleAction)
 const removeOrganizationMember = unwrapped(removeOrganizationMemberAction)
 const transferOrganizationOwnership = unwrapped(transferOrganizationOwnershipAction)
@@ -94,6 +97,9 @@ const statusLabel = (status: string) =>
   status === "LEFT"
     ? "Removed"
     : status.charAt(0) + status.slice(1).toLowerCase();
+/** Alumni stay on the roster (removable) without club capabilities (lib/graduation.ts). */
+const memberStatusLabel = (member: { status: string; alumniSince?: Date | string | null }) =>
+  member.status === "ACTIVE" && member.alumniSince ? "Alumni" : statusLabel(member.status);
 
 /** Extends the existing club Members route; all authorization comes from the shared layer. */
 export function OrganizationMemberManagement({ clubId, initialData = null, onData, validatedInitialData = false }: { clubId: string; validatedInitialData?: boolean; initialData?: Directory | null; onData?: (data: Directory | null) => void }) {
@@ -112,7 +118,14 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
   const [dirty, setDirty] = useState(false);
   const [invitesOpen, setInvitesOpen] = useState(false), [inviteTab, setInviteTab] = useState("pending");
   const [roleFilter, setRoleFilter] = useState(""), [yearFilter, setYearFilter] = useState("");
+  // Removed members (status LEFT) stay out of the default directory; the Status filter shows them on their own.
+  const [statusFilter, setStatusFilter] = useState<"" | "removed">("");
   const [addOpen, setAddOpen] = useState(false), [importOpen, setImportOpen] = useState(false), [groupsOpen, setGroupsOpen] = useState(false);
+  // The club workspace page header renders #workspace-page-actions on Members (as on Applicants). Re-resolved after
+  // every commit so a remounted header never leaves the portal on a detached node; placed before paint.
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null | undefined>(undefined)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally every commit; setState bails out when the slot is unchanged
+  useLayoutEffect(() => { setActionSlot(document.getElementById("workspace-page-actions")) })
   // Headers and the toolbar Sort share one state, kept in the URL (?sort=&order=).
   const listSort = useListSort(memberSortKeys, "name", memberSortsDescending);
   const { key: sort, descending } = listSort;
@@ -228,7 +241,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
           role: member.isOwner ? ("OWNER" as const) : member.accessRole,
           status: member.user.disabledAt
             ? "Account disabled"
-            : statusLabel(member.status),
+            : memberStatusLabel(member),
           detail: member.user.email,
           member,
           invitation: null,
@@ -253,7 +266,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
             member: null,
             invitation,
           })),
-      ].filter(row => Boolean(row.invitation) === invitesOpen && (!groupFilter || row.member?.groups.includes(groupFilter)) && (!roleFilter || row.role === roleFilter) && (!yearFilter || row.year === yearFilter)).filter((row) =>
+      ].filter(row => Boolean(row.invitation) === invitesOpen && (!row.member || (row.member.status === "LEFT") === (statusFilter === "removed")) && (!groupFilter || row.member?.groups.includes(groupFilter)) && (!roleFilter || row.role === roleFilter) && (!yearFilter || row.year === yearFilter)).filter((row) =>
         `${row.name} ${row.detail} ${row.year || ""} ${organizationRoleLabels[row.role]} ${row.status} ${row.member?.groups.join(" ") || ""}`
           .toLowerCase()
           .includes(needle),
@@ -334,7 +347,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
               ? { permissions }
               : {}),
         }),
-      `${count} memberships updated.`,
+      `${pluralize(count, "membership")} updated.`,
       optimistic,
       ids.has(base.actor.id),
     );
@@ -483,13 +496,16 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                 }}
                 onClear={() => { setQuery(""); resetPaging() }}
               />
-              <FilterPopover label="Filter" title="Member filters" align="start" count={[roleFilter, showYear && yearFilter, !invitesOpen && groupFilter].filter(Boolean).length}
-                footer={<Button variant="ghost" size="sm" disabled={!roleFilter && !yearFilter && !groupFilter} onClick={() => { setRoleFilter(""); setYearFilter(""); setGroupFilter(""); resetPaging() }}>Clear filters</Button>}>
+              <FilterPopover title="Member filters" align="start" count={[roleFilter, showYear && yearFilter, !invitesOpen && groupFilter, !invitesOpen && statusFilter].filter(Boolean).length}
+                footer={<Button variant="ghost" size="sm" disabled={!roleFilter && !yearFilter && !groupFilter && !statusFilter} onClick={() => { setRoleFilter(""); setYearFilter(""); setGroupFilter(""); setStatusFilter(""); resetPaging() }}>Clear filters</Button>}>
                 <div className="oc-filter-field"><span className="oc-filter-field-label">Role</span>
                   <PillSelect label="Filter members by role" size="compact" allLabel="All roles" value={roleFilter} onChange={value => { setRoleFilter(value); resetPaging() }} options={organizationRoles.map(role => ({ value: role, label: organizationRoleLabels[role] }))} />
                 </div>
                 {showYear && <div className="oc-filter-field"><span className="oc-filter-field-label">Year</span>
                   <PillSelect label="Filter members by year" size="compact" allLabel="All years" value={yearFilter} onChange={value => { setYearFilter(value); resetPaging() }} options={memberYears.map(year => ({ value: year, label: year }))} />
+                </div>}
+                {!invitesOpen && <div className="oc-filter-field"><span className="oc-filter-field-label">Status</span>
+                  <PillSelect label="Filter members by status" size="compact" allLabel="Current" value={statusFilter} onChange={value => { setStatusFilter(value === "removed" ? "removed" : ""); resetPaging() }} options={[{ value: "removed", label: "Removed" }]} />
                 </div>}
                 {!invitesOpen && caps.canManageMembers && <div className="oc-filter-field"><span className="oc-filter-field-label">Group</span>
                   <PillSelect label="Filter members by group" size="compact" allLabel="All groups" value={groupFilter} onChange={value => { setGroupFilter(value); resetPaging() }} options={memberGroups.map(group => ({ value: group, label: group }))} />
@@ -497,9 +513,9 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
               </FilterPopover>
               {invitesOpen && <Toggle label="Show invitation history" checked={history} onCheckedChange={value => { setHistory(value); setPage(0) }} />}
             </div>
-            <SortControl label="Sort members" options={memberSortOptions} value={sort} descending={descending} descendingByDefault={memberSortsDescending} onChange={setSort} />
+            <SortControl className="oc-dt-cards-sort oc-dt-sort-until-md" label="Sort members" options={memberSortOptions} value={sort} descending={descending} descendingByDefault={memberSortsDescending} onChange={setSort} />
             </div>
-            {!invitesOpen && caps.canManageMembers && <div className="flex flex-wrap items-center gap-3"><ClubExportLink clubId={clubId} kind="roster" membership={data.actor} label="Export roster" /><ClubExportLink clubId={clubId} kind="attendance" membership={data.actor} label="Export attendance" showNotice={false} /></div>}
+            {!invitesOpen && caps.canManageMembers && <div className="flex flex-wrap items-center gap-3 empty:hidden"><ClubExportLink clubId={clubId} kind="roster" membership={data.actor} label="Export roster" /><ClubExportLink clubId={clubId} kind="attendance" membership={data.actor} label="Export attendance" /></div>}
             {selection.length > 0 && (
               <div
                 role="toolbar"
@@ -630,6 +646,8 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                 </span>
               </div>
             )}
+            {/* How many the list holds after search and filters; the table itself never says. */}
+            {rows.length > 0 && <p className="text-sm text-muted-foreground" aria-live="polite">{pluralize(rows.length, invitesOpen ? "invitation" : "member")}</p>}
             {rows.length > 0 && <DataTable
               caption={invitesOpen ? "Club invitations" : "Club members"}
               rows={pageRows}
@@ -675,6 +693,12 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                 className="rounded-xl border border-dashed bg-muted/20 p-6 text-sm text-muted-foreground"
               >
                 {invitesOpen ? "No invitations match." : "No members match."}
+                {/* A search or filter that hides everyone gets its own way back to the full list. */}
+                {(query || roleFilter || yearFilter || groupFilter || statusFilter) && (
+                  <Button type="button" variant="link" size="sm" className="ml-2 h-auto p-0" onClick={() => { setQuery(""); setRoleFilter(""); setYearFilter(""); setGroupFilter(""); setStatusFilter(""); resetPaging() }}>
+                    Clear search and filters
+                  </Button>
+                )}
               </p>
             )}
             {pages > 1 && (
@@ -702,9 +726,12 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
               </nav>
             )}
 </div>;
+  // The primary action sits in the page header (as on Applicants); inline only when the header slot is absent.
+  const addMembers = <div role="group" aria-label="Add members" className="inline-flex"><Button className="rounded-r-none" onClick={() => setAddOpen(true)}><Plus size={16} aria-hidden="true" />Add member</Button><DropdownMenu><DropdownMenuTrigger asChild><Button className="rounded-l-none border-l border-primary-foreground/30 px-2" aria-label="More ways to add members"><ChevronDown size={16} aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem className="min-h-11" onSelect={() => setInvitesOpen(true)}>Invite members</DropdownMenuItem><DropdownMenuItem className="min-h-11" onSelect={() => setImportOpen(true)}>Import CSV</DropdownMenuItem><DropdownMenuItem className="min-h-11" onSelect={() => setGroupsOpen(true)}>Create groups</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
+
   return (
     <div
-      className="oc-member-directory min-w-0 space-y-6"
+      className="oc-member-directory oc-dt-scope min-w-0 space-y-6"
       data-saving={busy}
       data-unsaved={dirty}
       aria-busy={busy}
@@ -719,13 +746,17 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => setAttempt((value) => value + 1)}
-          >
-            Try again
-          </Button>
+          {/* Reloading helps only when the directory itself failed to load; a refused change (like removing the
+              last owner) keeps the directory, and its message says what to do instead. */}
+          {!data && (
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => setAttempt((value) => value + 1)}
+            >
+              Try again
+            </Button>
+          )}
         </div>
       )}
       {loading ? (
@@ -733,8 +764,9 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
       ) : (
         data && (
           <>
-            <div className="flex flex-wrap gap-2" aria-label="Member actions">
-              {caps.canManageMembers && <div role="group" aria-label="Add members" className="inline-flex"><Button className="rounded-r-none" onClick={() => setAddOpen(true)}><Plus size={16} aria-hidden="true" />Add member</Button><DropdownMenu><DropdownMenuTrigger asChild><Button className="rounded-l-none border-l border-primary-foreground/30 px-2" aria-label="More ways to add members"><ChevronDown size={16} aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem className="min-h-11" onSelect={() => setInvitesOpen(true)}>Invite members</DropdownMenuItem><DropdownMenuItem className="min-h-11" onSelect={() => setImportOpen(true)}>Import CSV</DropdownMenuItem><DropdownMenuItem className="min-h-11" onSelect={() => setGroupsOpen(true)}>Create groups</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>}
+            {/* Add member moves into the page header and the dialogs render in portals, so this row is often empty; empty:hidden keeps it from adding a gap above the list. */}
+            <div className="flex flex-wrap gap-2 empty:hidden" role="group" aria-label="Member actions">
+              {caps.canManageMembers && actionSlot !== undefined && (actionSlot ? createPortal(addMembers, actionSlot) : addMembers)}
               {caps.canManageMembers && <ActionWorkflow showCloseAction={false} title="Add member" description="Add an existing OutClass account by UVA email. Use Invite members for someone who still needs to accept an invitation." open={addOpen} onOpenChange={setAddOpen}>{done => <form data-saving={busy} className="space-y-4" onSubmit={event => { event.preventDefault(); const email = String(new FormData(event.currentTarget).get("email")); void run(() => addClubMember(clubId, email), "Member added.").then(saved => { if (saved) done() }) }}><label className="block space-y-2 text-sm">UVA email<Input name="email" type="email" required disabled={busy} placeholder="name@virginia.edu" /></label>{error && <p role="alert" className="text-sm text-destructive">{error}</p>}<div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={busy} onClick={done}>Cancel</Button><Button disabled={busy} loading={busy}>Add member</Button></div></form>}</ActionWorkflow>}
               <ActionWorkflow title="Invite members" description="Create invitations, review pending access, and explicitly choose email delivery." trigger={caps.canManageMembers ? undefined : "Invite members"} presentation="sheet" open={invitesOpen} onOpenChange={open => { setInvitesOpen(open); setSelection([]); setPage(0); setQuery(""); setRoleFilter(""); setYearFilter("") }}>
                 {invitesOpen && <div data-saving={busy} className="space-y-5">
@@ -790,7 +822,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                         className="mt-1 min-h-11 w-full"
                       >
                         <option value="">Not provided</option>
-                        {[2025, 2026, 2027, 2028, 2029, 2030].map((year) => (
+                        {graduationYearOptions().map((year) => (
                           <option key={year}>{year}</option>
                         ))}
                       </NativeSelect>
@@ -846,7 +878,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                   {inviteTab === "delivery" && <InvitationEmailControls clubId={clubId} onSent={reload} />}
                 </div>}
               </ActionWorkflow>
-              {caps.canManageMembers && <ActionWorkflow title="Import CSV" description="Upload, validate, and confirm a roster. Emails are sent only when explicitly requested." open={importOpen} onOpenChange={setImportOpen} presentation="sheet"><RosterCsvImporter clubId={clubId} onImported={reload} /></ActionWorkflow>}
+              {caps.canManageMembers && <ActionWorkflow title="Import CSV" description="Upload, validate, and confirm a roster. Emails are sent only when explicitly requested." open={importOpen} onOpenChange={setImportOpen} presentation="sheet"><RosterCsvImporter clubId={clubId} onImported={reload} framed={false} /></ActionWorkflow>}
               {caps.canManageMembers && <MemberGroupBuilder clubId={clubId} members={data.members} onSaved={reload} open={groupsOpen} onOpenChange={setGroupsOpen} />}
             </div>
             {!invitesOpen && directory}
@@ -959,22 +991,22 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                     active.isOwner ? "OWNER" : active.accessRole
                   ]
                 }{" "}
-                · {statusLabel(active.status)}
+                · {memberStatusLabel(active)}
                 {data?.profileFields?.academicYear !== false && <> · {active.user.studentProfile?.academicYear || "Year not provided"}</>}
               </p>
               <p className="text-sm text-muted-foreground">
-                {active.title || active.role.replaceAll("_", " ")} · Groups:{" "}
+                {memberTitleLabel(active)} · Groups:{" "}
                 {active.groups.join(", ") || "None"} · Cohort:{" "}
                 {active.cohort || "Not set"}
               </p>
-              {caps.canManageMembers && active.status === "ACTIVE" && !active.user.disabledAt && <InterviewerEligibilityControls key={`${clubId}:${active.id}`} clubId={clubId} selectedIds={[active.id]} refreshKey={String(active.updatedAt)} individual onSaved={() => reload()} />}
+              {caps.canManageMembers && active.status === "ACTIVE" && !active.alumniSince && !active.user.disabledAt && <InterviewerEligibilityControls key={`${clubId}:${active.id}`} clubId={clubId} selectedIds={[active.id]} refreshKey={String(active.updatedAt)} individual single onSaved={() => reload()} />}
               {error && (
                 <p role="alert" className="text-sm text-destructive">
                   {error}
                 </p>
               )}
               {caps.canChangeRoles &&
-                active.status === "ACTIVE" &&
+                active.status === "ACTIVE" && !active.alumniSince &&
                 !active.user.disabledAt && (
                   <form
                     className="space-y-3 border-t pt-4"
@@ -1045,7 +1077,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                     </Button>
                   </form>
                 )}
-              {caps.canManageMembers && active.status === "ACTIVE" && (
+              {caps.canManageMembers && active.status === "ACTIVE" && !active.alumniSince && (
                 <form
                   className="space-y-3 border-t pt-4"
                   onSubmit={(event) => {
@@ -1086,11 +1118,11 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                   <Button disabled={busy}>Save groups & cohort</Button>
                 </form>
               )}
-              {caps.canChangeRoles && active.status === "ACTIVE" && (
+              {caps.canChangeRoles && active.status === "ACTIVE" && !active.alumniSince && (
                 <ActionWorkflow title="Management permissions" description="Edit capabilities for this member. Owner and grant restrictions still apply." trigger="Manage permissions"> <ClubAccessEditor key={`${active.id}:${active.updatedAt}`} clubId={clubId} initial={data} selectedMemberId={active.id} onSaved={() => reload(active.id === data.actor.id)} /> </ActionWorkflow>
               )}
               {caps.canTransferOwnership &&
-                active.status === "ACTIVE" &&
+                active.status === "ACTIVE" && !active.alumniSince &&
                 !active.user.disabledAt &&
                 !active.isOwner &&
                 active.id !== data.actor.id && (

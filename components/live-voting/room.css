@@ -13,20 +13,30 @@
 
 /* Applicant-to-applicant motion. Only the stage moves; header, progress, counts and controls stay put.
    The outgoing applicant keeps its real slide (outcome beside the name), the next one loads hidden and out of flow
-   beneath it, then both move left together: out slides and fades, in arrives from the right and eases to rest. */
+   beneath it, then both move left together: out slides and fades, in arrives from the right and eases to rest.
+   The slide itself is a spring in applicant-transition.tsx (interruptible); crossfades and reduced motion live here. */
 .vr-slide-stage{position:relative;overflow:hidden;min-height:300px;display:grid;align-items:start;isolation:isolate}
 .vr-slide-stage>div{grid-area:1/1;min-width:0;width:100%}.vr-slide-out{pointer-events:none}.vr-slide-stage .vr-slide-in{position:relative}
 .vr-slide-pending .vr-slide-in{position:absolute;top:0;left:0;right:0;visibility:hidden}
 /* Descendants too: anything that sets its own visibility must not show through before its turn. */
 .vr-slide-pending .vr-slide-in *{visibility:hidden!important}
-.vr-slide-sliding .vr-slide-out{animation:vr-out 520ms cubic-bezier(.22,1,.36,1) both}
-.vr-slide-sliding .vr-slide-in{animation:vr-in 520ms cubic-bezier(.22,1,.36,1) both}
 .vr-decision-saved{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-height:44px;margin:8px 0;color:var(--primary)}
-@keyframes vr-out{from{transform:translateX(0);opacity:1}to{transform:translateX(-100%);opacity:0}}
-@keyframes vr-in{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
 /* Reduced motion: a short crossfade, no movement. */
 @keyframes vr-fade-out{from{opacity:1}to{opacity:0}}@keyframes vr-fade-in{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.vr-slide-sliding .vr-slide-out{animation:vr-fade-out 150ms ease-out both}.vr-slide-sliding .vr-slide-in{animation:vr-fade-in 150ms ease-out both}}
+/* Crossfade (intermission, a new pass, end of voting): no movement, just a gentle fade between the two layers. */
+.vr-slide-fade.vr-slide-sliding .vr-slide-out{animation:vr-fade-out 320ms ease-out both}
+.vr-slide-fade.vr-slide-sliding .vr-slide-in{animation:vr-fade-in 320ms ease-out both}
+@media(prefers-reduced-motion:reduce){.vr-slide-fade.vr-slide-sliding .vr-slide-out{animation-duration:150ms}.vr-slide-fade.vr-slide-sliding .vr-slide-in{animation-duration:150ms}}
+/* Intermission between passes and the end-of-voting summary: compact, fills the stage the applicant held. */
+/* The intermission fills the stage the last applicant held (no blank gap, no jump), content centred. */
+.vr-slide-idle>div{align-self:stretch}
+.vr-intermission{display:grid;align-content:center;gap:14px;height:100%;padding:20px 4px}
+.vr-intermission-kicker{font-size:.85rem;color:var(--muted-foreground)}
+.vr-intermission-counts{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0}
+.vr-intermission-counts>div{display:flex;align-items:baseline;gap:6px}.vr-intermission-counts dt{font-size:.85rem;color:var(--muted-foreground)}.vr-intermission-counts dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.vr-intermission-passed{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.vr-intermission-passed li{padding:2px 10px;border:1px solid var(--border);border-radius:var(--oc-radius-full);font-size:.9rem}
 /* Outcome beside the name: colour always paired with text. */
 .vr-outcome{display:inline-flex;align-self:flex-start;align-items:center;gap:6px;font-size:.875rem;font-weight:500;line-height:1.25;padding:1px 10px 1px 6px;border-radius:var(--oc-radius-full);border:1px solid currentColor;white-space:nowrap}
 .vr-outcome[data-outcome=ACCEPT]{color:var(--color-success)}.vr-outcome[data-outcome=HOLD]{color:var(--color-warning)}.vr-outcome[data-outcome=REJECT]{color:var(--color-destructive)}
@@ -99,3 +109,297 @@
  .vr-present .vr-field{padding:10px 14px}.vr-present .vr-field h3{margin-bottom:4px}
  .vr-present .vr-text p,.vr-present .vr-text li,.vr-present .vr-fact-value{font-size:1.125rem;line-height:1.4}
 }
+
+/* Voting setup (/voting/rooms/new): rows of heading + why on the left, controls on the right; a clickable
+   text stepper; a fixed action bar. Same tokens, pills and fields as the rest of OutClass. */
+.vr-setup{padding-bottom:calc(6rem + env(safe-area-inset-bottom))}
+.vr-setup .vr-form{gap:0}
+.vr-steps{border-bottom:1px solid var(--border);margin-top:4px}
+.vr-steps ol{display:flex;margin:0;padding:0;list-style:none}
+.vr-steps li{flex:1;display:flex}.vr-steps li:nth-child(2){justify-content:center}.vr-steps li:nth-child(3){justify-content:flex-end}
+.vr-step{display:inline-flex;align-items:baseline;gap:8px;min-height:44px;padding:12px 0;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;background:none;color:var(--muted-foreground);font-size:var(--oc-text-small);font-weight:var(--oc-weight-medium);cursor:pointer;text-align:left}
+.vr-step:hover{color:var(--foreground)}
+.vr-step[aria-current=step]{color:var(--foreground);font-weight:var(--oc-weight-semibold);border-bottom-color:var(--foreground)}
+.vr-step:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.vr-step:disabled{cursor:default}
+.vr-step-mark{font-variant-numeric:tabular-nums}.vr-step-mark svg{width:.875rem;height:.875rem;vertical-align:-1px}
+.vr-setup-intro{margin:20px 0 4px;color:var(--muted-foreground);font-size:var(--oc-text-body)}
+.vr-setup-intro:focus{outline:none}.vr-setup-intro:focus-visible{outline:2px solid var(--ring);outline-offset:4px}
+.vr-setup-steps{min-width:0;margin:0;padding:0;border:0}
+.vr-setup-row{display:grid;grid-template-columns:220px minmax(0,1fr);gap:28px;padding:24px 0;border-bottom:1px solid var(--border)}
+.vr-setup-row:last-child{border-bottom:0}
+.vr-setup .vr-setup-row h2,.vr-setup .vr-setup-split h2{font-family:var(--oc-font-display);font-size:var(--oc-text-card);font-weight:var(--oc-weight-title);line-height:1.3;letter-spacing:-.01em}
+.vr-setup-why{margin-top:4px;color:var(--muted-foreground);font-size:var(--oc-text-small);line-height:1.45}
+.vr-setup-row-body{display:flex;min-width:0;flex-direction:column;gap:14px}
+.vr-setup .vr-setup-field{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-height:0;font-size:var(--oc-text-small);font-weight:var(--oc-weight-medium)}
+.vr-setup fieldset.vr-setup-field{margin:0;padding:0;border:0}
+.vr-setup-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.vr-setup-narrow{max-width:18rem}
+.vr-setup-optional{color:var(--muted-foreground);font-weight:var(--oc-weight-regular)}
+.vr-setup-help{color:var(--muted-foreground);font-size:var(--oc-text-small);font-weight:var(--oc-weight-regular);line-height:1.45}
+.vr-setup .vr-setup-link{height:auto;min-height:44px;padding:0;vertical-align:baseline}
+.vr-setup-label{font-size:var(--oc-text-small);font-weight:var(--oc-weight-medium)}
+.vr-setup-error{color:var(--destructive);font-size:var(--oc-text-small);line-height:1.45}
+.vr-setup-inline{display:flex;flex-wrap:wrap;column-gap:28px}
+.vr-setup-options{display:flex;flex-direction:column}
+.vr-setup .vr-setup-options label{align-items:flex-start;gap:10px;padding:10px 0;font-weight:var(--oc-weight-regular)}
+.vr-setup .vr-setup-options input{margin-top:3px}
+.vr-setup-option-title{font-weight:var(--oc-weight-semibold)}
+.vr-setup-option-note{display:block;color:var(--muted-foreground);font-weight:var(--oc-weight-regular)}
+.vr-setup-option-aside{color:var(--muted-foreground);font-weight:var(--oc-weight-regular)}
+.vr-setup .vr-rule{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;border:0}
+.vr-rule-detail{display:flex;flex-direction:column;gap:18px;margin-top:10px;padding:4px 0 4px 18px;border-left:1px solid var(--border)}
+.vr-setup-summary{padding:10px 12px;border:1px solid var(--border);border-radius:var(--oc-radius-sm);background:var(--card);color:var(--foreground);font-size:var(--oc-text-small);line-height:1.5}
+.vr-rule-examples{margin:0;padding-left:1.25rem;list-style:disc;font-size:var(--oc-text-small);line-height:1.5}
+.vr-setup .vr-setup-check{gap:10px;font-weight:var(--oc-weight-medium)}
+.vr-setup-tools{display:flex;align-items:center;gap:8px}
+.vr-setup-tools [data-slot=input]{flex:1}
+.vr-setup-count{color:var(--muted-foreground);font-size:var(--oc-text-small);text-align:right}
+/* Long rosters scroll inside the list so the voters, rule and target below stay in reach. */
+.vr-setup-people{max-height:min(22rem,55dvh);overflow-y:auto;overscroll-behavior:contain;padding-top:8px;border-top:1px solid var(--border)}
+.vr-setup .vr-setup-people label{min-height:44px;font-weight:var(--oc-weight-regular)}
+/* Step 3: switches beside the real room slide. The switch and link pills widen their tap areas past their edges, hence the end padding on these rows. */
+.vr-setup-split{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:48px;align-items:start;padding:24px 0;border-bottom:1px solid var(--border)}
+.vr-setup-switches{display:flex;flex-direction:column;gap:16px;margin:14px 0 12px}
+.vr-setup-group{margin-bottom:2px;color:var(--muted-foreground);font-size:var(--oc-text-caption);font-weight:var(--oc-weight-medium);letter-spacing:.05em;text-transform:uppercase}
+.vr-setup .vr-setup-switch{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px;padding-inline-end:.5rem;border-bottom:1px solid var(--border);font-weight:var(--oc-weight-regular);cursor:pointer}
+/* .vr-page sets 44px on every button; the switch keeps its own size (its tap area is already 44px). */
+.vr-setup [data-slot=switch]{min-height:0}
+.vr-setup-excerpt{display:flex;flex-direction:column;gap:10px;margin:16px 0 0;padding:0;border:0}
+.vr-setup-preview{position:sticky;top:calc(var(--oc-focus-bar-height,0px) + 1rem);display:flex;min-width:0;flex-direction:column;gap:8px}
+.vr-setup-preview-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.vr-setup-preview-top [data-slot=native-select]{width:auto;max-width:60%}
+.vr-setup-preview-frame{padding:16px;border:1px solid var(--border);border-radius:var(--oc-radius-md);background:var(--card)}
+.vr-setup-position{margin-bottom:8px;text-align:right;font-variant-numeric:tabular-nums}
+.vr-setup-review{display:flex;flex-direction:column;margin:0}
+.vr-setup-review>div{display:grid;grid-template-columns:130px minmax(0,1fr) auto;gap:12px;align-items:baseline;padding:6px .75rem 6px 0;border-bottom:1px solid var(--border);font-size:var(--oc-text-small)}
+.vr-setup-review>div:last-child{border-bottom:0}
+.vr-setup-review dt{color:var(--muted-foreground);font-weight:var(--oc-weight-regular)}
+.vr-setup-review dd{margin:0;min-width:0}.vr-setup-review dd .vr-setup-help{display:block}
+.vr-setup-notify{margin-top:8px}
+/* Fixed action bar: translucent page colour with the glass chrome's blur. */
+.vr-setup-footer{position:fixed;inset:auto 0 0;z-index:var(--oc-z-sticky);border-top:1px solid var(--border);background:color-mix(in srgb,var(--background) 90%,transparent);-webkit-backdrop-filter:var(--oc-glass-light-filter);backdrop-filter:var(--oc-glass-light-filter)}
+.vr-setup-footer-inner{display:flex;align-items:center;gap:8px;max-width:calc(920px + 2 * var(--oc-space-page));margin:0 auto;padding:10px var(--oc-space-page) calc(10px + env(safe-area-inset-bottom))}
+.vr-setup-footer-status{min-width:0;margin-right:auto;overflow:hidden;color:var(--muted-foreground);font-size:var(--oc-text-small);text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:720px){
+ .vr-setup-row,.vr-setup-split{grid-template-columns:minmax(0,1fr);gap:12px}
+ .vr-setup-pair{grid-template-columns:minmax(0,1fr)}
+ .vr-setup-preview{position:static}
+ .vr-steps li,.vr-steps li:nth-child(n){justify-content:center}
+ .vr-step-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+ .vr-setup-review>div{grid-template-columns:minmax(0,1fr) auto}.vr-setup-review dt{grid-column:1/-1}
+ .vr-setup-footer-inner{flex-wrap:wrap}
+}
+/* Phones: the stepper already shows the step, so the bar keeps one row; a queued save message takes its own line. */
+@media(max-width:520px){.vr-setup-footer-status:not([data-queued]){display:none}.vr-setup-footer-status[data-queued]{flex-basis:100%;white-space:normal}.vr-setup-footer-inner>:first-of-type:not(p){margin-left:auto}}
+
+/* ── Audience slide (view=present) and its setup preview ─────────────────────────────────────────────────────────
+   One 16:9 screen. 1em is the slide unit: 20px on a 1600×900 frame, 24px at 1920×1080, 16px at 1280×720, from the
+   frame (container units), so the setup preview is the same slide scaled down. Long notes step --vr-fit down. */
+.vr-aud{container-type:size;position:relative;width:100%;height:100dvh;overflow:hidden;background:var(--background);color:var(--foreground)}
+.vr-aud[data-preview]{height:auto;aspect-ratio:16/9;border-radius:var(--oc-radius-md)}
+.vr-aud-slide{box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:1.2em;padding:2.2em 3.2em 1.8em;font-size:min(1.25cqw,2.2222cqh);line-height:1.35}
+.vr-aud-header{display:flex;align-items:center;justify-content:space-between;gap:1.6em;flex:none}
+.vr-aud .oc-page-header.vr-aud-title{margin:0;gap:.8em;flex-wrap:nowrap}
+.vr-aud .vr-aud-title .oc-page-title-row{display:flex;align-items:baseline;gap:.8em}
+.vr-aud .vr-aud-title h1,.vr-aud .vr-aud-name{margin:0;font-family:var(--oc-font-display);font-size:1.3em;font-weight:400;line-height:1.2;letter-spacing:0}
+p.vr-aud-title{display:flex;align-items:baseline;gap:.8em;margin:0}
+.vr-aud-round{margin:0;font-size:.9em;color:var(--muted-foreground)}
+.vr-aud-header-end{display:flex;align-items:center;gap:1em}
+.vr-aud-join{display:flex;align-items:center;gap:.8em}
+.vr-aud-join>p{display:flex;flex-direction:column;align-items:flex-end;margin:0;font-size:.8em;line-height:1.35;color:var(--muted-foreground)}
+.vr-aud-join>p strong{color:var(--foreground);font-weight:600}
+.vr-aud-join-text{margin:0;font-size:.8em;color:var(--muted-foreground)}
+.vr-aud-qr>div{padding:6%;border-radius:var(--oc-radius-sm)}
+.vr-aud-theme{opacity:0}
+.vr-aud:hover .vr-aud-theme,.vr-aud-theme:focus-within{opacity:1}
+@media(prefers-reduced-motion:no-preference){.vr-aud-theme{transition:opacity var(--oc-duration-ui,.15s) ease}}
+.vr-aud-tracker{flex:none}
+.vr-aud-stage{flex:1;min-height:0;display:flex;flex-direction:column;border-top:1px solid var(--border);padding-top:1.4em}
+.vr-aud .vr-slide-stage{flex:1;min-height:0;height:100%}
+.vr-aud .vr-slide-stage>div{height:100%;min-height:0}
+.vr-aud-footer{flex:none;border-top:1px solid var(--border);padding-top:1em}
+
+/* Round tracker: counts first, then one bar in the same order, the target marked on it. */
+.vr-tracker{display:flex;flex-direction:column;gap:.5em}
+.vr-tracker-head{display:flex;align-items:baseline;justify-content:space-between;gap:1em;flex-wrap:wrap}
+.vr-tracker-counts{display:flex;gap:1.4em;margin:0}
+.vr-tracker-counts>div{display:flex;flex-direction:row-reverse;align-items:baseline;gap:.3em}
+.vr-tracker-counts dd{margin:0;font-size:1.3em;font-weight:700;font-variant-numeric:tabular-nums}
+.vr-tracker-counts [data-count=togo] dt{color:var(--muted-foreground)}
+.vr-tracker-meta,.vr-tracker-status{margin:0;color:var(--muted-foreground)}
+.vr-tracker-meta[data-reached]{color:var(--brand-ink);font-weight:600}
+.vr-tracker-bar{position:relative;display:flex;gap:.15em;height:.5em}
+.vr-tracker-bar:not(:has([data-segment])){background:var(--oc-vote-track);border-radius:var(--oc-radius-full)}
+.vr-tracker-bar>[data-segment]{flex-basis:0;min-width:.25em}
+.vr-tracker-bar>[data-segment]:first-child{border-radius:var(--oc-radius-full) 0 0 var(--oc-radius-full)}
+.vr-tracker-bar>[data-segment]:nth-last-child(1 of [data-segment]){border-top-right-radius:var(--oc-radius-full);border-bottom-right-radius:var(--oc-radius-full)}
+.vr-tracker-bar>[data-segment=pass]{background:var(--oc-vote-pass)}
+.vr-tracker-bar>[data-segment=fail]{background:var(--oc-vote-fail)}
+.vr-tracker-bar>[data-segment=held]{background:var(--oc-vote-held)}
+.vr-tracker-bar>[data-segment=togo]{background:var(--oc-vote-track)}
+.vr-tracker-marker{position:absolute;top:-.3em;width:.12em;min-width:2px;height:1.1em;transform:translateX(-50%);background:var(--oc-vote-marker)}
+.vr-tracker[data-variant=panel]{gap:10px;font-size:1rem}
+.vr-tracker[data-variant=panel] .vr-tracker-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.vr-tracker[data-variant=panel] .vr-tracker-counts>div{flex-direction:column-reverse;align-items:flex-start;gap:0}
+.vr-tracker[data-variant=panel] .vr-tracker-counts dd{font-size:1.75rem;line-height:1.1}
+.vr-tracker[data-variant=panel] .vr-tracker-counts dt{font-size:.875rem;color:var(--muted-foreground)}
+.vr-tracker[data-variant=panel] .vr-tracker-bar{height:8px;gap:3px}
+.vr-tracker[data-variant=panel] .vr-tracker-marker{top:-5px;width:2px;height:18px}
+.vr-tracker[data-variant=panel] .vr-tracker-meta{font-size:.875rem}
+
+/* The applicant: the person on the left, every enabled field on the right. */
+.vr-aud-applicant{--vr-fit:1;display:grid;grid-template-columns:20em minmax(0,1fr);gap:3.2em;height:100%;min-height:0}
+.vr-aud-left,.vr-aud-right{min-width:0;min-height:0;overflow:hidden}
+.vr-aud-right{display:flex;flex-direction:column;gap:calc(1.4em * var(--vr-fit))}
+.vr-aud-person{display:flex;flex-direction:column;gap:1em}
+.vr-aud-person .oc-applicant-identity{flex-direction:column;align-items:flex-start;gap:1em}
+.vr-aud-person .oc-applicant-identity[data-size=lg] .oc-applicant-identity-photo{width:calc(14em * var(--vr-fit));height:calc(14em * var(--vr-fit));border-radius:var(--oc-radius-xl)}
+.vr-aud-person .oc-applicant-identity[data-size=lg] .oc-applicant-identity-fallback{font-family:var(--oc-font-display);font-size:calc(4.2em * var(--vr-fit));font-weight:400}
+.vr-aud-person h2{margin:0;font-family:var(--oc-font-display);font-size:calc(3em * var(--vr-fit));font-weight:400;line-height:1.05;overflow-wrap:anywhere}
+.vr-aud-profile{display:flex;flex-direction:column;gap:.3em;margin:0;padding:0;list-style:none;font-size:calc(1.2em * var(--vr-fit))}
+.vr-aud-profile [data-accent],.vr-lead-profile [data-accent]{color:var(--brand-ink)}
+.vr-aud-facts{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:1.2em;margin:0;flex:none}
+.vr-aud-facts>div{display:flex;flex-direction:column;gap:.2em;min-width:0}
+.vr-aud-facts dt{font-size:.8em;color:var(--muted-foreground)}
+.vr-aud-facts dd{margin:0}
+.vr-aud-fact-value{font-family:var(--oc-font-display);font-size:calc(2.6em * (.4 + .6 * var(--vr-fit)));line-height:1.1;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.vr-aud-fact-unit{font-family:var(--oc-font-sans);font-size:.46em;color:var(--muted-foreground)}
+.vr-aud-meta{margin:0;font-size:.8em;color:var(--muted-foreground)}
+.vr-aud-notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2em;align-content:start;flex:1;min-height:0;overflow:hidden;font-size:calc(1em * var(--vr-fit));line-height:1.45}
+.vr-aud-notes[data-columns="1"]{grid-template-columns:minmax(0,1fr)}
+.vr-aud-column{display:flex;flex-direction:column;gap:1.2em;min-width:0}
+.vr-aud-note h3{margin:0 0 .5em;font-size:.8em;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-foreground)}
+.vr-aud-para+.vr-aud-para{margin-top:.6em}
+.vr-aud-para[data-muted]{color:var(--muted-foreground)}
+.vr-aud-para blockquote{margin:0}
+.vr-aud-para blockquote .vr-text>:first-child::before{content:"\201C"}
+.vr-aud-para blockquote .vr-text>:last-child::after{content:"\201D"}
+.vr-aud-notes .vr-text{display:flex;flex-direction:column;gap:.3em;overflow-wrap:anywhere}
+.vr-aud-notes .vr-text p{margin:0;white-space:pre-line}
+.vr-aud-notes .vr-text ul,.vr-aud-notes .vr-text ol{margin:0;padding-left:1.25em}
+.vr-aud-notes .vr-text ul{list-style:disc}.vr-aud-notes .vr-text ol{list-style:decimal}
+
+/* The closed vote: the result word, three bars with counts, how many voted and the rule. Never a ballot. */
+.vr-aud-result{display:flex;flex-direction:column;justify-content:center;gap:1.8em;height:100%}
+.vr-aud-result-head{display:flex;flex-direction:column;gap:.4em}
+.vr-aud-kicker{margin:0;font-size:.9em;color:var(--muted-foreground)}
+.vr-aud-word{margin:0;font-family:var(--oc-font-display);font-size:calc(5.6em * (.5 + .5 * var(--vr-fit)));line-height:1}
+.vr-aud-advance{margin:0;font-size:1.1em;color:var(--muted-foreground)}
+.vr-aud-bars{display:flex;flex-direction:column;gap:.9em;max-width:38em;margin:0}
+.vr-aud-bars>div{display:grid;grid-template-columns:9em minmax(0,1fr) 3em;align-items:center;gap:1em;font-size:1.2em}
+.vr-aud-bars dd{margin:0}
+.vr-aud-bar{height:.6em;border-radius:var(--oc-radius-full);background:var(--oc-vote-track);overflow:hidden}
+.vr-aud-bar>span{display:block;height:100%}
+.vr-aud-bars [data-choice=ACCEPT] .vr-aud-bar>span{background:var(--oc-vote-pass)}
+.vr-aud-bars [data-choice=HOLD] .vr-aud-bar>span{background:var(--oc-vote-held)}
+.vr-aud-bars [data-choice=REJECT] .vr-aud-bar>span{background:var(--oc-vote-fail)}
+.vr-aud-bar-count{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+
+/* The vote line along the bottom: while open, only how many in the room have voted. */
+.vr-vote-status{display:flex;align-items:center;justify-content:space-between;gap:1em;flex-wrap:wrap}
+.vr-vote-status p{margin:0}
+.vr-vote-state span,.vr-vote-position{color:var(--muted-foreground)}
+.vr-vote-count{display:flex;align-items:center;gap:1em}
+.vr-vote-meter{display:block;height:.35em;border-radius:var(--oc-radius-full);background:var(--oc-vote-track);overflow:hidden}
+.vr-vote-meter>span{display:block;height:100%;background:var(--oc-vote-pass)}
+.vr-vote-status[data-variant=slide]{font-size:1.2em}
+.vr-vote-status[data-variant=slide] .vr-vote-meter{width:13em}
+.vr-vote-status[data-variant=slide] .vr-vote-position{font-size:.85em}
+.vr-vote-status[data-variant=panel]{font-size:1.125rem}
+.vr-vote-status[data-variant=panel] .vr-vote-count{flex:1;justify-content:flex-end}
+.vr-vote-status[data-variant=panel] .vr-vote-meter{flex:1;max-width:24rem;height:8px}
+@media(prefers-reduced-motion:no-preference){.vr-vote-meter>span,.vr-aud-bar>span{transition:width .3s ease-out}}
+
+/* Before the start, between passes and at the end, in the slide's own scale. */
+.vr-aud .vr-intermission{font-size:1.4em;padding:0}
+.vr-aud .vr-intermission h2,.vr-aud-waiting h2{margin:0;font-family:var(--oc-font-display);font-size:2.2em;font-weight:400}
+.vr-aud-waiting{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1em;height:100%;font-size:1.2em}
+.vr-aud-waiting p{margin:0;color:var(--muted-foreground)}
+
+/* Setup step 3: the real slide in a 16:9 frame. */
+.vr-setup-slide{min-width:0}
+.vr-setup-preview-frame .vr-setup-position{margin-top:8px}
+
+/* ── Leader controls (view=leader) ─────────────────────────────────────────────────────────────────────────── */
+.vr-lead-header{align-items:center}
+.vr-lead-round{margin:0;color:var(--muted-foreground);font-size:var(--oc-text-body,1rem)}
+.vr-lead-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.vr-lead-page [data-button],.vr-lead-page summary{min-height:44px}
+.vr-lead-grid{display:grid;grid-template-columns:minmax(0,1fr) 22rem;border-top:1px solid var(--border)}
+.vr-lead-main{display:flex;flex-direction:column;gap:24px;min-width:0;padding:28px 36px 28px 0}
+.vr-lead-side{display:flex;flex-direction:column;gap:24px;min-width:0;padding:28px 0 28px 28px;border-left:1px solid var(--border)}
+.vr-lead-side>section{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+.vr-lead-side>section+section{padding-top:22px;border-top:1px solid var(--border)}
+.vr-lead-side h2,.vr-lead-waiting h2{margin:0;font-family:var(--oc-font-display);font-size:1.25rem;font-weight:400}
+.vr-lead-side>section>p{margin:0}
+.vr-lead-side .vr-tracker{align-self:stretch}
+.vr-lead-totals,.vr-lead-joined{align-self:stretch;margin:0}
+.vr-lead-totals>summary,.vr-lead-joined>summary{cursor:pointer;align-content:center;color:var(--muted-foreground);font-size:.9375rem}
+.vr-lead-muted{margin:0;color:var(--muted-foreground)}
+.vr-lead-queue{align-self:stretch;display:flex;flex-direction:column;margin:0;padding:0;list-style:none;font-size:.9375rem}
+.vr-lead-queue li{display:flex;justify-content:space-between;gap:12px;padding:6px 10px;margin-inline:-10px;border-radius:var(--oc-radius-md)}
+.vr-lead-queue li>span:last-child{flex:none;color:var(--muted-foreground)}
+.vr-lead-queue li[data-outcome=HOLD]>span:last-child{color:var(--brand-ink)}
+.vr-lead-queue li[aria-current]{background:var(--muted);font-weight:600}
+.vr-lead-queue li[aria-current]>span:last-child{color:var(--foreground)}
+.vr-lead-applicant{--vr-fit:1;display:flex;flex-direction:column;gap:24px}
+.vr-lead-person{display:flex;flex-direction:column;gap:8px}
+.vr-lead-person .oc-applicant-identity[data-size=lg] .oc-applicant-identity-photo{width:96px;height:96px;border-radius:var(--oc-radius-lg)}
+.vr-lead-person .oc-applicant-identity[data-size=lg] .oc-applicant-identity-fallback{font-family:var(--oc-font-display);font-size:2rem;font-weight:400}
+.vr-lead-name{display:flex;flex-direction:column;gap:4px}
+.vr-lead-position{margin:0;font-size:.9375rem;color:var(--muted-foreground)}
+.vr-lead-applicant h2{margin:0;font-family:var(--oc-font-display);font-size:clamp(1.75rem,3vw,2.5rem);font-weight:400;line-height:1.05}
+.vr-lead-profile{margin:0;font-size:1.125rem}
+.vr-lead-profile span+span::before{content:" · ";color:var(--muted-foreground)}
+.vr-lead-applicant .vr-aud-facts{grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:0;border-block:1px solid var(--border)}
+.vr-lead-applicant .vr-aud-facts>div{padding:16px 0 16px 20px;border-left:1px solid var(--border)}
+.vr-lead-applicant .vr-aud-facts>div:first-child{padding-left:0;border-left:0}
+.vr-lead-applicant .vr-aud-facts dt{font-size:.875rem}
+.vr-lead-applicant .vr-aud-fact-value{font-size:1.875rem}
+.vr-lead-applicant .vr-aud-fact-unit{font-size:1rem}
+.vr-lead-applicant .vr-aud-meta{font-size:.875rem}
+.vr-lead-applicant .vr-aud-notes{overflow:visible;font-size:1rem;line-height:1.5}
+.vr-lead-status{padding-top:20px;border-top:1px solid var(--border)}
+.vr-lead-nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.vr-lead-primary{flex:1;justify-content:center}
+.vr-lead-primary [data-button]{min-height:52px;padding-inline:28px;font-size:1.0625rem}
+.vr-lead-help{margin:0;font-size:.875rem;color:var(--muted-foreground)}
+.vr-lead-waiting{display:flex;flex-direction:column;gap:8px}
+.vr-lead-page .vr-leader{margin-top:0;padding-top:0;border-top:0}
+@media(max-width:1023px){
+ .vr-lead-grid{grid-template-columns:minmax(0,1fr)}
+ .vr-lead-main{padding:24px 0}
+ .vr-lead-side{padding:24px 0;border-left:0;border-top:1px solid var(--border)}
+}
+@media(max-width:700px){
+ .vr-lead-applicant .vr-aud-notes{grid-template-columns:minmax(0,1fr)}
+ .vr-lead-nav{flex-direction:column;align-items:stretch}
+ .vr-lead-nav>*{width:100%}
+ .vr-lead-primary{order:-1}
+ .vr-lead-primary [data-button]{flex:1}
+ .vr-vote-status[data-variant=panel] .vr-vote-count{justify-content:flex-start}
+}
+.vr-aud .vr-aud-title{min-width:0;flex:1 1 auto}
+.vr-aud .vr-aud-title .oc-page-header-copy{min-width:0;max-width:none}
+.vr-aud .vr-aud-title h1,.vr-aud .vr-aud-name{white-space:nowrap}
+.vr-aud-round{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.vr-aud-header-end{flex:0 1 auto;min-width:0}
+.vr-aud-theme{flex:none}
+.vr-aud-join{min-width:0}
+.vr-aud-join>p{min-width:0}
+.vr-aud-join>p strong{max-width:18em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vr-aud-qr{flex:none}
+.vr-aud [data-applicant-heading]:focus{outline:none}
+.vr-aud-person .oc-applicant-identity-fallback,.vr-lead-person .oc-applicant-identity-fallback{border-radius:inherit}
+.vr-lead-theme{flex:none;width:auto}
+.vr-lead [data-applicant-heading]:focus{outline:none}
+.vr-lead-side{padding-right:10px}
+@media(max-width:1023px){.vr-lead-side{padding-inline:10px}}
+.vr-lead-queue li{margin-inline:-10px}
+.vr-aud-result:not([data-outcome]) .vr-aud-word{font-size:calc(3em * (.5 + .5 * var(--vr-fit)))}
+.vr-vote-left{display:flex;flex-direction:column;gap:.2em;min-width:0}
+.vr-vote-status .vr-pass-meaning{margin:0;font-size:.7em;color:var(--muted-foreground)}
+.vr-qr-card-placeholder{min-height:232px;border:1px solid var(--border);border-radius:var(--oc-radius-2xl)}
+.vr-aud-person .vr-outcome{font-size:1em}
+.vr-aud-paras{margin:0;padding:0;list-style:none}

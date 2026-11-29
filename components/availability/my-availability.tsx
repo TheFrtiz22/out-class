@@ -8,13 +8,18 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Copy } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { canLeaveWorkspace } from "@/lib/product-navigation"
-import { declineRoundParticipation, saveMyAvailability, saveMyRoundAvailability } from "@/actions/availability"
+import { declineRoundParticipation as declineRoundParticipationAction, saveMyAvailability as saveMyAvailabilityAction, saveMyRoundAvailability as saveMyRoundAvailabilityAction } from "@/actions/availability"
+import { unwrapped } from "@/lib/action-result"
+const declineRoundParticipation = unwrapped(declineRoundParticipationAction)
+const saveMyAvailability = unwrapped(saveMyAvailabilityAction)
+const saveMyRoundAvailability = unwrapped(saveMyRoundAvailabilityAction)
 import { availabilityHref, responseLabels, addDays, availabilityEditorDays, availabilityEditorKnownDays, editAvailabilityDays, restoreVisibleRecurring, monday, today, WEEK_DAYS, type AvailabilityDocument, type AvailabilityRound, type AvailabilitySchedule } from "@/lib/availability"
 import { getMyAvailability, getMyRoundAvailability } from "@/lib/availability-workspace-read"
 import { saveAvailabilityWithRecovery } from "@/lib/availability-save-recovery"
 import { AvailabilitySaveQueue } from "@/lib/availability-save-queue"
 import { createDraftStore, validDraftOwner } from "@/lib/autosave-store"
 import { useAuth } from "@/contexts/auth-context"
+import { ALUMNI_REFUSALS, isAlumniProfile } from "@/lib/graduation"
 import { useDemoMode } from "@/contexts/demo-context"
 import { SCHEDULING_TIMEZONE, SCHEDULING_TIMEZONE_LABEL } from "@/lib/scheduling-config"
 import { WeeklyCalendar } from "./weekly-calendar"
@@ -29,8 +34,10 @@ export function AvailabilityEditor({ initial, scope, initialConfirmed = false, i
 }) {
   const [, render] = useState(0), [confirmed, setConfirmed] = useState(initialConfirmed), [declined, setDeclined] = useState(initialDeclined), [confirming, setConfirming] = useState(false), [notice, setNotice] = useState("")
   const [mode, setMode] = useState<"recurring" | "week">(scope || initial.schedule.timezone !== SCHEDULING_TIMEZONE ? "week" : "recurring")
-  const [week, setWeek] = useState(() => initialWeek ?? monday(today(SCHEDULING_TIMEZONE))), [copyFrom, setCopyFrom] = useState(0), [copyTo, setCopyTo] = useState(1)
+  const [week, setWeek] = useState(() => initialWeek ?? monday(today(SCHEDULING_TIMEZONE))), [copyFrom, setCopyFrom] = useState(0), [copyTo, setCopyTo] = useState(1), [clearDay, setClearDay] = useState(0)
   const { user } = useAuth(), demo = useDemoMode(), owner = demo.isDemoEnabled ? null : user?.id
+  // Alumni accounts are read-only (lib/graduation.ts): availability shows but cannot change.
+  const alumni = !demo.isDemoEnabled && isAlumniProfile(user?.profile)
   // Unsaved edits survive a reload or browser restart on this device; the server copy stays authoritative.
   const storeRef = useRef<ReturnType<typeof createDraftStore<AvailabilitySchedule>> | null>(null)
   if (!storeRef.current && validDraftOwner(owner)) storeRef.current = createDraftStore<AvailabilitySchedule>({ owner, identity: `availability:${scope ? `${scope.clubId}:${scope.roundId}` : "global"}`, persistence: "device" })
@@ -70,7 +77,7 @@ export function AvailabilityEditor({ initial, scope, initialConfirmed = false, i
   const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(week, i)), [week])
   const days = useMemo(() => availabilityEditorDays(schedule, week, mode === "recurring"), [week, mode, schedule])
   const knownDays = useMemo(() => mode === "recurring" ? Array(7).fill(schedule.weeklySubmitted) as boolean[] : availabilityEditorKnownDays(schedule, week), [mode, schedule, week])
-  function change(value: AvailabilitySchedule) { if (confirming || JSON.stringify(value) === JSON.stringify(queue.document.schedule)) return; setConfirmed(false); setDeclined(false); onStatus?.(false, false); setNotice(""); queue.change(value) }
+  function change(value: AvailabilitySchedule) { if (alumni || confirming || JSON.stringify(value) === JSON.stringify(queue.document.schedule)) return; setConfirmed(false); setDeclined(false); onStatus?.(false, false); setNotice(""); queue.change(value) }
   function editDays(next: boolean[][], changedDays: number[]) {
     const current = queue.document.schedule
     change(editAvailabilityDays(current, week, mode === "recurring", next, changedDays))
@@ -87,8 +94,9 @@ export function AvailabilityEditor({ initial, scope, initialConfirmed = false, i
   }
   return <Panel as="section" className="oc-availability space-y-5 sm:p-6" data-unsaved={queue.dirty} data-saving={queue.saving || queue.state === "saving" || confirming} aria-busy={confirming}>
     <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="oc-section-heading">{title}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{scope ? "Your global schedule is prefilled. Adjust specific dates here and confirm your participation for this club and round." : "Enter your usual free time once. Your schedule follows local clock time, including daylight saving changes."}</p></div><p role="status" aria-live="polite" className={`text-control font-medium ${queue.state === "error" ? "text-destructive" : "text-muted-foreground"}`}>{queue.state === "saving" ? "Saving…" : queue.state === "offline" || queue.state === "unreachable" ? queue.error : queue.state === "unsaved" ? "Unsaved changes" : queue.state === "error" ? "Save failed · edits retained" : queue.document.revision === 0 ? "No schedule saved" : "All changes saved"}</p></header>
-    <fieldset disabled={confirming || !!recovery} className="min-w-0 space-y-5">
-      <p className="text-xs text-muted-foreground">8:00 AM–9:00 PM · {SCHEDULING_TIMEZONE_LABEL}. Daylight saving changes are automatic. Previously saved hours outside this window are retained.</p>
+    {alumni && <p role="status" className="text-sm text-muted-foreground">{ALUMNI_REFUSALS.availability}</p>}
+    <fieldset disabled={alumni || confirming || !!recovery} className="min-w-0 space-y-5">
+      <p className="text-xs text-muted-foreground">8:00 AM–9:00 PM · {SCHEDULING_TIMEZONE_LABEL}</p>
       {!scope && schedule.timezone === SCHEDULING_TIMEZONE && <SegmentedControl label="Availability editing mode" value={mode} onChange={setMode} options={[{ value: "recurring", label: <span className="inline-flex items-center gap-2"><CalendarDays className="size-4" aria-hidden="true" />Recurring week</span> }, { value: "week", label: "Specific dates" }]} />}
       {mode === "week" && <div className="flex flex-wrap items-center gap-2"><Button variant="outline" aria-label="Previous week" onClick={() => setWeek(addDays(week, -7))}><ChevronLeft className="size-4" /></Button><div className="text-sm"><span className="block">Week of</span><DateField label="Week of" className="mt-1" value={week} onChange={value => { if (value) setWeek(monday(value)) }} /></div><Button variant="outline" aria-label="Next week" onClick={() => setWeek(addDays(week, 7))}><ChevronRight className="size-4" /></Button><Button variant="outline" onClick={copyPrevious}><Copy className="size-4" />Copy previous week</Button></div>}
       {mode === "week" && OUTLOOK_BUSY_ENABLED && <OutlookBusyImport week={week} days={days} disabled={confirming} onApply={editDays} afterApply={scope ? "Submit your round availability again to share the change." : ""} />}
@@ -117,8 +125,9 @@ export function AvailabilityEditor({ initial, scope, initialConfirmed = false, i
         finally { setConfirming(false) }
       }}>Decline participation</Button>{!schedule.weeklySubmitted && !Object.keys(schedule.exceptions).length && <Button variant="outline" onClick={() => change({ ...schedule, weeklySubmitted: true })}>Declare no availability</Button>}</div></div>}
       <WeeklyCalendar knownDays={knownDays} days={days} dates={mode === "week" ? dates : undefined} onChange={editDays} />
-      <div className="flex flex-wrap gap-2">{WEEK_DAYS.map((day, i) => <div key={day} className="flex gap-1"><Button variant="outline" size="sm" className="min-h-11" onClick={() => clear([i])}>Clear {day.slice(0, 3)}</Button>{mode === "week" && schedule.timezone === SCHEDULING_TIMEZONE && Object.hasOwn(schedule.exceptions, dates[i]) && <Button variant="ghost" size="sm" className="min-h-11" aria-label={`Restore recurring availability on ${day}`} onClick={() => change(restoreVisibleRecurring(schedule, dates[i]))}>Use recurring</Button>}</div>)}</div>
-      <div className="flex flex-wrap items-center gap-2"><NativeSelect aria-label="Copy from day" className="oc-av-select" value={copyFrom} onChange={e => setCopyFrom(Number(e.target.value))}>{WEEK_DAYS.map((day, i) => <option key={day} value={i}>{day}</option>)}</NativeSelect><span className="text-xs text-muted-foreground">to</span><NativeSelect aria-label="Copy to day" className="oc-av-select" value={copyTo} onChange={e => setCopyTo(Number(e.target.value))}>{WEEK_DAYS.map((day, i) => <option key={day} value={i}>{day}</option>)}</NativeSelect><Button variant="outline" disabled={copyFrom === copyTo} onClick={copyDay}>Copy day</Button><Button variant="outline" onClick={() => clear([0, 1, 2, 3, 4, 5, 6])}>Clear entire week</Button></div>
+      {/* One "Use recurring" per day that has a date-specific change; clearing a day lives in the row below. */}
+      {mode === "week" && schedule.timezone === SCHEDULING_TIMEZONE && WEEK_DAYS.some((_day, i) => Object.hasOwn(schedule.exceptions, dates[i])) && <div className="flex flex-wrap gap-2">{WEEK_DAYS.map((day, i) => Object.hasOwn(schedule.exceptions, dates[i]) && <Button key={day} variant="ghost" size="sm" className="min-h-11" aria-label={`Use recurring availability on ${day}`} onClick={() => change(restoreVisibleRecurring(schedule, dates[i]))}>Use recurring on {day.slice(0, 3)}</Button>)}</div>}
+      <div className="flex flex-wrap items-center gap-2"><NativeSelect aria-label="Copy from day" className="oc-av-select" value={copyFrom} onChange={e => setCopyFrom(Number(e.target.value))}>{WEEK_DAYS.map((day, i) => <option key={day} value={i}>{day}</option>)}</NativeSelect><span className="text-xs text-muted-foreground">to</span><NativeSelect aria-label="Copy to day" className="oc-av-select" value={copyTo} onChange={e => setCopyTo(Number(e.target.value))}>{WEEK_DAYS.map((day, i) => <option key={day} value={i}>{day}</option>)}</NativeSelect><Button variant="outline" disabled={copyFrom === copyTo} onClick={copyDay}>Copy day</Button><NativeSelect aria-label="Day to clear" className="oc-av-select" value={clearDay} onChange={e => setClearDay(Number(e.target.value))}>{WEEK_DAYS.map((day, i) => <option key={day} value={i}>{day}</option>)}</NativeSelect><Button variant="outline" onClick={() => clear([clearDay])}>Clear day</Button><Button variant="outline" onClick={() => clear([0, 1, 2, 3, 4, 5, 6])}>Clear entire week</Button></div>
       {!schedule.weeklySubmitted && !scope && <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => change({ ...schedule, weeklySubmitted: true })}>Submit this recurring week (including an empty week)</Button>}
 
     </fieldset>

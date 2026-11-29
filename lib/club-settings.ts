@@ -2,6 +2,7 @@ import { z } from "zod";
 import { questionConditionSchema } from "@/lib/student-applications";
 import { hasPermission, type ClubAccess } from "@/lib/permissions";
 import { interviewCapabilities } from "@/lib/interview-access";
+import { deadlineInput } from "@/lib/application-deadline";
 export const roundTypes = [
   "APPLICATION_REVIEW",
   "INTERVIEW",
@@ -65,7 +66,8 @@ export const applicationSettingsSchema = z
     clubId: z.string().uuid(),
     version: z.number().int().min(0),
     open: z.boolean(),
-    deadline: z.string().datetime().nullable(),
+    // Eastern wall time (or an ISO instant); the server resolves it with deadlineInstant.
+    deadline: deadlineInput.nullable(),
     questions: z.array(questionDraftSchema).max(100),
   })
   .refine(
@@ -130,21 +132,20 @@ export function applicationAvailability(
 }
 export const settingsSections = [
   { id: "general", label: "Public profile", permission: "club.settings" },
-  { id: "application", label: "Recruitment & Applications", permission: "application.manage" },
-  { id: "profiles", label: "Applicant Profiles", permission: "club.settings" },
-  { id: "cycles", label: "Application Cycles", permission: "recruitment.manage" },
+  { id: "profiles", label: "Applicant profiles", permission: "club.settings" },
+  { id: "cycles", label: "Application cycles", permission: "recruitment.manage" },
   {
     id: "pipeline",
-    label: "Recruitment Rounds",
+    label: "Recruitment rounds",
     permission: "recruitment.manage",
   },
   {
     id: "members",
-    label: "Members & Permissions",
+    label: "Members & permissions",
     permission: "members.manage",
   },
   { id: "notifications", label: "Communications", permission: "club.settings" },
-  { id: "advanced", label: "Ownership & Administration", permission: "club.settings" },
+  { id: "advanced", label: "Ownership & administration", permission: "club.settings" },
 ] as const;
 export function availableSettings(member: ClubAccess) {
   return settingsSections.filter(

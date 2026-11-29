@@ -5,7 +5,7 @@ OutClass limits abusable endpoints at two layers. Each layer covers a gap the ot
 | Layer | Where | Scope | Purpose |
 |---|---|---|---|
 | Global | Vercel Firewall custom rules (owner configures them in the dashboard) | All instances, before any function runs | Stops floods and enumeration across the fleet, at no function cost |
-| Per instance | `lib/rate-limit-core.ts` (edge-safe core), `lib/rate-limit.ts` (route handlers), `lib/rate-limit-action.ts` (server actions), `middleware.ts` (`/q/*`) | One serverless instance | Bounds the cost of a burst that reaches one instance, returns a proper 429, works locally and on previews |
+| Per instance | `lib/rate-limit-core.ts` (edge-safe core), `lib/rate-limit.ts` (route handlers), `lib/rate-limit-action.ts` (server actions), `middleware.ts` (`/q/*`, `/api/csp-report`) | One serverless instance | Bounds the cost of a burst that reaches one instance, returns a proper 429, works locally and on previews |
 | Database (exports only) | `app/api/club-exports/route.ts` reads the caller's last `club.export.*` audit rows (at most 10) | All instances | Each export opens a snapshot transaction of up to 20 s, so the limit has to hold across instances. No new table or migration: every export already writes one `AuditLog` row, and `[actorId, createdAt]` is indexed |
 
 The in-memory limits apply per instance. Vercel runs many instances and starts new ones under load, so an attacker spread across instances can make up to roughly (instances × limit) calls. The Firewall rules below are the global limit. The in-app limits are a second layer, not a replacement for the Firewall rules.
@@ -25,22 +25,43 @@ Policies are defined in `RATE_LIMITS` (`lib/rate-limit-core.ts`). Keep this tabl
 | Endpoint | Key | Limit |
 |---|---|---|
 | Club search server action (`actions/typesense-search.ts`) | account when signed in / IP when not | 120 / min per account; 300 / min per IP |
+| Club website import server action (`actions/club-website-import.ts`) | account | 20 / 10 min |
 | `GET /api/club-exports` | account | 10 / 10 min per instance, **and** 10 / 10 min across instances (audit rows) |
 | `/q/[code]` short links (middleware) | IP | 600 / min (a 200-person check-in on one campus address must work) |
+| `POST /api/csp-report` (middleware) | IP | 20 / min; over the limit middleware answers 204 itself (no 429: browsers do not retry reports), so a burst does not invoke the report function |
 | `GET /api/club-assets` | IP | 300 / min |
+| `/api/mobile/v1/*` (native app API, `utils/mobile-api.ts`) | IP, then account | 6000 / min per IP before the token is verified; 600 / min per account; each operation also keeps the limits of the action it calls |
 | `GET /api/calendar-feed/[token]` | IP, then token | 300 / min per IP (before the lookup; calendar services poll many feeds from shared addresses), 30 / 10 min per token |
 | `POST /api/school-requests` | IP | 10 / h (plus the existing 100/h global and 3/day per email in Postgres) |
 | `POST /api/auth/password-recovery` | IP | 30 / 15 min |
 | `POST /api/auth/two-step` | IP (plus per-account attempts) | 30 / 15 min |
+| `POST /api/auth/confirm-email` | IP, plus attempt counts in Postgres (see below) | 120 / 15 min per instance (campus networks share addresses) |
 | `POST /api/auth/student-claim` | IP | 30 / 15 min |
 | Signup server action (`registerStudent`) | IP | 60 / h |
 | `POST /api/platform/elevation` | IP | 20 / 15 min |
 | `POST /api/platform/view-as` (not `end`) | IP | 60 / 10 min |
+| "Find a meeting time" roster read (`getMeetingTimeRoster`, workspace read `meetingPlannerRoster`) | account and club | 30 / min (answers 429) |
 | `/api/platform/view-as/blocked` (still answers 403 when over, without another audit row) | IP | 60 / min |
 | `POST /api/demo` | IP | 30 / 10 min |
 | `POST /api/email/unsubscribe` (RFC 8058 one-click; `GET` only shows a button) | IP | 300 / min (mail providers post from shared servers) |
+| Graduation confirmation and alumni details server actions (`confirmGraduation`, `saveAlumniDetails`) | account | 20 / 10 min |
+| Feedback screenshot upload URLs (`prepareFeedbackScreenshot`) | account | 10 / h (plus 10 platform reports / h per account in Postgres) |
 
 Turnstile, Supabase Auth limits and the existing per-feature quotas (invitations, task files, platform reports) still apply on top of these limits.
+
+### Email code verification (`POST /api/auth/confirm-email`)
+
+Across instances, `lib/email-confirmation.ts` counts attempts in `AuditLog` (insert-only rows keyed by keyed digests of the address and network, never the raw values), under a transaction-scoped advisory lock on each key, in 15-minute windows:
+
+| Key | Counts | Limit |
+|---|---|---|
+| Address and client network | failed attempts (a verified code refunds one) | 8 |
+| Address, all networks | failed attempts (a verified code refunds one) | 50 |
+| Client network | all attempts | 120 |
+
+Failures from one network therefore do not stop the address owner on another network, and guessing against one address stays bounded across all networks. Requests without a valid client address share one network bucket per address. Over a limit the route answers `429` with `{"error":"Too many attempts. Wait 15 minutes, then request a new code."}` (`EMAIL_CODE_LIMITED`), before calling Supabase Auth.
+
+These limits apply only to requests that come through this route. A client can also call Supabase Auth's verify endpoint directly with the publishable key; those calls are bounded by Supabase Auth's own verification rate limits (**Authentication → Rate Limits**), which remain the backstop.
 
 ### Caching that absorbs load
 
@@ -50,7 +71,6 @@ Turnstile, Supabase Auth limits and the existing per-feature quotas (invitations
 ### Not covered in the app
 
 - **Signup code resend.** `supabase.auth.resend` and the email-code sign-in are called from the browser directly to Supabase Auth, so the app never handles them. They are bounded by Supabase's auth rate limits and by Turnstile or captcha. Owner: review **Authentication → Rate Limits** (email sent, OTP, verify) and enable Bot and Abuse Protection.
-- **Email confirmation** (`app/api/auth/confirm-email`, `lib/email-confirmation.ts`) is handled by #247.
 - **Other authenticated server actions** are not limited individually. They require a session, and the Firewall rule on server-action POSTs below covers them.
 
 ## Vercel Firewall rules for the owner to add

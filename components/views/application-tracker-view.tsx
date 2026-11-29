@@ -5,8 +5,7 @@ import { ApplicationStatusCard } from "@/components/applications/application-sta
 import { ApplicationStatusDetail } from "@/components/applications/application-status-detail"
 import { useSearchParams } from "next/navigation"
 import { PageHeader } from "@/components/ui/page-header"
-import { MetricStrip } from "@/components/product/metric-strip"
-import { SegmentedControl } from "@/components/product/segmented-control"
+import { UnderlineTabs } from "@/components/ui/underline-tabs"
 import { EmptyState } from "@/components/ui/empty-state"
 import { applicationAttachmentUrl } from "@/lib/student-applications"
 
@@ -34,6 +33,7 @@ import {
   type StudentApplication,
 } from "@/components/applications/application-form"
 import { DEFAULT_CLUB_COLOR } from "@/lib/club-colors"
+import { clubMonogram } from "@/lib/club-assets"
 
 const trackerLabels: Record<string, TrackerStatus> = {
   DRAFTING: "Drafting",
@@ -52,12 +52,27 @@ const date = (value: Date | string) =>
     hour: "numeric",
     minute: "2-digit",
   })
+/** Puts the open application (or none) in the URL; push adds a history entry, so Back closes the view.
+ * Returns what happened: "pushed", "kept" (the URL already says so, or was replaced), or null without a browser history. */
+function writeApplicationUrl(id: string | null, tab?: string | null, push = false): "pushed" | "kept" | null {
+  if (typeof window === "undefined" || !window.history || !window.location?.href) return null
+  const url = new URL(window.location.href)
+  if (id) url.searchParams.set("applicationId", id); else url.searchParams.delete("applicationId")
+  if (tab) url.searchParams.set("tab", tab)
+  if (url.href === window.location.href) return "kept"
+  if (push) { window.history.pushState(null, "", url); return "pushed" }
+  window.history.replaceState(window.history.state, "", url)
+  return "kept"
+}
+// "View submitted responses" asks for the answers, not the status, of the application it focuses.
+let responsesRequested: string | null = null
+
 export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }: { onNavigate?: (view: ViewId) => void; scope?: "all" | "status"; serverNow?: number }) {
   const statusView = scope === "status"
   const applicationId = useSearchParams().get("applicationId")
   const now = useServerAnchoredNow(serverNow)
   const demo = useDemoMode()
-  useEffect(() => { setActiveId(null); setFilter("All"); setDirty(false) }, [scope])
+  useEffect(() => { setActiveId(null); setStatusId(null); setFilter("All"); setDirty(false) }, [scope])
   const demoDeadline = (clubId: string) => demo.isDemoEnabled ? demo.state?.clubs.find(c => c.id === clubId)?.deadline : undefined
   const { user, loading, refreshUser } = useAuth()
   const { focusApplicationClubId, clearApplicationFocus, syncApplications, focusApplication, syncApplicationBookings } = useApplicationState()
@@ -66,6 +81,9 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
   const [error, setError] = useState(false)
   const [retry, setRetry] = useState(0)
   const [activeId, setActiveId] = useState<string | null>(null)
+  // A stage card ("Review offer", "Review interview", "View details") opens that application's status, where
+  // booking and offer responses live; every other way of opening an application keeps its existing view.
+  const [statusId, setStatusId] = useState<string | null>(null)
   const [, setDirty] = useState(false)
   const [working, setWorking] = useState(false)
   const [filter, setFilter] = useState("")
@@ -73,10 +91,13 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
   const [notice, setNotice] = useState("")
   const content = useRef<HTMLDivElement>(null)
   const lastOpened = useRef<string | null>(null)
+  const handledLink = useRef<string | null>(null)
+  const pushedEntry = useRef<string | null>(null)
+  // statusId: switching between an application's status and its answers keeps activeId, so focus follows the new heading.
   useEffect(() => {
     if (activeId) content.current?.querySelector<HTMLElement>("h1")?.focus()
     else if (lastOpened.current) content.current?.querySelector<HTMLButtonElement>(`[data-application-id="${CSS.escape(lastOpened.current)}"]`)?.focus({ preventScroll: true })
-  }, [activeId, pending])
+  }, [activeId, statusId, pending])
 
   const sync = useCallback(
     (apps: StudentApplication[]) => {
@@ -85,7 +106,7 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
           id: app.id,
           clubId: app.clubId,
           clubName: app.club.name,
-          logoText: app.club.name.slice(0, 2),
+          logoText: clubMonogram(app.club.name),
           logoUrl: app.club.logoUrl,
           marketing: app.club.marketing,
           color: app.club.color || DEFAULT_CLUB_COLOR,
@@ -128,9 +149,28 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
     }
   }, [user?.id, loading, retry, sync])
   useEffect(() => {
-    if (pending || !focusApplicationClubId && !applicationId) return
+    if (pending) return
+    // Back (or any history step) removed the open application from the URL: return to the list.
+    if (!applicationId && handledLink.current && !focusApplicationClubId) { handledLink.current = null; pushedEntry.current = null; setActiveId(null); setStatusId(null); setNotice(""); return }
+    if (!focusApplicationClubId && !applicationId) return
     const app = applications.find((item) => applicationId ? item.id === applicationId : item.clubId === focusApplicationClubId)
-    if (app && (scope === "all" || app.status !== "DRAFTING")) { setActiveId(app.id); lastOpened.current = app.id }
+    if (app && (scope === "all" || app.status !== "DRAFTING")) {
+      // The same URL link seen again (the list refreshed, e.g. right after submitting) keeps what is on screen.
+      // An in-app request (Home, Inbox, View submitted responses) is always honored.
+      if (applicationId && handledLink.current === applicationId) { clearApplicationFocus(); return }
+      if (applicationId) handledLink.current = applicationId
+      const wantsResponses = !applicationId && responsesRequested === app.clubId
+      responsesRequested = null
+      setActiveId(app.id); lastOpened.current = app.id
+      // A submitted application opens on its status, where interview booking and decisions live, not on its answers,
+      // unless the applicant asked for their submitted responses.
+      if (app.status !== "DRAFTING" && !wantsResponses) setStatusId(app.id)
+      // A link to one application (Home's View interview, an email) opens the stage that holds it, not the stage in the URL.
+      const appStage = applicationStage(app.status)
+      if (appStage) setFilter(appStage)
+      // The open application stays in the URL, so the view can be linked, reloaded, and closed with Back.
+      if (writeApplicationUrl(app.id, appStage)) handledLink.current = app.id
+    }
     clearApplicationFocus()
   }, [applications, pending, focusApplicationClubId, applicationId, clearApplicationFocus, scope])
   const app = applications.find((item) => item.id === activeId)
@@ -209,13 +249,19 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
       </div>
     )
   function openRelated(view: "tracker" | "status") {
-    if (app) focusApplication(app.clubId)
+    if (app) { responsesRequested = view === "tracker" ? app.clubId : null; focusApplication(app.clubId) }
     leave(() => onNavigate?.(view))
   }
   function bookingChanged() {
     void getStudentApplications().then(apps => { setApplications(apps); sync(apps) }).catch(() => setNotice("Interview saved. Your application will update shortly."))
   }
-  if (app && statusView) return <div ref={content} className="oc-application-detail max-w-[var(--oc-reading-width)] space-y-5 pb-6"><ApplicationStatusDetail application={app} notice={notice} onBack={() => { setActiveId(null); setNotice("") }} onResponses={() => openRelated("tracker")} onCalendar={() => onNavigate?.("calendar")} onRefresh={() => void revalidate(true)} onBookingChanged={bookingChanged} onMyClubs={() => onNavigate?.("my-clubs")} /></div>
+  // Closing an application opened from the list steps back through history; one opened by a link drops it from the URL.
+  function closeApplication() {
+    setActiveId(null); setStatusId(null); setNotice("")
+    if (pushedEntry.current && pushedEntry.current === activeId && typeof window !== "undefined" && window.history) { pushedEntry.current = null; window.history.back(); return }
+    pushedEntry.current = null; handledLink.current = null; writeApplicationUrl(null)
+  }
+  if (app && (statusView || statusId === app.id)) return <div ref={content} className="oc-application-detail max-w-[var(--oc-reading-width)] space-y-5 pb-6"><ApplicationStatusDetail application={app} notice={notice} onBack={closeApplication} onResponses={() => statusView ? openRelated("tracker") : setStatusId(null)} onCalendar={() => onNavigate?.("calendar")} onRefresh={() => void revalidate(true)} onBookingChanged={bookingChanged} onMyClubs={() => onNavigate?.("my-clubs")} /></div>
   if (app)
     return (
       <div ref={content} className={`oc-application-detail pb-8 ${app.status === "DRAFTING" ? "oc-writing-workspace" : "max-w-[var(--oc-reading-width)] space-y-7"}`}>
@@ -224,12 +270,7 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
           size="sm"
           className="-ml-3"
           disabled={working}
-          onClick={() =>
-            leave(() => {
-              setActiveId(null)
-              setNotice("")
-            })
-          }
+          onClick={() => leave(closeApplication)}
         >
           <ArrowLeft className="size-4" />
           Applications
@@ -239,7 +280,7 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
             clubId={app.clubId}
             logoUrl={app.club.logoUrl} marketing={app.club.marketing}
             color={app.club.color || DEFAULT_CLUB_COLOR}
-            text={app.club.name.slice(0, 2)}
+            text={clubMonogram(app.club.name)}
             size="md"
           />
           <div className="min-w-0 flex-1">
@@ -273,10 +314,7 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
           <>
             <div className="flex flex-wrap items-center justify-between gap-3 border-y py-4"><p className="text-sm text-muted-foreground">Your responses are saved and read-only after submission.</p><Button variant="outline" onClick={() => openRelated("status")}>View status<ArrowRight size={16} /></Button></div>
             <section className="space-y-6" aria-label="Submitted responses">
-              <div>
-                <h2 className="oc-section-heading ">Your submitted responses</h2>
-                <p className="mt-2 text-xs text-muted-foreground">Read-only after submission.</p>
-              </div>
+              <h2 className="oc-section-heading ">Your submitted responses</h2>
               {app.club.questions.map((question, index) => {
                 const response = app.answers.find(
                   (answer) => answer.questionId === question.id,
@@ -310,12 +348,6 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
                 <p className="text-sm text-muted-foreground">No club-specific questions.</p>
               )}
             </section>
-            <div className="flex flex-wrap gap-3 border-t border-border pt-6">
-              <Button variant="ghost" onClick={() => onNavigate?.("explore")}>
-                Explore clubs
-                <ArrowRight className="size-4" />
-              </Button>
-            </div>
           </>
         )}
       </div>
@@ -331,7 +363,12 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
   }
   const visible = applications.filter(item => applicationStage(item.status) === stage)
     .sort((a, b) => stage === "drafts" ? a.club.name.localeCompare(b.club.name) : compareApplicationStatus(a, b, now) || a.club.name.localeCompare(b.club.name))
-  function open(item: StudentApplication) { lastOpened.current = item.id; setActiveId(item.id); setNotice("") }
+  function open(item: StudentApplication) {
+    lastOpened.current = item.id; setActiveId(item.id); setNotice("")
+    const written = writeApplicationUrl(item.id, null, true)
+    if (written) handledLink.current = item.id
+    if (written === "pushed") pushedEntry.current = item.id
+  }
   return (
     <div ref={content} className="oc-applications max-w-[var(--oc-content-width)] space-y-5" data-application-scope={scope}>
       <PageHeader density="expressive" title="Applications" description="Your drafts, applications in review, interviews and decisions." />
@@ -339,12 +376,12 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
         <EmptyState icon={<FilePenLine />} title="No applications yet." description="Explore clubs and start an application. Your drafts and submissions appear here." action={<Button onClick={() => onNavigate?.("explore")}>Explore clubs</Button>} />
       ) : (
         <>
-          <SegmentedControl animated label="Application stage" value={stage} onChange={choose} options={applicationStages.map(item => ({ value: item.id, label: `${item.label} (${counts[item.id]})` }))} />
-          {stage !== "drafts" && <p className="text-xs text-muted-foreground">Current rounds are recorded by each club. Later rounds are shown as context, not confirmed invitations.</p>}
+          <UnderlineTabs label="Application stage" value={stage} onChange={choose} items={applicationStages.map(item => ({ id: item.id, label: item.label, count: counts[item.id] }))} />
+          {stage !== "drafts" && <p className="text-xs text-muted-foreground">Each club moves you between rounds. Later rounds show what comes next, not an invitation.</p>}
           <p role="status" className="sr-only">{pluralize(visible.length, "application")} shown</p>
           {syncNote && <p role="status" className="text-xs text-muted-foreground">{syncNote}</p>}
           <ul className={stage === "drafts" ? "oc-application-management-list" : "oc-status-list"}>
-            {visible.map(item => <li key={item.id}>{stage === "drafts" ? <ApplicationManagementCard application={item} deadline={demoDeadline(item.clubId)} sample={demo.isDemoEnabled} onOpen={() => open(item)} /> : <ApplicationStatusCard application={item} now={now} onOpen={() => open(item)} />}</li>)}
+            {visible.map(item => <li key={item.id}>{stage === "drafts" ? <ApplicationManagementCard application={item} deadline={demoDeadline(item.clubId)} sample={demo.isDemoEnabled} onOpen={() => open(item)} /> : <ApplicationStatusCard application={item} now={now} onOpen={() => { open(item); setStatusId(item.id) }} />}</li>)}
           </ul>
           {!visible.length && <EmptyState role="status" density="compact" tone="outlined" title={`No applications in ${applicationStages.find(item => item.id === stage)!.label}.`} description={stage === "drafts" ? "You have no drafts in progress." : "None of your applications are at this stage right now."} />}
         </>

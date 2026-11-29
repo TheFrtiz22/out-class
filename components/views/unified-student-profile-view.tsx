@@ -1,14 +1,13 @@
 "use client"
 import { profilePhotoSource } from "@/lib/profile-photo"
-import { scholarNames } from "@/lib/scholar-status"
+import { scholarSummary } from "@/lib/scholar-status"
 
 import { useEffect, useState, type ReactNode } from "react"
-import { ArrowUpRight, Check, FileText, Linkedin, Pencil, Eye, ChevronDown } from "@/components/icons"
+import { Check, Pencil } from "@/components/icons"
 import { getStudentProfile } from "@/lib/workspace-api"
 import { useAuth } from "@/contexts/auth-context"
 import {
-  gpaSchema, profileChecklist,
-  safeProfileUrl, resolveResumeUrl,
+  formatGpa, gpaSchema, profileChecklist, resolveResumeUrl, safeProfileUrl,
   type FullStudentProfile,
   type ProfileSection,
 } from "@/lib/student-profile"
@@ -16,10 +15,13 @@ import type { StudentMembership } from "@/lib/data"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { StudentProfilePreview } from "@/components/student-profile-preview"
+import { gpaLabel } from "@/lib/recruitment-profile"
 import { ResumeImportDialog } from "@/components/resume-import-dialog"
+import { formatPhone } from "@/lib/phone"
 import { EditStudentProfileDialog } from "@/components/edit-student-profile-dialog"
 import { Panel } from "@/components/ui/panel"
+import { AlumniDetailsPanel } from "@/components/alumni-details-panel"
 
 export type ProfileMembership = StudentMembership
 
@@ -29,6 +31,8 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
   const [pending, setPending] = useState(true)
   const [error, setError] = useState(false)
   const [retry, setRetry] = useState(0)
+  // Keeps the checklist (and the editor opened from it) on screen until the student closes the editor, even once every item is added.
+  const [checklistEditing, setChecklistEditing] = useState(false)
   const [saved, setSaved] = useState(false)
   useEffect(() => {
     let active = true
@@ -88,22 +92,32 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
     )
   const checklist = profileChecklist(profile)
   const completed = checklist.filter((item) => item.complete).length
+  const allAdded = completed === checklist.length
+  const showChecklist = !allAdded || checklistEditing
+  // Where each checklist item is edited, so "Add missing details" opens on the first one still missing.
+  const checklistSection: Record<string, ProfileSection> = { Name: "identity", Education: "education", "Resumé": "links", Experience: "experience", LinkedIn: "links" }
+  const resume = resolveResumeUrl(profile.resumeUrl)
+  const linkedin = safeProfileUrl(profile.linkedinUrl)
   // One entry point: "Edit profile" opens every section; "Import from resumé" lives inside it.
-  const editProfile = <EditStudentProfileDialog
+  // No key on the editor: autosave updates the checklist while it is open, and a new key would close it mid-edit.
+  const editDialog = (trigger: ReactNode, section?: ProfileSection, onOpenChange?: (open: boolean) => void) => <EditStudentProfileDialog
+    section={section}
+    onOpenChange={onOpenChange}
     profile={profile!}
-    sections={["identity", "education", "experience", "links"]}
+    sections={["identity", "education", "experience", "links", "contact"]}
     extra={sync => <ResumeImportDialog key={profile!.userId} profile={profile!} label="Import from resumé" onSaved={value => { setProfile(value); setSaved(true); sync(value) }} />}
     onSaved={(value) => { setProfile(value); setSaved(true) }}
-    trigger={<Button size="sm"><Pencil className="size-3.5" aria-hidden="true" />Edit profile</Button>}
+    trigger={trigger}
   />
+  const editProfile = editDialog(<Button size="sm"><Pencil className="size-3.5" aria-hidden="true" />Edit profile</Button>)
   function section(title: string, key: ProfileSection, children: ReactNode, description?: string) {
     return (
       <Panel as="section" aria-label={title}>
-        <div className="mb-5 flex items-center justify-between gap-4">
+        <div className="mb-3 flex items-center justify-between gap-4">
           <h3 className="oc-card-heading ">{title}</h3>
         </div>
         {description && (
-          <p className="mb-5 max-w-xl text-sm leading-relaxed text-muted-foreground">
+          <p className="mb-4 max-w-xl text-sm leading-relaxed text-muted-foreground">
             {description}
           </p>
         )}
@@ -116,8 +130,8 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
       <p role="status" className="sr-only">
         {saved ? "Profile changes saved." : ""}
       </p>
-      <header className={`flex items-start gap-5 ${settings ? "pb-5 sm:gap-5" : "oc-profile-identity pb-9 sm:gap-7 sm:pb-12"}`}>
-        <Avatar className={settings ? "size-20 shrink-0" : "size-24 shrink-0 sm:size-32"}>
+      <header className={`flex items-start gap-5 ${settings ? "pb-5 sm:gap-5" : "oc-profile-identity pb-6 sm:gap-6 sm:pb-8"}`}>
+        <Avatar className={settings ? "size-20 shrink-0" : "size-20 shrink-0 sm:size-24"}>
           <AvatarImage src={profilePhotoSource(profile.headshotUrl)} alt="" />
           <AvatarFallback className="bg-secondary text-xl font-medium text-primary sm:text-3xl">
             {profile.firstName[0]}
@@ -137,31 +151,12 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
             {editProfile}
-            <div role="group" aria-label="Links and resumé" className="flex flex-wrap items-center gap-2">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" aria-label="Preview links and resumé" disabled={!safeProfileUrl(profile.linkedinUrl) && !resolveResumeUrl(profile.resumeUrl)}>
-                    <Eye className="size-4" />Preview<ChevronDown className="size-3.5" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  {safeProfileUrl(profile.linkedinUrl) && <DropdownMenuItem asChild>
-                    <a href={safeProfileUrl(profile.linkedinUrl)} target="_blank" rel="noopener noreferrer">
-                      <Linkedin className="size-4" />LinkedIn<ArrowUpRight className="ml-auto size-3.5" /><span className="sr-only"> (opens in a new tab)</span>
-                    </a>
-                  </DropdownMenuItem>}
-                  {resolveResumeUrl(profile.resumeUrl) && <DropdownMenuItem asChild>
-                    <a href={resolveResumeUrl(profile.resumeUrl)} target="_blank" rel="noopener noreferrer">
-                      <FileText className="size-4" />View resumé<ArrowUpRight className="ml-auto size-3.5" /><span className="sr-only"> (opens in a new tab)</span>
-                    </a>
-                  </DropdownMenuItem>}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
+            <StudentProfilePreview profile={profile} />
           </div>
         </div>
       </header>
-      <div className="grid items-start gap-[var(--oc-content-gap)] lg:grid-cols-[minmax(0,1fr)_16rem]">
+      {/* Once every suggested detail is added, the checklist has nothing left to say, so the sections take the full width. */}
+      <div className={`grid items-start gap-[var(--oc-content-gap)]${showChecklist ? " lg:grid-cols-[minmax(0,1fr)_16rem]" : ""}`}>
         <div className="oc-workspace-stack">
           {section(
             "Education",
@@ -176,17 +171,18 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
               <p className="mt-2 text-sm text-muted-foreground">{profile.major}</p>
               {profile.highSchool && <p className="mt-2 text-sm">High school: {profile.highSchool}</p>}
               {(profile.gender || profile.pronouns) && <p className="mt-2 text-sm">{[profile.gender && `Gender: ${profile.gender}`, profile.pronouns && `Pronouns: ${profile.pronouns}`].filter(Boolean).join(" · ")}</p>}
+              {profile.gender && <p className="mt-1 text-xs text-muted-foreground">Clubs see your gender only when they turn it on for a round.</p>}
               {profile.transferStudent && <p className="mt-2 text-sm">Transfer student</p>}
-              {!!scholarNames(profile.scholarStatus).length && <p className="mt-2 text-sm"><span className="text-muted-foreground">Scholar status: </span>{scholarNames(profile.scholarStatus).join(", ")}</p>}
+              <p className="mt-2 text-sm"><span className="text-muted-foreground">Scholar status: </span>{scholarSummary(profile.scholarStatus) ?? <span className="text-muted-foreground">Not provided</span>}</p>
               {(profile.gpa != null || profile.satScore != null || profile.actScore != null) && (
                 <dl className="mt-4 flex flex-wrap gap-6 text-sm">
                   {profile.gpa != null && (
                     <div className="flex gap-2">
-                      <dt className="text-muted-foreground">GPA</dt>
-                      <dd>{gpaSchema.safeParse(profile.gpa).success ? `${profile.gpa} / 4.00` : `${profile.gpa} · Confirm a GPA out of 4.0 in Education`}</dd>
+                      <dt className="text-muted-foreground">{gpaLabel(profile)}</dt>
+                      <dd>{gpaSchema.safeParse(profile.gpa).success ? `${formatGpa(profile.gpa)} / 4.00` : `${profile.gpa} · Confirm a GPA out of 4.0 in Education`}</dd>
                     </div>
                   )}
-                  {profile.actScore != null && <div><dt className="text-muted-foreground">ACT</dt><dd>{profile.actScore}</dd></div>}
+                  {profile.actScore != null && <div className="flex gap-2"><dt className="text-muted-foreground">ACT</dt><dd>{profile.actScore}</dd></div>}
                   {profile.satScore != null && (
                     <div className="flex gap-2">
                       <dt className="text-muted-foreground">SAT</dt>
@@ -197,8 +193,29 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
               )}
             </div>,
           )}
+          {section(
+            "Experience",
+            "experience",
+            profile.experiences.length ? <ul className="space-y-3">{profile.experiences.map(item => <li key={item.id} className="text-sm"><p className="font-medium">{item.title}</p>{(item.subtitle || item.period) && <p className="text-muted-foreground">{[item.subtitle, item.period].filter(Boolean).join(" · ")}</p>}</li>)}</ul>
+              : <p className="text-sm text-muted-foreground">Not added. Add roles, jobs or activities in Edit profile.</p>,
+          )}
+          {section(
+            "Resumé and links",
+            "links",
+            <ul className="space-y-2 text-sm">
+              <li>{resume ? <a href={resume} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">View resumé<span className="sr-only"> (opens in a new tab)</span></a> : <span className="text-muted-foreground">No resumé added. Upload one in Edit profile.</span>}</li>
+              <li>{linkedin ? <a href={linkedin} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-4">LinkedIn profile<span className="sr-only"> (opens in a new tab)</span></a> : <span className="text-muted-foreground">No LinkedIn added.</span>}</li>
+            </ul>,
+          )}
+          {section(
+            "Phone",
+            "contact",
+            <p className="text-sm tabular-nums">{formatPhone(profile.phone) || <span className="text-muted-foreground">Not added. Required before you submit an application.</span>}</p>,
+            "Clubs call applicants they accept. Only a club that accepts you sees your number.",
+          )}
+          <AlumniDetailsPanel key={profile.userId} profile={profile} />
         </div>
-        <Panel as="aside">
+        {showChecklist && <Panel as="aside">
           <h3 className="oc-card-heading ">Profile details</h3>
           <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
             {completed} of {checklist.length} profile details added. These are suggestions, not
@@ -233,7 +250,9 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
               </li>
             ))}
           </ul>
-        </Panel>
+          {/* The checklist ends with the way to finish it, so a missing detail isn't a dead end. */}
+          <div className="mt-4" data-checklist-action>{editDialog(<Button size="sm" variant="outline"><Pencil className="size-3.5" aria-hidden="true" />Add missing details</Button>, checklistSection[checklist.find(item => !item.complete)?.label ?? ""], setChecklistEditing)}</div>
+        </Panel>}
       </div>
     </article>
   )

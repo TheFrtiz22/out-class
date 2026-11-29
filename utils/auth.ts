@@ -6,25 +6,22 @@ import { createClient as createAdminClient, type User as AuthUser } from "@supab
 import { platformViewSession } from "@/utils/platform-view-as";
 import { PLATFORM_VIEW_COOKIE } from "@/lib/platform-view-as";
 import { hasPermission, isActiveMembership, type ClubPermission } from "@/lib/permissions";
+import { graduateMemberFor, readGraduation } from "@/lib/graduate-access";
 import { DEMO_COOKIE } from "@/lib/demo/access";
 import { isUvaEmail, safeReturnPath } from "@/lib/auth";
 import { sessionIdFromVerifiedToken } from "@/lib/auth-session";
 import { RETURN_PATH_HEADER, secondFactorPending, TWO_STEP_REQUIRED_MESSAGE, twoStepChallengeHref } from "@/lib/user-mfa";
 import { createClient } from "./supabase/server";
+import { mobileRequest } from "@/utils/mobile-request";
 import { cookies, headers } from "next/headers";
 import { prisma } from "./prisma";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-// React's request cache is limited to one server render/request. It never shares
-// a verified identity between requests, users, clubs, or support sessions.
-export const getSessionState = cache(async () => {
-  const supabase = await createClient(await cookies());
-  // getSession only supplies a candidate token; verify that exact token remotely
-  // before trusting its session claim. This retains one getUser verification.
-  const session = await supabase.auth.getSession();
-  if (session.error || !session.data.session) return { identity: { data: { user: null }, error: session.error }, secondFactorPending: false };
-  const token = session.data.session.access_token;
+type SessionVerifier = { auth: { getUser(token: string): ReturnType<Awaited<ReturnType<typeof createClient>>["auth"]["getUser"]> } };
+/** One verification for both entries: the exact token is verified remotely, bound to a live
+ * auth.sessions row, and held back while a second factor is pending. */
+async function verifiedSessionState(supabase: SessionVerifier, token: string) {
   const identity = await serverPhase("identity", () => supabase.auth.getUser(token));
   if (identity.error || !identity.data.user) return { identity, secondFactorPending: false };
   const sessionId = sessionIdFromVerifiedToken(token, identity.data.user.id);
@@ -41,8 +38,33 @@ export const getSessionState = cache(async () => {
   if (secondFactorPending(identity.data.user, token))
     return { identity: { data: { user: null }, error: null }, secondFactorPending: true, pendingUser: identity.data.user };
   return { identity, secondFactorPending: false };
+}
+type SessionState = Awaited<ReturnType<typeof verifiedSessionState>>;
+
+// React's request cache is limited to one server render/request. It never shares
+// a verified identity between requests, users, clubs, or support sessions.
+export const getSessionState = cache(async () => {
+  // The native app: only utils/mobile-api.ts opens this context (utils/mobile-request.ts).
+  // Its bearer token gets the same verification as a cookie session; cookies are not consulted.
+  const mobile = mobileRequest();
+  if (mobile) {
+    // A public operation called without a token is signed out; a cookie never stands in for the bearer.
+    if (!mobile.token) return { identity: { data: { user: null }, error: null }, secondFactorPending: false, pendingUser: undefined };
+    mobile.session ??= verifiedSessionState(createAdminClient(process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder.supabase.co",
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "placeholder", { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }), mobile.token);
+    return mobile.session as Promise<SessionState>;
+  }
+  const supabase = await createClient(await cookies());
+  // getSession only supplies a candidate token; verify that exact token remotely
+  // before trusting its session claim. This retains one getUser verification.
+  const session = await supabase.auth.getSession();
+  if (session.error || !session.data.session) return { identity: { data: { user: null }, error: session.error }, secondFactorPending: false, pendingUser: undefined };
+  return verifiedSessionState(supabase, session.data.session.access_token);
 });
 export const getSessionUser = cache(async () => (await getSessionState()).identity);
+
+export const AUTH_UNAVAILABLE = "AUTH_UNAVAILABLE";
+export const AUTH_UNAVAILABLE_MESSAGE = "We couldn't confirm your sign-in just now, so this wasn't saved. Try again in a moment.";
 
 /**
  * Ensures a user is logged in. Returns the Supabase user and Prisma user.
@@ -81,6 +103,10 @@ export async function requireAuth(options: { allowPlatformView?: boolean; verify
   const { data: { user }, error } = state.identity;
 
   if (options.adminDiagnostics && error && !providerAuthFailure(error)) throw error;
+  // An Auth outage (network error, 5xx, unknown response) is not a sign-out. A Server Action that redirected here
+  // would drop the user's change without a word, so it is refused with a retryable reason instead.
+  if (error && !providerAuthFailure(error) && (await headers()).has("next-action"))
+    throw new ActionError(AUTH_UNAVAILABLE_MESSAGE, AUTH_UNAVAILABLE);
   if (error || !user || !user.email || !isUvaEmail(user.email) || !user.email_confirmed_at) {
     if (options.adminDiagnostics) throw new AdminAccessError("ADMIN_AUTH_REQUIRED", "Sign-in required.");
     redirect("/"); // Redirect to login page
@@ -106,7 +132,7 @@ export async function requireAuth(options: { allowPlatformView?: boolean; verify
   // for non-admins. Page renders and GET reads are unaffected; product routes show the
   // maintenance page instead. Admin entry points (adminDiagnostics) verify admin authority
   // themselves, and support sessions above already belong to a verified platform admin.
-  if (!options.adminDiagnostics && (await headers()).has("next-action")) {
+  if (!options.adminDiagnostics && ((await headers()).has("next-action") || mobileRequest()?.write)) {
     const { assertSiteWritable } = await import("@/utils/site-settings");
     await assertSiteWritable(prismaUser.id);
   }
@@ -114,13 +140,18 @@ export async function requireAuth(options: { allowPlatformView?: boolean; verify
   return { supabaseUser: user, user: prismaUser, impersonation: null };
 }
 
+/** The caller's graduation date, read at most once per request (React cache). */
+const requestGraduation = cache((userId: string) => readGraduation(prisma)(userId));
+
 /** Every sensitive club operation checks the current database membership. */
 export async function requireClubPermission(clubId: string, permissions: ClubPermission[], options: { allowSuspendedRead?: boolean } = {}) {
   const { user } = await requireAuth();
-  const membership = await prisma.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId } } });
-  if (!membership || !isActiveMembership(membership) || !permissions.every(permission => hasPermission(membership, permission))) {
+  const found = await prisma.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId } } });
+  if (!found || !isActiveMembership(found) || !permissions.every(permission => hasPermission(found, permission))) {
     throw new ActionError("You do not have permission for this club action.", "FORBIDDEN");
   }
+  // A graduate kept as owner is read-only here except for handing the club over (lib/graduation.ts).
+  const membership = await graduateMemberFor(prisma, found, permissions, requestGraduation);
   if (!options.allowSuspendedRead) await assertClubOperational(prisma, clubId);
   return { user, membership };
 }

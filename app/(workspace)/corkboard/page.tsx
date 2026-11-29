@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { CorkboardView } from "@/components/views/corkboard-view";
-import { getPublicCampusEvent } from "@/actions/campus-events";
+import { getDefaultPublicCorkboard, getPublicCampusEvent } from "@/actions/campus-events";
 import { eventScheduleLabel } from "@/lib/campus-events";
 import { pageTitle, SITE_URL, socialDefaults } from "@/lib/seo";
 import { shareText, eventSharePath } from "@/lib/share-links";
@@ -29,10 +29,20 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   };
 }
 
-export default function Page() {
+/**
+ * The unfiltered board, read on the server so the first paint shows events instead of a placeholder
+ * followed by a client round trip. Public data only (no saved filter), scoped to the viewer's school
+ * and cached per school (actions/campus-events.ts getDefaultPublicCorkboard); event and club changes
+ * revalidate the "club-directory" tag.
+ */
+const readDefaultBoard = () => getDefaultPublicCorkboard();
+
+export default async function Page() {
+  // A failed read falls back to the board's own client load and error state.
+  const initialBoard = await readDefaultBoard().catch(() => undefined);
   return (
     <div className="max-w-[var(--oc-content-width)]">
-      <CorkboardView />
+      <CorkboardView initialBoard={initialBoard} />
     </div>
   );
 }

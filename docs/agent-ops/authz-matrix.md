@@ -156,3 +156,113 @@ Resource: `GET /api/club-exports` (applicants, roster, attendance, RSVPs). Uncha
 | Member without the capability, other club's leader, removed member | 403 "Export unavailable" (switch never read, so its state is not revealed) | same | `club-exports.test` |
 | Logged-out visitor | redirect/deny (`requireClubPermission`) | same | existing |
 | UI | link shown | note shown to capable leaders; nothing for others, demo, or before the account loads | `club-exports.test` (render) |
+## 2026-11-12 · PROFILE-PHONE-1 · Applicant phone number (branch `profile/applicant-phone`)
+Resource: `StudentProfile.phone`. Written only by its owner (`upsertStudentProfile`, `updateStudentProfileSection` section `contact`; identity from the session). Read paths for other people: `listStagedDecisions` / `stageDecision` (view field `phone`) and pipeline detail (`offerPhone`, top level, outside the recruiter profile). `recruitmentProfile` omits it by type, so list, summary, voting, interview, search, roster, export and view-as projections cannot carry it.
+| Actor | Read another student's phone | Test |
+|---|---|---|
+| Member with `decisions.manage` + `applicants.identify` (incl. owner), applicant ACCEPTED or staged ACCEPTED, identified round | allow | `applicant-phone.test` |
+| Same member, any other status or staged outcome | deny (null) | `applicant-phone.test` |
+| Same member, anonymous-review round; own application; recused from the applicant | deny (null) | `applicant-phone.test` |
+| Reviewer, interviewer, `decisions.view`, `recruitment.manage` without `decisions.manage`, removed or suspended member | deny (null; staged list refuses outright) | `applicant-phone.test` |
+| Leader of another club | deny (club-scoped reads; `requireClubPermission` + `authorizeClubTransaction`) | existing `authorization.test`, `profile-field-authz.test` |
+| Platform admin view-as | deny (explicit column select without phone) | `applicant-phone.test` (source) |
+| Browser roles via PostgREST | deny (no table privilege; unchanged by the migration) | `student-profile-phone-migration.test`, `test:migrations` |
+| Logged-out visitor | deny (`requireAuth`) | existing |
+Untested cells: a second-club leader against the two new fields on a running stack (covered by code scoping only); include in the next attacker pass.
+
+## 2026-11-16 · AVAIL-REQUIRED · Required weekly availability and "Find a meeting time" (branch `feature/availability-required`)
+
+Resources: the caller's own `UserAvailability` (requirement gate and completion) and a club's active members' saved availability, projected to per-start-time free counts and, for one chosen time, names in free / busy / no-availability groups (no contact details, no member's full week). Reads: `getMeetingTimePlanner`, `getMeetingTimeRoster` (workspace read kinds `meetingPlanner`, `meetingPlannerRoster`). Write: `completeAvailabilityRequirement` (own account; declaration is an audit row).
+
+| Actor | Workspace gate | Complete requirement | Planner heatmap / roster | Test |
+|---|---|---|---|---|
+| Student of any school with a profile, no saved time | ask (rendered on the server in place of the workspace) | own row only; empty week needs explicit choice; one declaration per account | n/a | `availability-requirement.test` |
+| Alumni, active platform admin, disabled account | pass (exempt) | n/a | n/a | same |
+| Signed in, no student profile yet | pass (pages send it to the signup wizard first; asked once the profile exists) | own row only | n/a | same, `onboarding-e2e` scenario A |
+| Demo Mode (requireAuth's cookie test), support session validated by `platformViewSession()` | pass | refused in a support session | n/a | same |
+| Signed-in student with a forged or invalid view-as cookie | ask | own row only | n/a | same |
+| Member with `meetings.manage`, operational club | n/a | n/a | allow (active, enabled members of that club only; this week through 8 weeks ahead; roster 30 reads / min per leader and club) | same |
+| Member without `meetings.manage`, alumni member, leader of another club (same school or another school) | n/a | n/a | deny "Club access denied" | same |
+| Leader of a suspended club | n/a | n/a | deny `CLUB_SUSPENDED` | same |
+Responses: heatmap = counts only; roster = names only (no emails, user or member ids, phones). Repeated roster reads can still reveal one member's week for planned weeks; the week window and rate limit bound that, by the owner's choice to show names per time.
+
+## 2026-11-16 · VOTING-OPEN-ELECTORATE-1 · Live voting voters join instead of being picked (branch `voting/open-electorate`)
+
+Resource: live voting session roster (`VotingParticipant`), ballots (`VotingBallot`) and the threshold electorate snapshot (`VotingBallotRule`). Sessions created or edited from now on carry `presentationOptions.electorate = "OPEN"`; sessions without it keep their saved voter list. Voter = current (`ACTIVE`, non-alumni) member of the session's club on an enabled account with `applications.review` + `decisions.vote` (+ `applicants.identify` in identified rounds), and no graduated profile. Membership is per club and each club belongs to one school, so the club check is the school check.
+
+| Actor | Join (open) | Ballot | Room read | Counted in "all eligible" | Test |
+|---|---|---|---|---|---|
+| Voting member who joined (any time, incl. after start) | allow | allow from the applicant on screen onward | allow | yes, snapshotted as each ballot closes | `tests/voting-open-electorate.test.cjs` (late joiners…, all eligible…) |
+| Voting member, not joined | allow | deny `JOIN_REQUIRED` | allow (may join) | no | `tests/voting-ballot-privacy.test.cjs`, `tests/voting-open-electorate.test.cjs` |
+| The applicant on their own slide (a voting member) | allow | deny `OWN_APPLICATION` | allow (own slide; interview evidence and observations already withheld from self) | no | `tests/voting-open-electorate.test.cjs` (no one votes on their own application) |
+| Alumni (membership `alumniSince` or graduated profile) | deny | deny | deny / DENIED | no | `tests/voting-open-electorate.test.cjs` (join eligibility) |
+| Member without `decisions.vote` | deny | deny | deny | no | same; `tests/voting-room-foundation.test.cjs` |
+| Disabled account | deny | deny | deny | no | same |
+| Other club / other school / applicant-only account | deny (generic DENIED) | deny | deny | no | same; `tests/voting-room-native.test.cjs` (applicant, outsider) |
+| Legacy session, member not on the saved list | deny | deny | deny unless observer | n/a (legacy remove-only resolution) | `tests/voting-open-electorate.test.cjs` (saved voter list) |
+| Database (any client) | roster row after start only for open sessions, only as a join, same club, never after completion; join time immutable | unchanged | n/a | closing snapshot names only joined members, rule unchanged, reason required, only while open | `tests/voting-open-electorate-migration.test.cjs` |
+
+Review follow-up (2026-11-17), same resource: the applicant on screen is also refused their own slide, tally, rule result, outcome (unless leading) and hand-raise; the applicant display refuses voting slides and setup previews of your own application; recused members don't count for that applicant in open sessions; support (impersonation) sessions cannot join, vote or raise a hand; non-leaders in anonymous rounds see the uncorrected room count. Tests: `tests/voting-open-electorate.test.cjs` (5 new cases), `tests/voting-display-snapshot.test.cjs`.
+
+## 2026-11-18 · MOBILE-1 · Native app API, door mode, native push (branch `mobile/app-build`, not merged)
+
+Resource: `app/api/mobile/v1/[operation]` and `app/api/mobile/v1/media/[kind]`. The boundary authenticates a Supabase bearer token with the cookie session's own checks (`utils/auth.ts` `verifiedSessionState`) and then calls an existing Server Action, loader or media handler, which authorizes as it does for the web. New authorization code exists only in `actions/check-in-pass.ts` (door mode) and the native-device functions of `actions/push-subscriptions.ts`.
+
+Evidence: `scripts/staging/api-authz.cjs` (live HTTP against the production build on staging, 82 checks, 0 failed, 2026-11-18); `tests/check-in-pass.test.cjs`, `tests/native-push.test.cjs`; reviewer findings and fixes in `validation-report.md`.
+
+| Actor | Any operation | Own records (applications, letters, offers, schedule, profile, inbox) | Leader operations (overview parts, pipeline, attendance, issue check-in, announce, vote command) | Door scan (`checkInPass.scan`) | Own pass (`checkInPass.issue`) | Private media | Test |
+|---|---|---|---|---|---|---|---|
+| No token | 401; public directory and public event board answer as signed out | deny | deny | deny | deny | 401 | matrix "signed out", "signed-out write" |
+| Forged or truncated token | 401 | deny | deny | deny | deny | 401 | matrix "forged token" |
+| Bearer plus a browser session, Demo or support cookie | 403 `UNSUPPORTED_SESSION` before any action | deny | deny | deny | deny | 403 | matrix "bearer plus a browser session cookie", "demo cookie refused" |
+| Student (member, no permissions) | allow own | allow | deny (403/422); club home parts for recruiting come back empty | deny 403 | allow, 45 s, single use | own photo and resume only | matrix sections 2, 3, 5 |
+| Another account (cross-user) | — | "no letter" (null), schedule and offer refused | — | — | — | guessed paths 403/404 | matrix "cross-user …", "media: another account …" |
+| Leader of the club | allow | own only | allow | allow in own club for a meeting of that club inside the attendance window | allow | applicant media only with the web handlers' context checks | matrix "leader of the club" |
+| Leader, another club (cross-club) | — | — | deny 403/404 | deny 403; meeting not in the club 404 | — | deny | matrix "leader, in a club they do not lead", "door scan in a club…" |
+| Alumni (read-only) | reads allow | reads allow | deny | deny | deny 403 `ALUMNI_ACCOUNT` | own | matrix section 4 |
+| Support (view-as) session | refused at the boundary (cookie) | — | — | refused in the action | refused in the action | refused | `tests/check-in-pass.test.cjs` (source), boundary check |
+| Database (anon / authenticated roles) | `MeetingCheckInPass`: no privileges, RLS on; `WebPushSubscription` unchanged | | | | | | `tests/check-in-pass.test.cjs`, `tests/native-push.test.cjs` |
+
+Untested cells (carried to docs/mobile/FINAL_REPORT.md): cross-school (staging has one school); the `not-eligible` door answer and name withholding in anonymous review against live data; two concurrent scans of one pass from two clubs (fixed by claim-by-delete, not yet raced on PostgreSQL); maintenance mode on a mobile write; `voting.command` reached past input validation by a non-leader; revoked-member mid-session on the voting and interview operations.
+
+## 2026-11-18 · MULTISCHOOL-DIRECTORY-SCOPE-1 · Public listings scoped to the viewer's school (branch `multischool/directory-scope`)
+
+Resource: public club directory and Explore (`getClubDirectory`), club pages and their metadata/share cards (`getPublicClub`, `getPublicClubSeo`, `loadClubShareProfile`), Typesense club search (`searchPublicClubIds`) and account search (`searchWorkspace` clubs), campus events board and shared event links (`getPublicCorkboard`, `getDefaultPublicCorkboard`, `getPublicCampusEvent`), saved clubs (`getCorkboard`, `setCorkboardClub`), student calendar and meeting list public branch (`getStudentDashboardData`, `listMeetings`), sitemap, launch-club strip. School = `utils/school-scope.ts` `resolveViewerSchool()`: signed-in account's verified `SchoolIdentity` school, else the active school claiming its email domain (`SchoolIdentifierType.emailDomain`), else the `<key>.out-class.net` host's school (inactive school: empty scope), else the launch school (`school-uva`). Support sessions use the target account. Nothing is read from client input.
+
+| Actor | Directory / Explore list | Club page by id or slug | Search (DB + Typesense) | Events board / event link | Save club | Sitemap | Test |
+|---|---|---|---|---|---|---|---|
+| Student at school A (signed in, any host) | allow, A's clubs only | allow A; deny B (404, no title/description/share card) | A only; B hits dropped in query and on each hit, IDs re-validated in DB | A's events only; `clubId` of B returns nothing; B event link resolves to "Events" | A only; B refused "no longer available" | n/a | `tests/school-directory-scope.test.cjs` (uva × 4 cases) |
+| Student at school C (second school) | allow, C's clubs only | deny A (404) | C only | C only | C only | n/a | same (tech × 4 cases) |
+| Logged-out visitor, main domain | launch school only (unchanged behaviour) | launch school only | launch school only | launch school only | n/a (sign-in required) | launch school clubs at www | same; resolver precedence case |
+| Logged-out visitor, `<key>.out-class.net` | that school only; inactive school: nothing | that school only | that school only | that school only | n/a | that school's clubs at its origin | same (sitemap tech case, host cases) |
+| Student of A on B's host | A (identity wins over host) | A only | A only | A only | A only | n/a | same (resolver precedence) |
+| Support session (platform admin viewing as target) | target's school | target's school | target's school | target's school | refused upstream as before | n/a | same (support session case) |
+| Forged host / preview host / nested subdomain | launch school (no school named) | launch school | launch school | launch school | n/a | www | same (school hosts case) |
+
+Untested cells: none at unit level; the cross-school cells are not yet proven against disposable Postgres (no Docker on this machine) — CI disposable-integration must confirm. Direct RSVP/save-event by a known event id of another school is not a listing and was left unchanged (follow-up).
+
+Review follow-up (2026-11-18), same resource:
+- **Shared-cache responses are host-scoped, never viewer-scoped.** Club share cards (`loadClubShareProfile`, OG/Twitter images, `public, s-maxage=3600`), the share-card fallback, the sitemap (`force-dynamic`) and public club images (`/api/club-assets`, `s-maxage=300`) use `resolveHostSchool()`. A school host serves only its own clubs' images. The shared main domain keeps serving every school's images, because every school's signed-in students and platform admins use it and those bytes are public.
+- **Per-request responses are viewer-scoped.** Page metadata (`getPublicClubSeo`, `getPublicCampusEvent`) belongs to dynamic pages that read cookies, so it is never shared-cached.
+- **Invalid support sessions.** An invalid view-as cookie falls back to the signed-in account's school, never to the host.
+- **By-id refusals.** These now refuse another school's id: `getMeeting`, `clubLinkPreview`, public `/api/event-flyers` (private, no-store), RSVP (`going: true`) and save-event (`saved: true`). Cancelling an existing RSVP and removing a saved event stay allowed.
+- **Tests.** `tests/school-directory-scope.test.cjs`: the share-card host-only case, fallback card text, the sitemap dynamic case, by-id refusals for both schools, the club images host case, and the junk view-cookie case.
+
+## 2026-11-23 · UI-SAVE-ASSIGN-ME · "Assign me" on applicant grading (branch `ui/save-and-assign-me`)
+
+Resource: `InterviewPanelAssignment` (per applicant and round), written only by the existing audited `setInterviewPanelAssignment` (`actions/organization-members.ts`, audit `interview.panel.change`). Assign me is that call with the actor's own member id; no new grant path. Scope comes from the session (`requireAuth` → `clubMember` by `userId_clubId`); the client-supplied club, application, round and member ids are re-checked against that club. Two additions apply only when the target is the actor: an active recusal refuses the grant, and no assignment notice is sent to yourself.
+
+| Actor | Assign self (create grant) | Then grade (open interview / canEvaluate) | Notification | Test |
+|---|---|---|---|---|
+| Active owner, identified round | allow, audited | allow | none to self; assigning others still notifies them | `tests/interview-assign-me.test.cjs` cases 1–2 |
+| Member with review only (non-manager) | deny "Member management access denied" | deny (no grant) | none | same, case 3 |
+| Non-owner with members/leaders/interviews.manage | deny "Only an active owner…" | deny | none | same, case 3 |
+| Owner recused from this applicant | deny (recusal message), no audit | deny | none | same, case 4 |
+| Graduate kept as owner (handOverOnly) | deny | deny | none | same, case 5 |
+| Graduated leader (non-owner) | deny | deny | none | same, case 5 |
+| Owner, anonymous-review round | deny "Active identified reviewer…" | n/a (anonymous grading unchanged) | none | same, case 6 |
+| Owner of a suspended club | deny `CLUB_SUSPENDED` | deny | none | same, case 6 |
+| Leader of another club (no membership here) | deny | deny | none | same, case 8 |
+| Logged-out / expired session | deny at `requireAuth` | deny | none | existing `requireAuth` contract (not re-tested here) |
+
+Untested cells: none at unit level (fake-transaction harness). Not proven against disposable Postgres (no Docker on this machine): CI disposable-integration must confirm. UI visibility (owners only, identified round, not own application, not already gradable) is a convenience, not the boundary.

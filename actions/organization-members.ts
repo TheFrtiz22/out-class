@@ -10,20 +10,24 @@ import { assertOfficialPanelConflicts } from "@/utils/official-panel-conflicts";
 import { lockOperationalClub } from "@/lib/club-suspension";
 import { interviewCapabilities, interviewOfficesSchema, interviewScopeSchema } from "@/lib/interview-access";
 
-import { clubPermissions, hasPermission } from "@/lib/permissions";
+import { activeMemberWhere, clubPermissions, hasPermission } from "@/lib/permissions";
 import { canControlOrganizationAccess } from "@/lib/organization-authorization";
 import { enqueueInvitationEmails } from "@/utils/invitation-delivery";
 import { invitationEmailConfig } from "@/utils/email";
 import { scheduleInvitationDelivery } from "@/utils/invitation-background";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { graduationYearMessage, isSupportedGraduationYear } from "@/lib/graduation-years";
 import { resendOrganizationInvitation } from "@/actions/invitation-emails";
 import type { AppTransactionClient } from "@/utils/prisma";
 import { prisma } from "@/utils/prisma";
 import { requireAuth } from "@/utils/auth";
-import { canChangeOrganizationRole, canRemoveOrganizationMember, canManageOrganizationInvitation, organizationCapabilities, organizationRoles, organizationRolePermissions } from "@/lib/organization-authorization";
+import { graduateClubAccessOrNull } from "@/lib/graduate-access";
+import { ALUMNI_REFUSALS, ALUMNI_REFUSED } from "@/lib/graduation";
+import { canChangeOrganizationRole, canRemoveOrganizationMember, canManageOfferInvitation, canManageOrganizationInvitation, canSeeRecruitmentOffers, organizationCapabilities, organizationRoles, organizationRolePermissions } from "@/lib/organization-authorization";
 import { createClubIdentityInvitation } from "@/actions/club-onboarding";
 import { notifyInterviewAssignment } from "@/utils/interview-assignment-notifications";
+import { isRecused, RECUSED_MESSAGE } from "@/lib/recusal";
 import { boundedParse } from "@/lib/bounded-input";
 import { ActionError, actionResult } from "@/lib/action-result";
 
@@ -42,7 +46,7 @@ async function assignOrganizationMemberGroupsCommand(input: unknown) {
   return prisma.$transaction(async tx => {
     const actor = await actorFor(tx, data.clubId, user.id);
     if (!hasPermission(actor, "members.manage")) throw new ActionError("Member management access denied.");
-    const members = await tx.clubMember.findMany({ where: { clubId: data.clubId, id: { in: data.targets.map(target => target.id) }, status: "ACTIVE", user: { disabledAt: null } } });
+    const members = await tx.clubMember.findMany({ where: { clubId: data.clubId, id: { in: data.targets.map(target => target.id) }, ...activeMemberWhere, user: { disabledAt: null } } });
     if (members.length !== data.targets.length) throw new ActionError("Some members are no longer available. Check the list and try again.");
     for (const member of members) {
       const expected = data.targets.find(target => target.id === member.id)!;
@@ -65,7 +69,7 @@ async function createOrganizationMemberGroupsCommand(input: unknown) {
   return prisma.$transaction(async tx => {
     const actor = await actorFor(tx, data.clubId, user.id);
     if (!hasPermission(actor, "members.manage")) throw new ActionError("Member management access denied.");
-    const members = await tx.clubMember.findMany({ where: { clubId: data.clubId, id: { in: data.targets.map(target => target.id) }, status: "ACTIVE", user: { disabledAt: null } } });
+    const members = await tx.clubMember.findMany({ where: { clubId: data.clubId, id: { in: data.targets.map(target => target.id) }, ...activeMemberWhere, user: { disabledAt: null } } });
     if (members.length !== data.targets.length) throw new ActionError("Some members are no longer available. Check the list and try again.");
     for (const member of members) {
       const expected = data.targets.find(target => target.id === member.id)!;
@@ -87,7 +91,7 @@ async function setMemberInterviewOfficesCommand(input: unknown) {
   return prisma.$transaction(async tx => {
     const actor = await actorFor(tx, data.clubId, user.id);
     if (!interviewCapabilities(actor).manageGrants) throw new ActionError("Only an active owner can attest interview offices.");
-    const target = await tx.clubMember.findFirst({ where: { id: data.memberId, clubId: data.clubId, status: "ACTIVE", user: { disabledAt: null } } });
+    const target = await tx.clubMember.findFirst({ where: { id: data.memberId, clubId: data.clubId, ...activeMemberWhere, user: { disabledAt: null } } });
     if (!target) throw new ActionError("Active member required.");
     await tx.clubMember.update({ where: { id: target.id }, data: { interviewOffices: data.offices } });
     await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: target.id, action: "interview.offices.change", details: { before: target.interviewOffices, after: data.offices } } });
@@ -112,13 +116,16 @@ async function setInterviewPanelAssignmentCommand(input: unknown) {
     // A grant adds the target's official commitments across clubs.
     if (data.assigned) await lockSchedulingPeople(tx, { exclusive: [target.userId] });
     if (data.assigned && (target.user.disabledAt || !interviewCapabilities(target).participate || app.roundId !== round.id || round.anonymousReview)) throw new ActionError("Active identified reviewer and current round required.");
+    // "Assign me" is this same grant with the actor as target: someone who stepped out of this applicant stays out.
+    const self = target.userId === user.id;
+    if (data.assigned && self && await isRecused(tx, app.id, target.id)) throw new ActionError(RECUSED_MESSAGE);
     const key = { applicationId: app.id, roundId: round.id, memberId: target.id };
     const old = await tx.interviewPanelAssignment.findUnique({ where: { applicationId_roundId_memberId: key } });
     if (data.assigned) {
       const bookings=await tx.interviewBooking.findMany({where:{applicationId:app.id,roundId:round.id},include:{slot:{include:{room:true}}}});
       await assertOfficialPanelConflicts(tx,[target.userId],bookings.filter(b=>!b.slot.panelScheduleVersionId||b.slot.publishedPanelMemberIds.includes(target.id)).map(b=>({id:b.slot.id,startTime:b.slot.startTime.toISOString(),endTime:b.slot.endTime.toISOString(),buffer:b.slot.room?.buffer??0})));
       const grant = await tx.interviewPanelAssignment.upsert({ where: { applicationId_roundId_memberId: key }, create: { ...key, grantedBy: user.id }, update: { revokedAt: null, grantedBy: user.id, ...(old?.revokedAt ? { grantedAt: new Date() } : {}), bookingManaged: false, bookingId: null } });
-      if (!old || old.revokedAt) await notifyInterviewAssignment(tx, grant, "assigned");
+      if ((!old || old.revokedAt) && !self) await notifyInterviewAssignment(tx, grant, "assigned");
     } else {
       if (old && !old.revokedAt) await notifyInterviewAssignment(tx, old, "cancelled");
       await tx.interviewPanelAssignment.updateMany({ where: key, data: { revokedAt: new Date(), bookingManaged: false, bookingId: null } });
@@ -133,7 +140,8 @@ async function actorFor(tx: AppTransactionClient, clubId: string, userId: string
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
   }
   const account = await tx.user.findUnique({ where: { id: userId }, select: { disabledAt: true } });
-  const actor = await tx.clubMember.findUnique({ where: { userId_clubId: { userId, clubId } } });
+  // A graduate kept as owner comes back handOverOnly: only transfer and naming a new owner pass below.
+  const actor = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId, clubId } } }));
   const caps = organizationCapabilities(actor);
   if (!account || account.disabledAt || (!caps.canManageMembers && !caps.canChangeRoles)) throw new ActionError("Member management access denied.");
   return actor!;
@@ -145,8 +153,9 @@ async function revokePendingGrants(tx: AppTransactionClient, clubId: string, use
   await revokeClubInvitations(tx, { clubId, status: "PENDING", OR: [{ email: person.email.toLowerCase() }, { schoolIdentity: { userId } }] }, actorId, "organization-members.revocation");
 }
 
-async function protectLastOwner(tx: AppTransactionClient, clubId: string, target: { id: string; isOwner: boolean; status: string }) {
-  if (target.isOwner && target.status === "ACTIVE" && await tx.clubMember.count({ where: { clubId, id: { not: target.id }, isOwner: true, status: "ACTIVE", user: { disabledAt: null } } }) === 0)
+async function protectLastOwner(tx: AppTransactionClient, clubId: string, target: { id: string; isOwner: boolean; status: string; alumniSince?: Date | null }) {
+  // Alumni owners hold no capabilities, so they neither need protecting nor count as the remaining owner.
+  if (target.isOwner && target.status === "ACTIVE" && !target.alumniSince && await tx.clubMember.count({ where: { clubId, id: { not: target.id }, isOwner: true, ...activeMemberWhere, user: { disabledAt: null } } }) === 0)
     throw new ActionError("Assign another active owner before removing the last owner.");
 }
 
@@ -160,7 +169,7 @@ export async function getOrganizationMemberManagement(clubId: string) {
     const profileFields = normalizeProfileFieldVisibility(club.profileFieldVisibility);
     const [members, invitations, identifierTypes] = await Promise.all([
       tx.clubMember.findMany({ where: { clubId }, include: { user: { select: { email: true, disabledAt: true, studentProfile: { select: { firstName: true, lastName: true, major: true, gradYear: true, transferStudent: true } } } } }, orderBy: { joinedAt: "asc" } }),
-      tx.clubInvitation.findMany({ where: { clubId }, select: { id: true, email: true, invitedName: true, invitedYear: true, requestedRole: true, permissions: true, status: true, expiresAt: true, schoolIdentity: { select: { normalizedIdentifier: true } }, deliveries: { select: { status: true, createdAt: true, failureCode: true }, orderBy: { createdAt: "desc" }, take: 1 } }, orderBy: { createdAt: "desc" } }),
+      tx.clubInvitation.findMany({ where: { clubId, ...(canSeeRecruitmentOffers(actor) ? {} : { applicationId: null }) }, select: { id: true, email: true, invitedName: true, invitedYear: true, requestedRole: true, permissions: true, status: true, expiresAt: true, schoolIdentity: { select: { normalizedIdentifier: true } }, deliveries: { select: { status: true, createdAt: true, failureCode: true }, orderBy: { createdAt: "desc" }, take: 1 } }, orderBy: { createdAt: "desc" } }),
       tx.schoolIdentifierType.findMany({ where: { schoolId: club.schoolId, school: { active: true }, verification: "EMAIL_LOCAL_PART" }, select: { id: true, label: true }, orderBy: { id: "asc" } }),
     ]);
     return { actor, profileFields, members: members.map(m => ({ ...m, user: { ...m.user, studentProfile: m.user.studentProfile ? restrictProfileFields(memberAcademicProfile(m.user.studentProfile), profileFields) : null } })), invitations, identifierTypes };
@@ -201,7 +210,7 @@ async function transferOrganizationOwnershipCommand(input: unknown) {
   const { user } = await requireAuth();
   return prisma.$transaction(async tx => {
     const actor = await actorFor(tx, data.clubId, user.id);
-    const target = await tx.clubMember.findFirst({ where: { id: data.memberId, clubId: data.clubId, status: "ACTIVE", user: { disabledAt: null } } });
+    const target = await tx.clubMember.findFirst({ where: { id: data.memberId, clubId: data.clubId, ...activeMemberWhere, user: { disabledAt: null } } });
     if (!organizationCapabilities(actor).canTransferOwnership || !target || target.userId === user.id || target.isOwner) throw new ActionError("Transfer requires a different active non-owner member.");
     await tx.clubMember.update({ where: { id: target.id }, data: { accessRole: "OWNER", isOwner: true, permissions: organizationRolePermissions.OWNER } });
     await tx.clubMember.update({ where: { id: actor.id }, data: { accessRole: "ADMIN", isOwner: false, permissions: organizationRolePermissions.ADMIN } });
@@ -212,7 +221,7 @@ async function transferOrganizationOwnershipCommand(input: unknown) {
 }
 
 async function inviteOrganizationMemberCommand(input: unknown) {
-  const data = z.object({ clubId: id, identifierTypeId: z.string().min(1).max(100), identifier: z.string().min(1).max(128), invitedName: z.string().trim().min(1).max(200), invitedYear: z.enum(["2025", "2026", "2027", "2028", "2029", "2030"]).nullable(), requestedRole: z.enum(organizationRoles) }).strict().parse(input);
+  const data = z.object({ clubId: id, identifierTypeId: z.string().min(1).max(100), identifier: z.string().min(1).max(128), invitedName: z.string().trim().min(1).max(200), invitedYear: z.string().refine(year => isSupportedGraduationYear(year), () => ({ message: graduationYearMessage() })).nullable(), requestedRole: z.enum(organizationRoles) }).strict().parse(input);
   return createClubIdentityInvitation(data);
 }
 
@@ -223,7 +232,7 @@ async function manageOrganizationInvitationCommand(input: unknown) {
   return prisma.$transaction(async tx => {
     const actor = await actorFor(tx, data.clubId, user.id);
     const invitation = await tx.clubInvitation.findFirst({ where: { id: data.invitationId, clubId: data.clubId } });
-    if (!invitation || invitation.status !== "PENDING" || invitation.acceptedAt || invitation.declinedAt || invitation.revokedAt || !canManageOrganizationInvitation(actor, invitation)) throw new ActionError("Invitation unavailable or above your authority.");
+    if (!invitation || invitation.status !== "PENDING" || invitation.acceptedAt || invitation.declinedAt || invitation.revokedAt || !canManageOrganizationInvitation(actor, invitation) || !canManageOfferInvitation(actor, invitation)) throw new ActionError("Invitation unavailable or above your authority.");
     if (data.action === "REVOKE") {
       await tx.invitationDelivery.updateMany({ where: { invitationId: invitation.id, status: "QUEUED" }, data: { status: "CANCELLED" } });
       await revokeClubInvitations(tx, { id: invitation.id, clubId: data.clubId, status: "PENDING" }, user.id, "organization.invitation.revoke");
@@ -242,11 +251,13 @@ async function bulkOrganizationMembersCommand(input: unknown) {
     const actor = await actorFor(tx, data.clubId, user.id);
     const targets = await tx.clubMember.findMany({ where: { clubId: data.clubId, id: { in: data.targets.map(t => t.id) } }, include: { user: { select: { disabledAt: true, email: true } } } });
     if (targets.length !== data.targets.length || targets.some(t => t.status !== "ACTIVE" || t.user.disabledAt || +t.updatedAt !== +data.targets.find(x => x.id === t.id)!.updatedAt)) throw new ActionError("Selected memberships changed. Reload the page and try again.");
+    if (actor.handOverOnly && !(data.action === "ROLE" && data.role === "OWNER")) throw new ActionError(ALUMNI_REFUSALS.manage, ALUMNI_REFUSED);
     if (data.action === "ROLE" && (!data.role || targets.some(t => !canChangeOrganizationRole(actor, t, data.role!)))) throw new ActionError("You cannot grant this role to the complete selection.");
     if (data.action === "REMOVE" && targets.some(t => !canRemoveOrganizationMember(actor, t))) throw new ActionError("You cannot remove the complete selection.");
+    if (data.action === "PERMISSIONS" && targets.some(t => t.alumniSince)) throw new ActionError("Alumni keep no club permissions. Remove alumni from the selection.");
     if (data.action === "PERMISSIONS" && (!data.permissions || !hasPermission(actor, "leaders.manage") || targets.some(t => t.isOwner || !canControlOrganizationAccess(actor, t)) || data.permissions.some(p => !hasPermission(actor, p)))) throw new ActionError("These permissions exceed your authority, or the selection contains an owner.");
     const ids = targets.map(t => t.id);
-    if ((data.action === "REMOVE" || data.action === "ROLE" && data.role !== "OWNER") && targets.some(t => t.isOwner) && !await tx.clubMember.count({ where: { clubId: data.clubId, isOwner: true, status: "ACTIVE", id: { notIn: ids }, user: { disabledAt: null } } })) throw new ActionError("Assign another active owner before changing all selected owners.");
+    if ((data.action === "REMOVE" || data.action === "ROLE" && data.role !== "OWNER") && targets.some(t => t.isOwner && !t.alumniSince) && !await tx.clubMember.count({ where: { clubId: data.clubId, isOwner: true, ...activeMemberWhere, id: { notIn: ids }, user: { disabledAt: null } } })) throw new ActionError("Assign another active owner before changing all selected owners.");
     const fields = data.action === "REMOVE" ? { status: "LEFT" as const, accessRole: "MEMBER" as const, isOwner: false, permissions: [] } : data.action === "ROLE" ? { accessRole: data.role!, isOwner: data.role === "OWNER", permissions: organizationRolePermissions[data.role!] } : { permissions: [...new Set(data.permissions!)] };
     await tx.clubMember.updateMany({ where: { clubId: data.clubId, id: { in: ids } }, data: fields });
     const grants = { clubId: data.clubId, status: "PENDING" as const, OR: [{ email: { in: targets.map(t => t.user.email.toLowerCase()), mode: "insensitive" as const } }, { schoolIdentity: { userId: { in: targets.map(t => t.userId) } } }] };
@@ -264,7 +275,7 @@ async function bulkOrganizationInvitationsCommand(input: unknown) {
   const result = await prisma.$transaction(async tx => {
     const actor = await actorFor(tx, data.clubId, user.id);
     const invitations = await tx.clubInvitation.findMany({ where: { id: { in: data.invitationIds }, clubId: data.clubId } });
-    if (invitations.length !== data.invitationIds.length || invitations.some(i => i.status !== "PENDING" || i.revokedAt || i.acceptedAt || i.declinedAt || !canManageOrganizationInvitation(actor, i))) throw new ActionError("Selection contains unavailable invitations or grants above your authority.");
+    if (invitations.length !== data.invitationIds.length || invitations.some(i => i.status !== "PENDING" || i.revokedAt || i.acceptedAt || i.declinedAt || !canManageOrganizationInvitation(actor, i) || !canManageOfferInvitation(actor, i))) throw new ActionError("Selection contains unavailable invitations or grants above your authority.");
     let queued = 0;
     if (data.action === "REVOKE") {
       await tx.invitationDelivery.updateMany({ where: { invitationId: { in: data.invitationIds }, status: "QUEUED" }, data: { status: "CANCELLED" } });

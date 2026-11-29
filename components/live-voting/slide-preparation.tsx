@@ -3,8 +3,8 @@ import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {useDemoMode} from "@/contexts/demo-context";
 import {getVotingSlidePreparation,getVotingSlidePreparationApplicant,saveVotingSlidePreparation} from "@/lib/voting-slide-preparation-api";
 import {getLiveVotingPresentation} from "@/lib/voting-room-api";
-import {maxQuoteLength,maxSlideHighlights,maxSummaryLength,slideSourceTypeLabels,slideSourceTypes,slideTimingLabels,slideTimingShort,type SlideSource} from "@/lib/voting-slide-preparation";
-import {liveRoomPath,isStalePresentation} from "@/lib/voting-room";
+import {maxQuoteLength,maxSlideHighlights,maxSummaryLength,quotableSource,slideSourceTypeLabels,slideSourceTypes,slideTimingLabels,slideTimingShort,type SlideSource} from "@/lib/voting-slide-preparation";
+import {liveRoomPath,isStalePresentation,isOwnApplicationPresentation} from "@/lib/voting-room";
 import {Button} from "@/components/ui/button";
 import {LoadingState} from "@/components/ui/loading-state";
 import {ArrowDown,ArrowUp,TriangleAlert,Trash2,Check,Eye} from "@/components/icons";
@@ -56,7 +56,7 @@ export function VotingSlidePreparation({clubId,sessionId}:{clubId:string;session
     <div className="vr-prep-layout">
       <nav aria-label="Applicants" className="vr-prep-list">
         <p className="text-sm" role="status">{missing?`${missing} of ${overview.applicants.length} without highlights`:"Every applicant has at least one highlight"}</p>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={missingOnly} onChange={e=>setMissingOnly(e.target.checked)}/> Show only missing</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="oc-checkbox" checked={missingOnly} onChange={e=>setMissingOnly(e.target.checked)}/> Show only missing</label>
         <ul>{list.map(a=><li key={a.applicationId}><button type="button" aria-current={selected===a.applicationId?"true":undefined} onClick={()=>choose(a.applicationId)} className="vr-prep-applicant">
           <span><span className="block">{a.name}</span>{a.highlightCount>0&&<span className="block text-xs text-muted-foreground" data-slide-timing={a.timing}>{slideTimingShort[a.timing]}</span>}</span>
           <span className={a.highlightCount?"text-muted-foreground":"vr-prep-missing"}>{a.highlightCount?`${a.highlightCount} of ${maxSlideHighlights}`:<><TriangleAlert aria-hidden="true" size={14}/> None</>}</span>
@@ -107,7 +107,7 @@ function ApplicantPreparation({clubId,sessionId,applicationId,name,onSaved}:{clu
   const hidden=data.hiddenCount??0,full=items.length+hidden>=maxSlideHighlights,editable=data.editable;
   const add=(source:SlideSource,mode:"QUOTE"|"SUMMARY",text:string)=>{if(full)return;change([...items,{id:crypto.randomUUID(),mode,text,source}]);if(announce.current)announce.current.textContent=`${mode==="QUOTE"?"Excerpt":"Summary"} added. ${items.length+1} of ${maxSlideHighlights} highlights.`;};
   const move=(i:number,by:number)=>{const next=[...items];[next[i],next[i+by]]=[next[i+by],next[i]];change(next);};
-  const showPreview=async()=>{setPreviewState("loading");try{const value=await getLiveVotingPresentation({clubId,sessionId,applicationId,preparation:true});if(isStalePresentation(value))throw Error("Presentation changed.");setPreview(value);setPreviewState("");}catch{setPreviewState("error");}};
+  const showPreview=async()=>{setPreviewState("loading");try{const value=await getLiveVotingPresentation({clubId,sessionId,applicationId,preparation:true});if(isStalePresentation(value)||isOwnApplicationPresentation(value))throw Error("Presentation unavailable.");setPreview(value);setPreviewState("");}catch{setPreviewState("error");}};
 
   return <section className="vr-prep-main" aria-labelledby="prep-applicant">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="prep-applicant" className="text-lg font-semibold">{name}</h2><SaveStatus save={save} dirty={dirty} onRetry={()=>void persist(items,data.revision)} onReload={()=>{writeBackup(key,null);request.current=null;setSave({state:"idle"});setReload(v=>v+1);}}/></div>
@@ -166,16 +166,18 @@ function SourceUpdate({item,current,editable,onUse}:{item:Item;current:SlideSour
 function SourceCard({source,disabled,onAdd}:{source:SlideSource;disabled:boolean;onAdd:(s:SlideSource,mode:"QUOTE"|"SUMMARY",text:string)=>void}){
   const area=useRef<HTMLTextAreaElement>(null),writer=useRef<HTMLTextAreaElement>(null),[selection,setSelection]=useState(""),[summary,setSummary]=useState<string|null>(null);
   const writing=summary!==null;useEffect(()=>{if(writing)writer.current?.focus();},[writing]);
-  const short=source.text.length<=maxQuoteLength;
+  const short=source.text.length<=maxQuoteLength,quotable=quotableSource(source.type);
   const readSelection=()=>{const el=area.current;if(!el)return;setSelection(el.value.slice(el.selectionStart,el.selectionEnd).trim());};
   const meta=[source.label,source.author,source.roundName,source.revision?`Version ${source.revision}`:null].filter(Boolean).join(" · ");
-  return <article className="vr-prep-source">
+  return <article className="vr-prep-source" data-source-type={source.type}>
     <p className="text-xs text-muted-foreground">{meta}</p>
-    {short?<p className="whitespace-pre-wrap break-words">{source.text}</p>:
+    {!quotable?<p className="whitespace-pre-wrap break-words"><span className="font-medium">Interviewer note:</span> {source.text}</p>:
+    short?<p className="whitespace-pre-wrap break-words">{source.text}</p>:
       <><label className="sr-only" htmlFor={`source-${source.id}`}>{meta}. Select text to use as an excerpt.</label>
       <textarea id={`source-${source.id}`} ref={area} readOnly className="vr-prep-textarea" rows={4} value={source.text} onSelect={readSelection} onKeyUp={readSelection} onMouseUp={readSelection}/></>}
+    {!quotable&&<p className="text-xs text-muted-foreground">Marks a region of a resumé page, so there is no resumé text to quote. Write a summary instead.</p>}
     <div className="flex flex-wrap gap-2">
-      {short?<Button type="button" size="sm" variant="outline" disabled={disabled} onClick={()=>onAdd(source,"QUOTE",source.text.trim())}>Use as excerpt</Button>
+      {!quotable?null:short?<Button type="button" size="sm" variant="outline" disabled={disabled} onClick={()=>onAdd(source,"QUOTE",source.text.trim())}>Use as excerpt</Button>
         :<Button type="button" size="sm" variant="outline" disabled={disabled||!selection||selection.length>maxQuoteLength} onClick={()=>{onAdd(source,"QUOTE",selection);setSelection("");}}>{selection.length>maxQuoteLength?`Select under ${maxQuoteLength} characters`:"Use selected text"}</Button>}
       {summary===null?<Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={()=>setSummary("")}>Write a summary</Button>:null}
     </div>

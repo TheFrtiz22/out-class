@@ -17,12 +17,12 @@ async function build(root, { realNotificationState = false, entry = path.join(fi
   const compiled = require('next/dist/compiled/webpack/webpack'); compiled.init()
   const boundaries = path.join(fixture, 'boundaries.jsx')
   const alias = { 'next/link$': path.join(fixture, 'navigation.jsx'), 'next/navigation$': path.join(fixture, 'navigation.jsx'), 'next/image$': boundaries }
-  for (const key of ['@/contexts/auth-context', '@/contexts/demo-context', '@/contexts/organization-invitations-context', '@/lib/application-state', '@/lib/workspace-api', '@/actions/communications', '@/actions/club-onboarding', '@/utils/supabase/client', '@/components/tutorial-walkthrough']) alias[`${key}$`] = boundaries
+  for (const key of ['@/contexts/auth-context', '@/contexts/demo-context', '@/contexts/organization-invitations-context', '@/lib/application-state', '@/lib/workspace-api', '@/actions/communications', '@/actions/club-onboarding', '@/actions/push-subscriptions', '@/actions/short-links', '@/utils/supabase/client', '@/components/tutorial-walkthrough']) alias[`${key}$`] = boundaries
   if (realNotificationState) delete alias['@/lib/application-state$']
   for (const key of keep) delete alias[`${key}$`]
   Object.assign(alias, aliases)
   alias['@'] = repo
-  await new Promise((resolve, reject) => compiled.webpack({ mode: 'development', context: repo, entry, output: { path: root, filename: 'bundle.js' }, devtool: false, resolve: { alias, extensions: ['.tsx', '.ts', '.jsx', '.js'], modules: ['node_modules'] }, module: { rules: [{ test: /\.[jt]sx?$/, exclude: /node_modules/, use: tsLoader }, { test: /\.css$/, use: cssLoader }] }, performance: { hints: false }, plugins: plugins(compiled.webpack) }, (error, stats) => { if (error) reject(error); else if (stats.hasErrors()) reject(Error(stats.toString({ all: false, errors: true }))); else resolve() }))
+  await new Promise((resolve, reject) => compiled.webpack({ mode: 'development', context: repo, entry, output: { path: root, filename: 'bundle.js' }, devtool: false, resolve: { alias, extensions: ['.tsx', '.ts', '.jsx', '.js'], modules: ['node_modules'] }, module: { rules: [{ test: /\.[jt]sx?$/, exclude: /node_modules/, use: tsLoader }, { test: /\.css$/, use: cssLoader }] }, performance: { hints: false }, plugins: [new compiled.webpack.DefinePlugin({ 'process.env.NEXT_PUBLIC_ADMIN_REPORTS_REALTIME': '""' }), ...plugins(compiled.webpack)] }, (error, stats) => { if (error) reject(error); else if (stats.hasErrors()) reject(Error(stats.toString({ all: false, errors: true }))); else resolve() }))
   const postcss = require('postcss'), plugin = require('@tailwindcss/postcss')
   const css = await fs.readFile(path.join(repo, 'app/globals.css'), 'utf8')
   const result = await postcss([plugin({ base: repo })]).process(css, { from: path.join(repo, 'app/globals.css') })

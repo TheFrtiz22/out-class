@@ -2,11 +2,13 @@ import { requireAuth } from "@/utils/auth"
 import { AccountUnavailable } from "@/components/auth/account-unavailable"
 import { PLATFORM_VIEW_COOKIE } from "@/lib/platform-view-as"
 import { getLaunchClubs } from "@/lib/launch-clubs"
+import { DEFAULT_SCHOOL } from "@/lib/school-host"
+import { resolveViewerSchool } from "@/utils/school-scope"
 import { safeReturnPath, isUvaEmail } from "@/lib/auth"
 import { canAccessDemo, DEMO_COOKIE } from "@/lib/demo/access"
 import { HomeEntry } from "@/components/home-entry"
 import { STUDENT_HOME, isLeaderWorkspaceView, leaderWorkspaceHref, legacyStudentRedirect } from "@/lib/navigation"
-import { hasWorkspace } from "@/lib/permissions"
+import { hasWorkspace, activeMemberWhere } from "@/lib/permissions"
 import { getStudentDashboardData } from "@/actions/applications"
 import { getSessionUser } from "@/utils/auth"
 import { cookies } from "next/headers"
@@ -18,7 +20,9 @@ import { SITE_TITLE, SITE_DESCRIPTION, publicPageMetadata, privateRobots, privat
 import { initialLandingAudience, landingAudienceBootScript, LANDING_AUDIENCE_PREFERENCE } from "@/lib/landing-audience"
 import { cspNonce } from "@/utils/csp-nonce"
 
-const getCachedLaunchClubs = unstable_cache(getLaunchClubs, ["public-launch-clubs"], { revalidate: 300 })
+const readLaunchClubs = unstable_cache(getLaunchClubs, ["public-launch-clubs"], { revalidate: 300 })
+// The launch participants are the launch school's (lib/launch-clubs.ts); another school's viewers see none.
+const getCachedLaunchClubs = async () => { const school = await resolveViewerSchool(); return school.id === DEFAULT_SCHOOL.id ? readLaunchClubs(school.id) : [] }
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }): Promise<Metadata> {
   const params = await searchParams
@@ -67,23 +71,28 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 
   let hasProfile = false
   if (user) {
-    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { disabledAt: true } })
-    if (account?.disabledAt) return <AccountUnavailable />
+    // Both reads are keyed only by the account, so they run together (signed-in visits to / redirect to
+    // /home right after them). The disabled check still decides first.
+    // allSettled: a failed profile read must never stop a disabled account from getting AccountUnavailable.
+    const [accountRead, profileRead] = await Promise.allSettled([
+      prisma.user.findUnique({ where: { id: user.id }, select: { disabledAt: true } }),
+      prisma.studentProfile.findUnique({ where: { userId: user.id }, select: { id: true } }),
+    ])
+    if (accountRead.status === "rejected") throw accountRead.reason
+    if (accountRead.value?.disabledAt) return <AccountUnavailable />
+    if (profileRead.status === "rejected") throw profileRead.reason
+    const profile = profileRead.value
     // Old leader views on the homepage open the matching club workspace section. The club is the
     // first active, unsuspended membership with workspace access (same rule as sign-in); without
     // one the visitor gets Home, as the student view replaced these before.
     const requestedView = typeof params.view === "string" ? params.view : null
     if (isLeaderWorkspaceView(requestedView)) {
-      const leader = await prisma.user.findUnique({ where: { id: user.id }, select: { memberships: { where: { status: "ACTIVE", club: { suspendedAt: null } }, orderBy: { clubId: "asc" }, select: { clubId: true, status: true, isOwner: true, permissions: true, interviewOffices: true } } } })
+      const leader = await prisma.user.findUnique({ where: { id: user.id }, select: { memberships: { where: { ...activeMemberWhere, club: { suspendedAt: null } }, orderBy: { clubId: "asc" }, select: { clubId: true, status: true, isOwner: true, permissions: true, interviewOffices: true } } } })
       const club = leader?.memberships.find(hasWorkspace)
       const focus = { applicantId: typeof params.applicantId === "string" ? params.applicantId : null, roundId: typeof params.roundId === "string" ? params.roundId : null }
       redirect(club ? leaderWorkspaceHref(requestedView, club.clubId, focus) : STUDENT_HOME)
     }
-    // Check if the user has completed onboarding (has a StudentProfile)
-    const profile = await prisma.studentProfile.findUnique({
-      where: { userId: user.id },
-      select: { id: true },
-    })
+    // Onboarding is complete when the account has a StudentProfile (read above).
     hasProfile = !!profile
     // Signed-in visitors skip the marketing page (after the disabled check, before any dashboard
     // read). Without a profile, `/?next=…` is the onboarding hand-off (requireCompletedStudentProfile):
