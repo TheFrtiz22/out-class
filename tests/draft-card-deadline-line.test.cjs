@@ -9,5 +9,5 @@ test("a draft with no deadline says plainly whether it can still be sent", () =>
   assert.doesNotMatch(src, /Deadline not published/)
   const line = src.match(/<p data-deadline-line>[\s\S]*?<\/p>/)[0]
   assert.match(line, /: closed \? <strong className="font-medium">Applications closed<\/strong> : "No deadline yet"/)
-  assert.match(line, /recruitmentDate\(due\)\}`\}\{closed && <strong className="font-medium"> · Applications closed<\/strong>\}/)
+  assert.match(line, /applicantDate\(due, timeZone\)\}`\}\{closed && <strong className="font-medium"> · Applications closed<\/strong>\}/)
 })
