@@ -26,7 +26,8 @@ const AudienceView=lazy(()=>import("./audience-room").then(m=>({default:m.Audien
 const LeaderView=lazy(()=>import("./leader-room").then(m=>({default:m.LeaderView})));
 const SessionDetails=lazy(()=>import('./session-details').then(m=>({default:m.SessionDetails})));
 import {formatDateTime} from '@/lib/copy/terms';
-import {SCHEDULING_TIMEZONE,SCHEDULING_TIMEZONE_LABEL} from '@/lib/scheduling-config';
+import {useTimeZone} from '@/contexts/time-zone';
+import {timeZoneName} from '@/lib/time-format';
 import type {VotingJoinMeeting} from '@/lib/voting-session-setup';
 import {BallotPrivacyNote} from "@/components/live-voting/ballot-privacy-note";
 import {DiscussionMember} from "@/components/live-voting/discussion-panel";
@@ -61,8 +62,9 @@ function MemberJoin(props:RoomProps){
 }
 /** Pre-join schedule for an eligible voter, in the same Eastern format the session details use. */
 function JoinMeetingPreview({meeting}:{meeting:VotingJoinMeeting}){
+ const timeZone=useTimeZone();
  const until=meeting.plannedAt?+new Date(meeting.plannedAt)-Date.now():0,minutes=Math.max(1,Math.round(until/60000));
- return <section aria-label="Session details" className="space-y-1"><h2>{meeting.name}</h2>{meeting.plannedAt&&<p>{`Scheduled start · ${formatDateTime(meeting.plannedAt,{timeZone:SCHEDULING_TIMEZONE})} ${SCHEDULING_TIMEZONE_LABEL}`}</p>}{until>0&&until<3600000&&<p>{`Starts in about ${minutes} ${minutes===1?"minute":"minutes"}`}</p>}{meeting.location&&<p className="break-words">{meeting.location}</p>}</section>;
+ return <section aria-label="Session details" className="space-y-1"><h2>{meeting.name}</h2>{meeting.plannedAt&&<p>{`Scheduled start · ${formatDateTime(meeting.plannedAt,{timeZone})} ${timeZoneName(timeZone,meeting.plannedAt)}`}</p>}{until>0&&until<3600000&&<p>{`Starts in about ${minutes} ${minutes===1?"minute":"minutes"}`}</p>}{meeting.location&&<p className="break-words">{meeting.location}</p>}</section>;
 }
 /**
  * What the stage shows when no applicant is current: before the start, between passes, and once voting has ended.
