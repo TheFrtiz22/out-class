@@ -23,10 +23,19 @@ test("pluralize never says '1 applicants'", () => {
   assert.equal(terms.plural(1, "voter"), "voter")
 })
 
-test("short date-time drops seconds", () => {
-  const text = terms.formatDateTime("2026-10-21T21:06:42Z", { timeZone: "America/New_York" })
+test("dates and times have one formatter, lib/time-format.ts: short date-time drops seconds", () => {
+  assert.equal(terms.formatDateTime, undefined)
+  assert.equal(terms.formatShortDate, undefined)
+  const fs = require("node:fs"), ts = require("typescript")
+  const loadLib = file => { const mod = { exports: {} }; new Function("require", "module", "exports", ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(n => n.startsWith("@/lib/") ? loadLib(n.slice(2) + ".ts") : require(n), mod, mod.exports); return mod.exports }
+  const time = loadLib("lib/time-format.ts")
+  const text = time.formatDateTime("2026-10-21T21:06:42Z", "America/New_York", { zone: false })
   assert.equal(text, "Oct 21, 2026, 5:06 PM")
   assert.doesNotMatch(text, /:\d\d:\d\d/)
+  assert.equal(time.formatShortDate("2026-10-21T21:06:42Z", "America/New_York", "2026-12-01T00:00:00Z"), "Oct 21")
+  assert.equal(time.formatShortDate("2025-10-21T21:06:42Z", "America/New_York", "2026-12-01T00:00:00Z"), "Oct 21, 2025")
+  // New Year's Eve in New York is already next year in UTC: the year is judged in the reader's zone.
+  assert.equal(time.formatShortDate("2027-01-01T02:00:00Z", "America/New_York", "2026-12-01T00:00:00Z"), "Dec 31")
 })
 
 test("one role label for My Clubs and Settings", () => {
