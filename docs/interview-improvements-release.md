@@ -1,6 +1,6 @@
 # Interview improvements release — October 12, 2026
 
-The larger résumé preview, manual timer, earlier-round submitted reviews,
+The larger resumé preview, manual timer, earlier-round submitted reviews,
 assignment notifications and authoritative round averages are live on
 <https://www.out-class.net/>. Existing interview drafts, document snapshots,
 annotations, independent scores and permission checks are retained.
@@ -30,8 +30,8 @@ annotations, independent scores and permission checks are retained.
 
 ## Where to find the changes
 
-- The résumé uses more of the applicant column; click its preview or Expand
-  résumé for the existing authorized overlay.
+- The resumé uses more of the applicant column; click its preview or Expand
+  resumé for the existing authorized overlay.
 - The interview header contains an own-session timer: Start, Pause/Resume and
   Reset. It starts at zero, pauses in post-interview and resets for a fresh next
   candidate. Reset affects only the timer.

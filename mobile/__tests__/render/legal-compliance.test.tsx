@@ -1,6 +1,6 @@
 /**
  * Legal and store compliance (Nov 22 sweep): a way to report club content (App Store 1.2), Terms,
- * Privacy and a contact inside the app (5.1.1), who sees an uploaded résumé or photo, and no
+ * Privacy and a contact inside the app (5.1.1), who sees an uploaded resumé or photo, and no
  * application answers left on the phone after sign-out.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -131,15 +131,15 @@ describe("legal and support in Settings", () => {
 });
 
 describe("uploads say who sees them", () => {
-  test("the profile editor names who can see the photo and the résumé", async () => {
+  test("the profile editor names who can see the photo and the resumé", async () => {
     const Screen = require("~/app/(tabs)/profile").default;
     const { client } = await renderRoute(Screen);
     await fireEvent.press(screen.getByTestId("profile-edit"));
     await settle(client);
     expect(screen.getByTestId("profile-photo-visibility")).toHaveTextContent("Clubs you apply to or join may see your photo.");
-    await fireEvent.press(screen.getByText("Links & résumé"));
+    await fireEvent.press(screen.getByText("Links & resumé"));
     await settle(client);
-    expect(screen.getByTestId("profile-resume-visibility")).toHaveTextContent(/Clubs you apply to can see your résumé/);
+    expect(screen.getByTestId("profile-resume-visibility")).toHaveTextContent(/Clubs you apply to can see your resumé/);
     expect(loggedCrashes()).toEqual([]);
   });
 });

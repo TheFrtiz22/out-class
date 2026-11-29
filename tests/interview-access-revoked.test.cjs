@@ -35,7 +35,7 @@ test('a panelist removed mid-interview gets typed refusals, no data and no write
  h.as(h.ids.peer);await kit.openInterviewSession(h.scope);assert.ok((await rooms.getInterviewCollaboration({...h.scope,clientId:randomUUID()})).sessionId);
  }finally{await h.db.close();}
 });
-// Production QA follow-up: the room's one-off calls (applicant panel, résumé pin, résumé annotation
+// Production QA follow-up: the room's one-off calls (applicant panel, resumé pin, resumé annotation
 // save/delete, advance prepare/confirm, question library) threw the same denial as HTTP 500.
 test('a panelist removed mid-interview gets the same typed refusal, no data and no writes, from the one-off room calls',async()=>{
  const h=await harness();try{
@@ -161,7 +161,7 @@ test('an ordinary poll failure keeps polling and still shows the connection mess
  assert.equal(h.revoked(),0);assert.match(v.error,/Room connection unavailable/);assert.equal(h.timers.size,1,'polling continues');
  h.unmount();assert.ok(h.calls.includes('leave'));
 });
-// The applicant panel (identity + résumé pin) is the room's other one-off caller.
+// The applicant panel (identity + resumé pin) is the room's other one-off caller.
 function panelHarness(api,onAccessRevoked){
  const fs=require('node:fs'),ts=require('typescript'),slots=[],effects=[],cleanups=[];let index=0;
  const changed=(a,b)=>!a||b.some((v,i)=>v!==a[i]);
@@ -173,23 +173,23 @@ function panelHarness(api,onAccessRevoked){
  const text=x=>typeof x==='string'?x:Array.isArray(x)?x.map(text).join(''):x?.props?text(x.props.children):'';
  return{UserFacingError:actionResult.UserFacingError,render(){index=0;const t=mod.exports.InterviewApplicantPanel({clubId:'c',applicationId:'a',roundId:'r',onAccessRevoked});while(effects.length)effects.shift()();return{t,text:text(t),buttons:nodes(t).filter(n=>n.type==='Button').map(text)}}};
 }
-test('the applicant panel hands an ACCESS_REVOKED refusal (panel read or résumé pin) to the room, with no inline error or Retry',async()=>{
+test('the applicant panel hands an ACCESS_REVOKED refusal (panel read or resumé pin) to the room, with no inline error or Retry',async()=>{
  const flush=()=>new Promise(r=>setImmediate(r));
  for(const step of ['panel','pin']){
   const handed=[];let h;
   h=panelHarness({getInterviewApplicantPanel:async()=>{if(step==='panel')throw new h.UserFacingError('You no longer have access to this interview.','ACCESS_REVOKED');return{profile:null,document:null}},pinInterviewResume:async()=>{throw new h.UserFacingError('You no longer have access to this interview.','ACCESS_REVOKED')}},(...a)=>handed.push(a));
   h.render();await flush();await flush();const v=h.render();
   assert.equal(handed.length,1,step);assert.deepEqual(handed[0],[],'nothing unsaved in the panel itself');
-  assert.doesNotMatch(v.text,/Applicant panel unavailable|No interview résumé is available/,step);assert.equal(v.buttons.includes('Retry applicant panel'),false,step);
+  assert.doesNotMatch(v.text,/Applicant panel unavailable|No interview resumé is available/,step);assert.equal(v.buttons.includes('Retry applicant panel'),false,step);
  }
  // Any other failure keeps the panel's own message and Retry.
  const other=panelHarness({getInterviewApplicantPanel:async()=>{throw Error('network')},pinInterviewResume:async()=>({id:'d'})},()=>assert.fail('not a revocation'));
  other.render();await flush();const v=other.render();assert.match(v.text,/Applicant panel unavailable/);assert.ok(v.buttons.includes('Retry applicant panel'));
 });
-test('an applicant with no résumé on file gets a plain empty state: no pin attempt, no error and no Retry',async()=>{
+test('an applicant with no resumé on file gets a plain empty state: no pin attempt, no error and no Retry',async()=>{
  const flush=()=>new Promise(r=>setImmediate(r));let pins=0
  const h=panelHarness({getInterviewApplicantPanel:async()=>({profile:{firstName:'Jamie',lastName:'Lee',headshotUrl:null,scholarStatus:null},document:null,resumeOnFile:false}),pinInterviewResume:async()=>{pins++;throw Error('none')}},()=>assert.fail('not a revocation'))
  h.render();await flush();await flush();const v=h.render()
- assert.equal(pins,0);assert.match(v.text,/No résumé on file/);assert.match(v.text,/Jamie didn’t add a PDF résumé/)
- assert.doesNotMatch(v.text,/No interview résumé is available/);assert.equal(v.buttons.includes('Retry applicant panel'),false)
+ assert.equal(pins,0);assert.match(v.text,/No resumé on file/);assert.match(v.text,/Jamie didn’t add a PDF resumé/)
+ assert.doesNotMatch(v.text,/No interview resumé is available/);assert.equal(v.buttons.includes('Retry applicant panel'),false)
 })

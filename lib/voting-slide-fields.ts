@@ -5,7 +5,7 @@ import {scholarNames} from "@/lib/scholar-status";
 /** The setup switches, grouped as the slide reads them. Scholar status is off unless a leader turns it on. */
 export const slideFieldGroups:readonly (readonly [string,readonly LiveRoomField[]])[]=[["Profile",["photo","name","major","academicYear","scholarStatus"]],["Scores",["interviewScore","sat","act","gpa"]],["Notes",["resumeHighlight","finalInterviewThoughts","additionalObservations"]]];
 export function slideFieldLabel(f:LiveRoomField){
-  return f==="scholarStatus"?"Scholar status":f==="gpa"?"GPA":f==="resumeHighlight"?"Résumé excerpt":f==="interviewScore"?"Interview score":f==="additionalObservations"?"Additional observations":f==="finalInterviewThoughts"?"Interviewer final thoughts":fieldLabels[f];
+  return f==="scholarStatus"?"Scholar status":f==="gpa"?"GPA":f==="resumeHighlight"?"Resumé excerpt":f==="interviewScore"?"Interview score":f==="additionalObservations"?"Additional observations":f==="finalInterviewThoughts"?"Interviewer final thoughts":fieldLabels[f];
 }
 /** Scholar programme names for a voting slide: only when the leader selected the field, the round is identified and
  * the club's applicant profile setting shows scholar status (`ceiling`, from allowedByProfileCeiling). Callers pass the

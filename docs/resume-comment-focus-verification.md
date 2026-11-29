@@ -1,4 +1,4 @@
-# Résumé selection-to-comment handoff
+# Resumé selection-to-comment handoff
 
 ## Scope and diagnosis
 
@@ -37,7 +37,7 @@ typing, and Chromium IME protocol composition. It runs at 1440, 900 and 390 px,
 both directly embedded and in the interview's expanded dialog.
 
 Physical touchscreen and OS-native IME hardware are not exercised by Chromium
-protocol simulation. The small résumé thumbnail is a canvas preview, not a text
+protocol simulation. The small resumé thumbnail is a canvas preview, not a text
 selection surface; its existing expand behavior is unchanged.
 
 ## Release checks

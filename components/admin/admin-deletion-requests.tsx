@@ -23,7 +23,7 @@ export function AdminDeletionRequests() {
     setBusy(true); setError(""); setNotice("");
     try {
       const result = await completeAccountDeletion({ id: row.id, revision: row.revision, reason });
-      setNotice(`Deleted. ${result.storageObjects} files removed; ${result.anonymizedApplications} applications and ${result.anonymizedMemberships} memberships anonymized.${result.retainedDecisionLetters || result.retainedResumeSnapshots ? ` ${result.retainedDecisionLetters} decision letters and ${result.retainedResumeSnapshots} résumé snapshots remain (immutable until a migration).` : ""}`);
+      setNotice(`Deleted. ${result.storageObjects} files removed; ${result.anonymizedApplications} applications and ${result.anonymizedMemberships} memberships anonymized.${result.retainedDecisionLetters || result.retainedResumeSnapshots ? ` ${result.retainedDecisionLetters} decision letters and ${result.retainedResumeSnapshots} resumé snapshots remain (immutable until a migration).` : ""}`);
       setRetry(r => r + 1);
     } catch (e) { setError(userMessage(e, "Deletion failed.")); setRetry(r => r + 1); }
     finally { setBusy(false); }

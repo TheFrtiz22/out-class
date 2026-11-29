@@ -55,7 +55,7 @@ async function fixture() {
         else if(route==='create-groups'){const plan=planMemberGroups(input.targets.map(t=>t.id),input.name,input.split);for(const target of input.targets){const member=state.directory.members.find(m=>m.id===target.id);member.groups=[...new Set([...member.groups,input.name,plan.find(g=>g.memberIds.includes(target.id)).name])]}state.writes.push(input);result={groups:plan,members:input.targets.length}}
         else if(route==='display')result={configured:['pros','cons','score','feedback'],visible:['pros','cons','score'],withheld:['feedback'],anonymous:false,links:[],observations:[{id:'observation',kind:'PRO',body:'Clear, specific evidence.',author:'Club reviewer',own:true}],sections:[{field:'pros',label:'Pros',items:['Clear, specific evidence.']},{field:'cons',label:'Cons',items:[]},{field:'score',label:'Evaluation score',items:[]},{field:'feedback',label:'Overall feedback',items:[],withheld:true}]}
         else if(route==='observation'){state.writes.push(input);result={success:true}}
-        // The review prefetches the résumé summary; the fixture PDF has no section text.
+        // The review prefetches the resumé summary; the fixture PDF has no section text.
         else if (route === 'resume-summary') result = { status: 'unreadable' }
         else if (route === 'catalog') result={groups:[],rosterLabels:['Boys','Girls'],gradYears:[2027,2030],cohorts:[],cycles:[],rounds:[],events:[]}
         else if (route === 'preview') result={count:1,recipients:[{id:'senior',email:'senior@example.invalid'}],evaluatedAt:new Date().toISOString()}
@@ -92,8 +92,8 @@ test('browser: sortable lists, the applicant review, board drag/drop, staged dec
   await page.locator('tbody tr').first().locator('td').nth(2).click()
   await page.getByRole('dialog').waitFor()
   assert.ok((await page.getByRole('dialog').boundingBox()).width>=1440*.9,'the review uses the full screen')
-  await page.getByRole('button',{name:'Résumé preview',exact:true}).click()
-  await page.getByTitle('Résumé for Beta Example').waitFor()
+  await page.getByRole('button',{name:'Resumé preview',exact:true}).click()
+  await page.getByTitle('Resumé for Beta Example').waitFor()
   await page.getByRole('button',{name:'Pros/cons',exact:true}).click()
   await page.getByRole('heading',{name:'Pros & cons',exact:true}).waitFor()
   const prosCons=page.getByRole('region',{name:'review applicant information'})

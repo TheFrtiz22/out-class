@@ -61,7 +61,7 @@ test('setup UI refreshes saved state and preserves existing workspace links with
   const render=()=>h.render(()=>C({clubId}));assert.ok(JSON.stringify(render()).includes('Loading your club'));await h.flush();assert.ok(nodes(render()).some(n=>n.props?.role==='alert'));fail=false;nodes(render()).find(n=>n.props?.children==='Try again').props.onClick();render();await h.flush();let tree=render();assert.ok(JSON.stringify(tree).includes('1'));assert.ok(nodes(tree).some(n=>n.type==='Link'&&n.props.href.endsWith('section=settings')));assert.ok(nodes(tree).some(n=>n.type==='Link'&&n.props.href.includes('recruitingSettings=anonymous')));assert.equal(nodes(tree).some(n=>/Refresh/.test(String(n.props?.children))),false);revalidate();render();await h.flush();tree=render();assert.equal(calls,3);assert.equal(nodes(tree).find(n=>n.type==='details').props.open,true);
 });
 
-test('sign-up step 3 fills only empty fields from a résumé, attaches the PDF for step 4 and saves nothing itself',async()=>{
+test('sign-up step 3 fills only empty fields from a resumé, attaches the PDF for step 4 and saves nothing itself',async()=>{
  const h=hooks(),forms=[],appended=[];let reads=0;
  const proposal={fields:[['major','found','Mechanical Engineering'],['gradYear','found','2029'],['gpa','found','3.82'],['phone','found','(434) 555-0142'],['linkedinUrl','found','https://www.linkedin.com/in/maya-chen-example'],['satScore','uncertain','1500'],['actScore','missing',null],['firstName','uncertain','Maya'],['lastName','uncertain','Chen'],['highSchool','missing',null]].map(([field,status,value])=>({field,status,value,note:''})),experiences:[{title:'Engineering Intern',subtitle:'Example Robotics Co.',period:'June 2025 - August 2025'}],warnings:[]};
  const C=load('components/views/student-onboarding-wizard.tsx',{react:h.react,'@/contexts/auth-context':{useAuth:()=>({isImpersonating:false})},'@/utils/supabase/client':{createClient:()=>({})},'@/actions/onboarding':{},'@/actions/terms':{},'@/actions/profile':{upsertStudentProfile:async()=>{throw Error('must not save')}},'@/actions/storage':{uploadProfileFile:async()=>{throw Error('must not upload')}},'@/actions/resume-import':{readResumeForOnboarding:async form=>{reads++;assert.deepEqual([...form.keys()],['file']);return{ok:true,proposal};}},'@/actions/interest-survey':{},'@/hooks/use-interest-survey':{invalidateInterestSurvey(){}},'@/lib/workspace-api':{dismissInterestSurveyPrompt:async()=>{}},'react-hook-form':{useForm:config=>{const form={values:{...config.defaultValues},dirty:{},formState:{errors:{}},register:()=>({}),watch:key=>form.values[key],getValues:key=>key?form.values[key]:form.values,getFieldState:key=>({isDirty:!!form.dirty[key]}),setValue:(key,value)=>form.values[key]=value,handleSubmit:fn=>()=>fn(form.values)};forms.push(form);return form;},useFieldArray:()=>({fields:[],append:v=>appended.push(...v),remove:()=>{}})}}).StudentOnboardingWizard;
@@ -72,10 +72,10 @@ test('sign-up step 3 fills only empty fields from a résumé, attaches the PDF f
  await nodes(tree).find(n=>n.props?.id==='onboarding-resume-fill').props.onChange({target:{files:[file],value:'resume.pdf'}});
  assert.equal(reads,1);assert.equal(step3.values.major,'Typed by student');assert.equal(step3.values.gradYear,'2029');assert.equal(step3.values.gpa,'3.82');assert.equal(step3.values.phone,'(434) 555-0142');assert.equal(step3.values.satScore,'');
  assert.equal(step4.values.linkedinUrl,'https://www.linkedin.com/in/maya-chen-example');assert.deepEqual(appended,[proposal.experiences[0]]);
- tree=render();assert.match(JSON.stringify(tree),/Filled in 5 details from your résumé/);
+ tree=render();assert.match(JSON.stringify(tree),/Filled in 5 details from your resumé/);
 });
 
-test('sign-up cannot move past step 3 while a résumé is still being read',async()=>{
+test('sign-up cannot move past step 3 while a resumé is still being read',async()=>{
  const h=hooks(),forms=[];let release;
  const C=load('components/views/student-onboarding-wizard.tsx',{react:h.react,'@/contexts/auth-context':{useAuth:()=>({isImpersonating:false})},'@/utils/supabase/client':{createClient:()=>({})},'@/actions/onboarding':{},'@/actions/terms':{},'@/actions/profile':{},'@/actions/storage':{},'@/actions/resume-import':{readResumeForOnboarding:()=>new Promise(r=>{release=r;})},'@/actions/interest-survey':{},'@/hooks/use-interest-survey':{invalidateInterestSurvey(){}},'@/lib/workspace-api':{dismissInterestSurveyPrompt:async()=>{}},'react-hook-form':{useForm:config=>{const form={values:{...config.defaultValues},dirty:{},formState:{errors:{}},register:()=>({}),watch:key=>form.values[key],getValues:key=>key?form.values[key]:form.values,getFieldState:key=>({isDirty:!!form.dirty[key]}),setValue:(key,value)=>form.values[key]=value,handleSubmit:fn=>()=>fn(form.values)};forms.push(form);return form;},useFieldArray:()=>({fields:[],append:()=>{},remove:()=>{}})}}).StudentOnboardingWizard;
  const render=()=>h.render(()=>C({initialUser:{email:'verified@virginia.edu',email_confirmed_at:'2026-01-01',user_metadata:{first_name:'Maya',last_name:'Chen'}},termsAccepted:true,onComplete:()=>{}}));
@@ -84,6 +84,6 @@ test('sign-up cannot move past step 3 while a résumé is still being read',asyn
  const pending=nodes(tree).find(n=>n.props?.id==='onboarding-resume-fill').props.onChange({target:{files:[file],value:'resume.pdf'}});
  tree=render();const submit=nodes(tree).find(n=>n.type==='Button'&&n.props.type==='submit');assert.equal(submit.props.disabled,true);
  await nodes(tree).find(n=>n.type==='form').props.onSubmit();tree=render();assert.ok(nodes(tree).some(n=>n.props?.id==='onboarding-resume-fill'),'still on step 3');
- release({ok:false,code:'INVALID_PDF',message:'Choose a valid PDF résumé.'});await pending;tree=render();
+ release({ok:false,code:'INVALID_PDF',message:'Choose a valid PDF resumé.'});await pending;tree=render();
  assert.equal(nodes(tree).find(n=>n.type==='Button'&&n.props.type==='submit').props.disabled,false);
 });

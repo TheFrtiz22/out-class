@@ -198,7 +198,7 @@
 @keyframes oc-timer-in { from { transform: translateY(-.55em) scale(.6); filter: blur(8px); opacity: 0; } to { transform: none; filter: blur(0); opacity: 1; } }
 @keyframes oc-timer-out { from { transform: none; filter: blur(0); opacity: 1; } to { transform: translateY(.55em) scale(.6); filter: blur(8px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .oc-timer-digit-layer[data-motion] { animation-duration: 1ms; animation-delay: 0ms !important; } }
-/* Résumé card: the left column is the résumé only. */
+/* Resumé card: the left column is the resumé only. */
 .oc-resume-document { border: 1px solid var(--border); border-radius: var(--oc-radius-lg); background: var(--card); overflow: hidden; }
 .oc-resume-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--border); font-size: var(--oc-text-small); font-weight: var(--oc-weight-semibold); }
 .oc-interview-room.oc-interview-room .oc-resume-trigger { display: inline-flex; width: auto; height: auto; margin-left: 0; padding: 4px 12px; background: revert-layer; }

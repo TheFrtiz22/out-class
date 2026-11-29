@@ -23,7 +23,7 @@ test('Applicants submenu and mobile grouping retain explicit office permissions,
   assert.deepEqual(items.find(i=>i.id==='applicants').matches,['resumes','reviews']);
   assert.ok(!nav.mobileDestinations(items).some(i=>['resumes','reviews'].includes(i.id)));
  }
- const tabs=fs.readFileSync('components/interview-management-tabs.tsx','utf8');assert.doesNotMatch(tabs,/Résumé moderation|Submitted reviews|InterviewResumeModeration|InterviewSubmittedReviews/);
+ const tabs=fs.readFileSync('components/interview-management-tabs.tsx','utf8');assert.doesNotMatch(tabs,/Resumé moderation|Submitted reviews|InterviewResumeModeration|InterviewSubmittedReviews/);
  assert.match(fs.readFileSync('components/club-workspace.tsx','utf8'),/legacyApplicantInterviewHref/);assert.match(fs.readFileSync('app/(workspace)/club/[clubId]/workspace/page.tsx','utf8'),/if \(moved\) redirect\(moved\)/);
 });
 test('Demo existing review/document discovery filters applicant and historical round before limits, retaining privacy and no live calls',()=>{
