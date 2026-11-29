@@ -135,17 +135,18 @@ export function eventDateWindow(
     end: newYorkInstant(`${end}T00:00`),
   };
 }
-export const eventDateLabel = (value: string) =>
+/** Event day and time for a reader. Pass their zone (User.timezone); the campus zone is the default. */
+export const eventDateLabel = (value: string, timeZone: string = EVENT_TIMEZONE) =>
   new Intl.DateTimeFormat("en-US", {
-    timeZone: EVENT_TIMEZONE,
+    timeZone,
     weekday: "short",
     month: "short",
     day: "numeric",
     year: "numeric",
   }).format(new Date(value));
-export const eventTimeLabel = (value: string) =>
+export const eventTimeLabel = (value: string, timeZone: string = EVENT_TIMEZONE) =>
   new Intl.DateTimeFormat("en-US", {
-    timeZone: EVENT_TIMEZONE, hour: "numeric", minute: "2-digit", hour12: true,
+    timeZone, hour: "numeric", minute: "2-digit", hour12: true,
   }).format(new Date(value));
 /** Ordinary legacy meetings remain visible. Moderated events require published approval. */
 export const publicMeetingVisibility = {

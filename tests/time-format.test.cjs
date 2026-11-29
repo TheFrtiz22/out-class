@@ -33,6 +33,32 @@ test('UTC round trip: a wall time entered in a zone is stored as one UTC instant
   }
 })
 
+test('time fields: a leader types wall time in their own zone; it is stored in UTC and every reader sees their own time', () => {
+  const wall = load('lib/wall-time.ts')
+  // A leader in Los Angeles creates a 3:00 PM meeting.
+  const stored = wall.wallTimeToInstant('2026-11-20T15:00', LA)
+  assert.equal(stored.toISOString(), '2026-11-20T23:00:00.000Z')
+  assert.equal(wall.instantToWallTime(stored.toISOString(), LA), '2026-11-20T15:00')
+  assert.equal(wall.instantToWallTime(stored, NY), '2026-11-20T18:00')
+  assert.equal(time.formatDateTime(stored, NY, { day: 'weekday', zone: 'short' }), 'Fri, Nov 20, 6:00 PM EST')
+  assert.equal(time.formatDateTime(stored, LONDON, { day: 'weekday', zone: 'short' }), 'Fri, Nov 20, 11:00 PM GMT')
+  // The label beside the field names the zone on the typed date.
+  assert.equal(wall.wallTimeZoneName('2026-11-20T15:00', NY), 'Eastern Standard Time')
+  assert.equal(wall.wallTimeZoneName('2026-06-20T15:00', NY), 'Eastern Daylight Time')
+  assert.equal(wall.wallTimeZoneName('', LA), time.timeZoneName(LA))
+  assert.equal(wall.instantToWallTime(null, NY), '')
+  assert.equal(wall.instantToWallTime('nope', NY), '')
+  assert.throws(() => wall.wallTimeToInstant('2026-11-20 15:00', NY), /valid date and time/)
+  assert.throws(() => wall.wallTimeToInstant('2027-03-14T02:30', NY), /daylight-saving/)
+  // Task due dates read in the reader's zone with a short label, and never fall back to the device's zone.
+  const tasks = load('lib/task-presentation.ts', { '@/lib/recruitment-profile': {}, '@/lib/tasks': {} })
+  assert.equal(tasks.taskDueLabel('2026-12-01T22:00:00Z', NY), 'Due Dec 1, 5:00 PM EST')
+  assert.equal(tasks.taskDueLabel('2026-12-01T22:00:00Z', LA), 'Due Dec 1, 2:00 PM PST')
+  assert.equal(tasks.taskDueLabel(null, LA), 'No due date')
+  for (const file of ['components/meeting-workspace.tsx', 'components/tasks/task-assignment-builder.tsx'])
+    assert.doesNotMatch(read(file), /getTimezoneOffset|your local time|toLocaleString\(\)/, file)
+})
+
 test('the zone name is date-specific: standard in November, daylight in June', () => {
   assert.equal(time.formatTime('2026-11-20T20:00:00Z', NY), '3:00 PM Eastern Standard Time')
   assert.equal(time.formatTime('2026-06-20T19:00:00Z', NY), '3:00 PM Eastern Daylight Time')

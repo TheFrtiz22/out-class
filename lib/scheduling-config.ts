@@ -12,6 +12,7 @@ export function minuteLabel(minute: number) {
   const hour = Math.floor(minute / 60) % 24
   return `${hour % 12 || 12}:${String(minute % 60).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`
 }
-export function schedulingDateTime(value: Date | string) {
-  return new Intl.DateTimeFormat("en-US", { timeZone: SCHEDULING_TIMEZONE, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(value))
+/** Pass the reader's zone (User.timezone); the campus zone remains the default for callers that have none. */
+export function schedulingDateTime(value: Date | string, timeZone: string = SCHEDULING_TIMEZONE) {
+  return new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(value))
 }

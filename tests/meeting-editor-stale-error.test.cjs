@@ -21,7 +21,7 @@ function editorHarness() {
     new Function("require", "module", "exports", js)((n) => (n.startsWith("@/lib/") ? loadLib(n) : n.startsWith("@/") ? new Proxy({}, { get: (_, key) => String(key) }) : require(n)), mod, mod.exports);
     return mod.exports;
   };
-  const mocks = { react, "next/dynamic": { default: () => () => null }, "@/hooks/use-editor-draft": require("./helpers/autosave-ui-harness.cjs").draftStub, "@/lib/workspace-api": { saveMeeting: async () => { throw new Error("should not save"); } } };
+  const mocks = { react, "@/contexts/time-zone": { useTimeZone: () => "America/New_York" }, "next/dynamic": { default: () => () => null }, "@/hooks/use-editor-draft": require("./helpers/autosave-ui-harness.cjs").draftStub, "@/lib/workspace-api": { saveMeeting: async () => { throw new Error("should not save"); } } };
   const mod = { exports: {} };
   const js = ts.transpileModule(fs.readFileSync("components/meeting-workspace.tsx", "utf8") + "\nexports.MeetingEditor = MeetingEditor;", { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   new Function("require", "module", "exports", js)((name) => mocks[name] || (name === "react/jsx-runtime" ? require(name) : name.startsWith("@/lib/") ? loadLib(name) : new Proxy({}, { get: (_, key) => String(key) })), mod, mod.exports);
