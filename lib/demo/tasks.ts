@@ -84,7 +84,7 @@ export function saveTask(input: TaskInput) {
     if(assigning){if(!selected.length)throw new Error("Choose an audience with current members.");assertRecipientPreview(selected,data.expectedRecipients)}
     const {expectedRecipients,...fields}=data;
     if(existing){Object.assign(existing,fields,{audience:unchangedAudience?existing.audience:data.audience,dueAt:data.dueAt?new Date(data.dueAt):null,revision:data.revision+1});if(assigning)existing.assignments=selected.map(({member,groupLabel})=>newAssignment(existing.id,member,groupLabel));return{id:existing.id}}
-    const id=crypto.randomUUID();s.tasks.push({...fields,id,assigneeId:null,createdAt:new Date(),dueAt:data.dueAt?new Date(data.dueAt):null,assignments:selected.map(({member,groupLabel})=>newAssignment(id,member,groupLabel))});return{id};
+    const id=crypto.randomUUID();s.tasks.push({...fields,timezone:fields.timezone??null,id,assigneeId:null,createdAt:new Date(),dueAt:data.dueAt?new Date(data.dueAt):null,assignments:selected.map(({member,groupLabel})=>newAssignment(id,member,groupLabel))});return{id};
   });
 }
 function newAssignment(taskId:string,member:ReturnType<typeof getTaskWorkspace>["members"][number],groupLabel:string|null) {

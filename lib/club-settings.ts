@@ -61,6 +61,7 @@ export function withValidConditions(items: QuestionDraft[]): QuestionDraft[] {
   })
 }
 
+import { timeZoneInput } from "@/lib/time-zone-input"
 export const applicationSettingsSchema = z
   .object({
     clubId: z.string().uuid(),
@@ -68,6 +69,7 @@ export const applicationSettingsSchema = z
     open: z.boolean(),
     // Eastern wall time (or an ISO instant); the server resolves it with deadlineInstant.
     deadline: deadlineInput.nullable(),
+    deadlineTimezone: timeZoneInput,
     questions: z.array(questionDraftSchema).max(100),
   })
   .refine(

@@ -188,6 +188,7 @@ function EventEditor({
         title,
         description,
         ...eventSchedule(start, end, duration, allDay, lastDay, event ?? undefined, zone),
+        timezone: allDay ? undefined : zone,
         allDay,
         location,
         category,

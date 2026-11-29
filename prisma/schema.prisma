@@ -149,7 +149,9 @@ model Club {
   suspendedAt DateTime?
 
   applicationOpen Boolean @default(true)
-  applicationDeadline DateTime?
+  applicationDeadline DateTime? @db.Timestamptz(3)
+  /// IANA zone the deadline was typed in. NULL for deadlines saved before this existed (they were typed in Eastern).
+  applicationDeadlineTimezone String?
   applicationVersion Int @default(0)
   pipelineVersion Int @default(0)
   isDiscoverable Boolean @default(true)
@@ -413,7 +415,9 @@ model Evaluation {
 model Meeting {
   audience      String                @default("RECRUITMENT")
   allDay        Boolean @default(false)
-  endDate       DateTime?
+  endDate       DateTime? @db.Timestamptz(3)
+  /// IANA zone the times were typed in (the creator's saved zone). NULL for rows saved before this existed.
+  timezone      String?
   agenda        String                @default("")
   recap         String                @default("")
   resources     Json                  @default("[]")
@@ -427,7 +431,7 @@ model Meeting {
   clubId        String
   club          Club                  @relation(fields: [clubId], references: [id], onDelete: Cascade)
   title         String
-  date          DateTime
+  date          DateTime @db.Timestamptz(3)
   location      String
   description   String?
   isPublic      Boolean               @default(true)
@@ -612,8 +616,8 @@ model InterviewSlot {
   id        String   @id @default(uuid())
   clubId    String
   club      Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
-  startTime DateTime
-  endTime   DateTime
+  startTime DateTime @db.Timestamptz(3)
+  endTime   DateTime @db.Timestamptz(3)
   location  String
   capacity  Int      @default(1)
 
@@ -655,8 +659,8 @@ model InterviewAvailabilityOverride {
   member ClubMember @relation(fields: [memberId, clubId], references: [id, clubId], onDelete: Restrict, onUpdate: NoAction)
   createdBy String
   creator User @relation(fields: [createdBy], references: [id], onDelete: Restrict)
-  startTime DateTime
-  endTime DateTime
+  startTime DateTime @db.Timestamptz(3)
+  endTime DateTime @db.Timestamptz(3)
   duration Int
   buffer Int
   conditions String[]
@@ -867,7 +871,9 @@ model ClubTask {
   description  String           @default("")
   assigneeId   String?
   status       String           @default("OPEN")
-  dueAt        DateTime?
+  dueAt        DateTime? @db.Timestamptz(3)
+  /// IANA zone the due time was typed in (the creator's saved zone). NULL for rows saved before this existed.
+  timezone     String?
   createdAt    DateTime         @default(now())
 
   @@index([clubId, status])
@@ -1514,7 +1520,7 @@ model EventPublication {
   rsvpEnabled      Boolean     @default(true)
   rsvpRequired     Boolean     @default(false)
   capacity         Int?
-  rsvpDeadline     DateTime?
+  rsvpDeadline     DateTime? @db.Timestamptz(3)
   template         String      @default("academic")
   flyerId          String?     @unique
   flyer            EventFlyer? @relation("SelectedFlyer", fields: [flyerId], references: [id], onDelete: Restrict)
@@ -1865,7 +1871,7 @@ model ScheduledCommunication {
   audience Json
   snapshot Json
   recipientMode String
-  scheduledAt DateTime
+  scheduledAt DateTime @db.Timestamptz(3)
   timeZone String
   localTime String
   occurrence String
