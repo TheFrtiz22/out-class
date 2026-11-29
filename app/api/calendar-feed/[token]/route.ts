@@ -34,14 +34,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     // Look the hash up first, outside any transaction: a flood of well-formed but unknown tokens costs one
     // indexed read each and never opens an interactive transaction. This runs on every request, so a
     // revoked link or disabled account stops working at once even while a built feed is being reused.
-    const feed = await prisma.calendarFeedToken.findUnique({ where: { tokenHash }, select: { userId: true, lastUsedAt: true, user: { select: { disabledAt: true } } } })
+    const feed = await prisma.calendarFeedToken.findUnique({ where: { tokenHash }, select: { userId: true, lastUsedAt: true, user: { select: { disabledAt: true, timezone: true } } } })
     if (!feed || feed.user.disabledAt) {
       builtFeeds.delete(tokenHash)
       return new Response("Not found", { status: 404, headers: errorHeaders })
     }
     const cached = builtFeeds.get(tokenHash)
     const built = cached && Date.now() - cached.builtAt < FEED_REUSE_MS ? cached
-      : remember(tokenHash, await prisma.$transaction(async tx => calendarFeedFile("OutClass", await calendarFeedEvents(tx, feed.userId)), { timeout: 20000 }))
+      : remember(tokenHash, await prisma.$transaction(async tx => calendarFeedFile("OutClass", await calendarFeedEvents(tx, feed.userId), undefined, feed.user.timezone), { timeout: 20000 }))
     // Record use at most hourly, in its own short write after the reads, so a calendar poll never holds the
     // token row while the feed is built (a "new link" or "turn off" by the same user doesn't wait behind it).
     if (!feed.lastUsedAt || Date.now() - +feed.lastUsedAt > 3600000) await prisma.calendarFeedToken.updateMany({ where: { tokenHash }, data: { lastUsedAt: new Date() } }).catch(() => console.warn("calendar-feed: lastUsedAt update failed"))

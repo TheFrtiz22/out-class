@@ -161,7 +161,7 @@ async function requestAccountDeletionCommand(input: unknown) {
   let emailSent: boolean
   if (request.created) {
     try {
-      await sendAccountDeletionEmail({ recipient: user.email, scheduledFor, requestId: request.row.id })
+      await sendAccountDeletionEmail({ recipient: user.email, scheduledFor, requestId: request.row.id, timeZone: user.timezone })
       emailSent = true
     } catch {
       emailSent = false

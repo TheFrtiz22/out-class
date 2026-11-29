@@ -27,9 +27,12 @@ export type FeedEvent = { id: string; title: string; description: string; locati
 
 /** A whole subscribable calendar: one VCALENDAR with a VEVENT per event.
  * Same escaping, folding and UTC rules as calendarEventFile. Invalid dates are skipped. */
-export function calendarFeedFile(name: string, events: readonly FeedEvent[], now = new Date()) {
+export function calendarFeedFile(name: string, events: readonly FeedEvent[], now = new Date(), timeZone?: string | null) {
+  // Every timed event is a UTC instant, which Google and Apple Calendar convert themselves. The header only
+  // tells a calendar which zone to assume for display: the subscriber's saved zone when it is a plain IANA id.
+  const displayZone = timeZone && /^[A-Za-z][A-Za-z0-9_+\/-]{0,99}$/.test(timeZone) ? timeZone : "America/New_York"
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//OutClass//Calendar Feed//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
-    `X-WR-CALNAME:${feedEscape(name)}`, "X-WR-TIMEZONE:America/New_York", "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"]
+    `X-WR-CALNAME:${feedEscape(name)}`, `X-WR-TIMEZONE:${displayZone}`, "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"]
   for (const event of events) {
     if (!Number.isFinite(+event.start) || !Number.isFinite(+event.end) || event.end < event.start) continue
     const single = calendarEventFile(event, now).split("\r\n")
