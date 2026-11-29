@@ -51,8 +51,8 @@ function DetailedSlide({data,outcome}:{data:VotingSlideData;outcome:RoomResult|n
   const name=data.sections.find(s=>s.field==="name")?.items[0]??(data.anonymous?anonymousApplicantLabel(data.applicationId):"Applicant");
   const fields=data.sections.filter(s=>s.field!=="name").map(s=>({field:s.field as string,label:fieldLabels[s.field],full:s.items.join(" · ")||"Not provided",preview:s.items.join(" · ")||"Not provided",note:""}));
   if(data.requestedFields?.includes("resumeHighlight")&&"resumeHighlight"in data){
-    const text=data.resumeHighlight?`Page ${data.resumeHighlight.page} · ${data.resumeHighlight.quote}`:"No selected résumé excerpt.";
-    fields.push({field:"resumeHighlight",label:"Leader-selected résumé excerpt",full:text,preview:text,note:""});
+    const text=data.resumeHighlight?`Page ${data.resumeHighlight.page} · ${data.resumeHighlight.quote}`:"No selected resumé excerpt.";
+    fields.push({field:"resumeHighlight",label:"Leader-selected resumé excerpt",full:text,preview:text,note:""});
   }
   const earlier=data.earlierInterviewRounds??[];
   const current=data.requestedFields?.includes("interviewScore")?data.interviewScore?.current:undefined;

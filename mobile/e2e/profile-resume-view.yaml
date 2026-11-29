@@ -1,4 +1,4 @@
-# Relaunch, Profile tab, View résumé: the owner's uploaded PDF opens in the in-app browser.
+# Relaunch, Profile tab, View resumé: the owner's uploaded PDF opens in the in-app browser.
 appId: net.outclass.app
 ---
 - runFlow: profile-relaunch.yaml

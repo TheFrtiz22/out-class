@@ -7,7 +7,7 @@ The baseline is [PR #67](https://github.com/TheFrtiz22/out-class/pull/67), merge
 The audit covered `product-shell.tsx`, `floating-dock.css`, `workspace-navigation.tsx`, `authenticated-product.css`, `floating-header.css`, `lib/product-navigation.ts`, the workspace switcher, route callbacks, navigation tests, and the real-shell browser harness. Existing boundaries:
 
 - Desktop begins at 1024 CSS px. Below that, the labeled mobile drawer and bottom bar remain in place.
-- Recruiting has Overview, Applicants, Interviews, Decisions, Announcements, and Settings, filtered before rendering. Applicants/Decisions children use `navGroup` metadata. Explicit interview offices still govern résumé moderation and submitted reviews; ownership does not imply those offices.
+- Recruiting has Overview, Applicants, Interviews, Decisions, Announcements, and Settings, filtered before rendering. Applicants/Decisions children use `navGroup` metadata. Explicit interview offices still govern resumé moderation and submitted reviews; ownership does not imply those offices.
 - Club management retains its Overview, Meetings, Tasks, Members, Announcements, and Settings destinations. Personal workspaces retain Home, Explore/Apply/My Clubs context, Calendar, Notifications, Profile, and Settings.
 - Platform administration retains the Home, Platform, Operations, and System sections and internal overflow scrolling.
 - `ProductShell` still owns `canLeaveWorkspace`, query-only `handleClubLink`, mode callbacks, search, notifications, account actions, and content focus on route changes. `ClubWorkspaceSwitcher` retains its existing eligibility read, membership filtering, settings-aware routing, and leave guard.

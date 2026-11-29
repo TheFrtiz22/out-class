@@ -93,7 +93,7 @@ export default function Profile() {
             <View testID="profile-actions" style={{ flexDirection: "row", gap: 8 }}>
               <Button size="compact" icon={Pencil} testID="profile-edit" label="Edit" accessibilityHint="Edit your profile" onPress={() => edit("identity")} style={{ flex: 1, paddingHorizontal: 10 }} />
               {linkedin ? <Button size="compact" variant="secondary" icon={Linkedin} testID="profile-linkedin-open" label="LinkedIn" accessibilityHint="Opens in the browser" onPress={() => { openExternal(linkedin); }} style={{ flex: 1, paddingHorizontal: 10 }} /> : null}
-              {resume ? <Button size="compact" variant="secondary" icon={FileText} testID="profile-resume-view" label="Résumé" accessibilityHint="Opens your résumé in the browser" onPress={async () => {
+              {resume ? <Button size="compact" variant="secondary" icon={FileText} testID="profile-resume-view" label="Resumé" accessibilityHint="Opens your resumé in the browser" onPress={async () => {
                 setResumeNote("");
                 if (/^https?:\/\//i.test(resume)) { openExternal(resume); return; }
                 // An uploaded PDF: the owner's own file, through the media route.

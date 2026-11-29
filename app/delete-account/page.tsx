@@ -16,9 +16,9 @@ export const metadata = publicPageMetadata("Delete your account", description, "
 
 /** The same bullets the app and the web show beside the Delete account button. */
 const DELETION_EFFECTS = [
-  "Your profile, résumé, headshot, files and in-progress applications are deleted.",
+  "Your profile, resumé, headshot, files and in-progress applications are deleted.",
   "For decided applications, the club keeps its own review notes and the decision, linked to an anonymized placeholder. Your answers are removed.",
-  "Decision letters and interview copies of your résumé that a club already holds stay with that club’s records.",
+  "Decision letters and interview copies of your resumé that a club already holds stay with that club’s records.",
   "Attendance and audit history keep only the anonymized placeholder.",
 ] as const
 

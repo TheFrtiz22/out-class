@@ -23,7 +23,7 @@ The existing server save action previously permitted overwriting submitted answe
 - Multiple-choice questions have no option storage. They retain text responses with instructions to use choices in the club's prompt; no choices are fabricated. A proper choice picker needs backend option data.
 - Questions and shared profiles are not immutable submission snapshots. The submitted view uses current question definitions; a future snapshot feature requires a data-model change.
 - No decision letter, offer-response endpoint, decision release date, semester reapplication rules, or automated notification delivery is added or implied.
-- Existing résumé storage configuration governs document access. Uploading and then leaving without saving may leave an unattached storage object.
+- Existing resumé storage configuration governs document access. Uploading and then leaving without saving may leave an unattached storage object.
 - No new dependencies or schema migrations.
 
 ## Validation
