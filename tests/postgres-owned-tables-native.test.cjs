@@ -92,6 +92,7 @@ test('native PostgreSQL: ownership migration on a production-shaped database, as
   console.log(`Rehearsal split: ${owned} tables owned by the server role, ${explicit} by the operator, plus the ledger.`);
   // Rows written by the server role while it still owned its tables.
   const user = await app.user.create({ data: { email: 'ownership-rehearsal@virginia.edu' } });
+  const kept = new Date('2026-11-27T00:00:00.000Z'); // written after the change, must survive rollback and re-apply
 
   await t.test('a lock held by a running request makes it fail within the lock timeout and change nothing', async () => {
     const started = Date.now();
@@ -124,7 +125,7 @@ test('native PostgreSQL: ownership migration on a production-shaped database, as
     assert.deepEqual(after.filter(r => r.owner !== operator).map(r => r.relname), [], 'every table belongs to the operator');
     for (const row of after.filter(r => before.find(b => b.relname === r.relname)?.owner === operator)) assert.deepEqual(row, before.find(b => b.relname === row.relname), `${row.relname}: an already operator-owned table changed`);
     assert.equal((await app.user.findUniqueOrThrow({ where: { id: user.id } })).email, user.email);
-    await app.user.update({ where: { id: user.id }, data: { firstName: 'Kept' } });
+    await app.user.update({ where: { id: user.id }, data: { disabledAt: kept } });
     const second = await app.user.create({ data: { email: 'ownership-rehearsal-2@virginia.edu' } });
     await app.user.delete({ where: { id: second.id } });
     assert.equal((await app.$queryRawUnsafe(`SELECT id FROM "User" WHERE id='${user.id}' FOR UPDATE`)).length, 1);
@@ -148,11 +149,11 @@ test('native PostgreSQL: ownership migration on a production-shaped database, as
     result = await execute(rollbackFile); assert.equal(result.status, 0, result.output);
     const rolledBack = await snapshot();
     assert.equal(rolledBack.filter(r => r.owner === runtime).length, owned, 'rollback returns exactly the tables that were moved');
-    assert.equal((await app.user.findUniqueOrThrow({ where: { id: user.id } })).firstName, 'Kept');
+    assert.equal((await app.user.findUniqueOrThrow({ where: { id: user.id } })).disabledAt?.toISOString(), kept.toISOString());
     const [create] = await op.$queryRawUnsafe(`SELECT has_schema_privilege('${runtime}','public','CREATE') AS allowed`);
     assert.equal(create.allowed, false);
     result = await execute(migrationFile); assert.equal(result.status, 0, result.output);
     assert.deepEqual(await snapshot(), applied);
-    assert.equal((await app.user.findUniqueOrThrow({ where: { id: user.id } })).firstName, 'Kept');
+    assert.equal((await app.user.findUniqueOrThrow({ where: { id: user.id } })).disabledAt?.toISOString(), kept.toISOString());
   });
 });
