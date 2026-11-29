@@ -11,7 +11,7 @@ function load(file) {
   const resolved = [file, `${file}.ts`].find(candidate => fs.existsSync(candidate) && fs.statSync(candidate).isFile())
   const mod = { exports: {} }
   const code = ts.transpileModule(fs.readFileSync(resolved, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  new Function("require", "module", "exports", code)(name => name.startsWith("@/") ? load(path.join(name.slice(2))) : require(name), mod, mod.exports)
+  new Function("require", "module", "exports", code)(name => name === "@/components/time-zone/viewer-time" ? { ViewerTime: "ViewerTime" } : name.startsWith("@/") ? load(path.join(name.slice(2))) : require(name), mod, mod.exports)
   return mod.exports
 }
 const decide = load("lib/decide.ts")
@@ -30,7 +30,7 @@ function loadOverview() {
     const resolved = [file, `${file}.ts`, `${file}.tsx`].find(candidate => fs.existsSync(candidate) && fs.statSync(candidate).isFile())
     const mod = { exports: {} }
     const code = ts.transpileModule(fs.readFileSync(resolved, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText
-    new Function("require", "module", "exports", code)(name => name in mocks ? mocks[name] : name === "@/components/icons" ? require("./helpers/icons.cjs") : name.endsWith(".css") ? {} : name.startsWith("@/") ? loadTsx(path.join(name.slice(2))) : require(name), mod, mod.exports)
+    new Function("require", "module", "exports", code)(name => name in mocks ? mocks[name] : name === "@/components/time-zone/viewer-time" ? { ViewerTime: "ViewerTime" } : name === "@/components/icons" ? require("./helpers/icons.cjs") : name.endsWith(".css") ? {} : name.startsWith("@/") ? loadTsx(path.join(name.slice(2))) : require(name), mod, mod.exports)
     return mod.exports
   }
   return loadTsx("components/live-voting/decide-overview.tsx")

@@ -1,4 +1,5 @@
 "use client"
+import { ViewerTime } from "@/components/time-zone/viewer-time"
 import { userMessage } from "@/lib/user-message"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
@@ -109,7 +110,7 @@ function RuleEditor({ clubId, round, data, onSaved, onReload, onReview }: { club
       </div>}
     </section>
     {canPreview && <section className="space-y-3 border-t pt-5"><h3 className="oc-card-heading ">Saved review flags</h3><p className="text-xs text-muted-foreground">These are snapshots, not decisions. Preview again to account for updated scores. Applicants who leave this round or receive a decision are omitted.</p>
-      {flags === null ? <LoadingState label="Loading saved review flags…" layout="rows" rows={2} /> : !flags.length ? <p className="text-sm text-muted-foreground">No active flags in this round.</p> : <><ul className="divide-y">{flags.map(flag => <li key={flag.applicationId} className="space-y-1 py-3 text-sm"><p className="font-medium">{flag.label}</p><p>{flag.reasons.join("; ")}</p><p className="text-xs text-muted-foreground">Version {flag.ruleRevision} · {new Date(flag.flaggedAt).toLocaleString()}</p>{onReview && <Button variant="outline" disabled={busy || dirty} onClick={() => review(flag.applicationId)}>Review applicant</Button>}</li>)}</ul><Button variant="outline" disabled={busy || !data.canApply || dirty} onClick={() => void run(async () => { await clearRecruitingRuleFlags(scope); setFlags([]); setPreview(null); setMessage("Flags cleared. Decisions are unchanged.") })}>Clear saved flags</Button></>}
+      {flags === null ? <LoadingState label="Loading saved review flags…" layout="rows" rows={2} /> : !flags.length ? <p className="text-sm text-muted-foreground">No active flags in this round.</p> : <><ul className="divide-y">{flags.map(flag => <li key={flag.applicationId} className="space-y-1 py-3 text-sm"><p className="font-medium">{flag.label}</p><p>{flag.reasons.join("; ")}</p><p className="text-xs text-muted-foreground">Version {flag.ruleRevision} · <ViewerTime value={flag.flaggedAt} /></p>{onReview && <Button variant="outline" disabled={busy || dirty} onClick={() => review(flag.applicationId)}>Review applicant</Button>}</li>)}</ul><Button variant="outline" disabled={busy || !data.canApply || dirty} onClick={() => void run(async () => { await clearRecruitingRuleFlags(scope); setFlags([]); setPreview(null); setMessage("Flags cleared. Decisions are unchanged.") })}>Clear saved flags</Button></>}
     </section>}
   </div>
 }

@@ -1,4 +1,5 @@
 "use client";
+import { ViewerTime } from "@/components/time-zone/viewer-time";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useDemoMode } from "@/contexts/demo-context";
@@ -10,7 +11,7 @@ import { getRoundLetterCounts, getRoundTargetSummary, type listLiveVotingRooms }
 import { getDecisionTemplates } from "@/lib/workspace-api";
 import { letterKinds } from "@/lib/decision-letters";
 import { liveRoomPath } from "@/lib/voting-room";
-import { formatDateTime, pluralize } from "@/lib/copy/terms";
+import { pluralize } from "@/lib/copy/terms";
 import { VotingTargetSummary, type ScopedTargetSummary } from "@/components/voting-target-summary";
 import { Panel } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
@@ -124,7 +125,7 @@ export function DecideOverview({ clubId, member, access, rows, failed, onRetry, 
             const status = group === "scheduled" ? "Scheduled" : group === "draft" ? "Not yet scheduled" : r.state === "PAUSED" ? "Paused" : "Open";
             return <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <div className="min-w-0"><p className="font-medium">{name}</p>
-                <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">{status}</span>{group === "scheduled" && r.meeting?.plannedAt ? <> · {formatDateTime(r.meeting.plannedAt, { timeZone: r.meeting.timeZone })}</> : null} · {pluralize(r.applicantCount, "applicant")}</p></div>
+                <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">{status}</span>{group === "scheduled" && r.meeting?.plannedAt ? <> · <ViewerTime value={r.meeting.plannedAt} /></> : null} · {pluralize(r.applicantCount, "applicant")}</p></div>
               <Button asChild variant="outline" size="sm"><Link scroll={false} href={`${liveRoomPath(clubId, r.id, r.view, demo.isDemoEnabled)}&cycleId=${encodeURIComponent(r.cycleId ?? "")}&roundId=${encodeURIComponent(r.roundId)}`}>{overviewSessionAction(r)}<span className="sr-only"> · {name}</span></Link></Button>
             </li>;
           })}</ul>)}

@@ -1,4 +1,5 @@
 "use client";
+import { ViewerTime } from "@/components/time-zone/viewer-time";
 import { userMessage } from "@/lib/user-message"
 import { memberTitleLabel, pluralize } from "@/lib/copy/terms"
 import { LoadingState } from "@/components/ui/loading-state"
@@ -982,8 +983,8 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
               }}
             >
               <p className="text-xs text-muted-foreground">
-                Joined {new Date(active.joinedAt).toLocaleDateString()} · Last
-                updated {new Date(active.updatedAt).toLocaleDateString()}
+                Joined <ViewerTime value={active.joinedAt} kind="date" /> · Last
+                updated <ViewerTime value={active.updatedAt} kind="date" />
               </p>
               <p className="text-sm">
                 {

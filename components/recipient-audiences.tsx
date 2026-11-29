@@ -1,4 +1,5 @@
 "use client";
+import { ViewerTime } from "@/components/time-zone/viewer-time";
 import { unwrapped } from "@/lib/action-result"
 import { userMessage } from "@/lib/user-message"
 import { LoadingState } from "@/components/ui/loading-state"
@@ -95,7 +96,7 @@ export function AudienceEditor({ value, onChange, catalog, disabled = false }: {
 }
 export function AudiencePreview({ preview }: { preview: Preview | null }) {
  if(!preview)return null;
- return <div className="space-y-2 rounded-lg border p-3"><p role="status" className="text-sm font-semibold">{preview.count} unique recipient(s)</p><p className="text-xs text-muted-foreground">Evaluated {new Date(preview.evaluatedAt).toLocaleString()}. Publication rechecks current permissions and recipient data.</p><ul className="max-h-60 overflow-y-auto text-sm">{preview.recipients.map(r=><li key={r.id}>{r.studentProfile?`${r.studentProfile.firstName} ${r.studentProfile.lastName} · `:""}{r.email}</li>)}</ul></div>;
+ return <div className="space-y-2 rounded-lg border p-3"><p role="status" className="text-sm font-semibold">{preview.count} unique recipient(s)</p><p className="text-xs text-muted-foreground">Evaluated <ViewerTime value={preview.evaluatedAt} />. Publication rechecks current permissions and recipient data.</p><ul className="max-h-60 overflow-y-auto text-sm">{preview.recipients.map(r=><li key={r.id}>{r.studentProfile?`${r.studentProfile.firstName} ${r.studentProfile.lastName} · `:""}{r.email}</li>)}</ul></div>;
 }
 export function RecipientGroups({ clubId }: { clubId: string }) {
  const demo=useDemoMode();

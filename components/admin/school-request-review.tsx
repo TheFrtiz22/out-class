@@ -1,4 +1,5 @@
 "use client"
+import { ViewerTime } from "@/components/time-zone/viewer-time"
 import { userMessage } from "@/lib/user-message"
 import { PillGroup } from "@/components/ui/segmented-control"
 import { LoadingState } from "@/components/ui/loading-state"
@@ -22,10 +23,10 @@ function RequestReview({ row, onReviewed }: { row: SchoolRequest; onReviewed: ()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   return <Panel as="article" className="space-y-4">
-    <div><p className="text-sm text-muted-foreground">{statusLabel(row.status)} · {new Date(row.createdAt).toLocaleDateString()}</p><h2 className="oc-section-heading">{row.university}</h2></div>
+    <div><p className="text-sm text-muted-foreground">{statusLabel(row.status)} · <ViewerTime value={row.createdAt} kind="date" /></p><h2 className="oc-section-heading">{row.university}</h2></div>
     <p>{row.fullName} · {schoolRequestRoleLabels[row.role as (typeof schoolRequestRoles)[number]]}<br /><a className="break-all underline" href={`mailto:${row.email}`}>{row.email}</a>{row.organization && <><br />{row.organization}</>}</p>
     {row.message && <p className="whitespace-pre-wrap break-words text-sm">{row.message}</p>}
-    {row.reviewedAt && <p className="text-xs text-muted-foreground">Last reviewed {new Date(row.reviewedAt).toLocaleString()} by {row.reviewedBy}</p>}
+    {row.reviewedAt && <p className="text-xs text-muted-foreground">Last reviewed <ViewerTime value={row.reviewedAt} /> by {row.reviewedBy}</p>}
     <form className="space-y-3" onSubmit={async event => {
       event.preventDefault()
       if (busy) return
