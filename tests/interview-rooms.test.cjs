@@ -40,9 +40,11 @@ test('slot generation respects time zones, buffers, repeated dates and unused tr
  assert.equal(slots[1].startTime.toISOString(),'2099-09-07T14:25:00.000Z')
  assert.equal(core.roomSlots({...input(),dates:['2099-09-07','2099-09-07','2099-09-08']}).length,10)
  assert.equal(core.dayKey('2099-09-08T02:00:00Z','America/New_York'),'2099-09-07')
- const fixed=core.roomInputSchema.parse({...input(),timezone:'UTC'})
- assert.equal(fixed.timezone,'America/New_York')
- assert.equal(core.roomSlots(fixed)[0].startTime.toISOString(),'2099-09-07T14:00:00.000Z')
+ // A room keeps the zone its times were typed in (the leader's own); the same wall time is a different instant there.
+ const typed=core.roomInputSchema.parse({...input(),timezone:'UTC'})
+ assert.equal(typed.timezone,'UTC')
+ assert.equal(core.roomSlots(typed)[0].startTime.toISOString(),'2099-09-07T10:00:00.000Z')
+ assert.equal(core.roomInputSchema.safeParse({...input(),timezone:'Mars/Olympus'}).success,false)
  const withoutZone=input();delete withoutZone.timezone
  assert.equal(core.roomInputSchema.parse(withoutZone).timezone,'America/New_York')
 })

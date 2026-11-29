@@ -19,7 +19,7 @@ export const roomInputSchema = z.object({
   name: z.string().trim().min(1, "Name your room.").max(100),
   location: z.string().trim().min(1, "Add a room location or meeting link.").max(2000),
   kind: z.enum(["IN_PERSON", "VIRTUAL"]),
-  timezone: z.string().default(SCHEDULING_TIMEZONE).refine(v => { try { new Intl.DateTimeFormat("en", { timeZone: v }); return true } catch { return false } }, "Choose a valid time zone.").transform(() => SCHEDULING_TIMEZONE),
+  timezone: z.string().default(SCHEDULING_TIMEZONE).refine(v => { try { new Intl.DateTimeFormat("en", { timeZone: v }); return true } catch { return false } }, "Choose a valid time zone."), // The zone the leader typed the times in (User.timezone); slots are stored in UTC.
   dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1).max(14),
   start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   duration: z.number().int().min(5).max(180), buffer: z.number().int().min(0).max(60),
@@ -32,7 +32,7 @@ export type RoomInput = z.infer<typeof roomInputSchema>
 /** Added times stay within a year so a mistyped year can't create far-future sessions. */
 export const ROOM_TIMES_MAX_DAYS_AHEAD = 366
 export function latestRoomTimesDate(now = Date.now()) { return dayKey(new Date(now + ROOM_TIMES_MAX_DAYS_AHEAD * 86400000), SCHEDULING_TIMEZONE) }
-export const roomTimesInputSchema = roomInputSchema.innerType().pick({ clubId: true, dates: true, start: true, end: true, capacity: true }).extend({ roomId: z.string().uuid() }).strict()
+export const roomTimesInputSchema = roomInputSchema.innerType().pick({ clubId: true, dates: true, start: true, end: true, capacity: true, timezone: true }).extend({ roomId: z.string().uuid() }).strict()
   .refine(v => v.dates.every(date => date <= latestRoomTimesDate()), { message: "Choose dates within the next year.", path: ["dates"] })
 export type RoomTimesInput = z.infer<typeof roomTimesInputSchema>
 /** "Remove time" from Manage room: one unbooked, unstaffed time of one room. */

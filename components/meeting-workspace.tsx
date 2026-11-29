@@ -47,10 +47,6 @@ import { PageHeader } from "@/components/ui/page-header";
 // The planner (heatmap and its reads) loads only when a leader opens it.
 const MeetingTimePlanner = dynamic(() => import("@/components/availability/meeting-time-planner").then(module => module.MeetingTimePlanner), { loading: () => <LoadingState label="Loading member availability…" layout="calendar" calendarView="week" /> });
 type Meeting = Awaited<ReturnType<typeof getMeeting>>;
-/** A typed wall time in the editor's time zone as a UTC instant; a skipped or repeated daylight-saving time is refused in words. */
-const toInstant = (wall: string, zone: string) => {
-  try { return wallTimeToInstant(wall, zone) } catch (error) { throw new UserFacingError(error instanceof Error ? error.message : "Choose a valid date and time.") }
-};
 /**
  * `clubIds` keeps an all-clubs list (no `clubId`) to those clubs, e.g. only clubs the person belongs to.
  * `filters` adds controls at the start of the filter row, so a page with its own club filter keeps one toolbar.
@@ -188,9 +184,9 @@ function MeetingEditor({
             clubId,
             title: fields.title,
             description: fields.description,
-            date: toInstant(fields.date, zone),
+            date: wallTimeToInstant(fields.date, zone),
             endDate: fields.endDate
-              ? toInstant(fields.endDate, zone)
+              ? wallTimeToInstant(fields.endDate, zone)
               : null,
             location: fields.location,
             audience: fields.audience,
