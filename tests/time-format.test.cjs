@@ -86,6 +86,21 @@ test('events: timed events are typed in the creator\'s zone and read in each vie
   assert.throws(() => events.eventSchedule('2027-03-14T02:30', '', '60', false, '', undefined, NY), /daylight saving/)
 })
 
+test('calendar: an event sits on the reader\'s own day and time; all-day and undated events do not move', () => {
+  const { eventInZone } = load('lib/calendar.ts', { './data': {} })
+  // 9:30 PM Eastern on Friday is 2:30 AM Saturday in London and 6:30 PM Friday in Los Angeles.
+  const event = { id: 'e', title: 'GBM', club: 'c', date: '2026-11-20', day: 20, time: '9:30 PM', startTime: '2026-11-21T02:30:00.000Z' }
+  assert.equal(eventInZone(event, NY), event)
+  assert.deepEqual((({ date, day, time }) => ({ date, day, time }))(eventInZone(event, LONDON)), { date: '2026-11-21', day: 21, time: '2:30 AM' })
+  assert.deepEqual((({ date, day, time }) => ({ date, day, time }))(eventInZone(event, LA)), { date: '2026-11-20', day: 20, time: '6:30 PM' })
+  const allDay = { ...event, allDay: true }, undated = { ...event, startTime: undefined }
+  assert.equal(eventInZone(allDay, LONDON), allDay)
+  assert.equal(eventInZone(undated, LONDON), undated)
+  const view = read('components/views/calendar-view.tsx')
+  assert.match(view, /storedEvents\.map\(event => eventInZone\(event, timeZone\)\)/)
+  assert.doesNotMatch(view, /SCHEDULING_TIMEZONE/)
+})
+
 test('the zone name is date-specific: standard in November, daylight in June', () => {
   assert.equal(time.formatTime('2026-11-20T20:00:00Z', NY), '3:00 PM Eastern Standard Time')
   assert.equal(time.formatTime('2026-06-20T19:00:00Z', NY), '3:00 PM Eastern Daylight Time')
