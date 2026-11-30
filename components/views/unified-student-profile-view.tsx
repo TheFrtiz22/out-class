@@ -7,7 +7,7 @@ import { Check, Pencil } from "@/components/icons"
 import { getStudentProfile } from "@/lib/workspace-api"
 import { useAuth } from "@/contexts/auth-context"
 import {
-  gpaSchema, profileChecklist,
+  formatGpa, gpaSchema, profileChecklist, resolveResumeUrl, safeProfileUrl,
   type FullStudentProfile,
   type ProfileSection,
 } from "@/lib/student-profile"
@@ -31,6 +31,8 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
   const [pending, setPending] = useState(true)
   const [error, setError] = useState(false)
   const [retry, setRetry] = useState(0)
+  // Keeps the checklist (and the editor opened from it) on screen until the student closes the editor, even once every item is added.
+  const [checklistEditing, setChecklistEditing] = useState(false)
   const [saved, setSaved] = useState(false)
   useEffect(() => {
     let active = true
@@ -84,21 +86,30 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
         <p className="text-muted-foreground">
           {user
             ? "Complete student onboarding to create your recruiting profile."
-            : "Sign in to see your saved education, experience, and résumé. This preview contains no sample personal details."}
+            : "Sign in to see your saved education, experience, and resumé. This preview contains no sample personal details."}
         </p>
       </div>
     )
   const checklist = profileChecklist(profile)
   const completed = checklist.filter((item) => item.complete).length
   const allAdded = completed === checklist.length
-  // One entry point: "Edit profile" opens every section; "Import from résumé" lives inside it.
-  const editProfile = <EditStudentProfileDialog
+  const showChecklist = !allAdded || checklistEditing
+  // Where each checklist item is edited, so "Add missing details" opens on the first one still missing.
+  const checklistSection: Record<string, ProfileSection> = { Name: "identity", Education: "education", "Resumé": "links", Experience: "experience", LinkedIn: "links" }
+  const resume = resolveResumeUrl(profile.resumeUrl)
+  const linkedin = safeProfileUrl(profile.linkedinUrl)
+  // One entry point: "Edit profile" opens every section; "Import from resumé" lives inside it.
+  // No key on the editor: autosave updates the checklist while it is open, and a new key would close it mid-edit.
+  const editDialog = (trigger: ReactNode, section?: ProfileSection, onOpenChange?: (open: boolean) => void) => <EditStudentProfileDialog
+    section={section}
+    onOpenChange={onOpenChange}
     profile={profile!}
     sections={["identity", "education", "experience", "links", "contact"]}
-    extra={sync => <ResumeImportDialog key={profile!.userId} profile={profile!} label="Import from résumé" onSaved={value => { setProfile(value); setSaved(true); sync(value) }} />}
+    extra={sync => <ResumeImportDialog key={profile!.userId} profile={profile!} label="Import from resumé" onSaved={value => { setProfile(value); setSaved(true); sync(value) }} />}
     onSaved={(value) => { setProfile(value); setSaved(true) }}
-    trigger={<Button size="sm"><Pencil className="size-3.5" aria-hidden="true" />Edit profile</Button>}
+    trigger={trigger}
   />
+  const editProfile = editDialog(<Button size="sm"><Pencil className="size-3.5" aria-hidden="true" />Edit profile</Button>)
   function section(title: string, key: ProfileSection, children: ReactNode, description?: string) {
     return (
       <Panel as="section" aria-label={title}>
@@ -145,7 +156,7 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
         </div>
       </header>
       {/* Once every suggested detail is added, the checklist has nothing left to say, so the sections take the full width. */}
-      <div className={`grid items-start gap-[var(--oc-content-gap)]${allAdded ? "" : " lg:grid-cols-[minmax(0,1fr)_16rem]"}`}>
+      <div className={`grid items-start gap-[var(--oc-content-gap)]${showChecklist ? " lg:grid-cols-[minmax(0,1fr)_16rem]" : ""}`}>
         <div className="oc-workspace-stack">
           {section(
             "Education",
@@ -168,10 +179,10 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
                   {profile.gpa != null && (
                     <div className="flex gap-2">
                       <dt className="text-muted-foreground">{gpaLabel(profile)}</dt>
-                      <dd>{gpaSchema.safeParse(profile.gpa).success ? `${profile.gpa} / 4.00` : `${profile.gpa} · Confirm a GPA out of 4.0 in Education`}</dd>
+                      <dd>{gpaSchema.safeParse(profile.gpa).success ? `${formatGpa(profile.gpa)} / 4.00` : `${profile.gpa} · Confirm a GPA out of 4.0 in Education`}</dd>
                     </div>
                   )}
-                  {profile.actScore != null && <div><dt className="text-muted-foreground">ACT</dt><dd>{profile.actScore}</dd></div>}
+                  {profile.actScore != null && <div className="flex gap-2"><dt className="text-muted-foreground">ACT</dt><dd>{profile.actScore}</dd></div>}
                   {profile.satScore != null && (
                     <div className="flex gap-2">
                       <dt className="text-muted-foreground">SAT</dt>
@@ -189,6 +200,14 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
               : <p className="text-sm text-muted-foreground">Not added. Add roles, jobs or activities in Edit profile.</p>,
           )}
           {section(
+            "Resumé and links",
+            "links",
+            <ul className="space-y-2 text-sm">
+              <li>{resume ? <a href={resume} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">View resumé<span className="sr-only"> (opens in a new tab)</span></a> : <span className="text-muted-foreground">No resumé added. Upload one in Edit profile.</span>}</li>
+              <li>{linkedin ? <a href={linkedin} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-4">LinkedIn profile<span className="sr-only"> (opens in a new tab)</span></a> : <span className="text-muted-foreground">No LinkedIn added.</span>}</li>
+            </ul>,
+          )}
+          {section(
             "Phone",
             "contact",
             <p className="text-sm tabular-nums">{formatPhone(profile.phone) || <span className="text-muted-foreground">Not added. Required before you submit an application.</span>}</p>,
@@ -196,7 +215,7 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
           )}
           <AlumniDetailsPanel key={profile.userId} profile={profile} />
         </div>
-        {!allAdded && <Panel as="aside">
+        {showChecklist && <Panel as="aside">
           <h3 className="oc-card-heading ">Profile details</h3>
           <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
             {completed} of {checklist.length} profile details added. These are suggestions, not
@@ -231,6 +250,8 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
               </li>
             ))}
           </ul>
+          {/* The checklist ends with the way to finish it, so a missing detail isn't a dead end. */}
+          <div className="mt-4" data-checklist-action>{editDialog(<Button size="sm" variant="outline"><Pencil className="size-3.5" aria-hidden="true" />Add missing details</Button>, checklistSection[checklist.find(item => !item.complete)?.label ?? ""], setChecklistEditing)}</div>
         </Panel>}
       </div>
     </article>

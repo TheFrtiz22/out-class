@@ -40,6 +40,7 @@ export function PublicFooter({ homeHref = "/", overviewHref = "/#about", onPersp
                 <a href="/uva">OutClass at UVA</a>
                 <a href="/request-school">Request Your School</a>
                 <a href="/security">Security</a>
+                <a href="/support">Support</a>
                 <a href="/uva#faq">FAQ</a>
               </div>
               <div className="oc-footer-group">
@@ -51,6 +52,7 @@ export function PublicFooter({ homeHref = "/", overviewHref = "/#about", onPersp
                 <h2>Legal</h2>
                 <a href="/privacy">Privacy</a>
                 <a href="/terms">Terms</a>
+                <a href="/copyright">Copyright</a>
                 {LEGAL_PAGES_PUBLIC && <><a href="/cookies">Cookies</a><a href="/legal">Legal</a></>}
                 <a href={CONTACT_HREF}>Contact</a>
               </div>

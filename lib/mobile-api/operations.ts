@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { operation, type AnyMobileOperation } from "@/utils/mobile-api";
-import { mobileConfirmInput, mobileRegisterInput } from "@/lib/mobile-api/auth";
+import { mobileConfirmInput, mobileRegisterInput, mobileResetPasswordInput } from "@/lib/mobile-api/auth";
 
 /**
  * Every call the native app can make (docs/mobile/architecture.md). Each entry names an existing
@@ -15,12 +15,15 @@ const room = z.object({ clubId: uuid, sessionId: uuid }).strict();
 // These actions validate their own input with strict schemas; the boundary only bounds its size.
 const passthrough = z.unknown();
 const formData = z.instanceof(FormData);
+// Under the hosting platform's 4.5 MB request limit.
+const APPLICATION_MAX_BYTES = 4_000_000;
 
 export const mobileOperations = {
   // Account creation (signed out until the code is confirmed; lib/mobile-api/auth.ts)
   "auth.signupOptions": operation("GET", none, async () => (await import("@/lib/mobile-api/auth")).mobileSignupOptions(), { public: true }),
   "auth.register": operation("POST", mobileRegisterInput, async input => (await import("@/lib/mobile-api/auth")).mobileRegister(input), { public: true }),
   "auth.confirmEmail": operation("POST", mobileConfirmInput, async (input, request) => (await import("@/lib/mobile-api/auth")).mobileConfirmEmail(input, request), { public: true }),
+  "auth.resetPassword": operation("POST", mobileResetPasswordInput, async (input, request) => (await import("@/lib/mobile-api/auth")).mobileResetPassword(input, request), { public: true }),
   "terms.accept": operation("POST", none, async () => (await import("@/lib/mobile-api/auth")).mobileAcceptTerms()),
   // Account
   "me": operation("GET", none, async () => (await import("@/utils/current-user")).getCurrentUser()),
@@ -48,7 +51,6 @@ export const mobileOperations = {
   // Home, calendar
   "home.view": operation("GET", none, async () => (await import("@/lib/mobile-api/views")).getMobileHome()),
   "calendar.view": operation("GET", none, async () => (await import("@/lib/mobile-api/views")).getMobileCalendar()),
-  "home.dashboard": operation("GET", none, async () => (await import("@/actions/applications")).getStudentDashboardData()),
   "home.taskNotifications": operation("GET", none, async () => (await import("@/actions/tasks")).getTaskNotifications()),
   "invitations": operation("GET", none, async () => (await import("@/actions/club-onboarding")).getOrganizationInvitations(false)),
   "calendarFeed": operation("GET", none, async () => (await import("@/actions/calendar-feed")).getCalendarFeedStatus()),
@@ -81,8 +83,9 @@ export const mobileOperations = {
   "applications": operation("GET", none, async () => (await import("@/actions/applications")).getStudentApplications()),
   "applications.view": operation("GET", none, async () => (await import("@/lib/mobile-api/views")).getMobileApplications()),
   "applications.start": operation("POST", club, async ({ clubId }) => (await import("@/actions/club-directory")).startClubApplication(clubId)),
-  "applications.saveDraft": operation("POST", passthrough, async input => (await import("@/actions/applications")).saveApplicationDraft(input as never)),
-  "applications.submit": operation("POST", passthrough, async input => (await import("@/actions/applications")).submitApplication(input as never)),
+  // A long draft (up to 200 answers of 100,000 characters each) needs more than the default body size.
+  "applications.saveDraft": operation("POST", passthrough, async input => (await import("@/actions/applications")).saveApplicationDraft(input as never), { maxBytes: APPLICATION_MAX_BYTES }),
+  "applications.submit": operation("POST", passthrough, async input => (await import("@/actions/applications")).submitApplication(input as never), { maxBytes: APPLICATION_MAX_BYTES }),
   "interviews.schedule": operation("GET", z.object({ applicationId: uuid }).strict(), async ({ applicationId }) => (await import("@/actions/interview-rooms")).getApplicantSchedule(applicationId)),
   "interviews.booking": operation("GET", z.object({ clubId: uuid, roundId: uuid }).strict(), async ({ clubId, roundId }) => (await import("@/actions/interview-rooms")).getBookingApplication(clubId, roundId)),
   "interviews.reserve": operation("POST", z.object({ applicationId: uuid, slotId: uuid }).strict(), async input => (await import("@/actions/interview-rooms")).reserveInterview(input)),
@@ -106,7 +109,8 @@ export const mobileOperations = {
   "push.unregister": operation("POST", passthrough, async input => (await import("@/actions/push-subscriptions")).removeNativePushDevice(input)),
 
   // Meetings and check-in
-  "meetings": operation("GET", z.object({ clubId: uuid.optional() }).strict().optional(), async input => (await import("@/actions/meetings")).listMeetings(input?.clubId)),
+  // Always one club: every screen asks for a club's meetings, and the all-clubs list has no date bound.
+  "meetings": operation("GET", z.object({ clubId: uuid }).strict(), async ({ clubId }) => (await import("@/actions/meetings")).listMeetings(clubId)),
   "meetings.meeting": operation("GET", z.object({ meetingId: uuid }).strict(), async ({ meetingId }) => (await import("@/actions/meetings")).getMeeting(meetingId)),
   "meetings.checkIn": operation("POST", z.object({ meetingId: uuid, token: z.string().min(16).max(256) }).strict(), async ({ meetingId, token }) => (await import("@/actions/meetings")).checkInMeeting(meetingId, token)),
   "meetings.checkIn.issue": operation("POST", clubMeeting, async ({ clubId, meetingId }) => (await import("@/actions/meetings")).issueMeetingCheckIn(clubId, meetingId)),

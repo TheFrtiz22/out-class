@@ -1,6 +1,6 @@
 # Applicant interview records navigation
 
-Recruiting → Applicants now contains **Résumé moderation** (existing president/vice-president capability) and **Submitted reviews** (existing explicit leadership capability). All Applicants stays the default applicant destination. Desktop and mobile drawer use the existing Applicants group; the mobile bottom item recognizes both new destinations through that group. Interviews retains rooms, master kit, scheduling and access setup.
+Recruiting → Applicants now contains **Resumé moderation** (existing president/vice-president capability) and **Submitted reviews** (existing explicit leadership capability). All Applicants stays the default applicant destination. Desktop and mobile drawer use the existing Applicants group; the mobile bottom item recognizes both new destinations through that group. Interviews retains rooms, master kit, scheduling and access setup.
 
 The existing moderation/review components and protected services are reused. Optional applicant, historical round and recruitment-cycle filters are applied inside those authorized discovery queries before the existing 100-record limit. They do not grant access. Review detail reads still reauthorize, with the original anonymous projection and immutable submitted content. Moderation still uses the preserved document, author/moderator checks and existing audit path. No note, document, review or annotation mutation implementation changed.
 

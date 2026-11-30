@@ -3,7 +3,7 @@ export const demoResumeLines = ["OutClass - Fictional Sample Resume", "Jordan Av
 export const demoResumeText = demoResumeLines.join("");
 
 /**
- * Fictional résumé text that Demo Mode summarizes. Summary only: the bundled PDF and its text layer
+ * Fictional resumé text that Demo Mode summarizes. Summary only: the bundled PDF and its text layer
  * (demoResumeLines, used by annotation anchors) stay unchanged. No real person, school record or contact.
  */
 export const demoResumeSummaryLines = [

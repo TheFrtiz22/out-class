@@ -163,7 +163,7 @@ test('Demo profile photos/PDF/LinkedIn survive reload and reset with no producti
   assert.equal((await h.api.getStudentProfile()).profile.resumeUrl,initial.students[0].profile.resumeUrl);assert.equal(h.calls(),0);
 });
 
-test('browser-origin Demo projection has one résumé link and a working photo URL',async t=>{
+test('browser-origin Demo projection has one resumé link and a working photo URL',async t=>{
   const previous=global.window;t.after(()=>{if(previous===undefined)delete global.window;else global.window=previous});
   global.window={location:{origin:'http://localhost:3000'}};
   const h=setup();h.store.mutate(s=>{s.perspective.role='leader'});

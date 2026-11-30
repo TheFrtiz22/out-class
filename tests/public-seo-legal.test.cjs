@@ -139,7 +139,7 @@ test('Privacy Policy names every processor in use, every profile data category, 
   }
   // Every collected profile field is disclosed (StudentProfile columns, by their policy wording).
   const schema = fs.readFileSync('prisma/schema.prisma', 'utf8').match(/model StudentProfile \{([\s\S]*?)\n\}/)[1]
-  const disclosed = { highSchool: 'high school', gender: 'gender', pronouns: 'pronouns', transferStudent: 'transfer-student', scholarStatus: 'scholar program', actScore: 'ACT', actEnglish: 'ACT', actMath: 'ACT', actReading: 'ACT', actScience: 'ACT', firstName: 'name', lastName: 'name', computingId: 'computing ID', major: 'major', gradYear: 'graduation year', gpa: 'GPA', satScore: 'SAT', linkedinUrl: 'LinkedIn', bio: 'bio', resumeUrl: 'résumé', headshotUrl: 'headshot', phone: 'phone number', postGradEmployer: 'where you are going to work', postGradRole: 'role or title', alumniPlacementClubIds: 'Where members go', alumniDirectoryVisible: 'alumni list', alumniPlacementShare: 'choices about sharing' }
+  const disclosed = { highSchool: 'high school', gender: 'gender', pronouns: 'pronouns', transferStudent: 'transfer-student', scholarStatus: 'scholar program', actScore: 'ACT', actEnglish: 'ACT', actMath: 'ACT', actReading: 'ACT', actScience: 'ACT', firstName: 'name', lastName: 'name', computingId: 'computing ID', major: 'major', gradYear: 'graduation year', gpa: 'GPA', satScore: 'SAT', linkedinUrl: 'LinkedIn', bio: 'bio', resumeUrl: 'resumé', headshotUrl: 'headshot', phone: 'phone number', postGradEmployer: 'where you are going to work', postGradRole: 'role or title', alumniPlacementClubIds: 'Where members go', alumniDirectoryVisible: 'alumni list', alumniPlacementShare: 'choices about sharing' }
   for (const field of [...schema.matchAll(/^\s+(\w+)\s+(?:String|Int|Float|Boolean|Json)\??/gm)].map(m => m[1]).filter(f => !['id', 'userId'].includes(f))) {
     assert.ok(disclosed[field], `StudentProfile.${field} has no policy wording`)
     assert.ok(text.includes(disclosed[field]), `${field}: ${disclosed[field]}`)
@@ -150,7 +150,7 @@ test('Privacy Policy names every processor in use, every profile data category, 
 
 test('Terms cover eligibility (UVA, 13+, minors), acceptable use, reporting, removal and DMCA notice-and-takedown', () => {
   const legal = load('lib/legal-content.ts'), text = JSON.stringify(legal.termsOfService)
-  for (const phrase of ['@virginia.edu', 'at least 13', 'under 18', legal.LEGAL_PLACEHOLDERS.minorsClause, 'Acceptable use', 'Reporting content', 'Content removal', 'DMCA', '17 U.S.C. § 512', 'counter-notice', 'repeat infringers', legal.LEGAL_PLACEHOLDERS.dmcaAgentName, legal.LEGAL_PLACEHOLDERS.dmcaAgentAddress]) assert.ok(text.includes(phrase), phrase)
+  for (const phrase of ['@virginia.edu', 'at least 13', 'under 18', legal.LEGAL_PLACEHOLDERS.minorsClause, 'Acceptable use', 'Reporting content', 'Content removal', 'DMCA', '17 U.S.C. § 512', 'counter-notice', 'repeat infringers', legal.DMCA_AGENT.name, legal.DMCA_AGENT_ADDRESS, legal.DMCA_AGENT.phone, legal.DMCA_AGENT.email, '/copyright']) assert.ok(text.includes(phrase), phrase)
   const details = JSON.stringify(legal.legalDetails('1 Rotunda Way, Charlottesville, VA'))
   assert.match(details, /OutClassPlatforms LLC/); assert.match(details, /1 Rotunda Way/)
   assert.ok(JSON.stringify(legal.legalDetails('')).includes(legal.LEGAL_PLACEHOLDERS.mailingAddress))
@@ -213,5 +213,10 @@ test('GPA and test scores stay optional and labelled optional in signup and prof
 test('robots allows the new public pages and keeps the private disallows', () => {
   const robots = load('app/robots.ts').default()
   for (const p of ['/privacy', '/terms', '/cookies', '/legal', '/request-school']) assert.equal(robots.rules.disallow.some(d => p.startsWith(d.replace('*', ''))), false, p)
-  for (const p of ['/login', '/signup', '/invitations/', '/club-access/', '/club-claims/', '/check-in', '/voting/', '/platform', '/settings/']) assert.ok(robots.rules.disallow.includes(p), p)
+  for (const p of ['/invitations/', '/club-access/', '/club-claims/', '/check-in', '/voting/', '/platform', '/settings/']) assert.ok(robots.rules.disallow.includes(p), p)
+  // Sign-in and password pages stay crawlable so Google can read their noindex; blocking them hid it.
+  for (const p of ['/login', '/signup', '/forgot-password', '/reset-password']) {
+    assert.equal(robots.rules.disallow.some(d => p.startsWith(d.replace('*', ''))), false, p)
+    assert.match(fs.readFileSync('next.config.mjs', 'utf8'), new RegExp(`"${p.slice(1)}"`), `${p} keeps its X-Robots-Tag noindex`)
+  }
 })

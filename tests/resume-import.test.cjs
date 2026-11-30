@@ -129,7 +129,7 @@ test('real malformed and empty PDFs return structured action failures without up
   }
 });
 
-// Made-up résumés in common student layouts (tests/fixtures/resume-import/generate-layouts.py).
+// Made-up resumés in common student layouts (tests/fixtures/resume-import/generate-layouts.py).
 const layout = name => fs.readFileSync(`tests/fixtures/resume-import/layout-${name}.pdf`);
 const field = (proposal, name) => proposal.fields.find(f => f.field === name);
 test('common layouts: degree lines, dates beside the degree, right-hand date columns and contact headers fill the profile', async () => {

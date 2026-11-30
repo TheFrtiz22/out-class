@@ -1,4 +1,4 @@
-// Keyset paging for the leadership Submitted reviews and Résumé moderation lists, run through the
+// Keyset paging for the leadership Submitted reviews and Resumé moderation lists, run through the
 // real server actions against migrated disposable PostgreSQL/WASM (tests/helpers/interview-sql-harness.cjs).
 const {test,before,after}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
 const {harness}=require('./helpers/interview-sql-harness.cjs');
@@ -29,7 +29,7 @@ before(async()=>{
 after(async()=>{await h?.db.close();});
 const lists=()=>[
  {name:'submitted reviews',page:reviews.getSubmittedInterviewReviewPage,key:'record',kind:'reviews',id:r=>r.id},
- {name:'résumé moderation',page:resumes.getInterviewResumeModerationPage,key:'doc',kind:'resumes',id:r=>r.documentId},
+ {name:'resumé moderation',page:resumes.getInterviewResumeModerationPage,key:'doc',kind:'resumes',id:r=>r.documentId},
 ];
 async function walk(list,filters={}){const pages=[];let cursor=null;do{const page=await list.page(h.ids.club,filters,cursor);pages.push(page);cursor=page.nextCursor;assert.ok(pages.length<20,'paging terminates');}while(cursor);return pages;}
 

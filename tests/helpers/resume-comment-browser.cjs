@@ -17,12 +17,12 @@ const { chromium } = require('playwright');
           external.push(route.request().url()); return route.abort();
         });
         await page.goto(`http://127.0.0.1:4318/?mode=after${embedded ? '&embedded=1' : ''}`);
-        const open = () => page.getByRole('button', { name: 'Open résumé for Fictional Applicant one', exact: true }).click();
+        const open = () => page.getByRole('button', { name: 'Open resumé for Fictional Applicant one', exact: true }).click();
         if (!embedded) await open();
         const field = page.getByLabel('Highlight comment', { exact: true });
         const select = async () => {
           if (width < 1024) await page.getByRole('button', { name: 'Document', exact: true }).click();
-          const span = page.getByRole('document', { name: 'Selectable résumé text' }).locator('span').first();
+          const span = page.getByRole('document', { name: 'Selectable resumé text' }).locator('span').first();
           try { await span.waitFor(); } catch (error) {
             console.error({ embedded, width, text: await page.locator('body').innerText(), errors });
             throw error;
@@ -57,7 +57,7 @@ const { chromium } = require('playwright');
           await field.waitFor({ state: 'hidden' });
           await page.getByText(expected + ' Still typing.', { exact: true }).waitFor();
           if (!embedded) {
-            await page.getByRole('button', { name: 'Close résumé', exact: true }).click(); await open();
+            await page.getByRole('button', { name: 'Close resumé', exact: true }).click(); await open();
             if (width < 1024) await page.getByRole('button', { name: /^Panel comments/ }).click();
             await page.getByText(expected + ' Still typing.', { exact: true }).waitFor();
           }

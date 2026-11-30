@@ -65,7 +65,7 @@ async function getInterviewApplicantPanelCommand(input: z.infer<typeof scope>) {
     const club = await tx.club.findUnique({ where: { id: data.clubId }, select: { profileFieldVisibility: true } });
     const shown = profile ? restrictProfileFields({ firstName: profile.firstName, lastName: profile.lastName, headshotUrl: profile.headshotUrl, scholarStatus: scholarStatusValue(profile.scholarStatus) }, normalizeProfileFieldVisibility(club?.profileFieldVisibility)) : null;
     const document = await tx.interviewResumeDocument.findUnique({ where: { applicationId_roundId: { applicationId: app.id, roundId: data.roundId } }, select: documentSelect });
-    // Whether a résumé can be shown at all, so the room shows "none on file" instead of an error and Retry.
+    // Whether a resumé can be shown at all, so the room shows "none on file" instead of an error and Retry.
     const resumeOnFile = !!document || (app.roundId === data.roundId && !!profile?.resumeUrl && isPrivateResume(profile.resumeUrl) && profile.resumeUrl.startsWith(`${app.studentId}/`));
     return { profile: shown ? { ...shown, headshotUrl: profilePhotoSource(shown.headshotUrl, data) ?? null } : null, document, resumeOnFile };
   }, interviewTransactionOptions);
@@ -180,11 +180,11 @@ export async function getInterviewAnnotationHistory(input: unknown) {
   }, interviewTransactionOptions);
 }
 
-// Polled every few seconds by the open résumé viewer.
+// Polled every few seconds by the open resumé viewer.
 export async function getInterviewResumeAnnotations(...args: Parameters<typeof getInterviewResumeAnnotationsCommand>) {
   return interviewActionResult(() => getInterviewResumeAnnotationsCommand(...args), "getInterviewResumeAnnotations");
 }
-// Room calls from the applicant panel and résumé viewer: an access denial (e.g. removed from the
+// Room calls from the applicant panel and resumé viewer: an access denial (e.g. removed from the
 // panel mid-interview) is the same uniform ACCESS_REVOKED refusal, with no data and no write.
 export async function getInterviewApplicantPanel(...args: Parameters<typeof getInterviewApplicantPanelCommand>) {
   return interviewActionResult(() => getInterviewApplicantPanelCommand(...args), "getInterviewApplicantPanel");

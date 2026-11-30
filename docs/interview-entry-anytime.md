@@ -22,7 +22,7 @@
 ## Unchanged by design
 - No new entry path and no candidate interview for an unbooked slot. Authorized manual assignments stay available through "Other assigned interviews".
 - Cancelled bookings, revoked assignments, unrelated applicants, stale links, anonymous-review restrictions and closed/archived rounds stay denied by the existing server checks.
-- Opening the room does not start the countdown, create a record, change drafts or alter booking or applicant status. Saved phase, notes, question completion, score draft and résumé state restore as before. One interviewer's submission doesn't affect another's unfinished review, because records are per interviewer.
+- Opening the room does not start the countdown, create a record, change drafts or alter booking or applicant status. Saved phase, notes, question completion, score draft and resumé state restore as before. One interviewer's submission doesn't affect another's unfinished review, because records are per interviewer.
 - Entering early or late does not extend any physical room reservation or alter another booking.
 
 ## Evidence (local, synthetic)

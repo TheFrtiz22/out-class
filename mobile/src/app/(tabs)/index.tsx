@@ -14,6 +14,8 @@ import { openRoute, routeForHref } from "~/lib/links";
 import { useApiQuery } from "~/lib/query";
 import { useTabScrollToTop } from "~/lib/scroll-to-top";
 import type { ApplicationsView, CalendarEvent, HomeView, Me, MyApplicationSummary, TaskNotification } from "~/lib/types";
+import { useLayoutClass } from "~/lib/layout";
+import { useTheme } from "~/lib/theme";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Route = { pathname: string; params?: Record<string, string> };
@@ -90,14 +92,21 @@ export default function Home() {
   const agenda = data ? [...(data.ongoing ?? []).filter(event => !data.agenda.some(item => item.id === event.id)), ...data.agenda] : [];
   const layout = data ? homeLayout({ now, applications: data.applications, details: apps.data?.applications, agenda, tasks: data.tasks, leading: signals, leads: leading.length > 0 }) : null;
   const toEvent = (event: CalendarEvent) => eventRoute(event, me.data?.applications);
-  const heroEvent = layout?.hero?.kind === "event" ? layout.hero.event.id : null;
+  // Whatever is in the hero is left out of the section below it (docs/mobile/home-priority.md).
+  const heroId = layout?.hero?.id;
   const sections: Record<HomeSectionId, () => ReactNode> = {
     myClubs: () => me.isError && !me.data ? null : <ClubCarousel memberships={me.data?.memberships ?? []} agenda={agenda} now={now} onOpen={go} />,
-    comingUp: () => <ComingUp events={upcoming(agenda, now).filter(event => event.id !== heroEvent).slice(0, 3)} now={now} onOpen={go} routeFor={toEvent} />,
-    applications: () => <ApplicationsList applications={rankApplications({ now, applications: data?.applications ?? [], details: apps.data?.applications }).slice(0, 3)} details={details} onOpen={go} />,
+    comingUp: () => <ComingUp events={upcoming(agenda, now).filter(event => `event:${event.id}` !== heroId).slice(0, 3)} now={now} onOpen={go} routeFor={toEvent} />,
+    applications: () => <ApplicationsList applications={rankApplications({ now, applications: (data?.applications ?? []).filter(application => `application:${application.id}` !== heroId), details: apps.data?.applications }).slice(0, 3)} details={details} onOpen={go} />,
     leading: () => <LeadingSection memberships={leading} profile={me.data?.profile} overviews={overviewByClub} now={now} onOpen={go} />,
-    tasks: () => <TasksList tasks={(data?.tasks ?? []).slice(0, 3)} now={now} onOpen={go} routeFor={taskRoute} />,
+    tasks: () => <TasksList tasks={(data?.tasks ?? []).filter(task => `task:${task.id}` !== heroId).slice(0, 3)} now={now} onOpen={go} routeFor={taskRoute} />,
   };
+
+  // Regular width (the iPhone Duo's inner display, iPad): the carousel stays full width and the other sections
+  // share two even columns, so nothing sits across the fold (Apple's Duo guidance: even-column grids).
+  const regular = useLayoutClass() === "regular";
+  const { space } = useTheme();
+  const section = (id: HomeSectionId) => <View key={id} testID={`home-section-${id}`}>{sections[id]()}</View>;
 
   return (
     <View style={{ flex: 1 }}>
@@ -113,7 +122,18 @@ export default function Home() {
           <>
             {home.isRefetchError ? <StaleNote /> : null}
             {layout.hero ? <HomeHeroCard hero={layout.hero} now={now} onOpen={go} eventRoute={toEvent} eventAction={eventActionLabel} taskRoute={taskRoute} /> : null}
-            {layout.sections.map(id => <View key={id} testID={`home-section-${id}`}>{sections[id]()}</View>)}
+            {regular ? (
+              <>
+                {layout.sections.filter(id => id === "myClubs").map(section)}
+                <View testID="home-columns" style={{ flexDirection: "row", gap: 16, alignItems: "flex-start" }}>
+                  {[0, 1].map(column => (
+                    <View key={column} testID={`home-column-${column}`} style={{ flex: 1, gap: space.content - 4 }}>
+                      {layout.sections.filter(id => id !== "myClubs").filter((_, index) => index % 2 === column).map(section)}
+                    </View>
+                  ))}
+                </View>
+              </>
+            ) : layout.sections.map(section)}
           </>
         ) : null}
       </ScreenScroll>

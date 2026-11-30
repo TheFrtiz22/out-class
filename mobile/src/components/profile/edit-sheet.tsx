@@ -272,22 +272,22 @@ export function EditProfileSheet({ open, onClose, profile, initialSection = "ide
               <Field label="LinkedIn URL" testID="profile-linkedin" editable={!disabled} keyboardType="url" autoCapitalize="none" autoCorrect={false} value={draft.linkedinUrl ?? ""} onChangeText={linkedinUrl => patch({ linkedinUrl })} />
               {isStoragePath(draft.resumeUrl) ? (
                 <View style={{ gap: 8 }}>
-                  <Text variant="smallStrong">Résumé</Text>
+                  <Text variant="smallStrong">Resumé</Text>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border }}>
                     <FileText size={20} color={colors.foreground} />
                     <Text testID="profile-resume-attached" variant="body" style={{ flex: 1 }}>PDF attached</Text>
-                    <Button variant="ghost" size="compact" testID="profile-resume-remove" label="Remove" accessibilityHint="Removes the attached résumé" disabled={disabled} onPress={() => patch({ resumeUrl: "" })} />
+                    <Button variant="ghost" size="compact" testID="profile-resume-remove" label="Remove" accessibilityHint="Removes the attached resumé" disabled={disabled} onPress={() => patch({ resumeUrl: "" })} />
                   </View>
                 </View>
               ) : (
-                <Field label="Résumé URL" testID="profile-resume-url" editable={!disabled} keyboardType="url" autoCapitalize="none" autoCorrect={false} value={draft.resumeUrl ?? ""} onChangeText={resumeUrl => patch({ resumeUrl })} />
+                <Field label="Resumé URL" testID="profile-resume-url" editable={!disabled} keyboardType="url" autoCapitalize="none" autoCorrect={false} value={draft.resumeUrl ?? ""} onChangeText={resumeUrl => patch({ resumeUrl })} />
               )}
               <View style={{ gap: 8 }}>
-                <Text variant="smallStrong">Or upload a résumé (PDF, up to 10 MB)</Text>
+                <Text variant="smallStrong">Or upload a resumé (PDF, up to 10 MB)</Text>
                 <Button variant="secondary" icon={Upload} testID="profile-resume-upload" label="Choose PDF" loading={busy === "upload"} disabled={disabled} onPress={pickResume} />
               </View>
-              <Text variant="caption" testID="profile-resume-visibility">Clubs you apply to can see your résumé when they review your application. They see the one on your profile now, so a newer upload replaces it for them too.</Text>
-              <Text variant="small">The document attachment saves automatically. Clear the résumé URL to remove the attachment. LinkedIn and résumé details are not imported automatically.</Text>
+              <Text variant="caption" testID="profile-resume-visibility">Clubs you apply to can see your resumé when they review your application. They see the one on your profile now, so a newer upload replaces it for them too.</Text>
+              <Text variant="small">The document attachment saves automatically. Clear the resumé URL to remove the attachment. LinkedIn and resumé details are not imported automatically.</Text>
             </>
           ) : null}
         </ScrollView>

@@ -64,7 +64,7 @@ The Next.js development indicator was hidden for the captures; it is not part of
 | 66 | `66-leader-meeting-host.png` (+`.viewport`), `66a-leader-first-run-guide.viewport.png`, `66a-leader-first-run-guide-help-chip.viewport.png`, `66b-leader-check-in-qr-open.png` (+`.viewport`), `66c-leader-check-in-presenter.png` | Leader: live meeting host view with check-in closed, with the attendance QR open, and the Present dialog; leader first-run guide | `/meetings/52fd84d2-ca4e-439c-b794-03ca91eca68b` |
 | 67 | `67-leader-voting-room.png` (+`.viewport`) | Leader voting room before starting (nothing pressed) | `/voting/rooms/e89ed370-6e82-4b3d-a454-091e0b109207?clubId=253d3ff8-35eb-4619-81bf-c7c195bbf4fe&view=leader` |
 
-There is no 46: the Profile "Preview" control is disabled for the seeded student (no LinkedIn or résumé), so its menu could not be opened.
+There is no 46: the Profile "Preview" control is disabled for the seeded student (no LinkedIn or resumé), so its menu could not be opened.
 
 ## First-run gates met
 
@@ -2008,7 +2008,7 @@ Shared tokens used below (light theme, `styles/tokens.css`, `styles/navigation-g
 | Page title | `Profile` |
 | Name | `Sam Staging-Student` |
 | Subline | `{major}·Class of {gradYear}` → `Commerce · Class of 2029` |
-| Buttons | `Edit profile`; `Preview` (aria-label `Preview links and résumé`; group aria-label `Links and résumé`) |
+| Buttons | `Edit profile`; `Preview` (aria-label `Preview links and resumé`; group aria-label `Links and resumé`) |
 | Education rows | `University of Virginia` / `Class of 2029` / `Commerce` / `Pronouns: They/Them` / `Scholar status: Not provided` |
 | Scholar value when set | program labels joined with `, ` (labels listed under screen 45; an "Other" entry shows the typed scholarship name); answered "No" shows `Not a scholar`; unanswered shows muted `Not provided` |
 | GPA | `GPA` `3.7 / 4.00` (template `{gpa} / 4.00`; an out-of-range stored value shows `{gpa} · Confirm a GPA out of 4.0 in Education`) |
@@ -2018,22 +2018,22 @@ Shared tokens used below (light theme, `styles/tokens.css`, `styles/navigation-g
 | Phone empty | `Not added. Required before you submit an application.` |
 | Checklist heading | `Profile details` |
 | Checklist sentence | `{completed} of {total} profile details added. These are suggestions, not application requirements.` → `2 of 4 profile details added. …` |
-| Checklist items | `Name`, `Education`, `Résumé`, `LinkedIn`; screen-reader suffix ` added` / ` not yet added` (seeded: Name added, Education added, Résumé not yet added, LinkedIn not yet added) |
+| Checklist items | `Name`, `Education`, `Resumé`, `LinkedIn`; screen-reader suffix ` added` / ` not yet added` (seeded: Name added, Education added, Resumé not yet added, LinkedIn not yet added) |
 | Progress bar aria-label | `Profile details added` |
 | Live region after a save | `Profile changes saved.` (sr-only) |
 
-  Checklist rules: Name = first and last name non-empty; Education = major non-empty and a graduation year; Résumé = a resolvable résumé reference; LinkedIn = a safe LinkedIn URL.
+  Checklist rules: Name = first and last name non-empty; Education = major non-empty and a graduation year; Resumé = a resolvable resumé reference; LinkedIn = a safe LinkedIn URL.
 - **Icons:** `Pencil` (size 14) in Edit profile; `Eye` (16) and `ChevronDown` (14) in Preview; `Check` (14) in completed checklist circles.
 - **Behaviour:**
-  - No experiences, activities or skills section is rendered on the page. Experiences exist only inside the Edit profile dialog ("Experience" section). There is no résumé row or LinkedIn row on the page either; those are reached through Preview and edited in the dialog.
-  - `Edit profile` opens the dialog (screen 45). `Preview` opens a small dropdown menu (screen 46) and is disabled when the profile has neither a valid LinkedIn URL nor a résumé.
+  - No experiences, activities or skills section is rendered on the page. Experiences exist only inside the Edit profile dialog ("Experience" section). There is no resumé row or LinkedIn row on the page either; those are reached through Preview and edited in the dialog.
+  - `Edit profile` opens the dialog (screen 45). `Preview` opens a small dropdown menu (screen 46) and is disabled when the profile has neither a valid LinkedIn URL nor a resumé.
   - Data loads client-side after sign-in (`getStudentProfile`); saving in the dialog updates the page in place without reload.
   - No links on the page itself; nothing is sticky.
 - **States:**
   - Route loading: placeholder labelled `Loading your profile…` (form layout, 3 rows).
   - Component loading: two skeleton blocks (112px and 208px high, 32px apart), sr text `Loading profile`.
   - Error: heading `Your profile couldn’t load`, text `Your saved details haven’t changed.`, outline button `Try again`.
-  - No profile: heading `Complete your student profile.` with `Complete student onboarding to create your recruiting profile.` (signed in) or `Sign in to see your saved education, experience, and résumé. This preview contains no sample personal details.` (signed out).
+  - No profile: heading `Complete your student profile.` with `Complete student onboarding to create your recruiting profile.` (signed in) or `Sign in to see your saved education, experience, and resumé. This preview contains no sample personal details.` (signed out).
   - Alumni "After graduation" panel: heading `After graduation`, outline button `Edit`; rows `Working at` → `{role} at {employer}` or `Not added`; `Clubs’ alumni list` → `Shown to current members` / `Hidden`; `“Where members go”` → `Company name added` / `Not added`. Edit mode has `Save` (`Saving…`) and `Cancel`; error `We couldn’t save that. Try again.`; sr status `Saved.`.
 
 ### 45 · Edit profile (dialog)
@@ -2042,8 +2042,8 @@ Shared tokens used below (light theme, `styles/tokens.css`, `styles/navigation-g
 - **Source:** `components/edit-student-profile-dialog.tsx`, `components/profile-photo-crop.tsx`, `components/resume-import-dialog.tsx`, `components/ui/autosave-status.tsx`, `components/ui/dialog.tsx`, `components/ui/segmented-control.tsx`, `lib/graduation-years.ts`, `lib/scholar-status.ts`
 - **Layout (top to bottom):** It is a centered modal card, not a full-screen sheet: width `min(36rem, 100vw − 2rem)` = 358px at 390, max-height `100dvh − 2rem`, scrolls inside itself, 24px padding, 16px gap between blocks. Tapping outside does not close it.
   1. Title `Edit profile` (renders in Libre Caslon, about 22px, navy) and description (14px muted). Close `X` top-right (hidden while an upload is running).
-  2. Section switcher: segmented control (aria-label `Profile section`, compact: 46px track, 36px segments, full width, scrolls horizontally because five labels do not fit). Options in order, default first: `Name & photo` · `Education` · `Experience` · `Links & résumé` · `Phone`. Selected segment = navy pill with cream text; others navy text on the light track. Five options means no sliding indicator. At 390px only `Name & photo`, `Education` and `Experience` are visible; `Links & résumé` and `Phone` are off-screen to the right with no scroll hint.
-  3. Outline button `Import from résumé`, stretched to the full dialog width, 44px high (opens the import dialog below).
+  2. Section switcher: segmented control (aria-label `Profile section`, compact: 46px track, 36px segments, full width, scrolls horizontally because five labels do not fit). Options in order, default first: `Name & photo` · `Education` · `Experience` · `Links & resumé` · `Phone`. Selected segment = navy pill with cream text; others navy text on the light track. Five options means no sliding indicator. At 390px only `Name & photo`, `Education` and `Experience` are visible; `Links & resumé` and `Phone` are off-screen to the right with no scroll hint.
+  3. Outline button `Import from resumé`, stretched to the full dialog width, 44px high (opens the import dialog below).
   4. Error line (14px, `#ac3544`) when present.
   5. Autosave status line (12px muted) when not idle.
   6. The fields of the selected section (20px vertical gap; labels 14px/500 above each field with 8px gap).
@@ -2072,10 +2072,10 @@ Shared tokens used below (light theme, `styles/tokens.css`, `styles/navigation-g
     - Intro `Include internships, research, projects, or leadership. Add your most recent work first; dates are displayed as you enter them.`
     - Per entry (fieldset with bottom border): legend `Experience {n}`; `Role or project` (required), `Organization / context` (required), `Dates` (optional, free text); ghost small `Remove experience {n}` with `Trash2` 16px.
     - Outline `Add experience` with `Plus` 16px (disabled at 50 entries). No explicit empty-state copy: with zero entries only the intro and the Add button show.
-  - **Links & résumé:**
-    - `LinkedIn URL`, `Résumé URL` (text, URL keyboard, no placeholders).
-    - `Or upload a résumé (PDF, up to 10 MB)` (file input, PDF only).
-    - Note `The document attachment saves automatically. Clear the résumé URL to remove the attachment. LinkedIn and résumé details are not imported automatically.`
+  - **Links & resumé:**
+    - `LinkedIn URL`, `Resumé URL` (text, URL keyboard, no placeholders).
+    - `Or upload a resumé (PDF, up to 10 MB)` (file input, PDF only).
+    - Note `The document attachment saves automatically. Clear the resumé URL to remove the attachment. LinkedIn and resumé details are not imported automatically.`
   - **Phone:**
     - `Phone number` (required, tel keyboard, placeholder `(434) 555-0123`).
     - Note `Required to apply. Clubs call applicants they accept; only a club that accepts you sees it.`
@@ -2090,20 +2090,20 @@ Shared tokens used below (light theme, `styles/tokens.css`, `styles/navigation-g
     - Generic save fallback: `Unable to save.`
     - Dialog load problems: `Loading profile…`; `We couldn’t load your profile. Close this window and try again.` then `Close this window to return to your profile.`; `Complete student onboarding before editing your profile.`; signed out: `Sign in to edit your saved profile.`
   - Autosave status line: `Saving…` (with spinner) → `Saved`; `Couldn’t save. ` + link `Retry` + server message; `Offline. Changes save when you reconnect` + `Retry`; `Couldn’t reach OutClass` + `Retry`. Recovery prompts: `Unsaved changes from this device are available.` `Restore draft` · `Discard`; `A draft from an earlier version is available.` `Restore draft` · `Discard old draft`; `This device has changes from before a newer version was saved elsewhere.` `Keep newer version` · `Review my copy` (read-only textarea aria-label `Your earlier copy (read-only)`).
-  - **Import from résumé** dialog (opens over the edit dialog; centered card, max-height 85dvh):
-    - Title `Import your résumé`; description `Upload a text-based PDF, review the suggestions, then confirm. Nothing changes in your profile before confirmation.`
-    - Step 1: label `PDF résumé · up to 10 MB and 10 pages` (file input); note `Scanned/image-only PDFs are unsupported. The document is stored privately after extraction; attaching it to your profile is optional.`; status `Processing PDF and preparing suggestions…`
+  - **Import from resumé** dialog (opens over the edit dialog; centered card, max-height 85dvh):
+    - Title `Import your resumé`; description `Upload a text-based PDF, review the suggestions, then confirm. Nothing changes in your profile before confirmation.`
+    - Step 1: label `PDF resumé · up to 10 MB and 10 pages` (file input); note `Scanned/image-only PDFs are unsupported. The document is stored privately after extraction; attaching it to your profile is optional.`; status `Processing PDF and preparing suggestions…`
     - Step 2 (review): `Select only the changes you want. Checked profile fields replace their existing values; unchecked fields stay unchanged.` One bordered box per field: checkbox `Change {field}` where field is `First name`, `Last name`, `High school`, `Major`, `Graduation year`, `GPA`, `SAT`, `ACT composite`; line `Current: {value or Not set} · {Found | Needs verification | Not found}. {note}`; editable proposed value.
     - `Experience · append selected entries` with `Your {n} existing entries will stay. Exact duplicates are skipped. Work, internships, research and projects use the same title, organization and period fields.`; per entry checkbox `Append entry {n}`, fields `Title`, `Organization`, `Period`, ghost `Remove entry`; outline `Add experience manually`.
-    - Checkbox `Also attach this PDF to my profile.` (with ` (replaces my current résumé reference)` when one exists); warnings list; primary `Confirm selected changes` (disabled until something is selected); status `Saving confirmed changes…`; ghost `Cancel`.
-    - Errors: `Could not process this résumé. Please try again.`; `Check selected values: names and major are required; use valid years and scores.`; `Could not save. Your proposed changes remain here; please try again.`
+    - Checkbox `Also attach this PDF to my profile.` (with ` (replaces my current resumé reference)` when one exists); warnings list; primary `Confirm selected changes` (disabled until something is selected); status `Saving confirmed changes…`; ghost `Cancel`.
+    - Errors: `Could not process this resumé. Please try again.`; `Check selected values: names and major are required; use valid years and scores.`; `Could not save. Your proposed changes remain here; please try again.`
     - Demo Mode: button disabled with `PDF importing is unavailable in Demo Mode; sample profiles stay isolated.`
 - **Icons:** `XIcon` (close), `Trash2` 16 (remove experience), `Plus` 16 (add experience).
 - **Behaviour:**
   - Autosave: edits save on blur and before switching section; switching section first flushes pending changes and stays put if that save fails. Each section saves independently with its own conflict check.
   - `Close`, `Done`, the `X` and Escape all do the same thing: flush pending changes, then close. If the flush fails the dialog stays open with `Retry`.
   - Photo flow: choose file → crop block → `Use cropped photo` uploads it → it is written to the profile by the normal autosave. `Done` is disabled while the crop block is open.
-  - Résumé upload stores the PDF and puts its reference in `Résumé URL`.
+  - Resumé upload stores the PDF and puts its reference in `Resumé URL`.
   - The dialog always reopens on `Name & photo`.
 - **States:** covered in Exact copy (loading, load error, signed out, autosave/offline/recovery).
 
@@ -2112,10 +2112,10 @@ Shared tokens used below (light theme, `styles/tokens.css`, `styles/navigation-g
 - **Screenshot:** none (not captured; see States)
 - **Source:** `components/views/unified-student-profile-view.tsx` (`DropdownMenu`)
 - **Layout:** Not an overlay or in-page preview: a small dropdown menu anchored to the start edge of the `Preview` button, with up to two rows. Each row: leading icon 16px, label, trailing `ArrowUpRight` 14px pushed to the right.
-- **Exact copy:** `LinkedIn` (sr suffix ` (opens in a new tab)`); `View résumé` (sr suffix ` (opens in a new tab)`). Each row appears only if that item exists.
+- **Exact copy:** `LinkedIn` (sr suffix ` (opens in a new tab)`); `View resumé` (sr suffix ` (opens in a new tab)`). Each row appears only if that item exists.
 - **Icons:** `Linkedin` 16, `FileText` 16, `ArrowUpRight` 14.
-- **Behaviour:** both rows are external links opened in a new tab (`target="_blank"`): the LinkedIn URL and the résumé URL (server-authorized résumé endpoint or the student's own link). No in-app résumé viewer is used on this page (`resume-viewer-dialog.tsx` is the leader-side viewer: title `Résumé · {name}`, `Download` / `Open link`, close aria-label `Close résumé`).
-- **States:** with neither LinkedIn nor résumé the button is disabled, so the menu cannot open. That is the case for the seeded student (dump: `Preview` `disabled`), so no `46` capture exists; this section is from source only.
+- **Behaviour:** both rows are external links opened in a new tab (`target="_blank"`): the LinkedIn URL and the resumé URL (server-authorized resumé endpoint or the student's own link). No in-app resumé viewer is used on this page (`resume-viewer-dialog.tsx` is the leader-side viewer: title `Resumé · {name}`, `Download` / `Open link`, close aria-label `Close resumé`).
+- **States:** with neither LinkedIn nor resumé the button is disabled, so the menu cannot open. That is the case for the seeded student (dump: `Preview` `disabled`), so no `46` capture exists; this section is from source only.
 
 ## Settings
 
@@ -2125,7 +2125,7 @@ Shared tokens used below (light theme, `styles/tokens.css`, `styles/navigation-g
 - **Source:** `app/(workspace)/settings/layout.tsx`, `page.tsx`, `components/settings/personal-settings-layout.tsx`, `personal-settings-overview.tsx`, `lib/settings-navigation.ts`, `components/clubs/club-settings.css`, `components/shell/product-shell.tsx` (account menu)
 - **Layout (top to bottom):**
   1. Page header: h1 `Settings` (Libre Caslon 26px), description 6px below (15px muted). No breadcrumb on the overview.
-  2. One card (`section` aria-label `Settings overview`): panel fill and edge as above, 20px horizontal padding, rows separated by 1px `#dfe3dd` dividers. Each row is a full-width link with 20px vertical padding: label (h2, 14px, weight 600, navy), description 4px below (14px / 24px, muted). No icons, no chevrons, no badges.
+  2. One card (`section` aria-label `Settings overview`): panel fill and edge as above, 20px horizontal padding, rows separated by 1px `#dfe3dd` dividers. Each row is a full-width link with 20px vertical padding: label (h2, 14px, weight 600, navy), description 4px below (14px / 24px, muted), and a 16px muted `ChevronRight` at the right edge of the row (navy on hover). No other icons, no badges.
   3. Dock (no tab highlighted). Card radius renders at about 16px; the five rows fill y 160–650 of the page.
 - **Exact copy:** title `Settings`; subtitle `Your account, notifications, availability and interests.`
 
@@ -2165,9 +2165,9 @@ Shared tokens used below (light theme, `styles/tokens.css`, `styles/navigation-g
     - Support session: `Exit the administrator support session before changing account security.`
   - Two-step sign-in (flagged): heading `Two-step sign-in`; `Off. Add a code from an authenticator app to every sign-in.` / `On. Signing in asks for a code from your authenticator app.`; buttons `Turn on` (`Starting…`), `Turn off` (`Turning off…`), `Continue` (`Checking…`), `Verify and turn on` (`Verifying…`), `Cancel`; field `Current password`; `Current authenticator code`; setup text `Scan with an authenticator app such as Google Authenticator, 1Password or Authy, then enter the 6-digit code it shows.`; note `OutClass can’t show backup codes. Keep your authenticator app backed up; if you lose your phone, contact OutClass support from your university email to restore access.`; statuses `Two-step sign-in is on.` / `Two-step sign-in is off.`; `Required for platform administrators.`; errors `Two-step sign-in is temporarily unavailable.` / `Something went wrong.`
   - Delete account heading: `Delete account`. Bullets, in order:
-    1. `Your profile, résumé, headshot, files and in-progress applications are deleted.`
+    1. `Your profile, resumé, headshot, files and in-progress applications are deleted.`
     2. `For decided applications, the club keeps its own review notes and the decision, linked to an anonymized placeholder. Your answers are removed.`
-    3. `Decision letters and interview copies of your résumé that a club already holds stay with that club’s records.`
+    3. `Decision letters and interview copies of your resumé that a club already holds stay with that club’s records.`
     4. `Attendance and audit history keep only the anonymized placeholder.`
     5. `You can cancel within 14 days.`
   - Fields: `Type your university email or DELETE` (text, no autocomplete or spellcheck, no placeholder); `Current password` (password). Provider accounts get no password field, only `If you signed in more than 10 minutes ago, sign out and back in first.`
@@ -2355,7 +2355,7 @@ How the flow screens are opened: all of 52, 53, 54 (in-page), 55, 56 and 58 are 
   2. Identity header (flex, centred, gap 12 px): club logo (`ClubLogo` size `md`; fallback = first two characters of the club name on the club colour, seeded `Pi`) | column: eyebrow `Your application` (12 px, weight 500, `#52606d`); `h1` club name (Libre Caslon, 20 px, line-height 1.25); row (wraps, gap 12 px / 4 px): `StatusPill` `Draft` + 12 px muted deadline line.
   3. Notice line (`role="status"`, 14 px muted; visually hidden when empty).
   4. Progress row (12 px text, space-between): left `1 of 3 required responses ready`; right the autosave status (nothing when idle, as in the capture). No progress bar on this screen.
-  Seeded form (capture): five questions. Q1 `Question 1 · Required` `Why do you want to join Piedmont Founders Lab?` essay, filled, `31 words · 150 maximum`. Q2 `Question 2 · Required` `Tell us about a time you worked on a team to get something difficult done. What was your part?` essay, empty, `0 words · 400 maximum`. Q3 `Question 3 · Required` `How many hours a week can you commit this semester?` select: `Select an option`, `1 to 3 hours`, `3 to 5 hours`, `More than 5 hours`. Q4 `Question 4 · Optional` `Which areas interest you most? Choose any that apply.` checkboxes `Project work`, `Training and workshops`, `Events and community`, `Leadership`. Q5 `Question 5 · Optional` `Résumé (optional, PDF)` link field + file input (`Choose File No file chosen`). Number buttons `1`–`5` render as circles; the page is about 2,450 px tall.
+  Seeded form (capture): five questions. Q1 `Question 1 · Required` `Why do you want to join Piedmont Founders Lab?` essay, filled, `31 words · 150 maximum`. Q2 `Question 2 · Required` `Tell us about a time you worked on a team to get something difficult done. What was your part?` essay, empty, `0 words · 400 maximum`. Q3 `Question 3 · Required` `How many hours a week can you commit this semester?` select: `Select an option`, `1 to 3 hours`, `3 to 5 hours`, `More than 5 hours`. Q4 `Question 4 · Optional` `Which areas interest you most? Choose any that apply.` checkboxes `Project work`, `Training and workshops`, `Events and community`, `Leadership`. Q5 `Question 5 · Optional` `Resumé (optional, PDF)` link field + file input (`Choose File No file chosen`). Number buttons `1`–`5` render as circles; the page is about 2,450 px tall.
   5. Profile warning strip (only when the profile is incomplete): 3 px left rule `#795617`, background `#fbf3df`, padding 8 px 14 px, 13 px text, with a link-style button `Update profile`.
   6. Error alert (only after a failed validation/save): border 1 px `#ac3544` at 30 % opacity, radius 10 px, padding 16 px, 14 px text in `#ac3544`; optional bulleted list of links `{question prompt}: {error}` that focus the field.
   7. Status message (`role="status"`, 14 px; hidden when empty).
@@ -2859,14 +2859,14 @@ Capture notes that are not product bugs: the header unread count reads 17 in som
 
 ### Profile and Settings
 
-- `44-profile.png`: `Preview` is disabled for the seeded student (no LinkedIn, no résumé) with no explanation; no `46` capture could be made.
+- `44-profile.png`: `Preview` is disabled for the seeded student (no LinkedIn, no resumé) with no explanation; no `46` capture could be made.
 - `44-profile.png`: the phone rule that should make the identity-card buttons cream (`.oc-profile-identity [data-slot="button"]`) does not take effect; `Edit profile` shows as the navy pill and `Preview` as the light pill. Likely because the dialog/menu triggers replace `data-slot` (cause inferred from source; rendering confirmed in the capture).
-- `44-profile.png`: experiences can be entered in the dialog but are never displayed on the Profile page; there is also no résumé or LinkedIn row. The first-run guide text says `Keep your education, experience, and resume up to date from your account menu.` (also spells `resume` without accents, unlike the rest of the app).
-- `44-profile.png`: the checklist tracks Name/Education/Résumé/LinkedIn but not Phone, although Phone is the only item actually required to apply (`Not added. Required before you submit an application.`).
+- `44-profile.png`: experiences can be entered in the dialog but are never displayed on the Profile page; there is also no resumé or LinkedIn row. The first-run guide text says `Keep your education, experience, and resume up to date from your account menu.` (also spells `resume` without accents, unlike the rest of the app).
+- `44-profile.png`: the checklist tracks Name/Education/Resumé/LinkedIn but not Phone, although Phone is the only item actually required to apply (`Not added. Required before you submit an application.`).
 - `44-profile.png`: `ACT` is stacked label-over-value while `GPA` and `SAT` are inline. `University of Virginia` is hard-coded in the Education block and on the account page.
 - `45-profile-edit.png`: helper `Save changes to update your photo.` refers to a Save action that does not exist (buttons are `Close` and `Done`, both of which save and close; header says `Changes save as you go.`).
-- `45-profile-edit.png`: `Remove photo` is shown even when there is no photo; only three of the five section labels are visible (`Links & résumé` and `Phone` are off-screen with no scroll hint); the dialog exposes two controls named `Close` (footer button and the X).
-- `45-profile-edit.png`: note `LinkedIn and résumé details are not imported automatically.` sits in a dialog that also offers `Import from résumé`.
+- `45-profile-edit.png`: `Remove photo` is shown even when there is no photo; only three of the five section labels are visible (`Links & resumé` and `Phone` are off-screen with no scroll hint); the dialog exposes two controls named `Close` (footer button and the X).
+- `45-profile-edit.png`: note `LinkedIn and resumé details are not imported automatically.` sits in a dialog that also offers `Import from resumé`.
 - Preview (no capture): "Preview" is only a two-link menu that opens new tabs; nothing is previewed in the app.
 - `47-settings.png`: the `Notifications` row leaves Settings for the Inbox; rows have no chevron or icon to signal navigation.
 - `48-settings-account-and-delete.png`: the disabled destructive button gives no hint about what is missing; the two-step section is absent on staging (flag off).

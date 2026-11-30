@@ -6,7 +6,7 @@ import { Panel } from "@/components/ui/panel"
 import { LoadingState } from "@/components/ui/loading-state"
 import { useConfirm } from "@/components/ui/confirm-dialog"
 import { useDemoMode } from "@/contexts/demo-context"
-import { useStagedDecisions } from "@/hooks/use-staged-decisions"
+import { PartialSendError, useStagedDecisions } from "@/hooks/use-staged-decisions"
 import { stagedLabel, type StagedDecisionView } from "@/lib/staged-decisions"
 import { pluralize } from "@/lib/copy/terms"
 import { formatPhone, phoneHref } from "@/lib/phone"
@@ -40,17 +40,23 @@ export function StagedDecisionsPanel({ clubId, roundId }: { clubId: string; roun
     if (!(await confirm({ title: `Send ${pluralize(chosen.length, "decision")}?`, description: `${finals ? `${pluralize(finals, "applicant")} will see their decision${demo.isDemoEnabled ? " (fictional letters only; no email in Demo)" : ", with a letter and email according to your club's settings"}. ` : ""}Round moves notify applicants that they advanced. This can't be undone from here.`, confirmLabel: "Send now" }))) return
     setBusy(true)
     try {
-      const result = await staged.send(chosen.slice(0, 200))
+      const result = await staged.send(chosen)
       setStale(result.stale); setSelected(null)
       toast.success(`${pluralize(result.sent, "decision")} sent`, { description: result.stale.length ? `${pluralize(result.stale.length, "applicant")} changed and stayed here.` : undefined })
-    } catch { toast.error("Couldn’t send these decisions", { description: "Nothing was sent. Check your access and try again." }) }
+    } catch (error) {
+      if (error instanceof PartialSendError) {
+        setStale(error.outcome.stale); setSelected(null)
+        toast.error(`${pluralize(error.outcome.sent, "decision")} sent, then sending stopped`, { description: "The decisions still listed here weren’t sent. Try again to send them." })
+      } else toast.error("Couldn’t send these decisions", { description: "Nothing was sent. Check your access and try again." })
+    }
     finally { setBusy(false) }
   }
   return <Panel as="section" aria-labelledby="staged-heading" className="oc-workspace-stack">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 id="staged-heading" className="oc-section-heading">Decisions to send</h2>
         <p className="text-sm text-muted-foreground">Saved during review. Applicants see nothing until you send.</p></div>
-      <Button disabled={busy || !chosen.length} onClick={() => void send()}>{busy ? "Sending…" : chosen.length === rows.length ? `Send all ${rows.length || ""}`.trim() : `Send ${chosen.length} selected`}</Button>
+      {/* With nothing saved there is nothing to send, so no greyed-out button above the empty note. */}
+      {rows.length > 0 && <Button disabled={busy || !chosen.length} onClick={() => void send()}>{busy ? "Sending…" : chosen.length === rows.length ? `Send all ${rows.length}` : `Send ${chosen.length} selected`}</Button>}
     </div>
     {!staged.loaded ? <LoadingState label="Loading saved decisions…" layout="rows" rows={2} />
       : staged.failed ? <div role="alert" className="flex items-center gap-2"><p className="text-sm">Saved decisions couldn’t be loaded.</p><Button variant="outline" size="sm" onClick={() => void staged.reload()}>Retry</Button></div>

@@ -18,7 +18,7 @@ test('cached open flags cannot advertise expired recruitment; absent dates never
   }
   assert.equal(clubRecruitment(club('unknown', null), now).closingSoon, false)
   assert.equal(clubRecruitment(club('invalid', 'invalid'), now).deadline, null)
-  assert.equal(clubRecruitment({ claimed: false }, now).label, 'Unclaimed')
+  assert.equal(clubRecruitment({ claimed: false }, now).label, 'Not recruiting on OutClass')
   assert.equal(clubRecruitment({ source: 'preview', applicationAvailable: true }, now).available, false)
 })
 test('recruitment filters combine with search and sort only open published deadlines', () => {
@@ -86,6 +86,7 @@ test('public club entry retains unified Status, submitted responses, Calendar, a
   dependencies['@/components/views/landing.css'] = {}
   dependencies['@/lib/navigation'] = require('./helpers/navigation-module.cjs')
   dependencies['@/components/ui/breadcrumbs'] = { Breadcrumbs: 'Breadcrumbs' }
+  dependencies['@/components/shell/workspace-shell-context'] = { useShellBindings() {} }
   dependencies['@/lib/seo'] = { clubBreadcrumbs: (name, { signedIn } = {}) => signedIn ? [{ label: 'Explore' }, { label: name }] : [{ label: 'OutClass' }, { label: 'UVA' }, { label: name }] }
   new Function('require', 'module', 'exports', 'window', code)(name => dependencies[name] || require(name), mod, mod.exports, window)
   function nodes(node) { return !node || typeof node !== 'object' ? [] : [node, ...[node.props?.children].flat(Infinity).flatMap(nodes)] }

@@ -53,7 +53,7 @@ describe("status labels", () => {
 });
 
 describe("profile", () => {
-  test("Edit, LinkedIn and Résumé share one row, and Tasks is no longer on the page", async () => {
+  test("Edit, LinkedIn and Resumé share one row, and Tasks is no longer on the page", async () => {
     const Screen = require("~/app/(tabs)/profile").default;
     await renderRoute(Screen, { mode: "rich" });
     const row = screen.getByTestId("profile-actions");

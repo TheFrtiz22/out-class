@@ -71,7 +71,7 @@ test('completion reflects saved supported data and excludes optional scores', ()
   assert.equal(items.some(i => i.label === 'Introduction'), false)
   assert.equal(items.find(i => i.label === 'Experience').complete, false)
   assert.equal(helpers.profileChecklist({ firstName: 'S', lastName: 'N', major: 'Math', gradYear: 2028, experiences: [{ id: 'e', title: 'Analyst', subtitle: 'Fund', period: '2025' }], resumeUrl: null, linkedinUrl: null }).find(i => i.label === 'Experience').complete, true)
-  assert.equal(items.find(i => i.label === 'Résumé').complete, false)
+  assert.equal(items.find(i => i.label === 'Resumé').complete, false)
 })
 
 test('resume path validation rules', async () => {

@@ -141,6 +141,19 @@ export function Chip({ label, tone = "neutral", icon, testID }: { label: string;
   );
 }
 
+/**
+ * A role on a club row ("Leader"): a small tinted pill with the word alone, no dot or icon,
+ * so it reads as a label rather than a status.
+ */
+export function RoleBadge({ label, testID }: { label: string; testID?: string }) {
+  const { colors } = useTheme();
+  return (
+    <View testID={testID} style={{ alignSelf: "center", flexShrink: 0, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.brandSubtle }}>
+      <Text variant="caption" color={colors.brandInk} numberOfLines={1} style={{ fontFamily: fonts.sansMedium }}>{label}</Text>
+    </View>
+  );
+}
+
 /** The tone the web gives each application status (student-facing labels come from the server). */
 export function statusTone(code: string): ChipTone {
   return ({ DRAFTING: "neutral", SUBMITTED: "neutral", IN_REVIEW: "info", INTERVIEWING: "interview", ACCEPTED: "success", REJECTED: "error", WAITLISTED: "warning" } as Record<string, ChipTone>)[code] ?? "neutral";
@@ -319,9 +332,23 @@ export function usePullControl(onRefresh: (() => unknown) | undefined, top = 0) 
  * The scrolling body of a screen: canvas colour, safe areas, pull-to-refresh, dock clearance, and a
  * focused field kept above the keyboard on both platforms.
  */
+/**
+ * Horizontal gutters for a full-width screen: the base gutter plus the device's left and right safe areas. The
+ * iPhone Duo keeps its camera, status bar and controls along a side edge, so content must clear that edge
+ * (Apple HIG, Designing for iPhone Duo: "use size classes, layout margins, and safe area insets"). Content is not
+ * centred in a fixed-width column: on the wide inner display the centre is the folding region, so wide layouts
+ * show more content instead (see useLayoutClass). Returns padding for scroll content and left/right for bars.
+ */
+export function useScreenGutters(base = 16) {
+  const insets = useSafeAreaInsets();
+  const left = base + insets.left, right = base + insets.right;
+  return { left, right, padding: { paddingLeft: left, paddingRight: right } };
+}
+
 export function ScreenScroll({ children, onRefresh, dock, top = 0, contentStyle, ref, ...rest }: ScrollViewProps & { onRefresh?: () => unknown; dock?: boolean; top?: number; contentStyle?: ViewStyle; ref?: Ref<ScrollViewInstance> }) {
   const { colors, space } = useTheme();
   const insets = useSafeAreaInsets();
+  const gutters = useScreenGutters();
   const keyboard = useAndroidKeyboardInset();
   const refreshControl = usePullControl(onRefresh, top);
   return (
@@ -330,7 +357,7 @@ export function ScreenScroll({ children, onRefresh, dock, top = 0, contentStyle,
       style={{ flex: 1, backgroundColor: colors.background, marginBottom: keyboard ? keyboard + insets.bottom : 0 }}
       automaticallyAdjustKeyboardInsets
       keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-      contentContainerStyle={[{ paddingTop: top + space.control, paddingHorizontal: 16, paddingBottom: insets.bottom + (dock ? DOCK_CLEARANCE : 24), gap: space.content - 4 }, contentStyle]}
+      contentContainerStyle={[{ paddingTop: top + space.control, ...gutters.padding, paddingBottom: insets.bottom + (dock ? DOCK_CLEARANCE : 24), gap: space.content - 4 }, contentStyle]}
       keyboardShouldPersistTaps="handled"
       contentInsetAdjustmentBehavior="never"
       // The scroll bar runs between the floating header and the dock, not under them.

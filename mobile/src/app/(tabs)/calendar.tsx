@@ -12,7 +12,7 @@ import { useRefetchOnFocus } from "~/components/inbox/use-refetch-on-focus";
 import { CalendarFeedSheet } from "~/components/profile/calendar-feed-sheet";
 import { Sheet } from "~/components/sheet";
 import { Text } from "~/components/text";
-import { Button, Chip, type ChipTone, DOCK_CLEARANCE, EmptyState, ErrorState, IconButton, Press, Segmented, SkeletonRows, StaleNote, TARGET, Toggle, usePullControl } from "~/components/ui";
+import { Button, Chip, type ChipTone, DOCK_CLEARANCE, EmptyState, ErrorState, IconButton, Press, Segmented, SkeletonRows, StaleNote, TARGET, Toggle, usePullControl, useScreenGutters } from "~/components/ui";
 import { ApiError, errorMessage } from "~/lib/api";
 import { addDays, addToCalendar, easternDateKey, easternTime, formatDateKey } from "~/lib/eastern";
 import { haptics } from "~/lib/haptics";
@@ -23,7 +23,9 @@ import type { AgendaEvent, CalendarView, Me, MyApplicationSummary } from "~/lib/
 
 // The web's event types and its "Club meetings" filter (components/views/calendar-view.tsx).
 const MEETINGS_FILTER = "club-meetings";
-const typeOptions = [{ value: "all", label: "All event types" }, { value: MEETINGS_FILTER, label: "Club meetings" }, ...["Other", "Deadline", "Interview", "Interest Meeting", "Coffee Chat"].map(type => ({ value: type, label: type }))];
+// Stored event types are title case ("Interest Meeting", shared with web); labels follow the app's sentence case.
+const typeLabel = (type: string) => type.charAt(0) + type.slice(1).toLowerCase();
+const typeOptions = [{ value: "all", label: "All event types" }, { value: MEETINGS_FILTER, label: "Club meetings" }, ...["Other", "Deadline", "Interview", "Interest Meeting", "Coffee Chat"].map(type => ({ value: type, label: typeLabel(type) }))];
 const typeTone: Record<string, ChipTone> = { Interview: "interview", Deadline: "warning", "Interest Meeting": "info", "Coffee Chat": "brand", Other: "neutral" };
 type CalendarMode = "agenda" | "month" | "availability";
 const viewOptions: { value: CalendarMode; label: string }[] = [{ value: "agenda", label: "Agenda" }, { value: "month", label: "Month" }, { value: "availability", label: "Availability" }];
@@ -57,7 +59,7 @@ function EventRow({ event, first, last, onPress }: { event: AgendaEvent; first: 
   const status = event.response === "declined" ? " · Declined" : event.response === "confirmed" ? " · Confirmed" : "";
   return (
     <Press large testID={`calendar-event-${event.id.split("-")[0]}`} onPress={onPress}
-      accessibilityLabel={`${event.title}. ${event.type}${status}. ${formatDateKey(event.date, { weekday: "long", month: "long", day: "numeric" })}, ${timeLabel(event)}. ${event.club}${event.location ? `, ${event.location}` : ""}`}
+      accessibilityLabel={`${event.title}. ${typeLabel(event.type)}${status}. ${formatDateKey(event.date, { weekday: "long", month: "long", day: "numeric" })}, ${timeLabel(event)}. ${event.club}${event.location ? `, ${event.location}` : ""}`}
       style={{ flexDirection: "row", gap: 14, paddingVertical: 14, paddingHorizontal: 16, backgroundColor: colors.card, borderColor: colors.border, borderWidth: 0.5, borderBottomWidth: last ? 0.5 : 0, borderTopLeftRadius: first ? radius.lg : 0, borderTopRightRadius: first ? radius.lg : 0, borderBottomLeftRadius: last ? radius.lg : 0, borderBottomRightRadius: last ? radius.lg : 0 }}>
       <View style={{ width: 68 }}>
         <Text variant="smallStrong" style={{ fontVariant: ["tabular-nums"] }}>{timeLabel(event)}</Text>
@@ -65,7 +67,7 @@ function EventRow({ event, first, last, onPress }: { event: AgendaEvent; first: 
       </View>
       <View style={{ flex: 1, gap: 4 }}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-          <Chip label={event.type} tone={typeTone[event.type] ?? "neutral"} />
+          <Chip label={typeLabel(event.type)} tone={typeTone[event.type] ?? "neutral"} />
           {status ? <Text variant="caption">{status.slice(3)}</Text> : null}
         </View>
         <Text variant="bodyStrong" numberOfLines={3}>{event.title}</Text>
@@ -114,6 +116,7 @@ export default function CalendarScreen() {
   const { colors, space } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const gutters = useScreenGutters();
   const top = useHeaderInset();
   const params = useLocalSearchParams<{ type?: string }>();
   const calendar = useApiQuery<CalendarView>("calendar.view");
@@ -132,6 +135,9 @@ export default function CalendarScreen() {
   const [day, setDay] = useState(today);
   const [month, setMonth] = useState(today.slice(0, 7));
   const [calendarNote, setCalendarNote] = useState("");
+  // The system's new-event sheet can take a moment to open; a second tap must not open another.
+  const [adding, setAdding] = useState(false);
+  const addingRef = useRef(false);
   const [feed, setFeed] = useState(false);
   const list = useRef<SectionList<AgendaEvent>>(null);
   useTabScrollToTop(list);
@@ -226,7 +232,7 @@ export default function CalendarScreen() {
         keyExtractor={item => item.id}
         stickySectionHeadersEnabled={false}
         contentInsetAdjustmentBehavior="never"
-        contentContainerStyle={{ paddingTop: top + space.control, paddingHorizontal: 16, paddingBottom: insets.bottom + DOCK_CLEARANCE }}
+        contentContainerStyle={{ paddingTop: top + space.control, ...gutters.padding, paddingBottom: insets.bottom + DOCK_CLEARANCE }}
         scrollIndicatorInsets={{ top, bottom: DOCK_CLEARANCE }}
         refreshControl={pullControl}
         ListHeaderComponent={header}
@@ -261,10 +267,14 @@ export default function CalendarScreen() {
               {meetingOf(selected) ? <Button full size="large" testID="calendar-open-meeting" label="Open agenda and recap" onPress={() => openDetail(selected)} /> : null}
               {isPanel(selected) ? <Button full size="large" testID="calendar-open-panel" label="Open interview tools" onPress={() => openDetail(selected)} /> : null}
               {interviewTarget(selected) ? <Button full size="large" testID="calendar-open-interview" label="View interview" onPress={() => openDetail(selected)} /> : null}
-              <Button full size="large" variant="secondary" icon={CalendarPlus} testID="calendar-add" label="Add to Calendar"
+              <Button full size="large" variant="secondary" icon={CalendarPlus} testID="calendar-add" label="Add to Calendar" loading={adding}
                 onPress={async () => {
-                  const result = await addToCalendar({ title: selected.title, start: selected.startTime, end: endOf(selected), allDay: selected.allDay, location: selected.location, notes: [selected.club, selected.description].filter(Boolean).join("\n") });
-                  setCalendarNote(result === "unavailable" ? "Couldn’t open your calendar. Check that this device has a calendar set up." : result === "saved" ? "Added to your calendar." : "");
+                  if (addingRef.current) return;
+                  addingRef.current = true; setAdding(true);
+                  try {
+                    const result = await addToCalendar({ title: selected.title, start: selected.startTime, end: endOf(selected), allDay: selected.allDay, location: selected.location, notes: [selected.club, selected.description].filter(Boolean).join("\n") });
+                    setCalendarNote(result === "unavailable" ? "Couldn’t open your calendar. Check that this device has a calendar set up." : result === "saved" ? "Added to your calendar." : "");
+                  } finally { addingRef.current = false; setAdding(false); }
                 }} />
             </View>
           </View>

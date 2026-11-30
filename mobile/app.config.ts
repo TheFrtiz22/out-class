@@ -67,17 +67,24 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   scheme: "outclass",
   userInterfaceStyle: "automatic",
   ios: {
+    // Icon Composer document (iOS 26 Liquid Glass): the ivory OC monogram on navy. icon.png stays the fallback.
+    icon: "./assets/icon/OutClass.icon",
     bundleIdentifier: "net.outclass.app",
-    supportsTablet: false,
+    // iPad runs OutClass natively (regular width shows two panes; src/lib/layout.ts) in every orientation and in
+    // Split View. iPhones stay portrait (top-level orientation); the iPhone Duo's inner display ignores supported
+    // orientations and resizes the app anyway (Apple, "Prepare your app for iPhone Duo"). App Store submissions now
+    // need iPad screenshots.
+    supportsTablet: true,
     // Universal links: the web serves apple-app-site-association. The apex domain carries /q
     // short links for every school, so only it is associated.
-    associatedDomains: ["applinks:out-class.net"],
+    associatedDomains: ["applinks:out-class.net", "applinks:www.out-class.net"],
     infoPlist: {
       NSCameraUsageDescription: "OutClass uses the camera to scan check-in codes and to take your profile photo.",
       NSPhotoLibraryUsageDescription: "OutClass uses your photo library so you can choose a profile photo.",
       NSCalendarsFullAccessUsageDescription: "OutClass adds interviews and events to your calendar when you ask it to.",
       NSCalendarsWriteOnlyAccessUsageDescription: "OutClass adds interviews and events to your calendar when you ask it to.",
       ITSAppUsesNonExemptEncryption: false,
+      "UISupportedInterfaceOrientations~ipad": ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
     },
     privacyManifests: {
       NSPrivacyTracking: false,
@@ -122,7 +129,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // so the permission is removed from the merged manifest (no Play Store data-safety question for it).
     blockedPermissions: ["android.permission.RECORD_AUDIO"],
     intentFilters: [
-      { action: "VIEW", autoVerify: true, data: [{ scheme: "https", host: "out-class.net", pathPrefix: "/q/" }], category: ["BROWSABLE", "DEFAULT"] },
+      { action: "VIEW", autoVerify: true, data: [{ scheme: "https", host: "out-class.net" }, { scheme: "https", host: "www.out-class.net" }, { scheme: "https", pathPrefix: "/q/" }, { scheme: "https", path: "/reset-password" }], category: ["BROWSABLE", "DEFAULT"] },
     ],
   },
   plugins: [

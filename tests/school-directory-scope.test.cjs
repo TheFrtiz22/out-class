@@ -145,8 +145,8 @@ for (const [name, school] of Object.entries(SCHOOLS)) {
     const { default: sitemap } = load('app/sitemap.ts', { '@/lib/public-club-seo': seoLib, '@/lib/school-host': schoolHost(), '@/utils/school-scope': schoolScope(school), '@/lib/legal-content': { LEGAL_PAGES_PUBLIC: false } })
     const urls = (await sitemap()).map(entry => entry.url)
     const origin = school.id === 'school-uva' ? 'https://www.out-class.net' : 'https://tech.out-class.net'
-    assert.ok(urls.includes(`${origin}/club/${own(school)(w).id}`))
-    assert.ok(!urls.some(url => url.includes(other(school)(w).id)))
+    assert.ok(urls.includes(`${origin}/club/${own(school)(w).slug}`))
+    assert.ok(!urls.some(url => url.includes(other(school)(w).id) || url.includes(other(school)(w).slug)))
     assert.ok(urls.every(url => url.startsWith(origin)))
   })
 }
@@ -163,6 +163,7 @@ test('Typesense search filters by the viewer school in the query and drops any h
       '@/lib/rate-limit-action': { limitAction: async () => ({ ok: true }) },
       '@/utils/supabase/server': { createClient: async () => assert.fail('signed out') },
       '@/utils/school-scope': schoolScope(SCHOOLS.tech),
+      '@/utils/mobile-request': { mobileRequest: () => undefined },
     })
     assert.deepEqual(await search.searchPublicClubIds('investing'), ['tech-club'])
     assert.equal(requests[0].searchParams.get('filter_by'), 'schoolId:=`school-tech`')
@@ -252,15 +253,16 @@ test('every public listing reads through the viewer school', () => {
   assert.match(read('actions/club-directory.ts'), /unstable_cache\(\s*async \(schoolId: string\)/)
   assert.match(read('lib/public-club-seo.ts'), /unstable_cache\(async \(schoolId: string\)/)
   // Student calendars list other clubs' public meetings from the student's school only.
-  assert.match(read('actions/applications.ts'), /schoolPublicMeetingVisibility\(school\.id\)/)
+  assert.match(read('actions/applications.ts'), /studentCalendarMeetings\(user\.id, school\.id\)/)
+  assert.match(read('actions/applications.ts'), /schoolPublicMeetingVisibility\(schoolId\)/)
   assert.match(read('actions/meetings.ts'), /schoolPublicMeetingVisibility\(school\.id\)/)
 })
 
 // ---- By-id reads, cached responses and writes (authz review follow-up) ----
-const realScope = ({ host, signedInUser = null }) => load('utils/school-scope.ts', {
+const realScope = ({ host, signedInUser = null, prisma = null }) => load('utils/school-scope.ts', {
   react: { cache: fn => fn },
   'next/headers': { cookies: async () => ({ has: () => false }), headers: async () => ({ get: name => (name === 'host' ? host : null) }) },
-  '@/utils/prisma': { prisma: {
+  '@/utils/prisma': { prisma: prisma ?? {
     user: { findUnique: async ({ where }) => (signedInUser && where.id === signedInUser.id ? signedInUser : null) },
     schoolIdentifierType: { findFirst: async () => null },
     school: { findUnique: async ({ where }) => Object.values(SCHOOLS).map(s => ({ ...s, name: s.key.toUpperCase(), active: true })).find(s => s.key === where.key) ?? null },
@@ -270,6 +272,20 @@ const realScope = ({ host, signedInUser = null }) => load('utils/school-scope.ts
   '@/lib/platform-view-as': { PLATFORM_VIEW_COOKIE: 'view' },
   '@/lib/school-host': schoolHost(),
   '@/utils/mobile-request': { mobileRequest: () => undefined },
+})
+
+test('a write holding a transaction reads the account school, host fallback included, through that transaction', async () => {
+  // A room of visitors checking in must not each wait for a second pooled connection (actions/meetings.ts).
+  const shared = new Proxy({}, { get: (_, model) => ({ findUnique: async () => assert.fail(`shared client read ${String(model)}`), findFirst: async () => assert.fail(`shared client read ${String(model)}`) }) })
+  const reads = []
+  const tx = {
+    user: { findUnique: async () => { reads.push('user'); return { email: 'visitor@example.org', schoolIdentities: [] } } },
+    schoolIdentifierType: { findFirst: async () => { reads.push('schoolIdentifierType'); return null } },
+    school: { findUnique: async ({ where }) => { reads.push(`school:${where.key}`); return { ...SCHOOLS.tech, name: 'TECH', active: true } } },
+  }
+  const scope = realScope({ host: 'tech.out-class.net', prisma: shared })
+  assert.deepEqual(await scope.resolveAccountSchool('visitor', tx), { id: SCHOOLS.tech.id, key: SCHOOLS.tech.key, name: 'TECH' })
+  assert.deepEqual(reads, ['user', 'schoolIdentifierType', 'school:tech'])
 })
 
 test('share cards depend on the host only: signed-in and signed-out requests on one host get the same card data', async () => {

@@ -6,7 +6,7 @@ test('browser: Load more pages leadership lists by keyboard, moves focus to the 
  try{
   browser=await chromium.launch({headless:true,...(fs.existsSync(chromium.executablePath())?{}:{channel:'chrome'})});const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>new URL(r.request().url()).origin===f.base?r.continue():r.abort());
   for(const tool of ['reviews','resumes']){
-   const action=tool==='reviews'?'Open review':'Review résumé',item=n=>page.getByRole('button',{name:new RegExp(`^Sample Applicant ${n} · Round [AB] · ${action}$`)});
+   const action=tool==='reviews'?'Open review':'Review resumé',item=n=>page.getByRole('button',{name:new RegExp(`^Sample Applicant ${n} · Round [AB] · ${action}$`)});
    await page.goto(`${f.base}/club/club/workspace?section=recruitment&tool=${tool}&fixtureRows=118`);
    await page.getByText('Showing 50 of 120',{exact:true}).waitFor();
    assert.equal(await page.getByText(/limited to 100|latest 100/i).count(),0,'old 100-item limit text removed');
@@ -43,7 +43,7 @@ test('browser: Load more pages leadership lists by keyboard, moves focus to the 
   await page.getByText('Showing 120 of 120',{exact:true}).waitFor();
   await page.goto(`${f.base}/club/club/workspace?section=recruitment&tool=resumes&fixtureRows=118&documentId=doc-app-99`);
   await page.getByText('Preserved synthetic document app-99 doc-app-99',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Close résumé',exact:true}).click();
+  await page.getByRole('button',{name:'Close resumé',exact:true}).click();
   // Not found within the cap: a calm notice instead of silent failure.
   await page.goto(`${f.base}/club/club/workspace?section=recruitment&tool=reviews&fixtureRows=400&reviewId=review-missing`);
   await page.getByRole('status').filter({hasText:'Load more to find this review.'}).waitFor();

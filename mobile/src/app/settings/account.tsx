@@ -14,7 +14,6 @@ import { config } from "~/lib/config";
 import { easternLongDate } from "~/lib/eastern";
 import { haptics } from "~/lib/haptics";
 import { openOnWeb } from "~/lib/links";
-import { unregisterPushBeforeSignOut } from "~/lib/push";
 import { useApiQuery } from "~/lib/query";
 import type { SignupOptions } from "~/lib/signup";
 import { useTheme } from "~/lib/theme";
@@ -99,9 +98,9 @@ function AccountDeletion({ email, passwordAccount }: { email: string; passwordAc
             <>
               <View style={{ gap: 6 }}>
                 {[
-                  "Your profile, résumé, headshot, files and in-progress applications are deleted.",
+                  "Your profile, resumé, headshot, files and in-progress applications are deleted.",
                   "For decided applications, the club keeps its own review notes and the decision, linked to an anonymized placeholder. Your answers are removed.",
-                  "Decision letters and interview copies of your résumé that a club already holds stay with that club’s records.",
+                  "Decision letters and interview copies of your resumé that a club already holds stay with that club’s records.",
                   "Attendance and audit history keep only the anonymized placeholder.",
                   "You can cancel within 14 days.",
                 ].map(line => (
@@ -143,7 +142,8 @@ export default function AccountSettings() {
     const ok = await confirm({ title: "Sign out?", confirmLabel: "Sign out" });
     if (!ok) return;
     setLeaving(true);
-    try { await unregisterPushBeforeSignOut().catch(() => {}); await signOut(); } finally { setLeaving(false); }
+    // signOut() stops this device's pushes itself, within its own deadline.
+    try { await signOut(); } finally { setLeaving(false); }
   }
 
   return (

@@ -1,4 +1,4 @@
-// Deterministic résumé section summary (lib/resume-summary.ts): fixtures for one-column, interleaved
+// Deterministic resumé section summary (lib/resume-summary.ts): fixtures for one-column, interleaved
 // two-column, scanned (no text), contact stripping and metrics. Synthetic data only.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const { harness } = require('./helpers/interview-harness.cjs')
@@ -37,7 +37,7 @@ const oneColumn = [
   'Dr. Example, 555-123-4567, ref@example.edu',
 ]
 
-test('one-column résumé: sections, items, bullets (≤3), dates and metrics', () => {
+test('one-column resumé: sections, items, bullets (≤3), dates and metrics', () => {
   const { summarizeResumeLines, isReadableSummary, RESUME_SUMMARY_PARSER_VERSION } = lib()
   const s = summarizeResumeLines(oneColumn)
   assert.equal(s.parserVersion, RESUME_SUMMARY_PARSER_VERSION)

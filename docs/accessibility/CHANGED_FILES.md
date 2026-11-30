@@ -51,7 +51,7 @@ At the original audit delivery, all changes were local to `accessibility/wcag22-
 | `components/views/explore-view.tsx` | Use natural content names or include all visible words in explicit names. |
 | `components/views/leader-dashboard/pipeline-view.tsx` | Make candidate name a native profile action while preserving dragging and stage-select alternatives. |
 | `components/views/student-dashboard-view.tsx` | Use natural content names or include all visible words in explicit names. |
-| `components/views/student-onboarding-wizard.tsx` | Keyboard résumé upload, named removal, graduation label and readable progress text. |
+| `components/views/student-onboarding-wizard.tsx` | Keyboard resumé upload, named removal, graduation label and readable progress text. |
 | `components/views/unified-student-profile-view.tsx` | Use natural content names or include all visible words in explicit names. |
 | `eslint.config.mjs` | Recommended accessibility rules, project control mappings and documented narrow accommodations. |
 | `package.json` | axe/lint development dependencies and repeatable public/authenticated commands. |

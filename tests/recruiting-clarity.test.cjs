@@ -46,7 +46,7 @@ test('#3 the Club home strip counts exactly the items on the Recruiting Overview
 test('#3 Club home does not say "You’re clear" beside a strip that says recruiting items need you', () => {
   const src = read('components/manager-overview.tsx')
   assert.match(src, /clear=\{strip && strip\.attention > 0/)
-  assert.match(src, /No club work needs you\.<\/strong> Recruiting items are on the Recruiting overview\./)
+  assert.match(src, /Nothing urgent in club work\.<\/strong> Recruiting items are on the Recruiting overview\./)
 })
 
 test('#3 a voting session is listed once; two sessions in one round are summarized, not repeated', () => {
@@ -166,7 +166,12 @@ test('#7 the application form lives in Recruiting; the old Settings URL redirect
   assert.ok(!nav.managerNavigation(editor, 'c', 'recruiting').some(i => i.id === 'overview'), 'no Overview link that would be refused')
   assert.equal(rail.bottomBarItems(rail.leaderRailSections(editor, 'c'), 'leader', 'application').find(i => i.id === 'recruiting').href, '/club/c/workspace?section=recruitment&tool=application')
   assert.match(read('components/club-workspace.tsx'), /\(recruitmentTools\(membership!\)\.length > 0 \|\| active === "application"\)/)
-  assert.match(read('components/recruiting-overview.tsx'), /hasPermission\(membership, "application\.manage"\) && <Button variant="ghost" size="lg" asChild><Link \{\.\.\.clubLinkProps\(clubId, `[^`]*tool=application`\)\}><FileText aria-hidden="true" \/>Application<\/Link>/)
+  // The Recruiting header reaches the form through the applications status pill (or its own button with no active cycle).
+  const hero = read('components/recruiting-overview.tsx')
+  assert.match(hero, /const canEditApplication = hasPermission\(membership, "application\.manage"\)/)
+  assert.match(hero, /const applicationHref = `[^`]*section=recruitment&tool=application`/)
+  assert.match(hero, /canEditApplication\s*\? <Button variant="outline" size="lg" className="oc-recruiting-status"[^>]*asChild>\s*<Link \{\.\.\.clubLinkProps\(clubId, applicationHref\)\}>/)
+  assert.match(hero, /!status && canEditApplication && <Button variant="outline" size="lg" asChild><Link \{\.\.\.clubLinkProps\(clubId, applicationHref\)\}><FileText aria-hidden="true" \/>Application<\/Link>/)
   const { availableSettings } = load('lib/club-settings.ts')
   assert.ok(!availableSettings({ isOwner: true }).some(item => item.id === 'application'))
   const settings = read('components/club-settings-workspace.tsx')
@@ -294,4 +299,13 @@ test('#19 a single-category rubric has no hidden overall: restored overrides fol
   assert.match(grading, /const override = draft\.override && rubric\.categories\.length > 1/)
   assert.match(grading, /overridden: override \|\| !scored\.length/)
   assert.match(grading, /restore: value => setDraft\(readDraft\(value, rubric\)\)/)
+})
+
+test('Recruiting › Application stays mounted across its own publish, like the Settings page it came from', () => {
+  const source = fs.readFileSync('components/club-workspace.tsx', 'utf8')
+  // Publishing bumps the club's applicationVersion, which is part of the data scope; keying the page by that scope
+  // remounted the editor and dropped its "saved" confirmation. Configuration pages key by authorization only.
+  assert.match(source, /const configurationPage = section === "settings" \|\| \(section === "recruitment" && tool === "application"\);/)
+  assert.match(source, /<section key=\{`\$\{configurationPage \? authorizationScope : scope\}:\$\{section\}:\$\{active\}`\}/)
+  assert.match(source, /const authorizationScope = `\$\{demo\.isDemoEnabled \? "demo" : "live"\}:\$\{user\?\.id\}:\$\{clubId\}:\$\{authorizationKey\}`;/)
 })

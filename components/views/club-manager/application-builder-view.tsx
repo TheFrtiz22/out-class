@@ -184,7 +184,7 @@ export function ApplicationBuilderView({
         <h2 className="oc-section-heading">Application</h2>
         <p className="mt-2 text-sm text-muted-foreground">
           Your shared applicant profile already includes identity, academics,
-          experience, and résumé. Add questions specific to your club.
+          experience, and resumé. Add questions specific to your club.
         </p>
       </div>
       <AutosaveStatus save={draftSave} />
@@ -419,7 +419,7 @@ export function ApplicationBuilderView({
                   {q.type === "FILE_UPLOAD" && (
                     <p className="text-xs text-muted-foreground">
                       Students can upload a PDF up to 10 MB or provide a
-                      document link. Use their shared profile for a résumé.
+                      document link. Use their shared profile for a resumé.
                     </p>
                   )}
                   <ConditionEditor question={q} earlier={questions.slice(0, index)} onChange={(showIf) => edit(q.id, { showIf })} />
@@ -479,7 +479,7 @@ export function ApplicationBuilderView({
             </DialogDescription>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Identity, academics, experience, and résumé come from your shared
+            Identity, academics, experience, and resumé come from your shared
             profile.
           </p>
           <div className="space-y-6">
