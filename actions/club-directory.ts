@@ -11,6 +11,7 @@ import { prisma } from "@/utils/prisma";
 import type { DirectoryClub } from "@/lib/club-directory";
 import { resolveViewerSchool } from "@/utils/school-scope";
 import { clubMonogram } from "@/lib/club-assets";
+import { clubPageCache, publicClubRef, resolvePublicClubId } from "@/lib/public-club-cache";
 
 // Explicit public fields only: no applicants, emails, memberships, or evaluations.
 const publicFields = {
@@ -114,26 +115,20 @@ const readClubs = unstable_cache(
   ["public-club-directory"],
   { revalidate: 60, tags: ["club-directory"] },
 );
-/** How long a club page's shared public reads may lag a write that did not revalidate "club-directory". */
-const PUBLIC_CLUB_PAGE_REVALIDATE_SECONDS = 30;
 // A club page is the same for every viewer at a school, and it is the page thousands of students open
-// before pressing Apply, so its profile is shared across requests for at most 30 s or until a write that
-// changes it revalidates "club-directory" (club settings, questions, rounds, open/close, deadline,
-// suspension, claims, admin record edits). The school id and the id-or-slug are arguments, so both are
-// part of the cache key: one school's or one club's profile is never served for another. The where
-// clause is the uncached one (viewer's school, not suspended; direct links still open non-discoverable
-// clubs), and only publicFields are read: no applicants, members, contacts or evaluations. Display
-// only: startClubApplication and the application save re-check school, suspension, open state,
-// deadline and rounds against the database, so a stale "open" can never admit an application.
-const readPublicClubProfile = unstable_cache(
-  async (schoolId: string, idOrSlug: string) =>
+// before pressing Apply, so its profile is shared across requests (lib/public-club-cache.ts): keyed by
+// school id and club id, tagged with that club, at most 30 s old. The where clause is the uncached one
+// (viewer's school, not suspended; direct links still open non-discoverable clubs) and only publicFields
+// are read: no applicants, members, contacts or evaluations. Display only: startClubApplication and the
+// application save re-check school, suspension, open state, deadline and rounds against the database,
+// so a stale "open" can never admit an application.
+const readPublicClubProfile = (schoolId: string, clubId: string) =>
+  clubPageCache("public-club-profile-v2", clubId, async (schoolId: string, clubId: string) =>
     prisma.club.findFirst({
-      where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }], schoolId, suspendedAt: null },
+      where: { id: clubId, schoolId, suspendedAt: null },
       select: { ...publicFields, events: false },
     }),
-  ["public-club-profile-v1"],
-  { revalidate: PUBLIC_CLUB_PAGE_REVALIDATE_SECONDS, tags: ["club-directory"] },
-);
+  )(schoolId, clubId);
 export async function getClubDirectory(): Promise<{
   clubs: DirectoryClub[];
   error?: string;
@@ -176,9 +171,13 @@ export async function getPublicClub(
   id: string,
 ): Promise<{ club: DirectoryClub | null; error?: string }> {
   try {
+    // Junk ids and slugs are not clubs: refused before any query or cache entry.
+    const ref = publicClubRef(id);
+    if (!ref) return { club: null };
     // Another school's club is not found here (its page 404s), even by direct id or slug.
     const school = await resolveViewerSchool();
-    const club = await readPublicClubProfile(school.id, id);
+    const clubId = await resolvePublicClubId(school.id, ref);
+    const club = clubId && await readPublicClubProfile(school.id, clubId);
     if (!club) return { club: null };
     const { getPublicClubEvents } = await import("@/actions/campus-events");
     const events = await getPublicClubEvents(club.id);

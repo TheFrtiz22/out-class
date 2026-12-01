@@ -21,6 +21,15 @@ const readLaunchClubs = unstable_cache(getLaunchClubs, ["public-launch-clubs"], 
 const getCachedLaunchClubs = async () => { const school = await resolveViewerSchool(); return school.id === DEFAULT_SCHOOL.id ? readLaunchClubs(school.id) : [] }
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
+/** A disabled account (requireAuth's redirect, or getCurrentUser's refusal) is expected; anything else,
+ * such as a pool timeout, is logged by kind only (no ids, emails or messages) before the direct reads. */
+export function reportAccountReadFallback(error: unknown) {
+  const digest = error && typeof error === "object" && "digest" in error ? String((error as { digest: unknown }).digest) : ""
+  if (digest.startsWith("NEXT_REDIRECT") || (error instanceof Error && error.message === "Account unavailable")) return
+  const code = error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code).slice(0, 40) : ""
+  console.warn("workspace account read fell back to direct queries", error instanceof Error ? error.name : "unknown", code)
+}
+
 function query(params: Record<string, string | string[] | undefined>) {
   const result = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) result.append(key, item)
@@ -52,7 +61,7 @@ export async function StudentWorkspacePage({ path, searchParams, views }: { path
 
   // The root layout already loaded this account for the shell (getCurrentUser, React cache: no second query).
   // It throws for a disabled account, so that case, and any other failure, keeps the direct read below.
-  const current = await getCurrentUser().then(found => found.id === user.id ? found : null, () => null)
+  const current = await getCurrentUser().then(found => found.id === user.id ? found : null, error => { reportAccountReadFallback(error); return null })
   const account = current ?? await prisma.user.findUnique({ where: { id: user.id }, select: { disabledAt: true } })
   if (account?.disabledAt) return <AccountUnavailable />
   // After the identity and disabled-account gates these reads are independent. Explore also gets the

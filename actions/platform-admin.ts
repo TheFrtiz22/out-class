@@ -10,7 +10,7 @@ import {
   type PlatformFilters,
   applicationStates,
 } from "@/lib/platform-console";
-import { revalidateTag } from "next/cache";
+import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { prisma } from "@/utils/prisma";
 import { requirePlatformAdmin } from "@/utils/platform-admin";
 import { adminActionResult } from "@/lib/admin-failure";
@@ -463,6 +463,7 @@ async function changePlatformResourceCommand(input: unknown, reason: string) {
   const justification = z.string().trim().min(10).max(1000).parse(reason);
   if (data.kind === "content" && JSON.stringify(data.value).length > 4_000_000)
     throw new Error("Content exceeds the 4 MB limit.");
+  let publicClubId: string | undefined;
   const result = await prisma.$transaction(async (tx) => {
     let targetId = "";
     let auditedClubId = "clubId" in data ? data.clubId : undefined;
@@ -753,11 +754,13 @@ async function changePlatformResourceCommand(input: unknown, reason: string) {
             : JSON.parse(JSON.stringify(data)),
       },
     });
+    publicClubId = data.kind === "club" ? targetId : auditedClubId;
     return { success: true, targetId };
   });
-  // Club, claim (claimedAt), owner membership (claimedAt), question, round and meeting records are on public
-  // club pages and the directory (shared caches): refresh them after commit.
-  if (PUBLIC_CLUB_KINDS.has(data.kind)) revalidateTag("club-directory");
+  // Club, claim (claimedAt), owner membership (claimedAt), question, round and meeting records are on that
+  // club's page and its Explore card (shared caches): refresh them after commit. A club record can be new
+  // or change its slug.
+  if (PUBLIC_CLUB_KINDS.has(data.kind)) revalidatePublicClub(publicClubId, { directory: true, slugs: data.kind === "club" });
   return result;
 }
 const PUBLIC_CLUB_KINDS = new Set<string>(["club", "claim", "membership", "question", "round", "meeting"]);

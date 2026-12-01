@@ -33,7 +33,8 @@ import { hasPermission } from "@/lib/permissions";
 import { prisma, type AppTransactionClient } from "@/utils/prisma";
 import { requireClubPermission } from "@/utils/auth";
 import { z } from "zod";
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
+import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { ActionError, actionResult } from "@/lib/action-result";
 
 const pipelineFilter = z.object({ applicationId: z.string().uuid().optional(), roundId: z.string().uuid().optional(), gender: z.enum(genderValues).optional(), genderCounts: z.boolean().optional() }).strict();
@@ -406,8 +407,8 @@ export async function setClubTestRequirement(
     revalidatePath("/", "layout");
     return { success: true };
   });
-  // The requirement is on the public club page and directory (shared caches), refreshed after commit.
-  revalidateTag("club-directory");
+  // The requirement is on the club's page and its Explore card (shared caches), refreshed after commit.
+  revalidatePublicClub(clubId, { directory: true });
   return result;
 }
 

@@ -1,6 +1,6 @@
 "use server";
 import {z} from "zod";
-import {revalidateTag} from "next/cache";
+import {revalidatePublicClub} from "@/lib/public-club-cache";
 import {decisionPublicationGuard} from "@/lib/decision-publication-guard";
 import {requireClubPermission} from "@/utils/auth";
 import {clubWriteTransaction} from "@/utils/club-write-transaction";
@@ -137,7 +137,7 @@ async function startRecruitmentCycleFromPreviousCommand(input:unknown){
   await tx.auditLog.create({data:{actorId:user.id,clubId:d.clubId,targetId:d.id,action:START_NEXT_CYCLE_ACTION,details:{name:d.name,sourceCycleId:source.id,sourceCycleName:source.name,archivedSourceCycle:archiveSource,clearedApplicationDeadline,carriedForward}}});
   return {success:true as const,id:d.id,replayed:false,archivedSourceCycle:archiveSource,clearedApplicationDeadline,carriedForward};
  });
- // A cleared deadline changes the public club page and directory (shared caches): refresh them after commit.
- if(!result.replayed&&result.clearedApplicationDeadline)revalidateTag("club-directory");
+ // A cleared deadline changes the club's page and its Explore card (shared caches): refresh them after commit.
+ if(!result.replayed&&result.clearedApplicationDeadline)revalidatePublicClub(d.clubId,{directory:true});
  return result;
 }

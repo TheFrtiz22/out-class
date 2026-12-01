@@ -8,7 +8,10 @@ test('/corkboard renders the unfiltered public board on the server, cached and i
   assert.match(read('actions/campus-events.ts'), /unstable_cache\(\(schoolId: string\) => readPublicCorkboard\(schoolId, eventFiltersSchema\.parse\(\{\}\), null\), \["public-corkboard-default"\], \{ revalidate: 60, tags: \["club-directory"\] \}\)/)
   assert.match(page, /<CorkboardView initialBoard=\{initialBoard\} \/>/)
   assert.match(page, /readDefaultBoard\(\)\.catch\(\(\) => undefined\)/, 'a failed read falls back to the client load')
-  assert.match(read('actions/campus-events.ts'), /revalidateTag\("club-directory"\)/, 'event changes invalidate the cached board')
+  // The board is a school-wide list (tag club-directory); event changes revalidate it and the club's page.
+  assert.match(read('actions/campus-events.ts'), /function refresh\(clubId\?: string\) \{[\s\S]*?revalidatePublicClub\(clubId, \{ directory: true \}\);/, 'event changes invalidate the cached board')
+  assert.match(read('lib/public-club-cache.ts'), /if \(options\.directory\) revalidateTag\(CLUB_DIRECTORY_TAG\)/)
+  assert.match(read('lib/public-club-cache.ts'), /export const CLUB_DIRECTORY_TAG = "club-directory"/)
 })
 
 test('the board starts from the server data and fetches only for later filters, retries or account changes', () => {

@@ -33,7 +33,7 @@ test('approving claims is atomic and cannot replace existing club ownership', as
   owners = 0
   await api.changePlatformResource({ kind: 'claim', id: clubId, approved: true }, 'Verified official leadership.')
   assert.equal(changes, 1)
-  assert.deepEqual(revalidated, ['club-directory'], 'an approved claim (claimedAt) refreshes the shared club page caches after commit')
+  assert.deepEqual(revalidated, [`club:${clubId}`, 'club-directory'], 'an approved claim (claimedAt) refreshes that club\'s page caches and the school-wide lists after commit')
   await assert.rejects(api.changePlatformResource({ kind: 'claim', id: clubId, approved: true }, 'Verified official leadership.'), /already has an owner/)
 })
 test('decline only closes a pending invitation belonging to the signed-in email and is audited', async () => {
