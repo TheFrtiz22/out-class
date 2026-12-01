@@ -5,7 +5,11 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { bundle } = require('./browser-bundle.cjs')
 
-async function startFixture({ baseline = false, baselineRef = 'aca0c8e6520a880b67113d720465a14a15361ea2' } = {}) {
+// submitPlan (optional): how successive /submit calls answer, for the busy-retry checks: 'busy' (the
+// returned WRITE_TIMEOUT refusal, nothing written), 'lost' (written, then a 500 as when the response
+// is lost), 'refused' (a non-busy refusal), anything else or none: written normally. A /submit after a
+// committed one answers "already submitted", as the server does.
+async function startFixture({ baseline = false, baselineRef = 'aca0c8e6520a880b67113d720465a14a15361ea2', submitPlan = [] } = {}) {
   let answers = [{ questionId: 'essay', response: 'I enjoy bringing curious people together.' }], submitted = false
   const writes = []
   const entry = `
@@ -23,7 +27,7 @@ createRoot(document.getElementById('root')).render(<ProductShell mode="apply" se
     '@/contexts/demo-context': `exports.useDemoMode=()=>({isDemoEnabled:false,ready:true});`,
     '@/contexts/organization-invitations-context': `exports.useOrganizationInvitations=()=>({invitations:[],loading:false});`,
     '@/lib/application-state': `const noop=()=>{};const state={notifications:[],durableUnread:0,syncApplications:noop,clearApplicationFocus:noop,focusApplication:noop,syncApplicationBookings:noop,syncTaskNotifications:noop,syncDurableNotifications:noop};exports.useApplicationState=()=>state;`,
-    '@/lib/workspace-api': `const call=async(path,input)=>{const r=await fetch(path,input?{method:'POST',body:JSON.stringify(input)}:undefined);const data=await r.json();if(!r.ok)throw Error(data.error);return data};exports.getStudentApplications=()=>call('/applications');exports.saveApplicationDraft=input=>call('/save',input);exports.submitApplication=input=>call('/submit',input);exports.getTaskNotifications=async()=>[];exports.uploadProfileFile=async()=>({reference:'https://example.test/document.pdf'});`,
+    '@/lib/workspace-api': `const call=async(path,input)=>{const r=await fetch(path,input?{method:'POST',body:JSON.stringify(input)}:undefined);const data=await r.json();if(data&&data.refusal)throw Object.assign(Error(data.refusal.error),{userFacing:true,code:data.refusal.code});if(!r.ok)throw Error(data.error);return data};exports.getStudentApplications=()=>call('/applications');exports.saveApplicationDraft=input=>call('/save',input);exports.submitApplication=input=>call('/submit',input);exports.getTaskNotifications=async()=>[];exports.uploadProfileFile=async()=>({reference:'https://example.test/document.pdf'});`,
     '@/lib/workspace-read': `exports.getDurableNotifications=async()=>({items:[],unread:0});`,
     '@/actions/communications': `exports.getDurableNotifications=async()=>({items:[],unread:0});`,
     '@/utils/supabase/client': `exports.createClient=()=>({auth:{signOut:async()=>{}}});`,
@@ -44,7 +48,13 @@ createRoot(document.getElementById('root')).render(<ProductShell mode="apply" se
     if (req.url === '/save' || req.url === '/submit') {
       let body='';for await(const chunk of req)body+=chunk
       const input=JSON.parse(body);writes.push({path:req.url,...input})
+      const refuse=(error,code)=>res.end(JSON.stringify({refusal:{error,code}}))
+      if(submitted)return refuse('This application has already been submitted. Reload to see its current status.','ACTION_REFUSED')
+      const step=req.url==='/submit'?submitPlan.shift():undefined
+      if(step==='busy')return refuse('This is taking longer than usual. Try again in a moment.','WRITE_TIMEOUT')
+      if(step==='refused')return refuse('Applications are closed for this club. Your saved draft is retained.','ACTION_REFUSED')
       answers=input.answers;submitted=req.url==='/submit'
+      if(step==='lost'){res.statusCode=500;return res.end(JSON.stringify({error:'An unexpected response was received from the server.'}))}
       return res.end('{}')
     }
     if (req.url === '/fixture.js') { res.setHeader('Content-Type','text/javascript'); return res.end(script) }

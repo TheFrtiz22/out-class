@@ -72,6 +72,60 @@ export function classifyActionResponse({ status, headers, body, errorCode, error
 }
 
 /**
+ * The browser's busy-retry policy (lib/busy-retry.ts BUSY_RETRY_POLICY), mirrored so a virtual
+ * student retries exactly as the Apply form does; tests/busy-retry.test.cjs keeps the numbers equal.
+ * attemptTimeoutMs is the load test's own per-request limit: the form waits as long as the request
+ * runs, but a request still open after 30 s is past the 10 s pool wait and statement limits anyway.
+ */
+export const BUSY_RETRY_POLICY = { baseDelayMs: 1500, maxDelayMs: 20000, minDelayMs: 250, budgetMs: 150000, maxServerErrorAttempts: 4, attemptTimeoutMs: 30000 };
+
+/** Full-jitter backoff before retry `retry` (1 = first retry), as busyRetryDelay in lib/busy-retry.ts. */
+export function busyRetryDelay(retry, random = Math.random, policy = BUSY_RETRY_POLICY) {
+  const ceiling = Math.min(policy.maxDelayMs, policy.baseDelayMs * 2 ** Math.max(0, retry - 1));
+  return Math.max(policy.minDelayMs, Math.floor(random() * ceiling));
+}
+
+/** The class of the "already submitted" refusal (APPLICATION_ALREADY_SUBMITTED_MESSAGE). */
+export const ALREADY_SUBMITTED_CLASS = "refused:ACTION_REFUSED:this-application-has-already-been-submitted-reload-to";
+
+/**
+ * What the browser does with a classified response (lib/busy-retry.ts busyRetryClass):
+ * "busy" for a returned busy code; "network" for no response or a timeout; "server" for a thrown
+ * error or any other HTTP error status (Next rejects both with a plain Error); "final" for
+ * everything else: other refusals, an auth redirect, a missing action, an unparsed or id-less 200
+ * (harness drift, not load).
+ */
+export function retryClass(cls) {
+  if (/^refused:(WRITE_TIMEOUT|WRITE_CONFLICT|AUTH_UNAVAILABLE):/.test(cls)) return "busy";
+  if (cls.startsWith("network:")) return "network";
+  if (/^(thrown:http-\d+|http-\d+(:.*)?)$/.test(cls)) return "server";
+  return "final";
+}
+
+/**
+ * One virtual student's submit with the browser's retries. `send(attempt)` performs one request and
+ * returns { ok, cls, ms }. A retry refused as already submitted means an earlier attempt committed
+ * (its response was lost or timed out): the student's submission succeeded. `sleep` takes ms.
+ * Returns { ok, attempts, ms (first send to final answer), cls (final class), via }.
+ */
+export function submitWithRetries(send, { now = Date.now, sleep, random = Math.random, policy = BUSY_RETRY_POLICY } = {}) {
+  const started = now();
+  let serverErrors = 0;
+  for (let attempt = 1; ; attempt++) {
+    const verdict = send(attempt);
+    if (verdict.ok) return { ok: true, attempts: attempt, ms: now() - started, cls: verdict.cls, via: "ok" };
+    if (attempt > 1 && verdict.cls === ALREADY_SUBMITTED_CLASS) return { ok: true, attempts: attempt, ms: now() - started, cls: verdict.cls, via: "already-submitted" };
+    const kind = retryClass(verdict.cls);
+    const give = { ok: false, attempts: attempt, ms: now() - started, cls: verdict.cls, via: kind };
+    if (kind === "final") return give;
+    if (kind === "server" && ++serverErrors >= policy.maxServerErrorAttempts) return give;
+    const delay = busyRetryDelay(attempt, random, policy);
+    if (now() - started + delay > policy.budgetMs) return give;
+    sleep(delay);
+  }
+}
+
+/**
  * Finds the Server Action id for an exported action name in client JavaScript. Next 15 emits
  * createServerReference("<id>", callServer, void 0, findSourceMapURL, "<name>") for every action a
  * client module imports (next-flight-server-reference-proxy-loader). Returns the distinct ids.

@@ -4,7 +4,8 @@ import { useAutosave } from "@/hooks/use-autosave"
 import { AutosaveStatus } from "@/components/ui/autosave-status"
 import { useAuth } from "@/contexts/auth-context"
 import { useDemoMode } from "@/contexts/demo-context"
-import { applicationAnswersKey, normalizeApplicationAttachments } from "@/lib/student-applications"
+import { APPLICATION_ALREADY_SUBMITTED_MESSAGE, applicationAnswersKey, normalizeApplicationAttachments } from "@/lib/student-applications"
+import { isBusyRetryAborted, retryWhileBusy } from "@/lib/busy-retry"
 import { QuestionField } from "@/components/applications/question-field"
 import { applicationAvailability } from "@/lib/club-settings"
 import { meetsTestRequirement, testRequirementLabels } from "@/lib/test-scores"
@@ -30,6 +31,11 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog"
 
+/** The server's "already submitted" refusal. After a busy retry it means the earlier attempt committed. */
+function alreadySubmitted(error: unknown) {
+  return !!error && typeof error === "object" && (error as { userFacing?: unknown }).userFacing === true && (error as { message?: unknown }).message === APPLICATION_ALREADY_SUBMITTED_MESSAGE
+}
+
 function storedForm(questions: Parameters<typeof normalizeApplicationAttachments>[0], answers: { questionId: string; response: string }[]) {
   try { return normalizeApplicationAttachments(questions, answers) } catch { return answers }
 }
@@ -43,7 +49,9 @@ export function ApplicationForm({
   onProfile,
 }: {
   application: StudentApplication
-  onSaved: (submitted: boolean, answers: StudentApplication["answers"]) => void
+  /** `confirm`: the submit was found already committed (a retry was refused as already submitted), so
+   * the stored answers and status should be re-read from the server. */
+  onSaved: (submitted: boolean, answers: StudentApplication["answers"], options?: { confirm?: boolean }) => void
   onBusy: (busy: boolean) => void
   onDirty: (dirty: boolean) => void
   onProfile: () => void
@@ -57,6 +65,15 @@ export function ApplicationForm({
   const demo = useDemoMode()
   const expected = useRef(applicationAnswersKey(application.answers))
   const [busy, setBusy] = useState(false)
+  // Set while a save waits to retry because the server was busy (lib/busy-retry.ts).
+  const [retrying, setRetrying] = useState(false)
+  // Stops every pending busy retry when the form unmounts (navigation away, switching application).
+  const lifetime = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    lifetime.current = controller
+    return () => controller.abort()
+  }, [])
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -70,7 +87,8 @@ export function ApplicationForm({
     value: responses, restore: setResponses,
     save: async snapshot => {
       const savedAnswers = questions.map(q => ({ questionId: q.id, response: snapshot[q.id] || "" }))
-      await saveApplicationDraft({ clubId: application.clubId, answers: savedAnswers, expectedAnswers: expected.current })
+      // A busy server is retried quietly; the status keeps showing "Saving" meanwhile.
+      await retryWhileBusy(() => saveApplicationDraft({ clubId: application.clubId, answers: savedAnswers, expectedAnswers: expected.current }), { signal: lifetime.current?.signal })
       // The server stores links normalized (a trailing slash, an added https://), so compare against that form.
       expected.current = applicationAnswersKey(storedForm(questions, savedAnswers))
       onSaved(false, savedAnswers)
@@ -113,22 +131,38 @@ export function ApplicationForm({
     setBusy(true)
     setError("")
     setMessage("")
+    const signal = lifetime.current?.signal
+    let committedEarlier = false
     try {
       await autosave.flush()
-      await (final ? submitApplication : saveApplicationDraft)({
+      // Busy (a surge) is retried with backoff for up to about 2.5 minutes. A submit retry refused
+      // as "already submitted" means an earlier attempt committed: that is this submission's success.
+      await retryWhileBusy(() => (final ? submitApplication : saveApplicationDraft)({
         clubId: application.clubId,
         answers,
         expectedAnswers: expected.current,
+      }), {
+        signal,
+        onRetry: () => {
+          setRetrying(true)
+          if (!final) setMessage("Busy. Still saving…")
+        },
+        recover: final ? error => alreadySubmitted(error) ? (committedEarlier = true, { value: undefined }) : null : undefined,
       })
       await autosave.reset()
       setConfirm(false)
       setMessage(final ? "Application submitted." : "Draft saved to your account.")
-      onSaved(final, answers)
+      onSaved(final, answers, committedEarlier ? { confirm: true } : undefined)
     } catch (cause) {
+      if (isBusyRetryAborted(cause)) return
+      setMessage("")
       setError(userMessage(cause, "We couldn’t save your application. Your responses are still here. Please try again."))
       setConfirm(false)
     } finally {
-      setBusy(false)
+      if (!signal?.aborted) {
+        setBusy(false)
+        setRetrying(false)
+      }
     }
   }
   async function upload(id: string, file?: File) {
@@ -296,12 +330,16 @@ export function ApplicationForm({
             <Check className="size-4" />
             {completed} of {required.length} required responses added
           </p>
+          {/* The dialog is modal, so the form's own status line is hidden from assistive technology here. */}
+          <p role="status" aria-live="polite" aria-atomic="true" className={retrying ? "text-sm text-muted-foreground" : "sr-only"}>
+            {retrying ? "OutClass is busy. Your application is still being submitted; keep this page open." : ""}
+          </p>
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" disabled={busy} onClick={() => setConfirm(false)}>
               Keep editing
             </Button>
             <Button disabled={busy} onClick={() => void persist(true)}>
-              {busy ? "Submitting…" : "Submit application"}
+              {busy ? retrying ? "Busy. Still submitting…" : "Submitting…" : "Submit application"}
             </Button>
           </div>
         </DialogContent>

@@ -47,6 +47,25 @@ How each student submits (`scripts/loadtest/apply.k6.js`):
    `{"$action":"outclass.action/v1","ok":true,...,"applicationId":...}`. Refusals
    (`ok:false`, HTTP 200) are grouped by code and message, thrown errors by HTTP status, Vercel
    errors by `x-vercel-error`, auth failures by `x-action-redirect`.
+4. The student then retries exactly as the Apply form does (`lib/busy-retry.ts`, mirrored as
+   `submitWithRetries` in `scripts/loadtest/lib.mjs`; a test keeps the numbers equal):
+
+   | Response class | Browser and virtual student |
+   | --- | --- |
+   | `refused:WRITE_TIMEOUT`, `refused:WRITE_CONFLICT`, `refused:AUTH_UNAVAILABLE` (busy) | retry |
+   | `network:*` (no response, or the 30 s per-attempt timeout) | retry |
+   | `thrown:http-*`, `http-*` (a thrown 5xx, a platform 5xx/429/timeout) | retry, at most 4 attempts in all |
+   | `refused:ACTION_REFUSED:this-application-has-already-been-submitted…` on a retry | success: an earlier attempt committed |
+   | any other refusal, `redirect:*`, `action-not-found`, `unparsed-200` | stop |
+
+   Waits use full jitter: uniform between 250 ms and min(20 s, 1.5 s × 2^(retry−1)). No retry
+   starts later than 150 s after the first send, and each request may take up to 30 s (the k6
+   per-attempt `timeout`), so a student is done within about 180 s. The server answers busy
+   quickly rather than holding a request: pool waits end after `pool_timeout` (5 s,
+   `lib/prisma-pool.ts`) and a refused pooler client (`EMAXCONN`), including in the session check,
+   is returned as `WRITE_TIMEOUT` (`actions/applications.ts`). The scenario's `gracefulStop` is
+   300 s so the last students of the ramp can finish retrying; the load job's 90-minute timeout
+   still covers minting, the ramp and that tail.
 
 The action id is found by the `prepare` job (`discover-action.mjs`): it loads a load-test club
 page, scans the client chunks for Next's `createServerReference("<id>", …, "submitApplication")`,
@@ -170,9 +189,14 @@ Outputs: the run's job summary (merged report, then database counts), artifact `
 (markdown and JSON) and per-runner artifacts `loadtest-runner-<n>` (k6 summary, the load-test metric
 points, mint counts). None contains a cookie, token, password, connection string or response body.
 
-The report gives total attempts, successes, failures by class, latency p50/p90/p95/p99/max (send to
-full response, all attempts and successes), sent/succeeded per 10-second bucket, time from start to
-the last success, minting counts and 429s, and browsing latency before, during and after the ramp.
+The report leads with students: how many eventually submitted (k6 rate `lt_apply_eventual_success`),
+on the first try or after retries, how many were confirmed by "already submitted" on a retry, how
+many gave up and their final classes, attempts used per student (`lt_apply_attempts`) and time from
+first send to success (`lt_apply_time_to_success`), p50/p90/p95/p99/max, and time from start to the
+last eventual success. Below that, per attempt (`lt_apply`, tagged `try` first/retry): total
+attempts, successes, failures by class, latency p50/p90/p95/p99/max (send to full response, all
+attempts and successes), sent/succeeded per 10-second bucket and time from start to the last
+success; then minting counts and 429s, and browsing latency before, during and after the ramp.
 
 ## Teardown
 

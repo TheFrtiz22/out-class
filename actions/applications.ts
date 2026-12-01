@@ -129,11 +129,15 @@ async function saveInOneStatement(userId: string, schoolId: string, parsed: Appl
 }
 
 async function persistApplication(input: ApplicationInput, submit: boolean) {
-  const { user } = await requireAuth()
-  if (!answersWithinLimit(input)) throw new ActionError(ANSWER_TOO_LONG_MESSAGE, "TOO_LONG")
-  const parsed = boundedParse(applicationInputSchema, input)
   const { clubWriteTransaction, retryTransactionConflict, singleStatementWriteAllowed, isWriteContention, isConnectionPressure, logContentionExhausted, TransactionConflictError } = await import("@/utils/club-write-transaction")
   try {
+    // Inside the try: under a surge the session check's own reads (auth.sessions, the User row,
+    // maintenance mode) are the first to meet a full pooler (EMAXCONN) or pool wait (P2024). They
+    // must return the same busy result as the save, so the browser retries (lib/busy-retry.ts)
+    // instead of seeing a thrown 500. Redirects and every other error are rethrown unchanged below.
+    const { user } = await requireAuth()
+    if (!answersWithinLimit(input)) throw new ActionError(ANSWER_TOO_LONG_MESSAGE, "TOO_LONG")
+    const parsed = boundedParse(applicationInputSchema, input)
     // The school whose clubs this account may list (utils/school-scope.ts): a student applies only there.
     const school = await resolveAccountSchool(user.id)
     // One round trip when possible; support impersonation keeps the audited interactive transaction.
