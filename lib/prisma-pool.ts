@@ -39,7 +39,5 @@ export function boundedPoolUrl(raw: string | undefined): string | undefined {
   let changed = false
   if (!url.searchParams.has("connection_limit")) { url.searchParams.set("connection_limit", String(POOLER_CONNECTION_LIMIT)); changed = true }
   if (!url.searchParams.has("pool_timeout")) { url.searchParams.set("pool_timeout", String(POOLER_POOL_TIMEOUT_SECONDS)); changed = true }
-  // Load test only: release idle pooler clients quickly so warm-but-idle instances do not hold the 200 client slots.
-  if (!url.searchParams.has("max_idle_connection_lifetime")) { url.searchParams.set("max_idle_connection_lifetime", "2"); changed = true }
   return changed ? url.toString() : raw
 }
