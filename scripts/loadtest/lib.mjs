@@ -91,14 +91,16 @@ export const ALREADY_SUBMITTED_CLASS = "refused:ACTION_REFUSED:this-application-
 /**
  * What the browser does with a classified response (lib/busy-retry.ts busyRetryClass):
  * "busy" for a returned busy code; "network" for no response or a timeout; "server" for a thrown
- * error or any other HTTP error status (Next rejects both with a plain Error); "final" for
- * everything else: other refusals, an auth redirect, a missing action, an unparsed or id-less 200
- * (harness drift, not load).
+ * error (500, or a digest in a 200 stream) and a platform 5xx or 429; "final" for everything else:
+ * other refusals, an auth redirect, a missing action, other 4xx (a firewall 403, a 413), an unparsed
+ * or id-less 200. Narrower than the browser on purpose: the browser retries any thrown or HTTP
+ * error a few times (Next rejects them all with a plain Error), but a 4xx in a load run is a harness
+ * or platform setting to fix, not load, and should show as a failure class, not be hidden by retries.
  */
 export function retryClass(cls) {
   if (/^refused:(WRITE_TIMEOUT|WRITE_CONFLICT|AUTH_UNAVAILABLE):/.test(cls)) return "busy";
   if (cls.startsWith("network:")) return "network";
-  if (/^(thrown:http-\d+|http-\d+(:.*)?)$/.test(cls)) return "server";
+  if (/^(thrown:http-(5\d\d|200)|http-(5\d\d|429)(:.*)?)$/.test(cls)) return "server";
   return "final";
 }
 

@@ -257,11 +257,21 @@ test('connection pressure in the session check and early reads returns the busy 
       assert.equal(result.code, 'WRITE_TIMEOUT', label)
       assert.equal(result.error, WRITE_TIMEOUT_MESSAGE, label)
     }
-    assert.ok(logged.every(entry => entry.event === 'write.contention.exhausted' && entry.kind === 'timeout'))
-    // Not load: a redirect (signed out), an outage (P1001) and a bug keep propagating unchanged.
+    assert.equal(logged.length, busy.length * 2, 'one contention log per busy result')
+    assert.ok(logged.every(entry => entry.event === 'write.contention.exhausted' && entry.kind === 'timeout' && /^applications\.(submit|save)$/.test(entry.path)))
+    // Not load: a redirect (signed out), an outage (P1001) and a bug keep propagating unchanged, for both actions.
     const redirect = Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;replace;/;307;' })
     for (const failure of [redirect, Object.assign(new Error("Can't reach database server"), { code: 'P1001' }), new TypeError('x is undefined')])
-      await assert.rejects(context({ auth: async () => { throw failure } }).submitApplication(surgeInput), error => error === failure)
+      for (const method of ['submitApplication', 'saveApplicationDraft'])
+        await assert.rejects(context({ auth: async () => { throw failure } })[method](surgeInput), error => error === failure)
+    assert.equal(logged.length, busy.length * 2, 'nothing else is logged as contention')
+    // Input checks now run inside the try and behave exactly as before: an over-long answer is the
+    // TOO_LONG refusal, and a malformed input still throws the schema's error (not busy, not a refusal).
+    for (const method of ['submitApplication', 'saveApplicationDraft']) {
+      const long = await context({})[method]({ clubId, answers: [{ questionId, response: 'x'.repeat(helpers.MAX_ANSWER_CHARACTERS + 1) }] })
+      assert.deepEqual([long.ok, long.code, long.error], [false, 'TOO_LONG', helpers.ANSWER_TOO_LONG_MESSAGE])
+      await assert.rejects(context({})[method]({ clubId: 'not-a-uuid', answers: 'nope' }), error => error.name === 'ZodError')
+    }
   } finally { console.warn = warn }
 })
 

@@ -54,9 +54,16 @@ How each student submits (`scripts/loadtest/apply.k6.js`):
    | --- | --- |
    | `refused:WRITE_TIMEOUT`, `refused:WRITE_CONFLICT`, `refused:AUTH_UNAVAILABLE` (busy) | retry |
    | `network:*` (no response, or the 30 s per-attempt timeout) | retry |
-   | `thrown:http-*`, `http-*` (a thrown 5xx, a platform 5xx/429/timeout) | retry, at most 4 attempts in all |
+   | `thrown:http-500`, `thrown:http-200`, `http-5xx`, `http-429` (a thrown error, a platform 5xx/429/timeout) | retry, at most 4 attempts in all |
    | `refused:ACTION_REFUSED:this-application-has-already-been-submitted…` on a retry | success: an earlier attempt committed |
-   | any other refusal, `redirect:*`, `action-not-found`, `unparsed-200` | stop |
+   | any other refusal, other `http-4xx` (a firewall 403, a 413), `redirect:*`, `action-not-found`, `unparsed-200` | stop |
+
+   One deliberate difference: the browser also retries other 4xx a few times (Next rejects every
+   non-RSC answer with the same plain `Error`, so the form cannot tell them apart), while the load
+   test stops on them so a firewall or size limit shows up as its own failure class. The browser
+   has no per-attempt timeout either: a Server Action cannot be cancelled, so an attempt in flight
+   runs to its server-side limits (pool wait 5 s, statement and transaction timeouts, 60 s function
+   limit) and only new retries respect the 150 s budget.
 
    Waits use full jitter: uniform between 250 ms and min(20 s, 1.5 s × 2^(retry−1)). No retry
    starts later than 150 s after the first send, and each request may take up to 30 s (the k6
@@ -66,6 +73,12 @@ How each student submits (`scripts/loadtest/apply.k6.js`):
    is returned as `WRITE_TIMEOUT` (`actions/applications.ts`). The scenario's `gracefulStop` is
    300 s so the last students of the ramp can finish retrying; the load job's 90-minute timeout
    still covers minting, the ramp and that tail.
+
+   In the app, a submit confirmed by "already submitted" re-reads the application from the server,
+   so if another tab submitted first, the page shows that tab's stored answers, not this one's.
+   Retries also stop, sending nothing more, when the signed-in account changes or signs out in
+   another tab (`SIGN_IN_CHANGED`); a routine token refresh counts as a change, so the student may
+   occasionally have to press Submit again.
 
 The action id is found by the `prepare` job (`discover-action.mjs`): it loads a load-test club
 page, scans the client chunks for Next's `createServerReference("<id>", …, "submitApplication")`,

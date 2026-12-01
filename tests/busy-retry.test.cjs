@@ -1,6 +1,7 @@
 // The browser's quiet retry for a busy save (lib/busy-retry.ts): which failures retry, the backoff
-// bounds and budget, "already submitted" on a retry as success, stopping when the page goes away,
-// and that the load test's virtual student (scripts/loadtest/lib.mjs) uses the same numbers.
+// bounds and exact budget boundary, "already submitted" on a retry as success, stopping when the page
+// goes away or the sign-in changes, the real client unwrap boundary, and that the load test's virtual
+// student (scripts/loadtest/lib.mjs) uses the same numbers and the same case table.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -89,30 +90,142 @@ test('"already submitted" on a retry is success; on the first attempt it is show
 })
 
 test('aborting stops the wait at once and starts no further attempt; the first attempt always runs', async () => {
-  const { retryWhileBusy, isBusyRetryAborted } = retry()
+  const { retryWhileBusy, isBusyRetryAborted, BusyRetryAbortedError } = retry()
   const controller = new AbortController()
-  let calls = 0
-  const started = Date.now()
-  const pending = retryWhileBusy(async () => { calls++; throw refusal('WRITE_TIMEOUT') }, { signal: controller.signal, random: () => 0.999999, onRetry: () => setTimeout(() => controller.abort(), 20) })
-  await assert.rejects(pending, error => isBusyRetryAborted(error))
-  assert.equal(calls, 1)
-  assert.ok(Date.now() - started < 1000, 'the 1.5 s wait was cut short')
+  let calls = 0, slept = 0
+  // A controlled sleep: the page goes away while the wait is pending.
+  const sleep = (ms, signal) => new Promise((resolve, reject) => { slept++; signal.addEventListener('abort', () => reject(new BusyRetryAbortedError())); queueMicrotask(() => controller.abort()) })
+  await assert.rejects(retryWhileBusy(async () => { calls++; throw refusal('WRITE_TIMEOUT') }, { signal: controller.signal, sleep, random: () => 0.5 }), error => isBusyRetryAborted(error))
+  assert.deepEqual([calls, slept], [1, 1])
   // Already aborted (a save flushed while the page closes): the attempt still runs and its result returns.
   calls = 0
   assert.equal(await retryWhileBusy(async () => { calls++; return 'saved' }, { signal: controller.signal }), 'saved')
-  await assert.rejects(retryWhileBusy(async () => { calls++; throw refusal('WRITE_TIMEOUT') }, { signal: controller.signal }), error => isBusyRetryAborted(error))
+  await assert.rejects(retryWhileBusy(async () => { calls++; throw refusal('WRITE_TIMEOUT') }, { signal: controller.signal }), error => isBusyRetryAborted(error) && error.cause.code === 'WRITE_TIMEOUT')
   assert.equal(calls, 2, 'no retry after the page went away')
+  // The real sleep ends at once on abort.
+  const live = new AbortController(), started = Date.now()
+  const pending = retryWhileBusy(async () => { throw refusal('WRITE_TIMEOUT') }, { signal: live.signal, random: () => 0.999999, onRetry: () => queueMicrotask(() => live.abort()) })
+  await assert.rejects(pending, error => isBusyRetryAborted(error))
+  assert.ok(Date.now() - started < 1000)
 })
 
-test('the form wires the retry: submit and both draft paths, already-submitted recovery, unmount abort, live status', () => {
+test('exact budget boundary: a retry whose wait ends exactly at the deadline runs; one ms later it does not', async () => {
+  const { retryWhileBusy } = retry()
+  const busy = refusal('WRITE_TIMEOUT')
+  for (const [start, expectRetry] of [[150_000 - 750, true], [150_000 - 749, false]]) {
+    let t = 0, calls = 0
+    // The first attempt itself takes `start` ms; the wait before retry 1 is 750 ms (random 0.5).
+    const value = retryWhileBusy(async () => { if (++calls === 1) { t += start; throw busy } return 'ok' }, { now: () => t, sleep: async ms => { t += ms }, random: () => 0.5 })
+    if (expectRetry) assert.equal(await value, 'ok')
+    else await assert.rejects(value, error => error === busy)
+    assert.equal(calls, expectRetry ? 2 : 1)
+  }
+  // A shared deadline overrides the default budget.
+  let t = 0, calls = 0
+  await assert.rejects(retryWhileBusy(async () => { calls++; throw busy }, { now: () => t, sleep: async ms => { t += ms }, random: () => 0.5, deadline: 2_250 }), error => error === busy)
+  assert.equal(calls, 3, 'waits of 750 and 1500 fit in 2250 ms; the third would not')
+})
+
+test('onRetry is never called for a final error, nor when the server-error cap ends the retries', async () => {
+  const { retryWhileBusy } = retry()
+  const seen = []
+  await assert.rejects(retryWhileBusy(async () => { throw refusal('ACTION_REFUSED') }, { ...clock(), onRetry: info => seen.push(info) }))
+  assert.equal(seen.length, 0)
+  await assert.rejects(retryWhileBusy(async () => { throw new Error('An unexpected response was received from the server.') }, { ...clock(), onRetry: info => seen.push(info) }))
+  assert.equal(seen.length, 3, 'only the three waits before server-error attempts 2 to 4')
+})
+
+test('a plain Error (a thrown server refusal such as maintenance or an expired support session) is retried to the cap, then rethrown unchanged', async () => {
+  const { retryWhileBusy } = retry()
+  const plain = new Error('An error occurred in the Server Components render.')
+  let calls = 0
+  await assert.rejects(retryWhileBusy(async () => { calls++; throw plain }, clock()), error => error === plain)
+  assert.equal(calls, 4)
+})
+
+test('a changed sign-in or a sealed page stops before any attempt and sends nothing more', async () => {
+  const { retryWhileBusy, SIGN_IN_CHANGED, SIGN_IN_CHANGED_MESSAGE } = retry()
+  let allowed = false, calls = 0
+  await assert.rejects(retryWhileBusy(async () => { calls++ }, { canSend: () => allowed }), error => error.userFacing === true && error.code === SIGN_IN_CHANGED && error.message === SIGN_IN_CHANGED_MESSAGE)
+  assert.equal(calls, 0)
+  allowed = true
+  await assert.rejects(retryWhileBusy(async () => { calls++; allowed = false; throw refusal('WRITE_TIMEOUT') }, { ...clock(), canSend: () => allowed }), error => error.code === SIGN_IN_CHANGED)
+  assert.equal(calls, 1, 'the retry after the change is never sent')
+})
+
+test('the real client boundary: a returned WRITE_TIMEOUT unwraps (lib/workspace-api.ts, lib/action-result.ts) into a busy error; "already submitted" is recognized', async () => {
+  const ts = require('typescript')
+  const refusalResult = (error, code) => ({ $action: 'outclass.action/v1', ok: false, error, code })
+  let answer = refusalResult('This is taking longer than usual. Try again in a moment.', 'WRITE_TIMEOUT')
+  // Every action module is a stand-in returning the current answer; everything else is the real code.
+  const actionStub = new Proxy({}, { get: () => async () => answer })
+  const cache = new Map()
+  const load = file => {
+    file = path.resolve(file)
+    if (cache.has(file)) return cache.get(file).exports
+    const mod = { exports: {} }; cache.set(file, mod)
+    const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText
+    new Function('require', 'module', 'exports', code)(name => name.startsWith('@/actions/') ? actionStub
+      : name === '@/lib/demo/loader' ? { demoGate: async () => false, loadDemoWorkspace: async () => ({}) }
+      : name === '@/lib/workspace-read' ? { readWorkspace: async () => answer }
+      : name.startsWith('@/') ? load(name.slice(2) + '.ts') : require(name), mod, mod.exports)
+    return mod.exports
+  }
+  const api = load('lib/workspace-api.ts')
+  const { busyRetryClass } = load('lib/busy-retry.ts')
+  const { isAlreadySubmittedRefusal, APPLICATION_ALREADY_SUBMITTED_MESSAGE } = load('lib/student-applications.ts')
+  const caught = async call => { try { await call() } catch (error) { return error } assert.fail('expected a refusal') }
+  const busy = await caught(() => api.submitApplication({ clubId: 'c', answers: [] }))
+  assert.equal(busy.name, 'UserFacingError'); assert.equal(busy.code, 'WRITE_TIMEOUT')
+  assert.equal(busyRetryClass(busy, true), 'busy')
+  assert.equal(busyRetryClass(await caught(() => api.saveApplicationDraft({ clubId: 'c', answers: [] })), true), 'busy')
+  answer = refusalResult(APPLICATION_ALREADY_SUBMITTED_MESSAGE, 'ACTION_REFUSED')
+  const done = await caught(() => api.submitApplication({ clubId: 'c', answers: [] }))
+  assert.equal(busyRetryClass(done, true), 'final')
+  assert.equal(isAlreadySubmittedRefusal(done), true)
+  assert.equal(isAlreadySubmittedRefusal(busy), false)
+  assert.equal(isAlreadySubmittedRefusal(new Error(APPLICATION_ALREADY_SUBMITTED_MESSAGE)), false, 'only a returned refusal, never a thrown message')
+})
+
+test('the form wires the retry: guard, shared deadline and label, already-submitted recovery, unmount abort, live status', () => {
   const form = fs.readFileSync('components/applications/application-form.tsx', 'utf8')
   assert.equal((form.match(/retryWhileBusy\(/g) || []).length, 2, 'autosave and the explicit save/submit')
+  assert.equal((form.match(/canSend: sendGuard\(\)/g) || []).length, 2)
+  assert.match(form, /!autosaveSealed\(\) && \(!isReadAuthorityCurrent \|\| isReadAuthorityCurrent\(authority\)\)/)
+  assert.match(form, /deadline: shared\?\.deadline,\s*onRetry: \(\) => explicit\.current\?\.onRetry\(\)/)
   assert.match(form, /useEffect\(\(\) => \{\s*const controller = new AbortController\(\)[\s\S]*?return \(\) => controller\.abort\(\)/)
-  assert.match(form, /recover: final \? error => alreadySubmitted\(error\)/, 'only a submit recovers from "already submitted"')
+  assert.match(form, /recover: final \? error => isAlreadySubmittedRefusal\(error\)/, 'only a submit recovers from "already submitted"')
   assert.match(form, /if \(isBusyRetryAborted\(cause\)\) return/)
   assert.match(form, /role="status" aria-live="polite"[^>]*>\s*\{retrying \?/)
   const view = fs.readFileSync('components/views/application-tracker-view.tsx', 'utf8')
-  assert.match(view, /if \(options\?\.confirm\) setConfirmSubmitted/, 'a recovered submit re-reads the server state')
+  assert.match(view, /if \(options\?\.confirm\) confirmTickets\.current\.requested\+\+/)
+  assert.match(view, /tickets\.handled = tickets\.requested\s*void revalidate\(\)/, 'each confirmation is read once')
+})
+
+// One table, both implementations: the browser (busyRetryClass on the error the form sees) and the
+// load test (retryClass on the response class k6 records). They differ only where documented.
+const CASES = [
+  // [label, browser error, k6 class, browser verdict, k6 verdict]
+  ['busy timeout', () => refusal('WRITE_TIMEOUT'), 'refused:WRITE_TIMEOUT:this-is-taking-longer-than-usual-try-again', 'busy', 'busy'],
+  ['busy conflict', () => refusal('WRITE_CONFLICT'), 'refused:WRITE_CONFLICT:someone-else-just-changed-this-try-again', 'busy', 'busy'],
+  ['auth unavailable', () => refusal('AUTH_UNAVAILABLE'), 'refused:AUTH_UNAVAILABLE:we-couldn-t-confirm-your-sign-in-just', 'busy', 'busy'],
+  ['closed', () => refusal('ACTION_REFUSED'), 'refused:ACTION_REFUSED:applications-are-closed-for-this-club-your-saved', 'final', 'final'],
+  ['too long', () => refusal('TOO_LONG'), 'refused:TOO_LONG:your-answer-is-too-long', 'final', 'final'],
+  ['no response', () => new TypeError('Failed to fetch'), 'network:1211', 'network', 'network'],
+  ['timeout', () => new TypeError('Load failed'), 'network:timeout', 'network', 'network'],
+  ['thrown 500', () => Object.assign(new Error('masked'), { digest: '1' }), 'thrown:http-500', 'server', 'server'],
+  ['platform 504', () => new Error('An unexpected response was received from the server.'), 'http-504:FUNCTION_INVOCATION_TIMEOUT', 'server', 'server'],
+  ['rate limited', () => new Error('An unexpected response was received from the server.'), 'http-429', 'server', 'server'],
+  // Documented difference (docs/loadtest.md): the browser cannot tell a 4xx from a 5xx; k6 stops.
+  ['firewall 403', () => new Error('An unexpected response was received from the server.'), 'http-403:FORBIDDEN', 'server', 'final'],
+]
+test('one case table: browser and load-test retry classes agree except the documented 4xx case', async () => {
+  const { busyRetryClass } = retry()
+  const lib = await import(path.join(__dirname, '..', 'scripts', 'loadtest', 'lib.mjs'))
+  for (const [label, error, cls, browser, k6] of CASES) {
+    assert.equal(busyRetryClass(error(), true), browser, `browser: ${label}`)
+    assert.equal(lib.retryClass(cls), k6, `k6: ${label}`)
+  }
 })
 
 test('the load test retries with the browser\'s numbers and treats a retried "already submitted" as success', async () => {

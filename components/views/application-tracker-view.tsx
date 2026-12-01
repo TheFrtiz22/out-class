@@ -204,8 +204,14 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
   }
   // A submit confirmed only by "already submitted" (an earlier, busy attempt committed): re-read the
   // stored application once the form has settled, so the status and answers shown are the server's.
-  const [confirmSubmitted, setConfirmSubmitted] = useState(0)
-  useEffect(() => { if (confirmSubmitted && !working) void revalidate() }, [confirmSubmitted, working, revalidate])
+  // Exactly one read per confirmation: a requested ticket is handled once, whatever re-renders later.
+  const confirmTickets = useRef({ requested: 0, handled: 0 })
+  useEffect(() => {
+    const tickets = confirmTickets.current
+    if (tickets.requested === tickets.handled || working) return
+    tickets.handled = tickets.requested
+    void revalidate()
+  })
   function saved(submitted: boolean, answers: StudentApplication["answers"], options?: { confirm?: boolean }) {
     const updated = applications.map((item) =>
       item.id === activeId
@@ -223,7 +229,7 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
       setWorking(false); setDirty(false)
       setNotice("Your application was submitted successfully.")
       void refreshUser()
-      if (options?.confirm) setConfirmSubmitted(n => n + 1)
+      if (options?.confirm) confirmTickets.current.requested++
     }
   }
   if (pending || loading)

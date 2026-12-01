@@ -140,7 +140,8 @@ test("a virtual student retries like the browser: busy, network and server error
   assert.equal(lib.retryClass("refused:AUTH_UNAVAILABLE:we-couldn-t-confirm-your-sign-in-just"), "busy");
   for (const cls of ["network:timeout", "network:1211"]) assert.equal(lib.retryClass(cls), "network");
   for (const cls of ["thrown:http-500", "thrown:http-200", "http-504:FUNCTION_INVOCATION_TIMEOUT", "http-502", "http-429"]) assert.equal(lib.retryClass(cls), "server", cls);
-  for (const cls of ["ok", lib.ALREADY_SUBMITTED_CLASS, "refused:ACTION_REFUSED:applications-are-closed-for-this-club-your-saved", "redirect:/", "action-not-found", "unparsed-200", "ok-without-application-id"])
+  // Other 4xx stop the load test (a firewall or size limit to fix, not load); see docs/loadtest.md.
+  for (const cls of ["ok", lib.ALREADY_SUBMITTED_CLASS, "refused:ACTION_REFUSED:applications-are-closed-for-this-club-your-saved", "redirect:/", "action-not-found", "unparsed-200", "ok-without-application-id", "http-403:FORBIDDEN", "http-413", "http-404", "thrown:http-404"])
     assert.equal(lib.retryClass(cls), "final", cls);
   // The classifier's output for the real refusal bodies feeds retryClass unchanged.
   const busyBody = '1:{"$action":"outclass.action/v1","ok":false,"error":"This is taking longer than usual. Try again in a moment.","code":"WRITE_TIMEOUT"}';

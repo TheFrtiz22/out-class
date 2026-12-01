@@ -4,8 +4,9 @@ import { useAutosave } from "@/hooks/use-autosave"
 import { AutosaveStatus } from "@/components/ui/autosave-status"
 import { useAuth } from "@/contexts/auth-context"
 import { useDemoMode } from "@/contexts/demo-context"
-import { APPLICATION_ALREADY_SUBMITTED_MESSAGE, applicationAnswersKey, normalizeApplicationAttachments } from "@/lib/student-applications"
-import { isBusyRetryAborted, retryWhileBusy } from "@/lib/busy-retry"
+import { applicationAnswersKey, isAlreadySubmittedRefusal, normalizeApplicationAttachments } from "@/lib/student-applications"
+import { BUSY_RETRY_POLICY, isBusyRetryAborted, retryWhileBusy } from "@/lib/busy-retry"
+import { autosaveSealed } from "@/lib/autosave-store"
 import { QuestionField } from "@/components/applications/question-field"
 import { applicationAvailability } from "@/lib/club-settings"
 import { meetsTestRequirement, testRequirementLabels } from "@/lib/test-scores"
@@ -30,11 +31,6 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog"
-
-/** The server's "already submitted" refusal. After a busy retry it means the earlier attempt committed. */
-function alreadySubmitted(error: unknown) {
-  return !!error && typeof error === "object" && (error as { userFacing?: unknown }).userFacing === true && (error as { message?: unknown }).message === APPLICATION_ALREADY_SUBMITTED_MESSAGE
-}
 
 function storedForm(questions: Parameters<typeof normalizeApplicationAttachments>[0], answers: { questionId: string; response: string }[]) {
   try { return normalizeApplicationAttachments(questions, answers) } catch { return answers }
@@ -61,7 +57,13 @@ export function ApplicationForm({
   const [responses, setResponses] = useState<Record<string, string>>(() =>
     Object.fromEntries(application.answers.map((answer) => [answer.questionId, answer.response])),
   )
-  const { user } = useAuth()
+  const { user, readAuthority, isReadAuthorityCurrent } = useAuth()
+  /** A send is allowed only while the account that began the save is still the one signed in here:
+   * the auth epoch has not moved (another tab signed out or in) and sign-out has not sealed the page. */
+  const sendGuard = () => {
+    const authority = readAuthority
+    return () => !autosaveSealed() && (!isReadAuthorityCurrent || isReadAuthorityCurrent(authority))
+  }
   const demo = useDemoMode()
   const expected = useRef(applicationAnswersKey(application.answers))
   const [busy, setBusy] = useState(false)
@@ -74,6 +76,9 @@ export function ApplicationForm({
     lifetime.current = controller
     return () => controller.abort()
   }, [])
+  // While Save draft or Submit runs, the autosave flush it starts shares its deadline and busy label,
+  // so the two together stay within one ~150 s budget and the person sees one calm pending state.
+  const explicit = useRef<{ deadline: number; onRetry: () => void } | null>(null)
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -87,8 +92,13 @@ export function ApplicationForm({
     value: responses, restore: setResponses,
     save: async snapshot => {
       const savedAnswers = questions.map(q => ({ questionId: q.id, response: snapshot[q.id] || "" }))
-      // A busy server is retried quietly; the status keeps showing "Saving" meanwhile.
-      await retryWhileBusy(() => saveApplicationDraft({ clubId: application.clubId, answers: savedAnswers, expectedAnswers: expected.current }), { signal: lifetime.current?.signal })
+      // A busy server is retried quietly; the status keeps showing "Saving" meanwhile. After unmount
+      // (the lifetime is aborted) the last flush gets one attempt; a failure keeps the local copy.
+      const shared = explicit.current
+      await retryWhileBusy(() => saveApplicationDraft({ clubId: application.clubId, answers: savedAnswers, expectedAnswers: expected.current }), {
+        signal: lifetime.current?.signal, canSend: sendGuard(), deadline: shared?.deadline,
+        onRetry: () => explicit.current?.onRetry(),
+      })
       // The server stores links normalized (a trailing slash, an added https://), so compare against that form.
       expected.current = applicationAnswersKey(storedForm(questions, savedAnswers))
       onSaved(false, savedAnswers)
@@ -133,6 +143,12 @@ export function ApplicationForm({
     setMessage("")
     const signal = lifetime.current?.signal
     let committedEarlier = false
+    const onRetry = () => {
+      setRetrying(true)
+      if (!final) setMessage("Busy. Still saving…")
+    }
+    const deadline = Date.now() + BUSY_RETRY_POLICY.budgetMs
+    explicit.current = { deadline, onRetry }
     try {
       await autosave.flush()
       // Busy (a surge) is retried with backoff for up to about 2.5 minutes. A submit retry refused
@@ -142,12 +158,8 @@ export function ApplicationForm({
         answers,
         expectedAnswers: expected.current,
       }), {
-        signal,
-        onRetry: () => {
-          setRetrying(true)
-          if (!final) setMessage("Busy. Still saving…")
-        },
-        recover: final ? error => alreadySubmitted(error) ? (committedEarlier = true, { value: undefined }) : null : undefined,
+        signal, onRetry, deadline, canSend: sendGuard(),
+        recover: final ? error => isAlreadySubmittedRefusal(error) ? (committedEarlier = true, { value: undefined }) : null : undefined,
       })
       await autosave.reset()
       setConfirm(false)
@@ -159,6 +171,7 @@ export function ApplicationForm({
       setError(userMessage(cause, "We couldn’t save your application. Your responses are still here. Please try again."))
       setConfirm(false)
     } finally {
+      explicit.current = null
       if (!signal?.aborted) {
         setBusy(false)
         setRetrying(false)
@@ -332,7 +345,7 @@ export function ApplicationForm({
           </p>
           {/* The dialog is modal, so the form's own status line is hidden from assistive technology here. */}
           <p role="status" aria-live="polite" aria-atomic="true" className={retrying ? "text-sm text-muted-foreground" : "sr-only"}>
-            {retrying ? "OutClass is busy. Your application is still being submitted; keep this page open." : ""}
+            {retrying ? "OutClass is busy. Still submitting; keep this page open." : ""}
           </p>
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" disabled={busy} onClick={() => setConfirm(false)}>
