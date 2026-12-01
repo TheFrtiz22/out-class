@@ -226,6 +226,55 @@ test('lock, statement, transaction and pool timeouts return the busy wording wit
   assert.ok(logged.every(entry => entry.event === 'write.contention.exhausted' && entry.kind === 'timeout' && /^applications\.(submit|save)$/.test(entry.path) && Object.keys(entry).length === 4))
 })
 
+// Under a surge the first reads to meet a full pooler are the session check's (utils/auth.ts reads
+// auth.sessions with prisma.$queryRaw) and the early reads before the one statement. They return the
+// same busy result as the save, so the browser retries (lib/busy-retry.ts) instead of a thrown 500.
+test('connection pressure in the session check and early reads returns the busy result; other errors still throw', async () => {
+  const { WRITE_TIMEOUT_MESSAGE } = load('lib/write-contention.ts')
+  // Prisma's engine raises EMAXCONN from Supavisor as a PrismaClientInitializationError (no code).
+  const emaxconn = () => Object.assign(new Error('\nInvalid `prisma.$queryRaw()` invocation:\n\nFATAL: (EMAXCONN) max client connections reached, limit: 200'), { name: 'PrismaClientInitializationError', errorCode: undefined, clientVersion: '6.19.3' })
+  const poolWait = () => Object.assign(new Error('Timed out fetching a new connection from the connection pool.'), { code: 'P2024' })
+  const context = ({ auth, school, prisma = {}, statement = false }) => load('actions/applications.ts', {
+    '@/lib/student-applications': helpers,
+    '@/utils/school-scope': { ...schoolScope(), ...(school ? { resolveAccountSchool: school } : {}) },
+    '@/utils/auth': { requireAuth: auth || (async () => ({ user: { id: 'student' } })) },
+    '@/utils/club-write-transaction': clubWriteMock({ singleStatementWriteAllowed: async () => statement, clubWriteTransaction: async () => { throw new Error('the interactive path must not run') } }),
+    '@/utils/prisma': { prisma },
+    '@/lib/club-suspension': { assertClubNotSuspended: async () => {}, assertClubOperational: async () => {} },
+  })
+  const warn = console.warn, logged = []
+  console.warn = line => logged.push(JSON.parse(line))
+  try {
+    const busy = [
+      ['session check (EMAXCONN)', { auth: async () => { throw emaxconn() } }],
+      ['session check (pool wait)', { auth: async () => { throw poolWait() } }],
+      ['school scope read', { school: async () => { throw emaxconn() } }],
+      ['early profile read before the one statement', { statement: true, prisma: { studentProfile: { findUnique: async () => { throw emaxconn() } } } }],
+    ]
+    for (const [label, options] of busy) for (const method of ['submitApplication', 'saveApplicationDraft']) {
+      const result = await context(options)[method](surgeInput)
+      assert.equal(result.ok, false, label)
+      assert.equal(result.code, 'WRITE_TIMEOUT', label)
+      assert.equal(result.error, WRITE_TIMEOUT_MESSAGE, label)
+    }
+    assert.equal(logged.length, busy.length * 2, 'one contention log per busy result')
+    assert.ok(logged.every(entry => entry.event === 'write.contention.exhausted' && entry.kind === 'timeout' && /^applications\.(submit|save)$/.test(entry.path)))
+    // Not load: a redirect (signed out), an outage (P1001) and a bug keep propagating unchanged, for both actions.
+    const redirect = Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;replace;/;307;' })
+    for (const failure of [redirect, Object.assign(new Error("Can't reach database server"), { code: 'P1001' }), new TypeError('x is undefined')])
+      for (const method of ['submitApplication', 'saveApplicationDraft'])
+        await assert.rejects(context({ auth: async () => { throw failure } })[method](surgeInput), error => error === failure)
+    assert.equal(logged.length, busy.length * 2, 'nothing else is logged as contention')
+    // Input checks now run inside the try and behave exactly as before: an over-long answer is the
+    // TOO_LONG refusal, and a malformed input still throws the schema's error (not busy, not a refusal).
+    for (const method of ['submitApplication', 'saveApplicationDraft']) {
+      const long = await context({})[method]({ clubId, answers: [{ questionId, response: 'x'.repeat(helpers.MAX_ANSWER_CHARACTERS + 1) }] })
+      assert.deepEqual([long.ok, long.code, long.error], [false, 'TOO_LONG', helpers.ANSWER_TOO_LONG_MESSAGE])
+      await assert.rejects(context({})[method]({ clubId: 'not-a-uuid', answers: 'nope' }), error => error.name === 'ZodError')
+    }
+  } finally { console.warn = warn }
+})
+
 test('a deadlock victim is re-run once with the student lock and creates exactly one application', async () => {
   const deadlock = { code: 'P2010', meta: { code: '40P01' }, message: 'deadlock detected' }
   const once = surge({ existing: false, failures: [deadlock] })
