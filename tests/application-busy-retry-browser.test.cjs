@@ -102,17 +102,36 @@ test('refusals that are not busy are shown after one attempt: closed, already su
   }
 })
 
-test('a sign-in change or sign-out in another tab stops the retries: exactly one submit is sent', async () => {
-  for (const change of [() => { window.__authority = {} }, () => window.__seal()]) {
+test('a token refresh for the same account mid-retry does not stop it: the submit continues and succeeds', async () => {
+  const fixture = await startFixture({ submitPlan: ['busy', 'busy'] })
+  const { context, page, errors } = await openSubmit(fixture)
+  try {
+    await submitButton(page).click()
+    await expect.poll(() => count(fixture, '/submit')).toBe(1)
+    // TOKEN_REFRESHED: a new auth epoch, same user.
+    await page.evaluate(() => { window.__authority = {} })
+    await after_(fixture, page, '/submit', 1)
+    await after_(fixture, page, '/submit', 2)
+    await page.getByRole('region', { name: 'Submitted responses' }).waitFor()
+    assert.equal(count(fixture, '/submit'), 3)
+    assert.equal(await page.getByRole('alert').count(), 0)
+    assert.deepEqual(errors, [])
+  } finally { await context.close(); await fixture.close() }
+})
+
+test('another account signing in, a sign-out, or a sealed page stops the retries: exactly one submit is sent', async () => {
+  const changes = [['different user', () => { window.__sessionUser = 'someone-else' }], ['signed out', () => { window.__sessionUser = null }], ['sealed', () => window.__seal()]]
+  for (const [label, change] of changes) {
     const fixture = await startFixture({ submitPlan: ['busy', 'busy', 'busy'] })
     const { context, page, errors } = await openSubmit(fixture)
     try {
       await submitButton(page).click()
       await expect.poll(() => count(fixture, '/submit')).toBe(1)
       await page.evaluate(change)
+      await page.waitForTimeout(200)
       await page.clock.runFor(60_000)
       await expect(page.getByRole('alert')).toHaveText(/Your sign-in changed, so this wasn’t sent/)
-      assert.equal(count(fixture, '/submit'), 1)
+      assert.equal(count(fixture, '/submit'), 1, label)
       assert.ok(await page.locator('textarea').count() > 0)
       assert.deepEqual(errors, [])
     } finally { await context.close(); await fixture.close() }

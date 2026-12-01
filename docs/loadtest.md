@@ -76,9 +76,9 @@ How each student submits (`scripts/loadtest/apply.k6.js`):
 
    In the app, a submit confirmed by "already submitted" re-reads the application from the server,
    so if another tab submitted first, the page shows that tab's stored answers, not this one's.
-   Retries also stop, sending nothing more, when the signed-in account changes or signs out in
-   another tab (`SIGN_IN_CHANGED`); a routine token refresh counts as a change, so the student may
-   occasionally have to press Submit again.
+   Retries also stop, sending nothing more, when another account signs in or the session signs out
+   in another tab (`SIGN_IN_CHANGED`). A routine access-token refresh for the same account does not
+   stop them.
 
 The action id is found by the `prepare` job (`discover-action.mjs`): it loads a load-test club
 page, scans the client chunks for Next's `createServerReference("<id>", …, "submitApplication")`,

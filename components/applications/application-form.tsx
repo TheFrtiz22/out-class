@@ -57,12 +57,18 @@ export function ApplicationForm({
   const [responses, setResponses] = useState<Record<string, string>>(() =>
     Object.fromEntries(application.answers.map((answer) => [answer.questionId, answer.response])),
   )
-  const { user, readAuthority, isReadAuthorityCurrent } = useAuth()
+  const { user, currentSessionUserId } = useAuth()
   /** A send is allowed only while the account that began the save is still the one signed in here:
-   * the auth epoch has not moved (another tab signed out or in) and sign-out has not sealed the page. */
+   * the browser session still belongs to the same user (another tab did not sign out or sign in as
+   * someone else) and sign-out has not sealed the page. A routine access-token refresh for the same
+   * user changes nothing. An unknown session (before Auth's first notification, Demo Mode) is not a change. */
   const sendGuard = () => {
-    const authority = readAuthority
-    return () => !autosaveSealed() && (!isReadAuthorityCurrent || isReadAuthorityCurrent(authority))
+    const owner = user?.id
+    return () => {
+      if (autosaveSealed()) return false
+      const current = currentSessionUserId?.()
+      return current === undefined || (current !== null && current === owner)
+    }
   }
   const demo = useDemoMode()
   const expected = useRef(applicationAnswersKey(application.answers))

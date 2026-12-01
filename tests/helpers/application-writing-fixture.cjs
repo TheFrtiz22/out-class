@@ -10,8 +10,9 @@ const { bundle } = require('./browser-bundle.cjs')
 // another tab submits meanwhile), 'already' (another tab already submitted: "already submitted"),
 // 'lost' (written, then a 500 as when the response is lost), 'refused' (a non-busy refusal), anything
 // else or none: written normally. Any write after a committed submit answers "already submitted", as
-// the server does. Page hooks for the checks: window.__authority (the auth epoch; replace it to
-// simulate a sign-in change in another tab), window.__seal() (explicit sign-out), window.__unmount().
+// the server does. Page hooks for the checks: window.__authority (the auth epoch; replacing it is what
+// a token refresh does), window.__sessionUser (the session's user id: another id = a different
+// account signed in, null = signed out), window.__seal() (explicit sign-out), window.__unmount().
 async function startFixture({ baseline = false, baselineRef = 'aca0c8e6520a880b67113d720465a14a15361ea2', submitPlan = [], savePlan = [] } = {}) {
   let reads = 0
   let answers = [{ questionId: 'essay', response: 'I enjoy bringing curious people together.' }], submitted = false
@@ -30,7 +31,7 @@ root.render(<ProductShell mode="apply" sections={personalRailSections()} active=
   const baselineMocks = baseline ? Object.fromEntries(baselineFiles.map(file => [ '@/'+file.replace(/\.tsx$/, ''), require('typescript').transpileModule(require('node:child_process').execFileSync('git',['show',baselineRef+':'+file],{encoding:'utf8'}), {compilerOptions:{module:require('typescript').ModuleKind.CommonJS,jsx:require('typescript').JsxEmit.ReactJSX,esModuleInterop:true,target:require('typescript').ScriptTarget.ES2022}}).outputText ])) : {}
   const script = bundle(entry, {
     ...baselineMocks,
-    '@/contexts/auth-context': `window.__authority=window.__authority||{};exports.useAuth=()=>({readAuthority:window.__authority,isReadAuthorityCurrent:a=>a===window.__authority,user:{id:'writing-student',email:'alex@example.test',profile:new URLSearchParams(location.search).has('missing')?null:{firstName:'Alex',lastName:'Student',satScore:new URLSearchParams(location.search).has('missingScores')?null:1500},memberships:[]},loading:false,refreshUser:async()=>{}});`,
+    '@/contexts/auth-context': `window.__authority=window.__authority||{};if(!('__sessionUser' in window))window.__sessionUser='writing-student';exports.useAuth=()=>({readAuthority:window.__authority,isReadAuthorityCurrent:a=>a===window.__authority,currentSessionUserId:()=>window.__sessionUser,user:{id:'writing-student',email:'alex@example.test',profile:new URLSearchParams(location.search).has('missing')?null:{firstName:'Alex',lastName:'Student',satScore:new URLSearchParams(location.search).has('missingScores')?null:1500},memberships:[]},loading:false,refreshUser:async()=>{}});`,
     '@/contexts/demo-context': `exports.useDemoMode=()=>({isDemoEnabled:false,ready:true});`,
     '@/contexts/organization-invitations-context': `exports.useOrganizationInvitations=()=>({invitations:[],loading:false});`,
     '@/lib/application-state': `const noop=()=>{};const state={notifications:[],durableUnread:0,syncApplications:noop,clearApplicationFocus:noop,focusApplication:noop,syncApplicationBookings:noop,syncTaskNotifications:noop,syncDurableNotifications:noop};exports.useApplicationState=()=>state;`,

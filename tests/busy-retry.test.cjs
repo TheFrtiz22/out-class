@@ -191,7 +191,11 @@ test('the form wires the retry: guard, shared deadline and label, already-submit
   const form = fs.readFileSync('components/applications/application-form.tsx', 'utf8')
   assert.equal((form.match(/retryWhileBusy\(/g) || []).length, 2, 'autosave and the explicit save/submit')
   assert.equal((form.match(/canSend: sendGuard\(\)/g) || []).length, 2)
-  assert.match(form, /!autosaveSealed\(\) && \(!isReadAuthorityCurrent \|\| isReadAuthorityCurrent\(authority\)\)/)
+  // The guard follows the session's user id, not the token epoch (a refresh must not stop a retry).
+  assert.match(form, /if \(autosaveSealed\(\)\) return false\s*const current = currentSessionUserId\?\.\(\)\s*return current === undefined \|\| \(current !== null && current === owner\)/)
+  assert.doesNotMatch(form, /isReadAuthorityCurrent/)
+  const auth = fs.readFileSync('contexts/auth-context.tsx', 'utf8')
+  assert.match(auth, /sessionUserId\.current = session\?\.user\?\.id \?\? null;/, 'kept current from every Auth notification')
   assert.match(form, /deadline: shared\?\.deadline,\s*onRetry: \(\) => explicit\.current\?\.onRetry\(\)/)
   assert.match(form, /useEffect\(\(\) => \{\s*const controller = new AbortController\(\)[\s\S]*?return \(\) => controller\.abort\(\)/)
   assert.match(form, /recover: final \? error => isAlreadySubmittedRefusal\(error\)/, 'only a submit recovers from "already submitted"')
