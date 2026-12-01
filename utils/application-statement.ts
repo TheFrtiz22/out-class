@@ -59,12 +59,30 @@ export function rawQuerySqlState(error: unknown): string | null {
   return quoted ? quoted[1] : null
 }
 
-/** The function is not installed (42883) or not executable by this role (42501). The call is one
- * autocommit statement, so when PostgreSQL raised either nothing was written and the interactive
- * path may run instead. */
+/** Every text PostgreSQL reported for a failed raw query (engine message, adapter cause, meta). */
+function rawQueryMessages(error: unknown): string {
+  const e = error as { message?: unknown; meta?: { message?: unknown; driverAdapterError?: { cause?: { originalMessage?: unknown; message?: unknown } } } } | null
+  if (!e || typeof e !== "object") return ""
+  return [e.message, e.meta?.message, e.meta?.driverAdapterError?.cause?.originalMessage, e.meta?.driverAdapterError?.cause?.message].filter(m => typeof m === "string").join("\n")
+}
+
+/** This function itself is not installed (42883) or not executable by this role (42501). Only an
+ * error that names outclass_save_application counts: a missing function or a denied table inside its
+ * body is a real fault and surfaces. The call is one autocommit statement, so either way nothing was
+ * written; this one alone falls back to the interactive path. */
 export function isStatementUnavailable(error: unknown) {
   const state = rawQuerySqlState(error)
-  return state === "42883" || state === "42501"
+  if (state !== "42883" && state !== "42501") return false
+  const text = rawQueryMessages(error)
+  return state === "42883"
+    ? /function (public\.)?outclass_save_application\(.*\) does not exist/.test(text)
+    : /permission denied for function outclass_save_application\b/.test(text)
+}
+
+/** The role's statement_timeout cancelled the call (57014). The interactive path's 10 s timeout cannot be
+ * set from inside the statement; this path reports the same busy wording instead of failing. */
+export class StatementTimeoutError extends Error {
+  constructor(cause: unknown) { super("The application save statement was cancelled by statement_timeout.", { cause }); this.name = "StatementTimeoutError" }
 }
 
 /** Maps the function's result code to the action's outcome; the refusals keep the interactive path's exact messages and codes. */
@@ -82,6 +100,8 @@ export function applicationStatementOutcome(row: { result?: unknown; application
   throw new Error("Unexpected application save result.")
 }
 
+// Answers go as written. A lone UTF-16 surrogate or U+0000 fails here as it fails on the interactive
+// path (Prisma's request encoding, PostgreSQL text), so neither path stores it and behaviour matches.
 const pairs = (answers: { questionId: string; response: string }[]) => JSON.stringify(answers.map(a => [a.questionId, a.response]))
 
 /** One round trip. Conflicts (deadlock, serialization) and lock timeouts are rethrown for the caller's
@@ -89,23 +109,27 @@ const pairs = (answers: { questionId: string; response: string }[]) => JSON.stri
 export async function runApplicationStatement(db: RawClient, input: ApplicationStatementInput): Promise<ApplicationStatementOutcome> {
   let rows: { result: string; application_id: string | null }[]
   try {
+    // No parameter is ever NULL: JSON goes as text ('null' for none) and absent ids as '', cast and
+    // NULLIF-ed inside the function, so no engine has to type a NULL parameter.
     rows = await db.$queryRaw<{ result: string; application_id: string | null }[]>`
       SELECT result, application_id FROM public.outclass_save_application(
         ${input.studentId}::text, ${input.clubId}::text, ${input.schoolId}::text, ${input.submit}::boolean,
-        ${input.now.toISOString()}::timestamptz, ${input.testRequirement}::text,
-        ${input.profile === null ? null : JSON.stringify(input.profile)}::jsonb,
-        ${JSON.stringify(input.questions)}::jsonb, ${input.roundId}::text, ${input.applicationId}::text,
-        ${input.checkCycle}::boolean, ${input.cycleId}::text,
-        ${input.expectedAnswers === null ? null : pairs(input.expectedAnswers)}::jsonb, ${pairs(input.answers)}::jsonb)`
+        ${input.now.toISOString()}::timestamptz, ${input.testRequirement ?? ""}::text,
+        ${JSON.stringify(input.profile)}::text, ${JSON.stringify(input.questions)}::text,
+        ${input.roundId}::text, ${input.applicationId ?? ""}::text,
+        ${input.checkCycle}::boolean, ${input.cycleId ?? ""}::text,
+        ${input.expectedAnswers === null ? "null" : pairs(input.expectedAnswers)}::text, ${pairs(input.answers)}::text)`
   } catch (error) {
+    if (rawQuerySqlState(error) === "57014") throw new StatementTimeoutError(error)
     if (!isStatementUnavailable(error)) throw error
     unavailableUntil = Date.now() + STATEMENT_UNAVAILABLE_BACKOFF_MS
+    // No server-side Sentry helper exists to reuse; warn-level structured logs carry no ids or values.
     console.warn(JSON.stringify({ event: "application.statement.unavailable", code: rawQuerySqlState(error) }))
     return { kind: "unavailable" }
   }
   const outcome = applicationStatementOutcome(rows[0])
   // A steady stream of one reason means the early read and the function disagree (for example a new
   // ApplicationQuestion column): every save then pays both paths. No ids or values are logged.
-  if (outcome.kind === "stale") console.info(JSON.stringify({ event: "application.statement.stale", reason: outcome.reason }))
+  if (outcome.kind === "stale") console.warn(JSON.stringify({ event: "application.statement.stale", reason: outcome.reason }))
   return outcome
 }

@@ -9,7 +9,9 @@ const assert = require('node:assert/strict');
 const { databaseUrl, raceFixture } = require('./helpers/race-native.cjs');
 const { schoolScope } = require('./helpers/school-scope.cjs');
 
-const SIGNATURE = 'public.outclass_save_application(text,text,text,boolean,timestamp with time zone,text,jsonb,jsonb,text,text,boolean,text,jsonb,jsonb)';
+const SIGNATURE = 'public.outclass_save_application(text,text,text,boolean,timestamp with time zone,text,text,text,text,text,boolean,text,text,text)';
+const MIGRATION = require('node:fs').readFileSync(require('node:path').join(__dirname, '../prisma/migrations/20261130120000_application_single_statement_save/migration.sql'), 'utf8');
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 test('application saves run as one statement with the interactive path\'s refusals and triggers', { skip: !databaseUrl, timeout: 180000 }, async t => {
   // Each test arms `beforeCall` to change the database just before the statement runs.
@@ -138,6 +140,17 @@ test('application saves run as one statement with the interactive path\'s refusa
     beforeCall = () => operator.club.update({ where: { id: d.club.id }, data: { applicationOpen: false } });
     assert.ok((await track(() => d.call(() => applications.saveApplicationDraft(d.input('Kept'))))).ok);
 
+    // A deadline that passes while the save waits between its early read and the statement: the
+    // function judges it by the database clock after the locks, as the interactive path would.
+    const late = await setup();
+    await late.call(() => applications.saveApplicationDraft(late.input('Draft')));
+    await operator.club.update({ where: { id: late.club.id }, data: { applicationDeadline: new Date(Date.now() + 300) } });
+    beforeCall = () => sleep(500);
+    const missed = await track(() => late.call(() => applications.submitApplication(late.input('Final'))));
+    assert.equal(missed.ok, false); assert.match(missed.error, /Applications are closed/); assert.equal(missed.statement, true); assert.equal(missed.interactive, false);
+    const kept = await operator.application.findFirst({ where: { studentId: late.student.id }, include: { answers: true } });
+    assert.equal(kept.status, 'DRAFTING'); assert.equal(kept.submittedAt, null); assert.deepEqual(kept.answers.map(a => a.response), ['Draft'], 'nothing written');
+
     const s = await setup();
     await s.call(() => applications.saveApplicationDraft(s.input('Draft')));
     beforeCall = () => operator.application.updateMany({ where: { studentId: s.student.id }, data: { status: 'SUBMITTED', submittedAt: new Date() } });
@@ -173,6 +186,49 @@ test('application saves run as one statement with the interactive path\'s refusa
     const phone = await track(() => h.call(() => applications.submitApplication(h.input('Final'))));
     assert.equal(phone.ok, false); assert.equal(phone.interactive, true);
     assert.equal(await operator.application.count({ where: { studentId: h.student.id } }), 0);
+  });
+
+  await t.test('a rejection recorded in this cycle after the early read is decided by the interactive path', async () => {
+    const f = await setup();
+    const old = await operator.recruitmentCycle.create({ data: { clubId: f.club.id, name: 'Spring', archivedAt: new Date() } });
+    const rejected = await operator.application.create({ data: { studentId: f.student.id, clubId: f.club.id, roundId: f.round.id, status: 'REJECTED', submittedAt: new Date(Date.now() - 86400000), recruitmentCycleId: old.id } });
+    beforeCall = () => operator.application.update({ where: { id: rejected.id }, data: { recruitmentCycleId: f.cycle.id } });
+    const again = await track(() => f.call(() => applications.submitApplication(f.input('Again'))));
+    assert.equal(again.ok, false); assert.match(again.error, /again in its next recruitment cycle/); assert.equal(again.interactive, true);
+    assert.equal(await operator.application.count({ where: { studentId: f.student.id } }), 1);
+  });
+
+  await t.test('a lone UTF-16 surrogate or U+0000 in an answer fails on both paths and stores nothing', async () => {
+    for (const bad of ['a\uD800b', 'a\u0000b']) {
+      const f = await setup(), g = await setup();
+      const fast = await track(() => f.call(() => applications.saveApplicationDraft(f.input(bad))));
+      process.env.OUTCLASS_APPLY_SINGLE_STATEMENT = 'off';
+      let slow;
+      try { slow = await track(() => g.call(() => applications.saveApplicationDraft(g.input(bad)))); } finally { delete process.env.OUTCLASS_APPLY_SINGLE_STATEMENT; }
+      assert.equal(fast.ok, false, JSON.stringify(bad)); assert.equal(slow.ok, false, JSON.stringify(bad));
+      assert.equal(fast.refused, false); assert.equal(slow.refused, false);
+      assert.equal(await operator.application.count({ where: { studentId: { in: [f.student.id, g.student.id] } } }), 0);
+    }
+  });
+
+  await t.test('the migration aborts when a browser role or PUBLIC can still execute the function', async () => {
+    const grants = /DO \$grants\$[\s\S]*?END \$grants\$;/.exec(MIGRATION)[0];
+    await operator.$executeRawUnsafe(grants); // clean state: passes
+    await operator.$executeRawUnsafe(`DROP ROLE IF EXISTS outclass_test_grantor`);
+    await operator.$executeRawUnsafe(`CREATE ROLE outclass_test_grantor`);
+    try {
+      await operator.$executeRawUnsafe(`GRANT EXECUTE ON FUNCTION ${SIGNATURE} TO outclass_test_grantor WITH GRANT OPTION`);
+      for (const grantee of ['authenticated', 'PUBLIC']) {
+        // A grant made by another grantor survives the migration's revokes.
+        await operator.$transaction([operator.$executeRawUnsafe(`SET LOCAL ROLE outclass_test_grantor`), operator.$executeRawUnsafe(`GRANT EXECUTE ON FUNCTION ${SIGNATURE} TO ${grantee}`)]);
+        await assert.rejects(operator.$executeRawUnsafe(grants), new RegExp(`still executable by ${grantee}`), grantee);
+        await operator.$transaction([operator.$executeRawUnsafe(`SET LOCAL ROLE outclass_test_grantor`), operator.$executeRawUnsafe(`REVOKE EXECUTE ON FUNCTION ${SIGNATURE} FROM ${grantee}`)]);
+      }
+      await operator.$executeRawUnsafe(grants);
+    } finally {
+      await operator.$executeRawUnsafe(`REVOKE ALL ON FUNCTION ${SIGNATURE} FROM outclass_test_grantor CASCADE`);
+      await operator.$executeRawUnsafe(`DROP ROLE outclass_test_grantor`);
+    }
   });
 
   await t.test('only the server runtime role may execute the function', async () => {

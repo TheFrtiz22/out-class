@@ -12,7 +12,9 @@ const { UVA, schoolScope } = require('./helpers/school-scope.cjs')
 const clubId = '00000000-0000-4000-8000-000000000001', questionId = '00000000-0000-4000-8000-000000000002'
 const input = { clubId, answers: [{ questionId, response: 'Because.' }] }
 const statementModule = () => loader({})('utils/application-statement.ts')
-const rawError = sqlState => Object.assign(new Error(`\nInvalid \`prisma.$queryRaw()\` invocation:\n\nRaw query failed. Code: \`${sqlState}\`. Message: \`x\``), { code: 'P2010', meta: { code: sqlState, message: 'x' } })
+const MISSING = 'function public.outclass_save_application(text, text, text, boolean, timestamp with time zone, text, text, text, text, text, boolean, text, text, text) does not exist'
+const DENIED = 'permission denied for function outclass_save_application'
+const rawError = (sqlState, message = 'x') => Object.assign(new Error(`\nInvalid \`prisma.$queryRaw()\` invocation:\n\nRaw query failed. Code: \`${sqlState}\`. Message: \`${message}\``), { code: 'P2010', meta: { code: sqlState, message } })
 
 test('result codes map to the interactive path\'s exact refusals', () => {
   const s = statementModule()
@@ -36,8 +38,13 @@ test('the SQLSTATE is read from the engine, a driver adapter or the message', ()
   assert.equal(s.rawQuerySqlState({ code: 'P2010', meta: { driverAdapterError: { cause: { originalCode: '42501' } } } }), '42501')
   assert.equal(s.rawQuerySqlState({ code: 'P2010', message: 'Raw query failed. Code: `40P01`. Message: `deadlock detected`' }), '40P01')
   assert.equal(s.rawQuerySqlState({ code: 'P1001', message: 'unreachable' }), null)
-  assert.equal(s.isStatementUnavailable(rawError('42883')), true)
-  assert.equal(s.isStatementUnavailable(rawError('42501')), true)
+  assert.equal(s.isStatementUnavailable(rawError('42883', MISSING)), true)
+  assert.equal(s.isStatementUnavailable(rawError('42501', DENIED)), true)
+  // The driver adapter's shape names the function in its cause.
+  assert.equal(s.isStatementUnavailable({ code: 'P2010', message: 'Raw query failed.', meta: { driverAdapterError: { cause: { originalCode: '42501', originalMessage: DENIED } } } }), true)
+  // A fault inside the body is not "unavailable": it must surface, not fall back.
+  assert.equal(s.isStatementUnavailable(rawError('42501', 'permission denied for table ApplicationAnswer')), false)
+  assert.equal(s.isStatementUnavailable(rawError('42883', 'function gen_random_uuid() does not exist')), false)
   assert.equal(s.isStatementUnavailable(rawError('40P01')), false)
   assert.equal(s.isStatementUnavailable(rawError('55P03')), false)
 })
@@ -52,7 +59,14 @@ test('one call sends every re-check input; a missing function backs off without 
   assert.match(calls[0].sql, /FROM public\.outclass_save_application\(/)
   assert.equal(calls[0].values.length, 14)
   // A missing profile and an unmade other-tab check are SQL NULL, not the JSON literal null.
-  assert.equal(calls[0].values[6], null); assert.equal(calls[0].values[12], null)
+  // No parameter is ever NULL (the Rust engine need not type one): a missing profile and an unmade
+  // other-tab check are the JSON text 'null'; absent ids are ''.
+  assert.ok(calls[0].values.every(v => v !== null && v !== undefined), JSON.stringify(calls[0].values))
+  assert.equal(calls[0].values[6], 'null'); assert.equal(calls[0].values[12], 'null')
+  assert.equal(calls[0].values[9], ''); assert.equal(calls[0].values[11], '')
+  // and no parameter is cast straight to jsonb: JSON goes as ::text and is cast inside the function.
+  assert.doesNotMatch(calls[0].sql, /::jsonb/i)
+  assert.doesNotMatch(fs.readFileSync('utils/application-statement.ts', 'utf8'), /\}::jsonb/i)
   assert.equal(calls[0].values[4], '2026-11-30T12:00:00.000Z')
   assert.equal(calls[0].values[13], JSON.stringify([[questionId, 'A']]))
 
@@ -60,7 +74,11 @@ test('one call sends every re-check input; a missing function backs off without 
   console.warn = line => logged.push(line)
   try {
     assert.equal(s.applicationStatementEnabled(), true)
-    assert.deepEqual(await s.runApplicationStatement({ $queryRaw: async () => { throw rawError('42883') } }, base), { kind: 'unavailable' })
+    // Any other 42501 surfaces and does not back off.
+    const denied = rawError('42501', 'permission denied for table ApplicationAnswer')
+    await assert.rejects(s.runApplicationStatement({ $queryRaw: async () => { throw denied } }, base), e => e === denied)
+    assert.equal(s.applicationStatementEnabled(), true)
+    assert.deepEqual(await s.runApplicationStatement({ $queryRaw: async () => { throw rawError('42883', MISSING) } }, base), { kind: 'unavailable' })
     assert.equal(s.applicationStatementEnabled(), false)
     assert.equal(s.applicationStatementEnabled(Date.now() + s.STATEMENT_UNAVAILABLE_BACKOFF_MS + 1), true)
   } finally { console.warn = warn }
@@ -116,14 +134,14 @@ test('a written statement is the whole save: no interactive transaction', async 
 
 test('stale and missing-function results hand the save to the interactive path', async () => {
   const stale = harness({ statement: () => [{ result: 'STALE_CYCLE', application_id: null }] })
-  const info = console.info, logged = []; console.info = line => logged.push(JSON.parse(line))
-  try { assert.equal((await stale.api.saveApplicationDraft(input)).ok, true) } finally { console.info = info }
+  const warnBefore = console.warn, logged = []; console.warn = line => logged.push(JSON.parse(line))
+  try { assert.equal((await stale.api.saveApplicationDraft(input)).ok, true) } finally { console.warn = warnBefore }
   assert.deepEqual([stale.seen.statements, stale.seen.interactive], [1, 1])
   assert.deepEqual(logged, [{ event: 'application.statement.stale', reason: 'STALE_CYCLE' }])
 
   const warn = console.warn; console.warn = () => {}
   try {
-    const missing = harness({ statement: () => { throw rawError('42883') } })
+    const missing = harness({ statement: () => { throw rawError('42883', MISSING) } })
     assert.equal((await missing.api.submitApplication(input)).ok, true)
     assert.deepEqual([missing.seen.statements, missing.seen.interactive], [1, 1])
     // Backing off: the next save skips the early read and the statement entirely.
@@ -157,6 +175,18 @@ test('statement refusals, retries and timeouts keep the interactive path\'s enve
     assert.deepEqual([timeout.ok, timeout.code], [false, 'WRITE_TIMEOUT'])
     assert.deepEqual([busy.seen.statements, busy.seen.interactive], [1, 0])
     assert.deepEqual(warned.at(-1), { event: 'write.contention.exhausted', path: 'applications.submit', kind: 'timeout', code: '55P03' })
+
+    // The role's statement_timeout cancelling the statement (57014) reads as the same busy wording, not a 500.
+    const cancelled = harness({ statement: () => { throw rawError('57014', 'canceling statement due to statement timeout') } })
+    const busyAgain = await cancelled.api.submitApplication(input)
+    assert.deepEqual([busyAgain.ok, busyAgain.code], [false, 'WRITE_TIMEOUT'])
+    assert.deepEqual([cancelled.seen.statements, cancelled.seen.interactive], [1, 0])
+    assert.deepEqual(warned.at(-1), { event: 'write.contention.exhausted', path: 'applications.submit', kind: 'timeout', code: '57014' })
+
+    // A real fault inside the function body surfaces as an unexpected error, with no fallback.
+    const fault = harness({ statement: () => { throw rawError('42501', 'permission denied for table ApplicationAnswer') } })
+    await assert.rejects(fault.api.submitApplication(input), /permission denied for table/)
+    assert.equal(fault.seen.interactive, 0)
   } finally { console.info = info; console.warn = warn }
 })
 

@@ -13,7 +13,7 @@ import { ALUMNI_REFUSALS, ALUMNI_REFUSED, isAlumniProfile } from "@/lib/graduati
 import { TRANSACTION_CONFLICT_MESSAGE, WRITE_TIMEOUT_MESSAGE } from "@/lib/write-contention"
 import { activeMemberWhere, hasPermission, type ClubAccess } from "@/lib/permissions"
 import { prisma, type AppTransactionClient } from "@/utils/prisma"
-import { applicationStatementEnabled, runApplicationStatement, type ApplicationStatementInput } from "@/utils/application-statement"
+import { StatementTimeoutError, applicationStatementEnabled, runApplicationStatement, type ApplicationStatementInput } from "@/utils/application-statement"
 import { requireAuth } from "@/utils/auth"
 import { createHash } from "node:crypto"
 import { ANSWER_TOO_LONG_MESSAGE, APPLICATIONS_CLOSED_MESSAGE, APPLICATION_ALREADY_SUBMITTED_MESSAGE, MAX_ANSWER_CHARACTERS, applicationInputSchema, applicationAnswersKey, answerErrors, normalizeApplicationAttachments, assertApplicationAttachmentOwnership } from "@/lib/student-applications"
@@ -201,7 +201,8 @@ async function persistApplication(input: ApplicationInput, submit: boolean) {
       logContentionExhausted(path, error, "conflict")
       throw new ActionError(TRANSACTION_CONFLICT_MESSAGE, "WRITE_CONFLICT")
     }
-    if (isWriteContention(error) || isConnectionPressure(error)) {
+    // StatementTimeoutError: the role's statement_timeout cancelled the one-statement save (57014).
+    if (isWriteContention(error) || isConnectionPressure(error) || error instanceof StatementTimeoutError) {
       logContentionExhausted(path, error, "timeout")
       throw new ActionError(WRITE_TIMEOUT_MESSAGE, "WRITE_TIMEOUT")
     }

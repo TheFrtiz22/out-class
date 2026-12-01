@@ -21,10 +21,25 @@
 --
 -- SECURITY INVOKER: it runs with the caller's own table privileges and row-level security, so it
 -- grants nothing the server role could not already do with Prisma. Identity, school scope and
--- answer validation stay in the server action; only the server runtime roles may execute it.
--- lock_timeout is 3 s for every lock wait inside it, as clubWriteTransaction sets. A statement
--- timeout cannot be changed from inside the running statement; with every wait bounded by
--- lock_timeout the call's remaining work is a handful of indexed single-row statements.
+-- answer validation stay in the server action; only server roles may execute it. EXECUTE goes to
+-- outclass_production_app, outclass_web_runtime and every other non-browser role that can already
+-- INSERT and UPDATE "Application" (on Supabase that includes service_role, postgres and
+-- supabase_admin): for an INVOKER function that adds no capability, since those roles can already
+-- write the same rows directly. PUBLIC, anon and authenticated are revoked, and the migration
+-- aborts if any of them can still execute it (a grant made by another grantor).
+-- Answer question ids are not re-checked against p_club_id here: the question fingerprint
+-- (step 5) plus the action's answerErrors (every answer must name one of the club's current
+-- questions) cover it, which is safe because only server roles can call this function.
+--
+-- Time: the deadline, the alumni gate and submittedAt use the later of the caller's clock and the
+-- database clock read after the locks, so a submit that waited past the deadline is refused.
+-- Timeouts: lock_timeout is 3 s for every lock wait inside it, as clubWriteTransaction sets. The
+-- interactive path's 10 s statement_timeout cannot be set from inside the running statement; with
+-- every wait bounded by lock_timeout the rest is a handful of indexed single-row statements. If
+-- the role's own statement_timeout cancels the call (57014), the action reports the busy wording.
+--
+-- No parameter is ever NULL: JSON inputs arrive as TEXT ('null' means none) and absent ids or the
+-- test requirement as '' (NULLIF-ed below), so no engine has to type a NULL parameter.
 --
 -- ORDER: either order is safe. The code falls back to the interactive path while this function
 -- is missing (undefined_function 42883) or not executable (42501), so the code may ship first;
@@ -41,14 +56,14 @@ CREATE OR REPLACE FUNCTION public.outclass_save_application(
   p_submit BOOLEAN,
   p_now TIMESTAMPTZ,
   p_test_requirement TEXT,
-  p_profile JSONB,
-  p_questions JSONB,
+  p_profile TEXT,
+  p_questions TEXT,
   p_round_id TEXT,
   p_application_id TEXT,
   p_check_cycle BOOLEAN,
   p_cycle_id TEXT,
-  p_expected_answers JSONB,
-  p_answers JSONB
+  p_expected_answers TEXT,
+  p_answers TEXT
 ) RETURNS TABLE (result TEXT, application_id TEXT)
 LANGUAGE plpgsql
 SECURITY INVOKER
@@ -57,7 +72,13 @@ SET lock_timeout = '3s'
 AS $fn$
 #variable_conflict use_column
 DECLARE
-  v_now TIMESTAMP(3) := p_now AT TIME ZONE 'UTC';
+  v_now TIMESTAMP(3);
+  v_profile JSONB := NULLIF(p_profile::JSONB, 'null'::JSONB);
+  v_questions JSONB := p_questions::JSONB;
+  v_expected JSONB := NULLIF(p_expected_answers::JSONB, 'null'::JSONB);
+  v_application_id TEXT := NULLIF(p_application_id, '');
+  v_cycle_id TEXT := NULLIF(p_cycle_id, '');
+  v_test_requirement TEXT := NULLIF(p_test_requirement, '');
   v_club RECORD;
   v_club_found BOOLEAN;
   v_id TEXT;
@@ -77,6 +98,8 @@ BEGIN
   -- 2. The student's row: one student's concurrent tabs are ordered here, so a second open
   --    application is never created (the partial unique index is the backstop).
   PERFORM 1 FROM "User" u WHERE u.id = p_student_id FOR UPDATE;
+  -- After both lock waits: never earlier than the caller's clock, never earlier than now.
+  v_now := GREATEST(p_now AT TIME ZONE 'UTC', clock_timestamp() AT TIME ZONE 'UTC');
 
   -- 3. Profile facts the early read used (profile edits and graduation hold the same User lock).
   IF (SELECT CASE WHEN p.id IS NULL THEN NULL ELSE jsonb_build_object(
@@ -84,7 +107,7 @@ BEGIN
         'phone', CASE WHEN p_submit THEN p.phone END,
         'sat', CASE WHEN p_submit THEN p."satScore" END,
         'act', CASE WHEN p_submit THEN p."actScore" END) END
-      FROM (SELECT 1) one LEFT JOIN "StudentProfile" p ON p."userId" = p_student_id) IS DISTINCT FROM p_profile THEN
+      FROM (SELECT 1) one LEFT JOIN "StudentProfile" p ON p."userId" = p_student_id) IS DISTINCT FROM v_profile THEN
     RETURN QUERY SELECT 'STALE_PROFILE'::TEXT, NULL::TEXT; RETURN;
   END IF;
 
@@ -96,7 +119,7 @@ BEGIN
   IF p_submit AND NOT (v_club."applicationOpen" AND (v_club."applicationDeadline" IS NULL OR v_club."applicationDeadline" > v_now)) THEN
     RETURN QUERY SELECT 'CLOSED'::TEXT, NULL::TEXT; RETURN;
   END IF;
-  IF p_submit AND v_club."testRequirement" IS DISTINCT FROM p_test_requirement THEN
+  IF p_submit AND v_club."testRequirement" IS DISTINCT FROM v_test_requirement THEN
     RETURN QUERY SELECT 'STALE_TEST_REQUIREMENT'::TEXT, NULL::TEXT; RETURN;
   END IF;
 
@@ -104,7 +127,7 @@ BEGIN
   IF (SELECT COALESCE(jsonb_agg(jsonb_build_object(
           'id', q.id, 'type', q.type, 'required', q.required, 'options', to_jsonb(q.options),
           'wordLimit', q."wordLimit", 'showIf', q."showIf") ORDER BY q."order", q.id), '[]'::JSONB)
-      FROM "ApplicationQuestion" q WHERE q."clubId" = p_club_id AND q."archivedAt" IS NULL) IS DISTINCT FROM p_questions THEN
+      FROM "ApplicationQuestion" q WHERE q."clubId" = p_club_id AND q."archivedAt" IS NULL) IS DISTINCT FROM v_questions THEN
     RETURN QUERY SELECT 'STALE_QUESTIONS'::TEXT, NULL::TEXT; RETURN;
   END IF;
 
@@ -121,7 +144,7 @@ BEGIN
   SELECT a.id INTO v_id FROM "Application" a
     WHERE a."studentId" = p_student_id AND a."clubId" = p_club_id AND a.status <> 'REJECTED'
     ORDER BY a."submittedAt" DESC NULLS FIRST, a.id LIMIT 1;
-  IF v_id IS DISTINCT FROM p_application_id THEN
+  IF v_id IS DISTINCT FROM v_application_id THEN
     RETURN QUERY SELECT 'STALE_APPLICATION'::TEXT, NULL::TEXT; RETURN;
   END IF;
 
@@ -129,25 +152,37 @@ BEGIN
   IF p_check_cycle AND (
     SELECT CASE WHEN count(*) = 1 THEN min(c.id) END
     FROM (SELECT rc.id FROM "RecruitmentCycle" rc WHERE rc."clubId" = p_club_id AND rc."archivedAt" IS NULL LIMIT 2) c
-  ) IS DISTINCT FROM p_cycle_id THEN
+  ) IS DISTINCT FROM v_cycle_id THEN
     RETURN QUERY SELECT 'STALE_CYCLE'::TEXT, NULL::TEXT; RETURN;
   END IF;
 
+  -- 8b. A new application after a rejection: still allowed in this cycle
+  --     (lib/recruitment-cycle.ts reapplicationUnavailable; rejections take the club lock).
+  IF v_id IS NULL AND EXISTS (
+    SELECT 1 FROM "Application" a WHERE a."studentId" = p_student_id AND a."clubId" = p_club_id AND a.status = 'REJECTED'
+  ) AND (v_cycle_id IS NULL OR EXISTS (
+    SELECT 1 FROM "Application" a JOIN "RecruitmentCycle" rc ON rc.id = v_cycle_id
+    WHERE a."studentId" = p_student_id AND a."clubId" = p_club_id AND a.status = 'REJECTED'
+      AND (a."recruitmentCycleId" = v_cycle_id OR (a."recruitmentCycleId" IS NULL AND a."submittedAt" >= rc."createdAt"))
+  )) THEN
+    RETURN QUERY SELECT 'STALE_REAPPLY'::TEXT, NULL::TEXT; RETURN;
+  END IF;
+
   -- Answers as a sorted [[questionId, response], ...] set.
-  SELECT COALESCE(jsonb_agg(e ORDER BY e->>0, e->>1), '[]'::JSONB) INTO v_new FROM jsonb_array_elements(p_answers) e;
+  SELECT COALESCE(jsonb_agg(e ORDER BY e->>0, e->>1), '[]'::JSONB) INTO v_new FROM jsonb_array_elements(p_answers::JSONB) e;
   IF v_id IS NOT NULL THEN
     SELECT COALESCE(jsonb_agg(jsonb_build_array(x."questionId", x.response) ORDER BY x."questionId", x.response), '[]'::JSONB)
       INTO v_stored FROM "ApplicationAnswer" x WHERE x."applicationId" = v_id;
     -- 9. The stored answers the other-tab check compared against are still the stored answers.
-    IF p_expected_answers IS NOT NULL AND v_stored IS DISTINCT FROM
-       (SELECT COALESCE(jsonb_agg(e ORDER BY e->>0, e->>1), '[]'::JSONB) FROM jsonb_array_elements(p_expected_answers) e) THEN
+    IF v_expected IS NOT NULL AND v_stored IS DISTINCT FROM
+       (SELECT COALESCE(jsonb_agg(e ORDER BY e->>0, e->>1), '[]'::JSONB) FROM jsonb_array_elements(v_expected) e) THEN
       RETURN QUERY SELECT 'STALE_ANSWERS'::TEXT, NULL::TEXT; RETURN;
     END IF;
 
     -- 10. Same columns as the Prisma updateMany; the status predicate refuses a non-draft.
     IF p_submit THEN
       UPDATE "Application" a SET status = 'SUBMITTED', "roundId" = p_round_id, "submittedAt" = v_now,
-        "recruitmentCycleId" = COALESCE(a."recruitmentCycleId", p_cycle_id)
+        "recruitmentCycleId" = COALESCE(a."recruitmentCycleId", v_cycle_id)
         WHERE a.id = v_id AND a."studentId" = p_student_id AND a.status = 'DRAFTING';
     ELSE
       UPDATE "Application" a SET status = 'DRAFTING'
@@ -169,15 +204,15 @@ BEGIN
     VALUES (v_id, p_student_id, p_club_id, p_round_id,
       CASE WHEN p_submit THEN 'SUBMITTED'::"AppStatus" ELSE 'DRAFTING'::"AppStatus" END,
       CASE WHEN p_submit THEN v_now END,
-      CASE WHEN p_submit THEN p_cycle_id END);
+      CASE WHEN p_submit THEN v_cycle_id END);
   INSERT INTO "ApplicationAnswer" (id, "applicationId", "questionId", response)
     SELECT gen_random_uuid()::TEXT, v_id, e->>0, e->>1 FROM jsonb_array_elements(v_new) e;
   RETURN QUERY SELECT 'OK'::TEXT, v_id;
 END $fn$;
 
--- Server runtime roles only. Grant before revoking PUBLIC, so no server writer is ever without it.
+-- Server roles only (see the header). Grant before revoking PUBLIC, so no server writer is ever without it.
 DO $grants$ DECLARE r TEXT; sig CONSTANT TEXT :=
-  'public.outclass_save_application(text,text,text,boolean,timestamp with time zone,text,jsonb,jsonb,text,text,boolean,text,jsonb,jsonb)';
+  'public.outclass_save_application(text,text,text,boolean,timestamp with time zone,text,text,text,text,text,boolean,text,text,text)';
 BEGIN
   FOR r IN
     SELECT rolname FROM pg_catalog.pg_roles
@@ -192,9 +227,15 @@ BEGIN
   FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = r) THEN
       EXECUTE format('REVOKE ALL ON FUNCTION %s FROM %I', sig, r);
-      IF has_function_privilege(r, sig, 'EXECUTE') THEN
-        RAISE WARNING '% is still executable by % (a grant made by another role); revoke it as that role', sig, r;
-      END IF;
+    END IF;
+  END LOOP;
+  -- A grant made by another grantor survives these revokes: stop rather than ship a browser-callable function.
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p, aclexplode(p.proacl) a WHERE p.oid = to_regprocedure(sig) AND a.grantee = 0) THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = format('%s is still executable by PUBLIC; revoke that grant as its grantor, then re-run', sig);
+  END IF;
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = r) AND has_function_privilege(r, sig, 'EXECUTE') THEN
+      RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = format('%s is still executable by %s; revoke that grant as its grantor, then re-run', sig, r);
     END IF;
   END LOOP;
 END $grants$;
