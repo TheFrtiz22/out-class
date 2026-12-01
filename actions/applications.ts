@@ -14,7 +14,6 @@ import { assertNotAlumni } from "@/utils/graduation"
 import { activeMemberWhere, hasPermission, type ClubAccess } from "@/lib/permissions"
 import { prisma } from "@/utils/prisma"
 import { requireAuth } from "@/utils/auth"
-import { revalidatePath } from "next/cache"
 import { createHash } from "node:crypto"
 import { ANSWER_TOO_LONG_MESSAGE, MAX_ANSWER_CHARACTERS, applicationInputSchema, applicationAnswersKey, answerErrors, normalizeApplicationAttachments, assertApplicationAttachmentOwnership } from "@/lib/student-applications"
 import type { z } from "zod"
@@ -125,8 +124,10 @@ async function persistApplication(input: z.infer<typeof applicationInputSchema>,
     })
     return application.id
   })
-  revalidatePath("/", "layout")
-  revalidatePath(`/club/${parsed.clubId}`)
+  // No revalidatePath: every reader of applications (Home, Applications, the club pipeline,
+  // the mobile API) is a dynamic per-request read and no unstable_cache entry holds application
+  // data. Revalidating would only re-render the calling page inside this response and, with
+  // "/" + "layout", expire every shared cache (directory, site notices, launch clubs) app-wide.
   return { success: true, applicationId }
 }
 
