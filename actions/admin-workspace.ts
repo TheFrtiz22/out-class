@@ -1,6 +1,7 @@
 "use server";
 import { redactBallotAudit } from "@/lib/ballot-audit-privacy";
 import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { z } from "zod";
 import { inspectPlatformRecord } from "@/actions/platform-admin";
 import { prisma } from "@/utils/prisma";
@@ -123,7 +124,8 @@ export async function setAdminClubSuspended(clubId: string, suspended: boolean, 
     await tx.club.update({ where: { id: clubId }, data: { suspendedAt: suspended ? new Date() : null } });
     await tx.auditLog.create({ data: { actorId: actor.id, action: "platform.club.suspension", targetId: clubId, clubId, reason, details: { suspended, result: "success" } } });
   });
-  revalidateTag("club-directory");
+  // Suspension removes the club from its page, Explore, the sitemap and the board.
+  revalidatePublicClub(clubId, { directory: true });
   revalidatePath(`/club/${clubId}`);
   revalidatePath(`/club/${clubId}/workspace`);
   revalidatePath("/corkboard");
@@ -204,6 +206,7 @@ export async function createAdminClub(input: unknown) {
     await tx.club.update({ where: { id: result.organization.id }, data: { description: d.description, category: d.category, marketing: { organizationInfo: d.organizationInfo } } });
     await tx.auditLog.create({ data: { actorId: actor.id, action: "platform.club.details.create", targetId: result.organization.id, clubId: result.organization.id, reason: d.organization.reason, details: { result: "success" } } });
   });
+  revalidatePublicClub(result.organization.id, { directory: true, slugs: true });
   for (const leader of d.additionalLeaders) await createClubIdentityInvitation({ clubId: result.organization.id, identifierTypeId: d.organization.identifierTypeId, identifier: leader.email.split("@")[0], invitedName: leader.name, requestedRole: "ADMIN", platformDesignation: true });
   const invitations = await prisma.clubInvitation.findMany({ where: { clubId: result.organization.id, status: "PENDING" }, select: { id: true } });
   for (const invitation of invitations) await resendAdminClubInvitation(result.organization.id, invitation.id, d.organization.reason);
