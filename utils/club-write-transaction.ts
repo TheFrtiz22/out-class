@@ -54,6 +54,14 @@ export async function clubWriteTransaction<T>(
   }, limits);
 }
 
+/** True when a write may run as one autocommit statement instead of clubWriteTransaction. Support
+ * impersonation keeps the interactive transaction: there every ORM write is preceded by its audit
+ * record (utils/prisma.ts) and live support authority is re-checked inside the transaction, and a
+ * raw statement passes through neither. */
+export async function singleStatementWriteAllowed() {
+  return !(await supportContext());
+}
+
 /** True for lock waits, transaction timeouts and serialization conflicts: the
  * command did not run and the caller may simply try again. */
 export function isWriteContention(error: unknown) {
