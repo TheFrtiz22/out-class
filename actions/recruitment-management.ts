@@ -1,5 +1,6 @@
 "use server";
 import {z} from "zod";
+import {revalidateTag} from "next/cache";
 import {decisionPublicationGuard} from "@/lib/decision-publication-guard";
 import {requireClubPermission} from "@/utils/auth";
 import {clubWriteTransaction} from "@/utils/club-write-transaction";
@@ -98,7 +99,7 @@ export async function startRecruitmentCycleFromPrevious(input:unknown){
 async function startRecruitmentCycleFromPreviousCommand(input:unknown){
  const d=startNextCycleInput.parse(input);
  const {user}=await requireClubPermission(d.clubId,["recruitment.manage"]);
- return clubWriteTransaction(async tx=>{
+ const result=await clubWriteTransaction(async tx=>{
   // Takes the club row FOR UPDATE and rechecks suspension: concurrent starts for one club run one at a time.
   await authorizeClubTransaction(tx,d.clubId,user.id,["recruitment.manage"]);
   const existing=await tx.recruitmentCycle.findUnique({where:{id:d.id}});
@@ -136,4 +137,7 @@ async function startRecruitmentCycleFromPreviousCommand(input:unknown){
   await tx.auditLog.create({data:{actorId:user.id,clubId:d.clubId,targetId:d.id,action:START_NEXT_CYCLE_ACTION,details:{name:d.name,sourceCycleId:source.id,sourceCycleName:source.name,archivedSourceCycle:archiveSource,clearedApplicationDeadline,carriedForward}}});
   return {success:true as const,id:d.id,replayed:false,archivedSourceCycle:archiveSource,clearedApplicationDeadline,carriedForward};
  });
+ // A cleared deadline changes the public club page and directory (shared caches): refresh them after commit.
+ if(!result.replayed&&result.clearedApplicationDeadline)revalidateTag("club-directory");
+ return result;
 }

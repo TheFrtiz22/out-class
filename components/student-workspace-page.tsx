@@ -3,6 +3,7 @@ import { AccountUnavailable } from "@/components/auth/account-unavailable"
 import { redirect } from "next/navigation"
 import { unstable_cache } from "next/cache"
 import { getSessionUser, requireAuth } from "@/utils/auth"
+import { getCurrentUser } from "@/utils/current-user"
 import { PLATFORM_VIEW_COOKIE } from "@/lib/platform-view-as"
 import { canAccessDemo, DEMO_COOKIE } from "@/lib/demo/access"
 import { isUvaEmail } from "@/lib/auth"
@@ -49,13 +50,16 @@ export async function StudentWorkspacePage({ path, searchParams, views }: { path
   }
   if (!user) redirect(`/login?next=${encodeURIComponent(params.size ? `${path}?${params}` : path)}`)
 
-  const account = await prisma.user.findUnique({ where: { id: user.id }, select: { disabledAt: true } })
+  // The root layout already loaded this account for the shell (getCurrentUser, React cache: no second query).
+  // It throws for a disabled account, so that case, and any other failure, keeps the direct read below.
+  const current = await getCurrentUser().then(found => found.id === user.id ? found : null, () => null)
+  const account = current ?? await prisma.user.findUnique({ where: { id: user.id }, select: { disabledAt: true } })
   if (account?.disabledAt) return <AccountUnavailable />
   // After the identity and disabled-account gates these reads are independent. Explore also gets the
   // public directory (the same loader /api/workspace serves) so its first paint is not an empty list.
   const [initialData, profile, launchClubs, initialDirectory] = await Promise.all([
     getStudentDashboardData().catch(e => { console.error(e); return null }),
-    prisma.studentProfile.findUnique({ where: { userId: user.id }, select: { id: true } }),
+    current ? current.studentProfile : prisma.studentProfile.findUnique({ where: { userId: user.id }, select: { id: true } }),
     getCachedLaunchClubs(),
     route.view === "explore" ? getClubDirectory() : undefined,
   ])

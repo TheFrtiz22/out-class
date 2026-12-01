@@ -98,6 +98,13 @@ function entryHarness({ session = null, authError = null, cookies = {}, account 
     "@/lib/launch-clubs": { getLaunchClubs: async () => [] },
     "@/actions/applications": { getStudentDashboardData: async () => { calls.dashboard++; return { applications: ["private"] } } },
     "@/actions/club-directory": { getClubDirectory: async () => { calls.directory = (calls.directory ?? 0) + 1; return { clubs: [{ id: "public-club" }] } } },
+    // The account the root layout already loaded for this request (React cache): it throws for a disabled
+    // account, like the real getCurrentUser, and a test can make it unavailable to exercise the direct reads.
+    "@/utils/current-user": { getCurrentUser: async () => {
+      if (account.disabledAt || account.layoutUnavailable) throw Error("Account unavailable")
+      const viewer = platformUser ?? session
+      return { id: viewer.id, disabledAt: null, studentProfile: account.profile === false ? null : { id: "profile" } }
+    } },
     "@/utils/prisma": { prisma: {
       user: { findUnique: async () => { calls.prisma++; return { disabledAt: account.disabledAt ?? null } } },
       studentProfile: { findUnique: async () => { calls.prisma++; return account.profile === false ? null : { id: "profile" } } },
@@ -189,6 +196,16 @@ test("authz: a confirmed UVA student gets their own workspace view; onboarding i
   assert.equal(page.props.hasProfile, true)
   assert.equal((await entryHarness({ session: confirmed, account: { profile: false } }).render("/home")).props.hasProfile, false)
   await assert.rejects(h.render("/settings"), /Not a student workspace path/)
+})
+
+test("surge: the account and profile come from the layout's request-cached account, with direct reads only as a fallback", async () => {
+  let h = entryHarness({ session: confirmed })
+  assert.equal((await h.render("/home")).props.hasProfile, true)
+  assert.equal(h.calls.prisma, 0, "no account or profile query when the layout already loaded the account")
+  h = entryHarness({ session: confirmed, account: { layoutUnavailable: true, profile: false } })
+  const page = await h.render("/explore")
+  assert.equal(page.props.hasProfile, false)
+  assert.equal(h.calls.prisma, 2, "the direct account and profile reads run when the cached account is unavailable")
 })
 
 // Mocks for the homepage server component (app/page.tsx).

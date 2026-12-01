@@ -114,6 +114,26 @@ const readClubs = unstable_cache(
   ["public-club-directory"],
   { revalidate: 60, tags: ["club-directory"] },
 );
+/** How long a club page's shared public reads may lag a write that did not revalidate "club-directory". */
+const PUBLIC_CLUB_PAGE_REVALIDATE_SECONDS = 30;
+// A club page is the same for every viewer at a school, and it is the page thousands of students open
+// before pressing Apply, so its profile is shared across requests for at most 30 s or until a write that
+// changes it revalidates "club-directory" (club settings, questions, rounds, open/close, deadline,
+// suspension, claims, admin record edits). The school id and the id-or-slug are arguments, so both are
+// part of the cache key: one school's or one club's profile is never served for another. The where
+// clause is the uncached one (viewer's school, not suspended; direct links still open non-discoverable
+// clubs), and only publicFields are read: no applicants, members, contacts or evaluations. Display
+// only: startClubApplication and the application save re-check school, suspension, open state,
+// deadline and rounds against the database, so a stale "open" can never admit an application.
+const readPublicClubProfile = unstable_cache(
+  async (schoolId: string, idOrSlug: string) =>
+    prisma.club.findFirst({
+      where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }], schoolId, suspendedAt: null },
+      select: { ...publicFields, events: false },
+    }),
+  ["public-club-profile-v1"],
+  { revalidate: PUBLIC_CLUB_PAGE_REVALIDATE_SECONDS, tags: ["club-directory"] },
+);
 export async function getClubDirectory(): Promise<{
   clubs: DirectoryClub[];
   error?: string;
@@ -158,13 +178,10 @@ export async function getPublicClub(
   try {
     // Another school's club is not found here (its page 404s), even by direct id or slug.
     const school = await resolveViewerSchool();
-    const club = await prisma.club.findFirst({
-      where: { OR: [{ id }, { slug: id }], schoolId: school.id, suspendedAt: null },
-      select: { ...publicFields, events: false },
-    });
+    const club = await readPublicClubProfile(school.id, id);
     if (!club) return { club: null };
-    const { getPublicCorkboard } = await import("@/actions/campus-events");
-    const { events } = await getPublicCorkboard({ clubId: club.id });
+    const { getPublicClubEvents } = await import("@/actions/campus-events");
+    const events = await getPublicClubEvents(club.id);
     // Display-only read (club page, Explore's profile view, /api/workspace "publicClub"): send the
     // public view of the marketing JSON, never research notes, source links or placeholders.
     const listed = present({ ...club, events: [] });

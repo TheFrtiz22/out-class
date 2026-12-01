@@ -1,5 +1,6 @@
 import "server-only"
 import { cache } from "react"
+import { unstable_cache } from "next/cache"
 import { prisma } from "@/utils/prisma"
 import { resolveHostSchool } from "@/utils/school-scope"
 import { shareSummary } from "@/lib/club-share-text"
@@ -15,13 +16,21 @@ const shareFields = {
   logoUrl: true, bannerUrl: true, marketing: true, suspendedAt: true, school: { select: { name: true } },
 } as const
 
+// Every club page's metadata reads this, so it is shared across requests for at most 30 s or until a club
+// write revalidates "club-directory". The host school id and the id-or-slug are the arguments, so both are in
+// the cache key; only shareFields are held. Errors are not cached and still reach the caller.
+const readShareProfile = unstable_cache(async (schoolId: string, idOrSlug: string) =>
+  prisma.club.findFirst({ where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }], schoolId, suspendedAt: null }, select: shareFields }),
+["club-share-profile-v1"], { revalidate: 30, tags: ["club-directory"] })
+
 /** Throws on database errors so callers can tell "no such club" (null) from "couldn't check". */
 export const loadClubShareProfile = cache(async (idOrSlug: string) => {
   // The host's school, never the viewer's: the card images are CDN-cached for everyone (lib/share-card.tsx CACHE),
   // so a signed-in and a signed-out request on one host must get the same card. Another school's club is "not found".
   const school = await resolveHostSchool()
-  const club = await prisma.club.findFirst({ where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }], schoolId: school.id, suspendedAt: null }, select: shareFields })
-  return club && { ...club, summary: shareSummary(club.tagline, club.description) }
+  const club = await readShareProfile(school.id, idOrSlug)
+  // The shared cache stores JSON; suspendedAt is always null here (the where clause), restored as a Date type.
+  return club && { ...club, suspendedAt: club.suspendedAt ? new Date(club.suspendedAt) : null, summary: shareSummary(club.tagline, club.description) }
 })
 export type ClubShareProfile = NonNullable<Awaited<ReturnType<typeof loadClubShareProfile>>>
 

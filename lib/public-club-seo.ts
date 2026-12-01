@@ -23,11 +23,20 @@ export function isIndexableClub(club: PublicClubSeo | null): boolean {
     !club.description.includes("Club leadership has not yet claimed this profile.")
 }
 
+// Club pages (metadata and body) read this on every view, so it is shared across requests for at most 30 s
+// or until a club write revalidates "club-directory". The school id and the id-or-slug are the arguments,
+// so both are in the cache key; only publicSeoFields are held.
+const readPublicClubSeo = unstable_cache(async (schoolId: string, id: string) =>
+  prisma.club.findFirst({ where: { OR: [{ id }, { slug: id }], schoolId, suspendedAt: null }, select: publicSeoFields }),
+["public-club-seo-v1"], { revalidate: 30, tags: ["club-directory"] })
+
 // Scoped to the viewer's school like the page itself, so another school's club yields no title or description.
 export const getPublicClubSeo = cache(async (id: string): Promise<PublicClubSeo | null> => {
   try {
     const school = await resolveViewerSchool()
-    return await prisma.club.findFirst({ where: { OR: [{ id }, { slug: id }], schoolId: school.id, suspendedAt: null }, select: publicSeoFields })
+    const club = await readPublicClubSeo(school.id, id)
+    // The shared cache stores JSON, so the claim date comes back as a string.
+    return club && { ...club, claimedAt: club.claimedAt ? new Date(club.claimedAt) : null }
   } catch {
     return null
   }

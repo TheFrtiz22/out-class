@@ -213,6 +213,23 @@ export async function getDefaultPublicCorkboard() {
   }
   return defaultBoard(school.id);
 }
+/**
+ * One club's published public events, as its profile page lists them (the same visibility as
+ * getPublicCorkboard({ clubId })). Club pages are the apply-surge path, so the list is shared across
+ * requests for at most 30 s, or until an event write revalidates "club-directory" (refresh(), meetings,
+ * flyers, admin edits). The viewer's school and the club id are both in the cache key, and only the
+ * board's public projection is held: no RSVPs, saves or member-only meetings.
+ */
+let clubBoard: ((schoolId: string, clubId: string) => Promise<CampusEvent[]>) | undefined;
+export async function getPublicClubEvents(clubId: string) {
+  const filters = eventFiltersSchema.parse({ clubId });
+  const school = await resolveViewerSchool();
+  if (!clubBoard) {
+    const { unstable_cache } = await import("next/cache");
+    clubBoard = unstable_cache(async (schoolId: string, clubId: string) => (await readPublicCorkboard(schoolId, eventFiltersSchema.parse({ clubId }), null)).events, ["public-club-events-v1"], { revalidate: 30, tags: ["club-directory"] });
+  }
+  return filters.clubId ? clubBoard(school.id, filters.clubId) : [];
+}
 export async function getPublicCampusEvent(eventId: string) {
   z.string().uuid().parse(eventId);
   const school = await resolveViewerSchool();

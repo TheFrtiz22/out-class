@@ -204,6 +204,7 @@ export async function createAdminClub(input: unknown) {
     await tx.club.update({ where: { id: result.organization.id }, data: { description: d.description, category: d.category, marketing: { organizationInfo: d.organizationInfo } } });
     await tx.auditLog.create({ data: { actorId: actor.id, action: "platform.club.details.create", targetId: result.organization.id, clubId: result.organization.id, reason: d.organization.reason, details: { result: "success" } } });
   });
+  revalidateTag("club-directory");
   for (const leader of d.additionalLeaders) await createClubIdentityInvitation({ clubId: result.organization.id, identifierTypeId: d.organization.identifierTypeId, identifier: leader.email.split("@")[0], invitedName: leader.name, requestedRole: "ADMIN", platformDesignation: true });
   const invitations = await prisma.clubInvitation.findMany({ where: { clubId: result.organization.id, status: "PENDING" }, select: { id: true } });
   for (const invitation of invitations) await resendAdminClubInvitation(result.organization.id, invitation.id, d.organization.reason);
