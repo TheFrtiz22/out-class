@@ -232,8 +232,15 @@ const src = file => fs.readFileSync(file, 'utf8')
 test('apply: alumni cannot submit, checked server-side with a friendly ActionError', () => {
   const s = src('actions/applications.ts')
   // Part 2: drafts are refused too, before any write (tests/alumni-employer.test.cjs).
-  assert.match(s, /FOR UPDATE`\n\s*\/\/[^\n]*\n\s*await assertNotAlumni\(tx, user\.id, "apply"\)/)
-  assert.match(s, /if \(!profile\) throw new ActionError[^\n]*\n\s*\/\/[^\n]*\n\s*if \(isAlumniProfile\(profile\)\) throw new ActionError\(ALUMNI_APPLY_MESSAGE\)/)
+  // From the one profile read the submit also uses (PR #725), first in prepareApplication, which the
+  // interactive path runs under the student's row lock and the one-statement path runs before it
+  // (the statement re-checks the profile under that lock; tests/application-single-statement-native.test.cjs).
+  assert.match(s, /async function prepareApplication\([^\n]*\n(?:\s*(?:\/\/[^\n]*|const (?:profile|graduation) = [^\n]*)\n)+\s*if \(isAlumniProfile\(graduation\)\) throw new ActionError\(ALUMNI_REFUSALS\.apply, ALUMNI_REFUSED\)/)
+  assert.match(s, /FOR UPDATE`\n(?:\s*\/\/[^\n]*\n)*\s*const \{[^}]*\} = await prepareApplication\(tx, /)
+  assert.match(s, /await assertClubNotSuspended\(prisma, parsed\.clubId\)\n\s*const plan = await prepareApplication\(prisma, /)
+  // The same gate covers drafts and submits, with the Congratulations wording, before the profile checks.
+  assert.equal(g.ALUMNI_REFUSALS.apply, g.ALUMNI_APPLY_MESSAGE)
+  assert.ok(s.indexOf('if (isAlumniProfile(graduation))') < s.indexOf('if (!profile) throw new ActionError'))
   assert.match(s, /return actionResult\(\(\) => persistApplication\(data, true\), "submitApplication"\)/)
   assert.match(g.ALUMNI_APPLY_MESSAGE, /^Congratulations/)
 })

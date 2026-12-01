@@ -25,6 +25,10 @@ One-time owner setup (repository Settings → Environments): create `production`
 
 Order for a schema change: merge-ready PR, dry run, apply (approve), then merge the PR (or redeploy `main` if it merged first).
 
+## One-statement application save (`20261130120000_application_single_statement_save`)
+
+`public.outclass_save_application(...)` lets `submitApplication` and `saveApplicationDraft` write in one round trip instead of an interactive transaction (utils/application-statement.ts). It is SECURITY INVOKER, pins `search_path`, sets `lock_timeout = 3s`, and is executable only by server roles: `outclass_production_app`, `outclass_web_runtime`, and every other non-browser role that can already INSERT and UPDATE `Application` (on Supabase that includes `service_role`, `postgres` and `supabase_admin`). For an INVOKER function that adds no capability: those roles can already write the same rows directly. PUBLIC, `anon` and `authenticated` are revoked, and the migration aborts if any of them can still execute it through another grantor's grant. The deadline, alumni gate and `submittedAt` use the database clock read after the locks. A cancel by the role's statement_timeout (57014) is reported with the busy wording. Either deploy order is safe: while the function is missing or not executable the action falls back to the interactive path (and stops trying for 60 s), so the code can ship before the migration. Preferred order: dry run, apply, then deploy. `OUTCLASS_APPLY_SINGLE_STATEMENT=off` forces the interactive path without a schema change. Support impersonation always uses the interactive path, which audits each write.
+
 ## Fresh installations
 
 Provision PostgreSQL (and Supabase Auth/Storage if used). Use npm run db:deploy against an empty application schema, then npx prisma generate. Do not load the archived snapshot. Existing Supabase-managed auth/storage schemas are not replaced by Prisma.
