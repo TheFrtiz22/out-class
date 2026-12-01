@@ -10,7 +10,11 @@
  * 2 is the smallest safe limit: an interactive transaction holds one connection
  * while support-impersonation audits (utils/prisma.ts) and reads outside the
  * transaction (getStudentDashboardData's Promise.all) need a second; with 1 they
- * would wait on themselves until `pool_timeout`. Parallel page reads queue on the
+ * would wait on themselves until `pool_timeout`. 2 is not deadlock-free: an
+ * instance serving two impersonated interactive transactions at once holds both
+ * connections while each audit write waits for a third, and both fail with P2024
+ * after `pool_timeout` (support sessions only; the student sees the busy wording).
+ * Parallel page reads queue on the
  * two connections instead of opening more. `pool_timeout` (seconds, Prisma's
  * default is 10) makes a request that cannot get a connection fail quickly rather
  * than stacking waits until the 60 s function timeout.
