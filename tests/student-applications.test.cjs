@@ -1,4 +1,5 @@
 const {unwrapActions}=require('./helpers/action-result.cjs');
+const {clubWriteMock}=require('./helpers/club-write-mock.cjs');
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -37,7 +38,7 @@ function setup({ status = 'DRAFTING', profile = true, questions = [question], te
     '@/lib/student-applications': helpers,
     '@/utils/school-scope': schoolScope(),
     '@/utils/auth': { requireAuth: async () => ({ user: { id: userId } }) },
-    '@/utils/club-write-transaction': { clubWriteTransaction: async fn => fn(tx) },
+    '@/utils/club-write-transaction': clubWriteMock({ clubWriteTransaction: async fn => fn(tx) }),
     '@/utils/prisma': { prisma: { $transaction: async fn => fn(tx) } },
     'next/cache': { revalidatePath: () => {} },
   }))
@@ -154,4 +155,117 @@ test('submission requires a phone number on the profile; drafts still save witho
     assert.deepEqual(await setup({ profile: { id: 'profile', phone } }).saveApplicationDraft(body), { success: true, applicationId: 'app' })
   }
   assert.deepEqual(await setup({ profile: { id: 'profile', phone: '+442079460958' } }).submitApplication(body), { success: true, applicationId: 'app' })
+})
+
+// Apply surge (perf/apply-surge): no app-wide cache wipe, one short retry for a rolled-back
+// conflict, busy wording for timeouts and pool exhaustion, and fewer statements per submit.
+function surge({ failures = [], stored = [], status = 'DRAFTING', existing = true } = {}) {
+  const calls = [], revalidated = []
+  let attempts = 0
+  const tx = {
+    $queryRaw: async () => [],
+    club: { findUnique: async () => ({ schoolId: UVA.id, testRequirement: 'OPTIONAL', applicationOpen: true, applicationDeadline: null }) },
+    studentProfile: { findUnique: async args => { calls.push(['profile', args]); return { id: 'profile', phone: '+14345550123', graduatedAt: null } } },
+    applicationQuestion: { findMany: async () => [question] },
+    pipelineRound: { findFirst: async () => ({ id: 'first-round' }) },
+    recruitmentCycle: { findMany: async () => [] },
+    application: {
+      findFirst: async () => existing ? { id: 'app', status } : null,
+      updateMany: async () => { calls.push(['update']); return { count: status === 'DRAFTING' ? 1 : 0 } },
+      create: async () => { calls.push(['create']); return { id: 'new-app' } },
+    },
+    applicationAnswer: {
+      findMany: async () => stored,
+      deleteMany: async () => calls.push(['delete']),
+      createMany: async () => calls.push(['answers']),
+    },
+  }
+  const actions = load('actions/applications.ts', {
+    '@/lib/student-applications': helpers,
+    '@/utils/school-scope': schoolScope(),
+    '@/utils/auth': { requireAuth: async () => ({ user: { id: 'student' } }) },
+    '@/utils/club-write-transaction': clubWriteMock({ clubWriteTransaction: async fn => { attempts++; const failure = failures.shift(); if (failure) throw failure; return fn(tx) } }),
+    '@/utils/prisma': { prisma: {} },
+    'next/cache': { revalidatePath: (...args) => revalidated.push(args), revalidateTag: (...args) => revalidated.push(args) },
+  })
+  return { ...actions, calls, revalidated, attempts: () => attempts }
+}
+const surgeInput = { clubId, answers: [{ questionId, response: 'one two' }] }
+
+test('submit and draft save revalidate nothing: no app-wide layout wipe, no re-render of the calling page', async () => {
+  for (const method of ['submitApplication', 'saveApplicationDraft']) {
+    const context = surge()
+    assert.equal((await context[method](surgeInput)).ok, true)
+    assert.deepEqual(context.revalidated, [])
+  }
+  assert.doesNotMatch(fs.readFileSync('actions/applications.ts', 'utf8'), /revalidatePath\(|from "next\/cache"/)
+})
+
+test('lock, statement, transaction and pool timeouts return the busy wording without a retry', async () => {
+  const { WRITE_TIMEOUT_MESSAGE } = load('lib/write-contention.ts')
+  const failures = [
+    { code: 'P2024', message: 'Timed out fetching a new connection from the connection pool.' },
+    { code: 'P2028', message: 'Transaction API error: Transaction already closed' },
+    { code: 'P2010', meta: { code: '55P03' }, message: 'lock timeout' },
+    Object.assign(new Error('FATAL: (EMAXCONN) max client connections reached, limit: 200'), { errorCode: undefined }),
+  ]
+  const warn = console.warn, logged = []
+  console.warn = line => logged.push(JSON.parse(line))
+  try {
+    for (const failure of failures) for (const method of ['submitApplication', 'saveApplicationDraft']) {
+      const context = surge({ failures: [failure] })
+      const result = await context[method](surgeInput)
+      assert.equal(result.ok, false)
+      assert.equal(result.code, 'WRITE_TIMEOUT')
+      assert.equal(result.error, WRITE_TIMEOUT_MESSAGE)
+      assert.equal(context.attempts(), 1, 'a timeout is never retried')
+      assert.equal(context.calls.length, 0)
+    }
+  } finally { console.warn = warn }
+  // Path and code only: no ids, messages or student data.
+  assert.ok(logged.every(entry => entry.event === 'write.contention.exhausted' && entry.kind === 'timeout' && /^applications\.(submit|save)$/.test(entry.path) && Object.keys(entry).length === 4))
+})
+
+test('a deadlock victim is re-run once with the student lock and creates exactly one application', async () => {
+  const deadlock = { code: 'P2010', meta: { code: '40P01' }, message: 'deadlock detected' }
+  const once = surge({ existing: false, failures: [deadlock] })
+  const result = await once.submitApplication(surgeInput)
+  assert.equal(result.ok, true)
+  assert.equal(result.data.applicationId, 'new-app')
+  assert.equal(once.attempts(), 2)
+  assert.equal(once.calls.filter(([name]) => name === 'create').length, 1)
+  const { TRANSACTION_CONFLICT_MESSAGE } = load('lib/write-contention.ts')
+  const warn = console.warn; console.warn = () => {}
+  try {
+    const twice = surge({ existing: false, failures: [deadlock, deadlock, deadlock] })
+    const refused = await twice.submitApplication(surgeInput)
+    assert.equal(refused.ok, false); assert.equal(refused.code, 'WRITE_CONFLICT'); assert.equal(refused.error, TRANSACTION_CONFLICT_MESSAGE)
+    assert.equal(twice.attempts(), 2, 'at most one retry')
+    assert.equal(twice.calls.length, 0)
+  } finally { console.warn = warn }
+})
+
+test('a submit carrying exactly the autosaved answers skips the answer rewrite; any difference rewrites them', async () => {
+  const stored = [{ questionId, response: 'one two' }]
+  const same = surge({ stored })
+  assert.equal((await same.submitApplication({ ...surgeInput, expectedAnswers: helpers.applicationAnswersKey(stored) })).ok, true)
+  assert.deepEqual(same.calls.map(([name]) => name), ['profile', 'update'], 'one profile read, the status transition, no answer rewrite')
+  const changed = surge({ stored })
+  assert.equal((await changed.submitApplication({ clubId, expectedAnswers: helpers.applicationAnswersKey(stored), answers: [{ questionId, response: 'one three' }] })).ok, true)
+  assert.deepEqual(changed.calls.map(([name]) => name), ['profile', 'update', 'delete', 'answers'])
+  // An empty stored row differs from no row: the stored set is compared exactly.
+  const blank = surge({ stored: [] })
+  assert.equal((await blank.saveApplicationDraft({ clubId, expectedAnswers: helpers.applicationAnswersKey([]), answers: [{ questionId, response: '' }] })).ok, true)
+  assert.deepEqual(blank.calls.map(([name]) => name), ['profile', 'update', 'delete', 'answers'])
+  // Without the compare token the stored rows are not read, so they are rewritten as before.
+  const untokened = surge({ stored })
+  assert.equal((await untokened.submitApplication(surgeInput)).ok, true)
+  assert.deepEqual(untokened.calls.map(([name]) => name), ['profile', 'update', 'delete', 'answers'])
+})
+
+test('a draft reads only the graduation field; a submit reads the profile once', async () => {
+  const draft = surge(); await draft.saveApplicationDraft(surgeInput)
+  assert.deepEqual(draft.calls.filter(([name]) => name === 'profile').map(([, args]) => args.select), [{ graduatedAt: true }])
+  const submit = surge(); await submit.submitApplication(surgeInput)
+  assert.deepEqual(submit.calls.filter(([name]) => name === 'profile').map(([, args]) => args.select), [undefined])
 })
