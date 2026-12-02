@@ -194,7 +194,35 @@ test('support impersonation keeps the audited interactive transaction', async ()
   const { api, seen } = harness({ allowed: false, statement: () => assert.fail('no statement during impersonation') })
   assert.equal((await api.submitApplication(input)).ok, true)
   assert.deepEqual([seen.statements, seen.interactive], [0, 1])
-  assert.match(fs.readFileSync('utils/club-write-transaction.ts', 'utf8'), /export async function singleStatementWriteAllowed\(\) \{\n\s*return !\(await supportContext\(\)\);/)
+  assert.match(fs.readFileSync('utils/club-write-transaction.ts', 'utf8'), /export async function singleStatementWriteAllowed\(\) \{\n\s*return !\(await supportRequested\(\)\);/)
+})
+
+test('supportRequested reads only the support cookie or transaction scope and never calls Auth', async () => {
+  const ts = require('typescript')
+  const source = fs.readFileSync('utils/support-audit.ts', 'utf8')
+  let cookie = false, cookieError = null, authCalls = 0
+  const mocks = {
+    'next/headers': { cookies: async () => { if (cookieError) throw cookieError; return { has: name => cookie && name === 'outclass_view_as' } } },
+    '@/lib/platform-view-as': { PLATFORM_VIEW_COOKIE: 'outclass_view_as' },
+    '@/utils/platform-view-as': { platformViewSession: async () => { authCalls++; return null } },
+  }
+  const m = { exports: {} }
+  new Function('require', 'module', 'exports', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(n => n in mocks ? mocks[n] : require(n), m, m.exports)
+  const { supportRequested, supportContext, supportInternal, supportTransactionScope } = m.exports
+  assert.equal(await supportRequested(), false, 'no cookie: a student request may take the one-statement path')
+  cookie = true
+  assert.equal(await supportRequested(), true, 'a support cookie keeps the interactive path')
+  assert.equal(authCalls, 0, 'deciding the path makes no Auth call')
+  await assert.rejects(supportContext(), /Impersonation expired/, 'an expired support session is still refused by supportContext')
+  assert.equal(authCalls, 1)
+  assert.equal(await supportInternal.run(true, () => supportRequested()), false, 'internal audit scope is not a support request')
+  assert.equal(await supportTransactionScope.run({ session: null, validate: async () => {} }, () => supportRequested()), false)
+  assert.equal(await supportTransactionScope.run({ session: { id: 's' }, validate: async () => { throw new Error('must not validate') } }, () => supportRequested()), true, 'inside a support transaction, no revalidation is triggered')
+  cookieError = new Error('cookies was called outside a request scope')
+  assert.equal(await supportRequested(), false, 'outside a request there is no support session')
+  cookieError = new Error('boom')
+  await assert.rejects(supportRequested(), /boom/, 'other cookie errors still throw')
+  assert.equal(authCalls, 1)
 })
 
 test('the migration takes the interactive path\'s locks in its order and is executable by server roles only', () => {
