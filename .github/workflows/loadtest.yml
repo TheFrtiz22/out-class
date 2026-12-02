@@ -1,0 +1,318 @@
+name: Load test (Apply surge)
+
+# Measures 10,000 students pressing Apply within about a minute against a disposable Supabase
+# branch and a Vercel Preview of the loadtest/apply-10k branch. Manual only; every job is bound
+# to the "loadtest" environment and every script refuses production (scripts/loadtest/guard.mjs).
+# Setup, stages and teardown: docs/loadtest.md. No log line or artifact may contain a token,
+# password, cookie or connection string: scripts print counts only and sessions stay on the runner.
+run-name: "Load test: ${{ inputs.stage }}${{ inputs.stage == 'run' && format(' ({0} students, {1} runners, {2}s ramp)', inputs.students, inputs.runners, inputs.ramp_seconds) || '' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: schema, seed, run (includes report and verify), verify, or reset
+        type: choice
+        options: [schema, seed, run, verify, reset]
+        default: run
+      students:
+        description: Students who apply (seed creates this many; 1-10000). Use 50 for a smoke run.
+        type: string
+        default: "10000"
+      runners:
+        description: Parallel load runners (run stage)
+        type: string
+        default: "5"
+      ramp_seconds:
+        description: Seconds over which all students submit
+        type: string
+        default: "60"
+      start_at:
+        description: Synchronized start, ISO time (UTC) or now+Nm
+        type: string
+        default: now+5m
+      readers:
+        description: Background browsing virtual users in total (0 disables)
+        type: string
+        default: "300"
+      get_page:
+        description: Each student loads the club page before submitting
+        type: boolean
+        default: true
+      mint_concurrency:
+        description: Parallel password sign-ins per runner while minting sessions
+        type: string
+        default: "8"
+      action_id:
+        description: Override the discovered submitApplication action id (optional)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: loadtest
+  cancel-in-progress: false
+
+env:
+  PGSSLMODE: require
+  PGCONNECT_TIMEOUT: "20"
+
+jobs:
+  schema:
+    if: inputs.stage == 'schema'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: loadtest
+    env:
+      LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      # Scripts skipped: migrations need only the Prisma CLI.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Refuse anything but the load-test branch
+        run: node scripts/loadtest/guard.mjs LOADTEST_DATABASE_URL
+      - name: PostgreSQL client
+        run: command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+      - name: Prisma is the only migration history
+        run: node scripts/check-migration-path.cjs
+      - name: Runtime role (before migrations)
+        run: psql "$LOADTEST_DATABASE_URL" -X -q -f scripts/loadtest/schema-pre.sql
+      - name: Apply migrations
+        run: DATABASE_URL="$LOADTEST_DATABASE_URL" pnpm exec prisma migrate deploy
+      - name: Runtime ownership and grants (after migrations)
+        run: psql "$LOADTEST_DATABASE_URL" -X -q -f scripts/loadtest/schema-post.sql
+      - name: Confirm the history is current
+        run: DATABASE_URL="$LOADTEST_DATABASE_URL" pnpm exec prisma migrate status
+
+  seed:
+    if: inputs.stage == 'seed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: loadtest
+    env:
+      LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
+      LOADTEST_SUPABASE_URL: ${{ secrets.LOADTEST_SUPABASE_URL }}
+      LOADTEST_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.LOADTEST_SUPABASE_SERVICE_ROLE_KEY }}
+      STUDENTS: ${{ inputs.students }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Refuse anything but the load-test branch
+        run: node scripts/loadtest/guard.mjs LOADTEST_DATABASE_URL LOADTEST_SUPABASE_URL LOADTEST_SUPABASE_SERVICE_ROLE_KEY
+      - name: PostgreSQL client
+        run: command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+      - name: Clubs, rounds, cycles and questions
+        run: psql "$LOADTEST_DATABASE_URL" -X -q -f scripts/loadtest/seed-catalog.sql
+      - name: Supabase Auth users
+        run: node scripts/loadtest/seed-auth-users.mjs "$STUDENTS"
+      - name: User and StudentProfile rows
+        run: psql "$LOADTEST_DATABASE_URL" -X -q -v students="$STUDENTS" -f scripts/loadtest/seed-students.sql
+
+  prepare:
+    if: inputs.stage == 'run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: loadtest
+    outputs:
+      start_ms: ${{ steps.plan.outputs.start_ms }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      action_id: ${{ steps.action.outputs.action_id }}
+    env:
+      LOADTEST_BASE_URL: ${{ secrets.LOADTEST_BASE_URL }}
+      LOADTEST_BYPASS_SECRET: ${{ secrets.LOADTEST_BYPASS_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Refuse anything but the load-test preview
+        run: node scripts/loadtest/guard.mjs LOADTEST_BASE_URL LOADTEST_BYPASS_SECRET
+      - name: Plan the synchronized start
+        id: plan
+        env:
+          START_AT: ${{ inputs.start_at }}
+          RUNNERS: ${{ inputs.runners }}
+          STUDENTS: ${{ inputs.students }}
+          RAMP: ${{ inputs.ramp_seconds }}
+        run: |
+          node --input-type=module -e '
+            import { appendFileSync } from "node:fs";
+            const { START_AT, RUNNERS, STUDENTS, RAMP, GITHUB_OUTPUT } = process.env;
+            const runners = Number(RUNNERS), students = Number(STUDENTS), ramp = Number(RAMP);
+            if (!Number.isInteger(runners) || runners < 1 || runners > 20) throw new Error("runners must be 1..20");
+            if (!Number.isInteger(students) || students < 1 || students > 10000) throw new Error("students must be 1..10000");
+            if (!Number.isInteger(ramp) || ramp < 1 || ramp > 3600) throw new Error("ramp_seconds must be 1..3600");
+            const relative = /^now\+(\d+)m$/.exec(START_AT.trim());
+            const start = relative ? Date.now() + Number(relative[1]) * 60000 : Date.parse(START_AT);
+            if (!Number.isFinite(start)) throw new Error("start_at must be an ISO time or now+Nm");
+            if (start < Date.now() + 120000 || start > Date.now() + 6 * 3600000) throw new Error("start_at must be 2 minutes to 6 hours from now");
+            appendFileSync(GITHUB_OUTPUT, `start_ms=${start}\nmatrix=${JSON.stringify([...Array(runners).keys()])}\n`);
+            console.log(`Synchronized start ${new Date(start).toISOString()} for ${runners} runner(s).`);
+          '
+      - name: Find the deployed submitApplication action id
+        id: action
+        env:
+          LT_ACTION_ID: ${{ inputs.action_id }}
+        run: node scripts/loadtest/discover-action.mjs
+
+  load:
+    needs: prepare
+    if: inputs.stage == 'run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: loadtest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    env:
+      LOADTEST_BASE_URL: ${{ secrets.LOADTEST_BASE_URL }}
+      LOADTEST_BYPASS_SECRET: ${{ secrets.LOADTEST_BYPASS_SECRET }}
+      LOADTEST_SUPABASE_URL: ${{ secrets.LOADTEST_SUPABASE_URL }}
+      LOADTEST_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.LOADTEST_SUPABASE_PUBLISHABLE_KEY }}
+      LOADTEST_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.LOADTEST_SUPABASE_SERVICE_ROLE_KEY }}
+      LT_STUDENTS: ${{ inputs.students }}
+      LT_RUNNERS: ${{ inputs.runners }}
+      LT_RUNNER: ${{ matrix.runner }}
+      LT_START_AT_MS: ${{ needs.prepare.outputs.start_ms }}
+      LT_ACTION_ID: ${{ needs.prepare.outputs.action_id }}
+      LT_RAMP_SECONDS: ${{ inputs.ramp_seconds }}
+      LT_GET_PAGE: ${{ inputs.get_page }}
+      LT_MINT_CONCURRENCY: ${{ inputs.mint_concurrency }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1.3.0
+        with:
+          k6-version: "1.6.1"
+      - name: Refuse anything but the load-test targets
+        run: node scripts/loadtest/guard.mjs LOADTEST_BASE_URL LOADTEST_BYPASS_SECRET LOADTEST_SUPABASE_URL LOADTEST_SUPABASE_PUBLISHABLE_KEY LOADTEST_SUPABASE_SERVICE_ROLE_KEY
+      - name: Mint this runner's sessions (kept on the runner only)
+        run: |
+          mkdir -p results
+          LT_OUT="$RUNNER_TEMP/lt-private/students.json" LT_COUNTS_OUT=results/mint.json \
+            LT_DEADLINE_MS=$((LT_START_AT_MS - 15000)) node scripts/loadtest/mint-sessions.mjs
+      - name: Apply surge and background browsing
+        env:
+          READERS_TOTAL: ${{ inputs.readers }}
+        run: |
+          ulimit -n 65536
+          export LT_READERS=$(( READERS_TOTAL / LT_RUNNERS + (LT_RUNNER < READERS_TOTAL % LT_RUNNERS ? 1 : 0) ))
+          export LT_STUDENTS_FILE="$RUNNER_TEMP/lt-private/students.json" LT_SUMMARY_FILE=results/summary.json
+          k6 run --no-color --quiet --out "json=$RUNNER_TEMP/lt-private/k6.json" scripts/loadtest/apply.k6.js
+      - name: Keep only the load-test metrics
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/lt-private/k6.json" ]; then
+            grep -F '"metric":"lt_' "$RUNNER_TEMP/lt-private/k6.json" | grep -F '"type":"Point"' > results/points.ndjson || true
+          fi
+          rm -rf "$RUNNER_TEMP/lt-private"
+          ls -la results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: loadtest-runner-${{ matrix.runner }}
+          path: results/
+          retention-days: 14
+
+  report:
+    needs: [prepare, load]
+    if: always() && inputs.stage == 'run' && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: loadtest-runner-*
+          path: runner-results
+      - name: Merge runner results
+        env:
+          LT_START_AT_MS: ${{ needs.prepare.outputs.start_ms }}
+          LT_RAMP_SECONDS: ${{ inputs.ramp_seconds }}
+          LT_STUDENTS: ${{ inputs.students }}
+        run: |
+          mkdir -p report runner-results
+          node scripts/loadtest/merge-results.mjs runner-results report/loadtest-report.md report/loadtest-report.json
+          cat report/loadtest-report.md >> "$GITHUB_STEP_SUMMARY"
+          # Also in the log: the report holds counts and timings only, and artifacts are not always reachable.
+          cat report/loadtest-report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loadtest-report
+          path: report/
+          retention-days: 30
+
+  verify:
+    needs: [prepare, report]
+    if: always() && (inputs.stage == 'verify' || (inputs.stage == 'run' && needs.prepare.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: loadtest
+    env:
+      LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
+      STUDENTS: ${{ inputs.students }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Refuse anything but the load-test branch
+        run: node scripts/loadtest/guard.mjs LOADTEST_DATABASE_URL
+      - name: PostgreSQL client
+        run: command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+      - name: Database counts
+        run: |
+          set -o pipefail
+          psql "$LOADTEST_DATABASE_URL" -X -v students="$STUDENTS" -f scripts/loadtest/verify.sql | tee verify.txt
+          { echo "## Database after the run"; echo; echo '```'; cat verify.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  reset:
+    if: inputs.stage == 'reset'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: loadtest
+    env:
+      LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Refuse anything but the load-test branch
+        run: node scripts/loadtest/guard.mjs LOADTEST_DATABASE_URL
+      - name: PostgreSQL client
+        run: command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+      - name: Remove the run's applications, notifications and sessions
+        run: psql "$LOADTEST_DATABASE_URL" -X -q -f scripts/loadtest/reset.sql
+      - name: Reopen the clubs and move deadlines forward
+        run: psql "$LOADTEST_DATABASE_URL" -X -q -f scripts/loadtest/seed-catalog.sql
