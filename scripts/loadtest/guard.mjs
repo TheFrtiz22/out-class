@@ -25,6 +25,7 @@ export function assertLoadtestTarget(env, require = []) {
   }
   const database = env.LOADTEST_DATABASE_URL;
   if (database !== undefined && !database.includes(LOADTEST_REF)) fail("LOADTEST_DATABASE_URL does not name the load-test branch");
+  if (database !== undefined && !/^postgres(ql)?:\/\//.test(database)) fail("LOADTEST_DATABASE_URL must start with postgresql:// (no quotes, spaces or psql command)");
   const supabase = env.LOADTEST_SUPABASE_URL;
   if (supabase !== undefined) {
     let host = "";
