@@ -260,6 +260,8 @@ jobs:
           mkdir -p report runner-results
           node scripts/loadtest/merge-results.mjs runner-results report/loadtest-report.md report/loadtest-report.json
           cat report/loadtest-report.md >> "$GITHUB_STEP_SUMMARY"
+          # Also in the log: the report holds counts and timings only, and artifacts are not always reachable.
+          cat report/loadtest-report.md
       - uses: actions/upload-artifact@v4
         with:
           name: loadtest-report
