@@ -1,4 +1,5 @@
 const {unwrap}=require('./action-result.cjs');
+const { termsAnswer } = require('./terms-answer.cjs')
 const fs=require('node:fs');
 const path=require('node:path');
 const {createHmac,randomUUID}=require('node:crypto');
@@ -119,14 +120,16 @@ class Actor {
  async signIn(email,password){const result=await this.client.auth.signInWithPassword({email,password});if(result.error)throw result.error;this.user=result.data.user;return this.user;}
  async signUp(name,identifier,year){
   const email=identifier+'@virginia.edu',password='Local-test-only!2026';const [firstName,...last]=name.split(' ');
-  const result=await this.action('actions/onboarding.ts','registerStudent',[{firstName,lastName:last.join(' '),email,password}]);
+  const result=await this.action('actions/onboarding.ts','registerStudent',[{firstName,lastName:last.join(' '),email,password},undefined,termsAnswer]);
   assert.ok(!result.error,result.error);assert.equal(result.authenticated,false);
   const message=await confirmationMessage(this.config,email),code=message.Text.match(/\b(\d{6})\b/)?.[1];assert.ok(code,'Local confirmation template supplies the OTP used by the existing wizard');
   const verified=await this.client.auth.verifyOtp({email,token:code,type:'email'});if(verified.error)throw verified.error;
   this.user=verified.data.user;assert.ok(this.user.confirmation_sent_at&&this.user.email_confirmed_at);
   this.credentials={email,password};this.year=year;return this.user;
  }
- async profile(name,year,{availability=true}={}){const [firstName,...last]=name.split(' ');const profile=await this.action('actions/profile.ts','upsertStudentProfile',[{firstName,lastName:last.join(' '),computingId:'browser-spoof',major:'Economics',gradYear:year,phone:'434-555-0123',experiences:[]}]);if(availability)await this.availability();return profile;}
+ // A new account accepts the current Terms before its profile exists, as the sign-up form does (actions/profile.ts refuses otherwise).
+ async acceptTerms(){const result=await this.action('actions/terms.ts','acceptCurrentTerms',[termsAnswer]);assert.ok(!result?.error,result?.error);return result;}
+ async profile(name,year,{availability=true}={}){await this.acceptTerms();const [firstName,...last]=name.split(' ');const profile=await this.action('actions/profile.ts','upsertStudentProfile',[{firstName,lastName:last.join(' '),computingId:'browser-spoof',major:'Economics',gradYear:year,phone:'434-555-0123',experiences:[]}]);if(availability)await this.availability();return profile;}
  // Weekly availability is required before the signed-in workspace (components/availability/availability-gate.tsx);
  // signed-up fixtures complete that step through the real action with "no regular free time", so no schedule is invented.
  async availability(){return this.action('actions/availability.ts','completeAvailabilityRequirement',[{noRegularTime:true}]);}

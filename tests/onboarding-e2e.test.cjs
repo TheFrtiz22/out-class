@@ -1,4 +1,5 @@
 const {refused}=require('./helpers/action-result.cjs');
+const { termsAnswer } = require('./helpers/terms-answer.cjs')
 const { satisfyAvailabilityRequirement } = require('./helpers/availability-requirement-fixture.cjs')
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
@@ -62,7 +63,7 @@ test('complete onboarding over real Next HTTP, Supabase Auth/MFA, PostgreSQL and
  });
  await scenario('OTP — unconfirmed signup, resend, wrong/consumed token rejection, session and repeat login',async()=>{
   const actor=new Actor(config),email=`otp${suffix}@virginia.edu`,password='Local-otp-only!2026';
-  const created=await actor.action('actions/onboarding.ts','registerStudent',[{firstName:'OTP',lastName:'Test',email,password}]);
+  const created=await actor.action('actions/onboarding.ts','registerStudent',[{firstName:'OTP',lastName:'Test',email,password},undefined,termsAnswer]);
   assert.equal(created.authenticated,false);assert.ok(!created.error,created.error);
   const authAdmin=createClient(config.status.API_URL,config.status.SECRET_KEY||config.status.SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
   const before=await authAdmin.auth.admin.listUsers();assert.equal(before.error,null);

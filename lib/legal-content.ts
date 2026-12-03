@@ -17,11 +17,11 @@ import { ACCOUNT_DELETION_GRACE_DAYS } from "@/lib/account-deletion"
  */
 export const LEGAL_PAGES_PUBLIC = true
 /**
- * The pages are public, but the sign-up clickwrap and the one-time Terms gate wait until the
- * end-to-end harness records acceptance for the accounts it creates (follow-up to PR #729).
- * Set to false to turn acceptance on; lib/legal-versions.ts reads it.
+ * Sign-up acceptance (the clickwrap on every account-creating path) is on with the pages. Only the
+ * one-time prompt for accounts that existed before 2026-12-03 is held back: there were no real
+ * users then, and test fixtures seed accounts directly. Set to false to prompt existing accounts.
  */
-export const TERMS_ACCEPTANCE_DEFERRED = true
+export const TERMS_GATE_DEFERRED = true
 export const CONTACT_EMAIL = "hello@out-class.net"
 export const CONTACT_HREF = `mailto:${CONTACT_EMAIL}`
 /**
