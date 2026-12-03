@@ -140,7 +140,7 @@ for (const [name, school] of Object.entries(SCHOOLS)) {
     const seoLib = load('lib/public-club-seo.ts', { react: { cache: fn => fn }, 'next/cache': { unstable_cache: fn => fn }, '@/utils/prisma': { prisma: w.prisma }, '@/utils/school-scope': schoolScope(school) })
     assert.deepEqual((await seoLib.getIndexableClubs(school.id)).map(c => c.id), [own(school)(w).id])
     assert.equal(await seoLib.getPublicClubSeo(other(school)(w).id), null)
-    const share = load('lib/club-share-profile.ts', { 'server-only': {}, react: { cache: fn => fn }, '@/utils/prisma': { prisma: w.prisma }, '@/utils/school-scope': schoolScope(school) })
+    const share = load('lib/club-share-profile.ts', { 'server-only': {}, react: { cache: fn => fn }, 'next/cache': { unstable_cache: fn => fn }, '@/utils/prisma': { prisma: w.prisma }, '@/utils/school-scope': schoolScope(school) })
     assert.equal(await share.getClubShareProfile(other(school)(w).id), null)
     const { default: sitemap } = load('app/sitemap.ts', { '@/lib/public-club-seo': seoLib, '@/lib/school-host': schoolHost(), '@/utils/school-scope': schoolScope(school), '@/lib/legal-content': { LEGAL_PAGES_PUBLIC: false } })
     const urls = (await sitemap()).map(entry => entry.url)
@@ -296,7 +296,7 @@ test('share cards depend on the host only: signed-in and signed-out requests on 
       const results = []
       for (const signedInUser of [null, techStudent]) {
         const w = world()
-        const share = load('lib/club-share-profile.ts', { 'server-only': {}, react: { cache: fn => fn }, '@/utils/prisma': { prisma: w.prisma }, '@/utils/school-scope': realScope({ host, signedInUser }) })
+        const share = load('lib/club-share-profile.ts', { 'server-only': {}, react: { cache: fn => fn }, 'next/cache': { unstable_cache: fn => fn }, '@/utils/prisma': { prisma: w.prisma }, '@/utils/school-scope': realScope({ host, signedInUser }) })
         results.push(await Promise.all(w.clubs.map(club => share.getClubShareProfile(club.id).then(card => card?.id ?? null))))
       }
       assert.deepEqual(results[0], results[1], host)
