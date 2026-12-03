@@ -27,7 +27,7 @@ You need both projects' Session pooler strings (Connect button, Session pooler t
 database password filled in. If you don't know the old project's postgres password, reset it under
 Database > Settings. The site doesn't use that login, so resetting it doesn't affect anything.
 
-The script copies the schema, all `public` data and the user accounts. It checks that row counts
+The script copies the schema, all `public` data and the user accounts, checks that row counts
 match, gives the app role (`outclass_production_app`) a new password, and saves the new Vercel
 database values to `~/outclass-region-move/vercel-production-db-vars.txt`.
 

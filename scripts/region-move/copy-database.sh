@@ -92,27 +92,5 @@ else
 fi
 
 echo
-echo "Now set a password for $APP_ROLE on the new project."
-PW=$(openssl rand -hex 24)
-printf '%s' "$PW" | pbcopy
-echo "A new random password is on your clipboard. Paste it (Cmd+V, Enter) at both prompts below."
-psql "$NEW_DB_URL" -c "\\password $APP_ROLE"
-printf '' | pbcopy
-
-DIRECT_POOL="postgresql://$APP_ROLE.$NEW_REF:$PW@$NEW_HOST:5432/postgres?sslmode=require"
-TXN_POOL="postgresql://$APP_ROLE.$NEW_REF:$PW@$NEW_HOST:6543/postgres?sslmode=require"
-[ "$(psql "$TXN_POOL" -Atqc "select current_user")" = "$APP_ROLE" ] \
-  || { echo "The app role could not sign in through the new pooler." >&2; exit 1; }
-OUT="$WORK/vercel-production-db-vars.txt"
-cat > "$OUT" <<VARS
-# Paste into Vercel > out-class > Settings > Environment Variables, Production scope only.
-# Do not commit or share this file. Delete it after the move.
-DATABASE_URL=$DIRECT_POOL
-POSTGRES_URL_NON_POOLING=$DIRECT_POOL
-POSTGRES_URL=$TXN_POOL
-POSTGRES_PRISMA_URL=$TXN_POOL&pgbouncer=true
-POSTGRES_PASSWORD=$PW
-VARS
-unset PW
-echo "App role signs in through the new pooler. Vercel values saved to $OUT"
-echo "Done. Tell Claude the database copy finished."
+echo "Setting a new password for $APP_ROLE on the new project..."
+NEW_DB_URL="$NEW_DB_URL" bash "$(dirname "$0")/set-app-password.sh"
