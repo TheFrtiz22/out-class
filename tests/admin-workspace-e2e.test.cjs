@@ -1,4 +1,5 @@
 const {refused}=require('./helpers/action-result.cjs');
+const { termsAnswer } = require('./helpers/terms-answer.cjs')
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const{Actor,totp}=require('./helpers/onboarding-e2e.cjs'),{PrismaClient}=require('@prisma/client'),{createClient}=require('@supabase/supabase-js');
 const filename=process.env.OUTCLASS_ADMIN_E2E_CONFIG;
@@ -83,7 +84,7 @@ test('disposable real Auth/password/MFA elevation, Admin routes/actions, invitat
  assert.ok(message,'Invitation was delivered only to the disposable mail sink.');
  const tokenHash=message.Text.match(/token_hash=([a-f0-9]{56,64})/)?.[1];assert.ok(tokenHash);
  const wrong=new Actor(c),claim=new Actor(c),password='Local-claimed-student!'+randomUUID();
- const claimRequest=(actor,address)=>actor.request('/api/auth/student-claim',{method:'POST',headers:{origin:c.appUrl,'Content-Type':'application/json'},body:JSON.stringify({email:address,tokenHash,password})});
+ const claimRequest=(actor,address)=>actor.request('/api/auth/student-claim',{method:'POST',headers:{origin:c.appUrl,'Content-Type':'application/json'},body:JSON.stringify({email:address,tokenHash,password,...termsAnswer})});
  // Existing wrong-account session is rejected before consuming the intended invitation.
  await wrong.signIn(c.identities.student.email,c.identities.student.password);assert.equal((await claimRequest(wrong,email)).status,400);
  assert.equal((await claimRequest(new Actor(c),'wrong'+randomUUID().replaceAll('-','').slice(0,10)+'@virginia.edu')).status,400);

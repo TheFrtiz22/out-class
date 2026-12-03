@@ -3,7 +3,7 @@ import { cookies } from "next/headers"
 import { PLATFORM_VIEW_COOKIE } from "@/lib/platform-view-as"
 import { DEMO_COOKIE } from "@/lib/demo/access"
 import { isUvaEmail } from "@/lib/auth"
-import { TERMS_ACCEPTANCE_REQUIRED } from "@/lib/legal-versions"
+import { TERMS_GATE_REQUIRED } from "@/lib/legal-versions"
 import { getSessionUser } from "@/utils/auth"
 import { prisma } from "@/utils/prisma"
 import { hasCurrentTermsAcceptance } from "@/utils/terms-acceptance"
@@ -35,7 +35,7 @@ export async function termsGateDecision(deps: {
  * the path), and the screen itself offers sign-out. Off (the default today) it costs nothing.
  */
 export async function TermsGate({ children }: { children: ReactNode }) {
-  if (!TERMS_ACCEPTANCE_REQUIRED) return children
+  if (!TERMS_GATE_REQUIRED) return children
   const jar = await cookies()
   const demo = jar.get(DEMO_COOKIE)?.value === "1", impersonating = jar.has(PLATFORM_VIEW_COOKIE)
   let userId: string | null = null
