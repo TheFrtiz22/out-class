@@ -1,6 +1,8 @@
 "use client"
 import type { MouseEvent } from "react"
 import Link from "next/link"
+import { useTimeZone } from "@/contexts/time-zone"
+import { formatDate, formatTime } from "@/lib/time-format"
 import { handleClubLink } from "@/lib/workspace-navigation"
 import { canLeaveWorkspace } from "@/lib/product-navigation"
 import { ArrowRight, UserRound } from "@/components/icons"
@@ -27,7 +29,6 @@ export function clubLinkProps(clubId: string, href: string) {
     onClick: (event: MouseEvent<HTMLElement>) => { if (!canLeaveWorkspace()) { event.preventDefault(); return } handleClubLink(event as MouseEvent<HTMLAnchorElement>, href) },
   }
 }
-const time = (value: Date | string) => new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
 
 /** Stage counts from application statuses; bars are decorative, every number is text. */
 export function PipelineCard({ data, hrefs, index }: { data: Overview; hrefs: RailHrefs; index: number }) {
@@ -47,14 +48,14 @@ export function PipelineCard({ data, hrefs, index }: { data: Overview; hrefs: Ra
 }
 
 export function InterviewsCard({ data, hrefs, index, onOpen }: { data: Overview; hrefs: RailHrefs; index: number; onOpen: (booking: Booking) => void }) {
-  const op = data.operations
+  const op = data.operations, timeZone = useTimeZone()
   const unscheduled = hasPermission(data.membership, "interviews.manage") && hrefs.interviews ? op.rounds.filter(r => r.needsBooking > 0) : []
   if (!op.bookings.length && !unscheduled.length) return null
   return <DashboardCard id="club-home-interviews" title="Your interviews" index={index} className="oc-club-home-card oc-club-home-interviews"
     more={hrefs.interviews ? { ...clubLinkProps(data.club.id, hrefs.interviews), label: "Interviews" } : undefined}>
     <GlassRowList>
       {op.bookings.map((booking, i) => { const person = interviewPerson(booking, op.rounds); return <li key={booking.id} className="oc-interview-row">
-        <time className="oc-interview-time" dateTime={new Date(booking.slot.startTime).toISOString()}>{time(booking.slot.startTime)}<small>{new Date(booking.slot.startTime).toLocaleDateString([], { weekday: "short" })}</small></time>
+        <time className="oc-interview-time" dateTime={new Date(booking.slot.startTime).toISOString()}>{formatTime(booking.slot.startTime, timeZone, { zone: "short" })}<small>{new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(new Date(booking.slot.startTime))}</small></time>
         <span className="oc-dashboard-avatar" aria-hidden="true">{person.initials || <UserRound size={16} />}</span>
         <span className="oc-dashboard-row-copy"><strong>{person.label}</strong><small>{[booking.round?.name, booking.slot.location].filter(Boolean).join(" · ")}</small></span>
         {/* Every booking can open its preparation; the first one with a room can also be entered. */}
@@ -73,14 +74,14 @@ export function InterviewsCard({ data, hrefs, index, onOpen }: { data: Overview;
 
 /** The latest three announcements, with New announcement for members who can post. */
 export function UpdatesCard({ data, hrefs, index, onOpen }: { data: Overview; hrefs: RailHrefs; index: number; onOpen: (id: string, title: string) => void }) {
-  const updates = data.operations.announcements
+  const updates = data.operations.announcements, timeZone = useTimeZone()
   const post = hasPermission(data.membership, "meetings.manage") && hrefs.announcements
   if (!updates.length && !post) return null
   return <DashboardCard id="club-home-updates" title={TERMS.announcements} index={index} className="oc-club-home-card oc-club-home-updates" moreAt="foot"
     aside={post ? <Button size="lg" variant="outline" asChild><Link {...clubLinkProps(data.club.id, `${hrefs.announcements}&compose=1`)}>{TERMS.newAnnouncement}</Link></Button> : undefined}
     more={hrefs.announcements ? { ...clubLinkProps(data.club.id, hrefs.announcements), label: "All announcements" } : undefined}>
     {!updates.length ? <DashboardQuiet>No announcements yet.</DashboardQuiet> : <GlassRowList>{updates.map(update => <li key={update.id}><GlassRow onClick={() => onOpen(update.id, update.title)} title={update.title} detail={update.body}
-      lead={<time dateTime={new Date(update.publishedAt).toISOString()}>{new Date(update.publishedAt).toLocaleDateString([], { month: "short", day: "numeric" })}</time>} /></li>)}</GlassRowList>}
+      lead={<time dateTime={new Date(update.publishedAt).toISOString()}>{formatDate(update.publishedAt, timeZone, { day: "short" })}</time>} /></li>)}</GlassRowList>}
   </DashboardCard>
 }
 
