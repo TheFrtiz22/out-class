@@ -1,4 +1,4 @@
-// Page-relative geometry for résumé area highlights. Every value is 0–1 of the rendered
+// Page-relative geometry for resumé area highlights. Every value is 0–1 of the rendered
 // page's width or height, so a saved region lines up at any zoom, screen size or pixel ratio.
 // No imports: shared by the viewer, tests and the server-side schema's rounding rules.
 export type AreaRect = { x: number; y: number; width: number; height: number };

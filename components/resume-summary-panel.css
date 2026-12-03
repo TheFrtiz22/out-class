@@ -1,4 +1,4 @@
-/* One résumé panel: section summary and document (components/resume-summary-panel.tsx). Tokens only. */
+/* One resumé panel: section summary and document (components/resume-summary-panel.tsx). Tokens only. */
 .oc-resume-summary-panel { display: flex; flex-direction: column; gap: .5rem; min-width: 0; width: 100%; }
 /* Tabs are the shared UnderlineTabs (styles/filter-controls.css). */
 .oc-resume-summary-panel .oc-resume-summary-tabs { gap: 1.25rem; }

@@ -16,7 +16,7 @@ Next.js 15.5 takes the nonce for its framework and chunk scripts from the reques
 
 Now:
 - `next.config.mjs` sends no `Content-Security-Policy`. It still sends `X-Frame-Options: SAMEORIGIN` on every path.
-- Middleware sends `Content-Security-Policy: frame-ancestors 'self'` (`FRAME_ANCESTORS_POLICY`) on every response that does not get the document policy (API routes, files, metadata, the résumé PDF route). The two stored-image routes, `/api/club-assets` and `/api/decision-letter-assets`, send their own `default-src 'none'; sandbox; frame-ancestors 'self'` (`SANDBOXED_FILE_POLICY`), and middleware leaves their header alone (`routeSetsOwnCsp`), so the browser gets only that stricter policy.
+- Middleware sends `Content-Security-Policy: frame-ancestors 'self'` (`FRAME_ANCESTORS_POLICY`) on every response that does not get the document policy (API routes, files, metadata, the resumé PDF route). The two stored-image routes, `/api/club-assets` and `/api/decision-letter-assets`, send their own `default-src 'none'; sandbox; frame-ancestors 'self'` (`SANDBOXED_FILE_POLICY`), and middleware leaves their header alone (`routeSetsOwnCsp`), so the browser gets only that stricter policy.
 - On those requests middleware also drops client-sent `Content-Security-Policy`, `Content-Security-Policy-Report-Only` and `x-nonce` request headers (`stripCspRequestHeaders`). A path with a dotted last segment, such as `/club/a.b`, still reaches the page renderer as a 404. No real page has a dot there: club ids and slugs, short-link codes and the other dynamic segments are dot-free. `/_next/static` and `/_next/image`, which middleware does not run on, keep `X-Frame-Options` only.
 - Pages: Report-Only mode sends no enforced CSP, so page framing relies on `X-Frame-Options: SAMEORIGIN` until enforcement. Enforced mode sends the full policy, which includes `frame-ancestors 'self'`. An enforced header without the nonce must never be added to page responses, for the same reason as above.
 - The full policy is always forwarded to rendering under `Content-Security-Policy` (`forwardCspToRendering`), whatever the response mode. Request headers enforce nothing.
@@ -49,7 +49,7 @@ Items in brackets are added only when configured: Turnstile when `TURNSTILE_ENAB
 | Sentry ingest (from the DSN) | Browser error reports | connect-src |
 | `/_vercel/insights/*`, `/_vercel/speed-insights/*` | Vercel Analytics and Speed Insights, same origin | covered by `'self'` |
 | `challenges.cloudflare.com` | Turnstile `api.js`, its challenge frame and its requests, only when enabled | script-src, frame-src, connect-src |
-| `/pdfjs/pdf.worker.min.mjs`, `/sw.js` | pdf.js worker for the résumé viewer; service worker | worker-src `'self'` |
+| `/pdfjs/pdf.worker.min.mjs`, `/sw.js` | pdf.js worker for the resumé viewer; service worker | worker-src `'self'` |
 | Self-hosted fonts (`next/font/local`) | Caslon and Source Sans | font-src `'self'` |
 
 Not needed in the browser policy:
@@ -65,7 +65,7 @@ Not needed in the browser policy:
 
 ### Routes without the document policy
 
-`lib/csp.ts` `cspAppliesTo` skips `/api/*`, `/_next/*`, `/_vercel/*`, metadata routes (robots, sitemap, manifest, icons, link-preview images), `/sw.js`, `/offline.html` and any path with a file extension (public files, the pdf.js worker). They are not HTML pages, and a document policy with `object-src 'none'` on the framed résumé PDF (`/api/recruiting-resumes`) could stop the browser's PDF viewer. Middleware gives them `Content-Security-Policy: frame-ancestors 'self'` only.
+`lib/csp.ts` `cspAppliesTo` skips `/api/*`, `/_next/*`, `/_vercel/*`, metadata routes (robots, sitemap, manifest, icons, link-preview images), `/sw.js`, `/offline.html` and any path with a file extension (public files, the pdf.js worker). They are not HTML pages, and a document policy with `object-src 'none'` on the framed resumé PDF (`/api/recruiting-resumes`) could stop the browser's PDF viewer. Middleware gives them `Content-Security-Policy: frame-ancestors 'self'` only.
 
 ### Static rendering
 
@@ -83,10 +83,10 @@ Nonces need per-request HTML, so a statically prerendered page cannot carry one.
 ## Rollout (owner)
 
 1. Merge with `OUTCLASS_CSP_ENFORCE` unset. Every page then sends `Content-Security-Policy-Report-Only`.
-2. Run for a few days that cover real use: sign-in, signup with Turnstile if it is on, Explore, a leader workspace with Realtime inbox, the interview résumé viewer (including a scanned PDF), QR export, and installing or updating the PWA.
+2. Run for a few days that cover real use: sign-in, signup with Turnstile if it is on, Explore, a leader workspace with Realtime inbox, the interview resumé viewer (including a scanned PDF), QR export, and installing or updating the PWA.
 3. After the rendering-header fix deploys, the `script-src-elem` reports for `inline` and the site origin on every page should stop. If they continue, do not enforce.
 4. Read the reports in Vercel runtime logs (search `CSP violation`). For each distinct `directive` + `blocked`, either add the origin to `buildCsp` with a reason in the inventory above, or fix the code that caused it. Expected noise: browser extensions (`blocked` or `source` values such as `chrome-extension`), which need no change. `media-src` blocked `https://ssl.gstatic.com` comes from an extension, not the app: nothing in the app or its dependencies plays media from there (Google's dictionary and translation extensions play pronunciation audio from that host inside the page). Do not widen `media-src` for it. Under enforcement it only stops that extension's audio.
-5. Known item to watch: a non-private, external https résumé link opened in the leader workspace frame will report `frame-src`. Under enforcement it would not render inline (the link still opens in a new tab).
+5. Known item to watch: a non-private, external https resumé link opened in the leader workspace frame will report `frame-src`. Under enforcement it would not render inline (the link still opens in a new tab).
 6. When a full day has no reports caused by the app, set `OUTCLASS_CSP_ENFORCE=1` in Vercel Production (and Preview first if you want) and redeploy. Middleware reads it at runtime on Vercel, but a redeploy makes the change explicit. To roll back, unset the variable and redeploy.
 7. Right after enforcing, open a page and confirm the response's `Content-Security-Policy` header contains the full policy (with `script-src` and a nonce) and that the page works. Then watch `CSP violation` lines with `disposition: 'enforce'` for 24 hours.
 
@@ -96,4 +96,4 @@ Nonces need per-request HTML, so a statically prerendered page cannot carry one.
 
 - `tests/csp.test.cjs`: fresh nonce per request, the nonce forwarded to rendering, client-sent nonce headers dropped, the header switching with the flag, the origin inventory, Turnstile origins only when enabled, nonced inline scripts (rendered and checked in source), report-endpoint size, type and PII bounds, and dedupe and rate limits.
 - Real Chrome through Playwright, with the generated policy on a synthetic page. Next.js pages could not render locally without a generated Prisma client. Results: the nonced inline script, a strict-dynamic injected same-origin script, a module worker, a self-hosted font, an inline style attribute and a data: image all loaded with **zero violations** in both modes. A control script without a nonce was reported in Report-Only and blocked under enforcement, and the report reached the endpoint in the `application/csp-report` format the parser expects.
-- Not yet verified: a real deployment with Supabase Realtime, Sentry, Vercel Analytics, Turnstile and the résumé viewer. Step 2 above covers these.
+- Not yet verified: a real deployment with Supabase Realtime, Sentry, Vercel Analytics, Turnstile and the resumé viewer. Step 2 above covers these.

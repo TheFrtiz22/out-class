@@ -63,10 +63,10 @@ test('slide model: every enabled field in full, nothing cut, no details button n
  assert.deepEqual(m.facts.map(f=>[f.label,f.value,f.unit??'']),[['Interview score · First Round','8.4','/ 10'],['SAT','1490',''],['GPA','3.82','']]);
  const text=m.notes.flatMap(n=>n.paragraphs.map(p=>p.text));
  assert.ok(text.includes(longThought),'long thoughts are kept whole');
- assert.ok(text.includes(data().resumeHighlight.quote),'the résumé excerpt is kept whole');
+ assert.ok(text.includes(data().resumeHighlight.quote),'the resumé excerpt is kept whole');
  assert.ok(text.includes('Helped run the check-in table.'));
  assert.ok(text.includes('1 review not yet submitted'));
- assert.deepEqual(m.notes.map(n=>n.label),['Interviewer final thoughts','From the résumé','Additional observations']);
+ assert.deepEqual(m.notes.map(n=>n.label),['Interviewer final thoughts','From the resumé','Additional observations']);
  // Two balanced, ordered columns; one note gets the full width.
  const cols=model.balanceColumns(m.notes);assert.equal(cols.length,2);assert.deepEqual(cols.flat().map(n=>n.key),m.notes.map(n=>n.key));
  assert.equal(model.balanceColumns([m.notes[0]]).length,1);

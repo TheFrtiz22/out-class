@@ -1,4 +1,4 @@
--- Cached deterministic résumé section summaries (lib/resume-summary.ts, utils/resume-summary.ts).
+-- Cached deterministic resumé section summaries (lib/resume-summary.ts, utils/resume-summary.ts).
 -- Additive only: no existing table, trigger, grant or row changes; no backfill (summaries are built
 -- on first view). Server-only like StudentInterestProfile (20261112140000): RLS on, no browser-role
 -- access, and only the bounded runtime role with explicit policies. Rows are a cache of a document

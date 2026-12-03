@@ -14,12 +14,12 @@ export async function votingHighlightChoices(tx:AppTransactionClient,clubId:stri
   return (await resumeAnnotationChoices(tx,clubId,applicationId,userId)).text;
 }
 /** Text excerpts (verified quotes) and area highlights (a page region plus the panel note
- * that explains it, never a quotation), each round authorized exactly like the résumé viewer. */
+ * that explains it, never a quotation), each round authorized exactly like the resumé viewer. */
 export async function resumeAnnotationChoices(tx:AppTransactionClient,clubId:string,applicationId:string,userId:string) {
   const rows=await tx.interviewResumeAnnotation.findMany({where:{kind:{in:["TEXT_HIGHLIGHT","AREA_HIGHLIGHT"]},deletedAt:null,document:{applicationId,round:{clubId,anonymousReview:false}}},
     select:{id:true,kind:true,anchor:true,comment:true,author:{select:{user:{select:{studentProfile:{select:{firstName:true,lastName:true}}}}}},document:{select:{id:true,roundId:true,round:{select:{club:{select:{profileFieldVisibility:true}}}}}}},orderBy:[{createdAt:"asc"},{id:"asc"}],take:200});
   const text:{id:string;documentId:string;page:number;quote:string}[]=[],areas:{id:string;documentId:string;page:number;note:string;author:string}[]=[];
-  // Résumé highlights are résumé content: none are offered or shown when the club hides résumés.
+  // Resumé highlights are resumé content: none are offered or shown when the club hides resumés.
   if(rows.length&&!normalizeProfileFieldVisibility(rows[0].document.round?.club?.profileFieldVisibility).resume)return {text,areas};
   const allowed=new Map<string,boolean>();
   for(const row of rows){

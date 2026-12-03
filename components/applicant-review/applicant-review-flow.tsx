@@ -142,7 +142,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
   const assignSelf = app && !app.canEvaluate && !anonymous && !activeRound?.anonymousReview && app.studentId !== membership.userId && interviewAccess.manageGrants && interviewAccess.participate
     ? async () => { await setInterviewPanelAssignment({ clubId, applicationId: app.id, roundId: app.roundId, memberId: membership.id, assigned: true }); refresh(); announceDataChanged("applicants") }
     : undefined
-  const interviewLinks = [...(interviewCapabilities(membership).readClosing ? [{ tool: "reviews" as const, label: "Submitted reviews" }] : []), ...(interviewCapabilities(membership).moderateResume && !anonymous ? [{ tool: "resumes" as const, label: "Résumé moderation" }] : [])]
+  const interviewLinks = [...(interviewCapabilities(membership).readClosing ? [{ tool: "reviews" as const, label: "Submitted reviews" }] : []), ...(interviewCapabilities(membership).moderateResume && !anonymous ? [{ tool: "resumes" as const, label: "Resumé moderation" }] : [])]
   const toggle = (key: string) => (open: boolean) => setOpenSections(list => open ? [...list, key] : list.filter(item => item !== key))
   const facts = app ? joinFacts(profileFields.academicYear && profile?.academicYear, activeRound?.name, ...(profile ? applicantProfileFacts({ ...profile, academicYear: null }, profileFields) : []), profileFields.major && profile?.major) : ""
 
@@ -183,7 +183,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
               <ApplicantRecusal key={app.id} clubId={clubId} applicationId={app.id} anonymous={anonymous} onChanged={refresh} />
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              {resumeUrl && <ResumeViewerDialog href={resumeUrl} name={displayName(app)} clubId={clubId} applicationId={app.id} trigger="Résumé" />}
+              {resumeUrl && <ResumeViewerDialog href={resumeUrl} name={displayName(app)} clubId={clubId} applicationId={app.id} trigger="Resumé" />}
               {offerPhone && <a className="inline-flex items-center gap-1.5 whitespace-nowrap px-1 text-sm tabular-nums underline underline-offset-4" href={phoneHref(offerPhone)} aria-label={`Call ${displayName(app)} at ${formatPhone(offerPhone)}`} data-testid="offer-phone"><Phone size={16} aria-hidden="true" />{formatPhone(offerPhone)}</a>}
               {linkedinUrl && <a className="oc-quick-icon-action" href={linkedinUrl} target="_blank" rel="noopener noreferrer" aria-label="LinkedIn (opens in a new tab)" title="LinkedIn"><Linkedin size={16} aria-hidden="true" /></a>}
               {anonymous && hasPermission(membership, "applicants.identify") && <RevealApplicant canPrepare={hasPermission(membership, "recruitment.manage")} key={app.id} clubId={clubId} applicationId={app.id} />}
@@ -208,8 +208,8 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
           </section>}
 
           <div className="oc-quick-sections">
-            {resumeUrl && <ReviewSection id={`flow-resume-${app.id}`} title="Résumé preview" open={openSections.includes("resume")} onOpenChange={toggle("resume")} lazy>
-              <iframe key={app.id} title={`Résumé for ${displayName(app)}`} src={resumeUrl} referrerPolicy="no-referrer" className="h-[60dvh] min-h-80 w-full rounded-lg border bg-muted" />
+            {resumeUrl && <ReviewSection id={`flow-resume-${app.id}`} title="Resumé preview" open={openSections.includes("resume")} onOpenChange={toggle("resume")} lazy>
+              <iframe key={app.id} title={`Resumé for ${displayName(app)}`} src={resumeUrl} referrerPolicy="no-referrer" className="h-[60dvh] min-h-80 w-full rounded-lg border bg-muted" />
             </ReviewSection>}
             {!anonymous && <ReviewSection id={`flow-interviews-${app.id}`} title="Interviews" count={app.bookings.length} open={openSections.includes("interviews")} onOpenChange={toggle("interviews")}>
               {app.bookings.length ? <ul className="divide-y">{app.bookings.map(booking => <li key={booking.id} className="py-2 text-sm"><p>{schedulingDateTime(booking.slot.startTime)} – {slotTime(booking.slot.endTime, SCHEDULING_TIMEZONE)}</p><p className="text-muted-foreground">{booking.slot.location || "Location not provided"}</p></li>)}</ul> : <p className="text-sm text-muted-foreground">No interview scheduled.</p>}

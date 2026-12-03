@@ -1,8 +1,8 @@
 /**
- * How the in-page résumé viewer can show a résumé reference.
- * Uploaded résumés are PDF-only (validateProfileFile) and reach the browser through the
+ * How the in-page resumé viewer can show a resumé reference.
+ * Uploaded resumés are PDF-only (validateProfileFile) and reach the browser through the
  * server-authorized same-origin route /api/recruiting-resumes, so a same-origin path is a PDF.
- * Students may instead link an external résumé URL. Nothing is fetched from a third party
+ * Students may instead link an external resumé URL. Nothing is fetched from a third party
  * when the viewer opens: documents browsers cannot render (Word, Pages, RTF, OpenDocument)
  * offer Download, and every other external link, including images, offers Open link.
  */

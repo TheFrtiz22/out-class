@@ -6,7 +6,7 @@ Members supports reversible column sorting, with academic-year order rather than
 
 Announcements and meeting invitations share shortcuts for everyone, Boys, Girls, years, roles, stored groups, and custom rules. Boys and Girls are explicitly assigned roster labels, with no inferred gender. Tasks use the same roster labels. Meeting invitations publish through the existing announcement system after recipient preview; meeting visibility remains governed by the existing meeting audience.
 
-Applicants shows sortable GPA, SAT, ACT, rating, round, and status columns. Ratings use the server-authorized round summary, including the existing review visibility rules. Missing values sort last in either direction. Any table cell opens the wide side drawer, with the profile and scoped résumé preview alongside one another on desktop.
+Applicants shows sortable GPA, SAT, ACT, rating, round, and status columns. Ratings use the server-authorized round summary, including the existing review visibility rules. Missing values sort last in either direction. Any table cell opens the wide side drawer, with the profile and scoped resumé preview alongside one another on desktop.
 
 Kanban cards support dragging between allowed status lanes and an equivalent Move to selector. Moving into Closed requires an explicit accept/deny choice. Status writes retain expected-status checks and canonical reloads. Final outcomes cannot be silently reopened by dragging.
 

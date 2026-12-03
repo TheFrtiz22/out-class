@@ -22,7 +22,7 @@ test('browser: first-tab scheduled entry opens exact candidate, keeps IDs across
   await page.goto(f.base+'/club/'+f.clubId+'/workspace?section=settings&setting=interviews');
   await page.getByRole('tab',{name:'Questions',exact:true}).waitFor();
   assert.equal(await page.getByRole('tab',{name:'Questions',exact:true}).getAttribute('aria-selected'),'true');
-  for(const name of ['My interviews','Schedule','Résumé moderation','Submitted reviews'])assert.equal(await page.getByRole('tab',{name,exact:true}).count(),0);
+  for(const name of ['My interviews','Schedule','Resumé moderation','Submitted reviews'])assert.equal(await page.getByRole('tab',{name,exact:true}).count(),0);
   assert.equal(await page.getByRole('link',{name:'Open interview schedule',exact:true}).count(),1);
   assert.deepEqual(errors,[]);await context.close();
  }finally{await browser?.close();await new Promise(r=>f.server.close(r));}

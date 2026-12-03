@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ApplicantInterviewFilters } from "@/lib/applicant-interview-navigation";
 
-/** Keyset paging for leadership interview lists (submitted reviews, résumé moderation).
+/** Keyset paging for leadership interview lists (submitted reviews, resumé moderation).
  * A cursor is only a position: the club, round, cycle and applicant always come from the
  * authorized request, and every page re-runs the same permission check and filters.
  * The token names its list and filter scope so a cursor from another list or filter set is

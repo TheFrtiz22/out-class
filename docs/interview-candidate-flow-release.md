@@ -10,13 +10,13 @@ The existing per-interviewer, per-application, stable-round JSON draft already r
 
 Native candidate motion coordinates all three content panes, with stable header/borders and a temporary stable stage height: 56px left/fade out for 487.5ms; 56px right/fade in for 600ms after 150ms; cubic-bezier(.4,0,.16,1). There is no scaling, bounce or swipe. Outgoing copies preserve displayed text, omit duplicate field IDs/names, and remain inert and aria-hidden. Incoming content is inert until settling; resize, reduced-motion changes and unmount cancel safely. Reduced motion changes immediately. After arrival, a live announcement identifies the authorized candidate and focus moves to their own screen heading. One persistent right-column miscellaneous-notes field is replaced with that destination's saved value.
 
-Shared components use the existing live/Demo adapters. No backend permission, score/history query, canonical submission, résumé anchor, model, migration or dependency changes are needed. No production migrations or credential rotation are part of this release.
+Shared components use the existing live/Demo adapters. No backend permission, score/history query, canonical submission, resumé anchor, model, migration or dependency changes are needed. No production migrations or credential rotation are part of this release.
 
 ## Verification
 
 Focused session, layout, motion, Demo queue and synthetic journey tests pass. Type checking and production build pass; lint has zero errors and the same 25 existing warnings. The local credential-free build logs the existing unavailable DATABASE_URL prerender fallback and completes successfully; that does not prove hosted database behavior.
 
-Rendered isolated Demo: fresh interview has no closing fields/history; personal completion and notes persist before ending; explicit ending restores closing after reload without submitting; résumé opening retains draft; deliberate keyboard 1.5 submission locks; advancement opens a fresh candidate with empty notes and no score/history, focuses Interview questions, and removes outgoing copies. A Chrome reconnect interrupted initial motion inspection; in-app browser resumes inspection. Physical touchscreen hardware is unavailable.
+Rendered isolated Demo: fresh interview has no closing fields/history; personal completion and notes persist before ending; explicit ending restores closing after reload without submitting; resumé opening retains draft; deliberate keyboard 1.5 submission locks; advancement opens a fresh candidate with empty notes and no score/history, focuses Interview questions, and removes outgoing copies. A Chrome reconnect interrupted initial motion inspection; in-app browser resumes inspection. Physical touchscreen hardware is unavailable.
 
 ## Release isolation and recovery
 
