@@ -6,7 +6,7 @@ Interview Mode is a dedicated application view with the ordinary dashboard navig
 
 Choose an authorized club, a real pipeline round, and a submitted applicant. The initial round prefers one containing interviewing applicants. The queue is the selected round's applicants, sorted by name; it is not an invented appointment schedule or assignment system.
 
-Candidate identity/photo, academic context, experience, résumé/LinkedIn, application answers, and evaluations from other rounds remain beside the scoring workspace on large screens. Narrow layouts stack naturally with direct context/evaluation anchors. No tabs hide essential interview context.
+Candidate identity/photo, academic context, experience, resumé/LinkedIn, application answers, and evaluations from other rounds remain beside the scoring workspace on large screens. Narrow layouts stack naturally with direct context/evaluation anchors. No tabs hide essential interview context.
 
 Evaluations use the existing server action, 1–10 overall score, notes, and per-application/per-reviewer/per-round uniqueness. The previous screen's local 5-point question rubric and toast-only submission are replaced with real persistence. The backend has no structured rubric storage, so no question-level criteria or rubric scores are invented.
 

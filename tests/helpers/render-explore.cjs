@@ -13,7 +13,7 @@ const mocks = {
   '@/lib/data': { discoverClubs: [] },
   '@/contexts/demo-context': { useDemoMode: () => ({ isDemoEnabled: false }) },
   '@/lib/demo/loader': { isDemoActive: () => false, loadedDemoStore: () => { throw Error('demo') } },
-  '@/contexts/auth-context': { useAuth: () => ({ user: { id: 'student', memberships: [], profile: { major: 'Economics' } } }) },
+  '@/contexts/auth-context': (() => { const auth = () => ({ user: { id: 'student', memberships: [], profile: { major: 'Economics' } } }); return { useAuth: auth, useOptionalAuth: auth } })(),
   '@/contexts/corkboard-context': { useCorkboard: () => ({ items: [], authenticated: true, loading: false, pending: new Set(), saveClub: async () => {}, refresh: async () => {} }) },
   '@/components/views/club-profile-view': { ClubProfileView: () => null },
   '@/components/icons': require('./icons.cjs'),

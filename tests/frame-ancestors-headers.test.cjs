@@ -17,7 +17,7 @@ test("every path may be framed only by this origin", async () => {
   const csp = require("node:fs").readFileSync(path.join(__dirname, "../lib/csp.ts"), "utf8")
   assert.match(csp, /FRAME_ANCESTORS_POLICY = "frame-ancestors 'self'"/)
   assert.match(require("node:fs").readFileSync(path.join(__dirname, "../middleware.ts"), "utf8"), /response\.headers\.set\("Content-Security-Policy", FRAME_ANCESTORS_POLICY\)/)
-  // 'self', not 'none'/DENY: the leader workspace frames the same-origin résumé PDF route.
+  // 'self', not 'none'/DENY: the leader workspace frames the same-origin resumé PDF route.
   assert.ok(require("node:fs").readFileSync(path.join(__dirname, "../components/applicant-review/applicant-review-flow.tsx"), "utf8").includes("<iframe"))
 })
 

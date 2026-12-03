@@ -49,7 +49,7 @@ export async function GET(request: Request) {
         details: { rows: table.rows.length, ...(roundId ? { roundId } : {}), ...(eventId ? { eventId } : {}) } } })
       return { table, clubName: club.name }
     }, { isolationLevel: "RepeatableRead", timeout: 20000 })
-    // Under support view-as, also record the real administrator, as the résumé route does.
+    // Under support view-as, also record the real administrator, as the resumé route does.
     await auditSupportAction(`platform.impersonation.club-export.${kind}`, clubId)
     return new Response(toCsv(table.header, table.rows), { headers: { ...privateHeaders,
       "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${csvFilename(clubName, kind)}"` } })

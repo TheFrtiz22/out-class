@@ -28,7 +28,7 @@ export function StudentProfilePreview({ profile }: { profile: FullStudentProfile
           <Avatar className="size-12 shrink-0"><AvatarImage src={profilePhotoSource(view.headshotUrl)} alt="" /><AvatarFallback className="bg-secondary text-sm font-medium text-primary">{view.firstName[0]}{view.lastName[0]}</AvatarFallback></Avatar>
           <div className="min-w-0"><p className="font-medium break-words">{view.firstName} {view.lastName}</p>{view.major && <p className="text-sm text-muted-foreground">{view.major}</p>}</div>
         </div>
-        <ApplicantProfileFacts profile={view} fields={everyClubField} resume={resume ? <a href={resume} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">Résumé<span className="sr-only"> (opens in a new tab)</span></a> : undefined} />
+        <ApplicantProfileFacts profile={view} fields={everyClubField} resume={resume ? <a href={resume} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">Resumé<span className="sr-only"> (opens in a new tab)</span></a> : undefined} />
       </section>
       <p className="text-xs text-muted-foreground">Gender appears only when a club turns it on for a round. Your phone number goes only to a club that accepts you.</p>
     </DialogContent>

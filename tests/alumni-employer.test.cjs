@@ -200,7 +200,8 @@ test('alumniRefusal / assertNotAlumni: friendly ActionError for alumni only', as
 
 test('server: alumni cannot apply (drafts too), RSVP or cancel an RSVP (public events too), check in, vote or join', () => {
   const pins = {
-    'actions/applications.ts': /FOR UPDATE`\n\s*\/\/[^\n]*\n\s*await assertNotAlumni\(tx, user\.id, "apply"\)\n\s*const configuration/,
+    // One profile read serves the alumni gate and the submit checks; the gate still precedes every other refusal and write.
+    'actions/applications.ts': /FOR UPDATE`\n\s*\/\/[^\n]*\n\s*const profile = submit \? await tx\.studentProfile\.findUnique\(\{ where: \{ userId: user\.id \} \}\) : null\n\s*const graduation = submit \? profile : await tx\.studentProfile\.findUnique\(\{ where: \{ userId: user\.id \}, select: \{ graduatedAt: true \} \}\)\n\s*\/\/[^\n]*\n\s*if \(isAlumniProfile\(graduation\)\) throw new ActionError\(ALUMNI_REFUSALS\.apply, ALUMNI_REFUSED\)\n\s*const configuration/,
     'actions/club-directory.ts': /if \(existing\) return \{ applicationId: existing\.id \};[\s\S]{0,300}alumniRefusal\(tx, user\.id, "apply"\);\n\s*if \(alumni\) return \{ applicationId: null, unavailable: alumni \};\n\s*await assertClubOperational/,
     'actions/campus-events.ts': /\{ user \} = await requireAuth\(\);\n\s*\/\/[^\n]*\n\s*const refusal = await alumniRefusal\(prisma, user\.id, "rsvp"\);\n\s*if \(refusal\) return \{ ok: false, error: refusal \};/,
     'actions/meetings.ts': /const \{ user \} = await requireAuth\(\);\n\s*\/\/[^\n]*\n\s*await assertNotAlumni\(prisma, user\.id, "checkIn"\);/,

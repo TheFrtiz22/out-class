@@ -1,5 +1,5 @@
-// Real browser, real résumé viewer (components/interview-resume-viewer.tsx) on a stubbed
-// image-only PDF.js page: no selectable text, like a scanned résumé. Covers drawing an area
+// Real browser, real resumé viewer (components/interview-resume-viewer.tsx) on a stubbed
+// image-only PDF.js page: no selectable text, like a scanned resumé. Covers drawing an area
 // with a mouse and with touch, keyboard creation, edit (move) and delete, alignment after
 // zoom and after a viewport resize, accessible names, focus and reduced motion.
 // Only loopback requests; mocked annotation actions hold synthetic rows in the page.
@@ -15,7 +15,7 @@ const ids = { clubId: '00000000-0000-4000-8000-000000000001', applicationId: '00
 const documentId = '00000000-0000-4000-8000-000000000004'
 const entry = `import React from 'react';import{createRoot}from'react-dom/client';import Viewer from'@/components/interview-resume-viewer';
 const scope=${JSON.stringify(ids)};
-createRoot(document.getElementById('root')).render(<main style={{display:'flex',flexDirection:'column',height:'100vh'}}><h1>Résumé</h1><Viewer scope={scope} documentId=${JSON.stringify(documentId)} isDemo={false} onAccessLost={()=>{window.__lost=true}}/></main>)`
+createRoot(document.getElementById('root')).render(<main style={{display:'flex',flexDirection:'column',height:'100vh'}}><h1>Resumé</h1><Viewer scope={scope} documentId=${JSON.stringify(documentId)} isDemo={false} onAccessLost={()=>{window.__lost=true}}/></main>)`
 // A one-page, letter-size, image-only document: getTextContent returns no items.
 const pdfjs = `const page={getViewport:({scale})=>({width:612*scale,height:792*scale}),render:()=>({promise:Promise.resolve(),cancel(){}}),getTextContent:async()=>({items:[]})};
 const pdf={numPages:1,getPage:async()=>page};
@@ -49,7 +49,7 @@ async function withPage(options, run) {
     await page.goto(`http://127.0.0.1:${server.address().port}/`)
     await page.getByRole('button', { name: 'Add area highlight' }).waitFor()
     await run(page, context)
-    assert.deepEqual(errors, []); assert.deepEqual(external, [], 'no résumé data leaves the page')
+    assert.deepEqual(errors, []); assert.deepEqual(external, [], 'no resumé data leaves the page')
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)) }
 }
 
@@ -94,10 +94,10 @@ test('browser: draw an area with the mouse, note it, and it stays aligned after 
     assert.doesNotMatch(await item.innerText(), /[“”]/)
     assert.equal(await page.locator(`[data-area-id="${row.id}"]`).getAttribute('aria-label'), 'Area highlight · Page 1 · Avery Panel')
     await assertAligned(page, row.id, row.anchor.rect, '100%')
-    await page.getByLabel('Résumé zoom').selectOption('2')
+    await page.getByLabel('Resumé zoom').selectOption('2')
     await page.waitForFunction(() => document.querySelector('.oc-pdf-page')?.getBoundingClientRect().width > 1200)
     await assertAligned(page, row.id, row.anchor.rect, '200%')
-    await page.getByLabel('Résumé zoom').selectOption('0.5')
+    await page.getByLabel('Resumé zoom').selectOption('0.5')
     await page.waitForFunction(() => document.querySelector('.oc-pdf-page')?.getBoundingClientRect().width < 320)
     await assertAligned(page, row.id, row.anchor.rect, '50%')
     await page.setViewportSize({ width: 390, height: 800 })

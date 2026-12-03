@@ -46,7 +46,7 @@ export default async function SecurityPage() {
       </Topic>
       <Topic id="what-we-collect" number="02" kicker="What we collect" title="Only what recruiting needs.">
         <ul className="oc-security-list">
-          <li><strong>Your profile.</strong> Your name, university email and the details you choose to add, such as your major, résumé or photo.</li>
+          <li><strong>Your profile.</strong> Your name, university email and the details you choose to add, such as your major, resumé or photo.</li>
           <li><strong>Your applications.</strong> The answers and files you send to a club, and your interview times.</li>
           <li><strong>Club records.</strong> Interview notes, evaluations and decisions that a club’s members write about applications sent to that club.</li>
           <li><strong>Technical data.</strong> Basic device, page and error information that keeps the service working and secure.</li>
@@ -66,8 +66,8 @@ export default async function SecurityPage() {
         <p>Every request is checked on our servers against your account and the club’s permissions before any data is returned or changed. Your browser never reads our database directly.</p>
         <p>Row-level security in the database adds a second layer of protection behind those checks.</p>
       </Topic>
-      <Topic id="files" number="05" kicker="Files" title="Résumés and uploads stay private.">
-        <p>Résumés, photos and other uploads are kept in private storage, not on public links. They open only after a permission check, through links that expire within minutes. Uploaded files are checked by their contents to confirm they match their file type.</p>
+      <Topic id="files" number="05" kicker="Files" title="Resumés and uploads stay private.">
+        <p>Resumés, photos and other uploads are kept in private storage, not on public links. They open only after a permission check, through links that expire within minutes. Uploaded files are checked by their contents to confirm they match their file type.</p>
       </Topic>
       <Topic id="accounts" number="06" kicker="Accounts" title="Sign-in built to resist misuse.">
         <ul className="oc-security-list">
@@ -86,8 +86,8 @@ export default async function SecurityPage() {
       <Topic id="your-controls" number="08" kicker="Your controls" title="You can delete your account.">
         <p>Request deletion in Settings, under Account &amp; Security. You can cancel within 14 days.</p>
         <ul className="oc-security-list">
-          <li><strong>Deleted.</strong> Your profile, résumé, photo, files and in-progress applications.</li>
-          <li><strong>Kept by the club.</strong> For decided applications, the club keeps its own review notes and decision, linked to an anonymized placeholder, and your answers are removed. Decision letters and interview copies of your résumé that a club already holds stay with that club.</li>
+          <li><strong>Deleted.</strong> Your profile, resumé, photo, files and in-progress applications.</li>
+          <li><strong>Kept by the club.</strong> For decided applications, the club keeps its own review notes and decision, linked to an anonymized placeholder, and your answers are removed. Decision letters and interview copies of your resumé that a club already holds stay with that club.</li>
           <li><strong>Kept for records.</strong> Attendance, audit history and records of the terms you accepted keep only the anonymized placeholder.</li>
         </ul>
       </Topic>

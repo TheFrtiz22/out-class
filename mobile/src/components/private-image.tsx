@@ -57,7 +57,7 @@ export function PrivateImage({ kind, params, style, contentFit = "cover", fallba
 }
 
 /**
- * Opens a private document (résumé, attachment). The media route answers with a redirect to a
+ * Opens a private document (resumé, attachment). The media route answers with a redirect to a
  * short-lived signed address; that final address is opened in the in-app browser. It is never
  * stored or logged. Resolves false when the server refuses or the file is unavailable.
  */

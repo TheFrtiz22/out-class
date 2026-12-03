@@ -48,7 +48,7 @@ Suggested walkthrough:
 
 - `lib/demo/seed.ts`: deterministic canonical graph: **20 clubs (17 claimed and three unclaimed), 200 fictional students, 40–80 applications and 12–23 members per claimed club, six or five rounds, and 12 interview slots per claimed club**. Includes draft/submitted/review/interview/final decisions, prior-round evaluations, notes, varied profile completeness, question/answer sets and category-specific interview guides.
 - Club names come from the requested list. Descriptions, statistics, targets, schedules, questions, experiences and people are explicitly sample data. No real student records or photos are used. Fictional identities use `@demo.invalid` addresses; they are not real sign-in credentials.
-- `lib/demo/assets.ts` creates safe SVG monograms; existing OutClass branding is unchanged. `/demo/sample-resume.pdf` is an explicitly fictional local PDF résumé. `/demo/sample-headshot.svg` is a local illustration, with missing-photo examples retained. LinkedIn URLs are normalized fictional sample links; no scraped/hotlinked imagery or real personal data is used.
+- `lib/demo/assets.ts` creates safe SVG monograms; existing OutClass branding is unchanged. `/demo/sample-resume.pdf` is an explicitly fictional local PDF resumé. `/demo/sample-headshot.svg` is a local illustration, with missing-photo examples retained. LinkedIn URLs are normalized fictional sample links; no scraped/hotlinked imagery or real personal data is used.
 - `lib/demo/store.ts`: normalized browser store, joined projections, isolated `outclass.presentation.v1` persistence, rollback on failed saves, reset, notifications, deadlines and subscriptions.
 - `lib/demo/validate.ts`: validates saved snapshots and relationships before hydration; incompatible/damaged snapshots regenerate safely.
 - `lib/workspace-api.ts`: typed adapter around existing server actions. OFF forwards to the original functions; ON uses the local graph and never calls those actions. Draft validation and word limits, 1–10 scores, independent round/status changes, expected-status decision conflicts and club scoping remain intact.
@@ -72,7 +72,7 @@ Public club deep links redirect into the demo directory while authorized demo mo
 - Rubric guidance is category-specific sample text. Persistence uses the actual overall 1–10 evaluation + notes model; there are no invented weighted criterion scores.
 - Sample offer projections/deadlines remain labeled demo fields. Voting target sizes use the current session configuration and never automatically admit a class.
 - Room booking, rescheduling and cancellation use the existing room adapter and calendar projections. Demo changes stay local; no external email/calendar service is invoked. The member directory reflects canonical fictional memberships; it does not send invitations or edit real permissions.
-- LinkedIn import, résumé parsing and real file uploads are not simulated as working. A safe sample résumé document is provided.
+- LinkedIn import, resumé parsing and real file uploads are not simulated as working. A safe sample resumé document is provided.
 - Legacy broadcast/screening/publishing builders remain labeled previews, not newly implemented production functionality. The demo includes application-driven updates/notifications; external delivery remains absent.
 - Reset/persistence applies to the canonical presentation and view-local state, not a real multi-presenter transactional backend. Use one active presentation tab for edits.
 

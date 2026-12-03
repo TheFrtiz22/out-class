@@ -34,7 +34,7 @@ const { parentPort, workerData } = require('node:worker_threads');
     }
     parentPort.postMessage({ text });
   } finally { await loading.destroy(); }
-})().catch(e => parentPort.postMessage({ error: e.message === 'PAGES' ? 'Choose a résumé with no more than 10 pages.' : e.message === 'TEXT' ? 'The PDF contains too much text. Choose a shorter résumé.' : e.name === 'PasswordException' ? 'Password-protected PDFs are unsupported. Upload an unlocked PDF.' : 'This PDF is malformed or unreadable. Export a new text-based PDF and try again.' }));
+})().catch(e => parentPort.postMessage({ error: e.message === 'PAGES' ? 'Choose a resumé with no more than 10 pages.' : e.message === 'TEXT' ? 'The PDF contains too much text. Choose a shorter resumé.' : e.name === 'PasswordException' ? 'Password-protected PDFs are unsupported. Upload an unlocked PDF.' : 'This PDF is malformed or unreadable. Export a new text-based PDF and try again.' }));
 `
 let activeWorkers = 0
 /** Background work (cache warming) runs only when no request is extracting. */

@@ -18,6 +18,9 @@ async function build(root, { realNotificationState = false, entry = path.join(fi
   const boundaries = path.join(fixture, 'boundaries.jsx')
   const alias = { 'next/link$': path.join(fixture, 'navigation.jsx'), 'next/navigation$': path.join(fixture, 'navigation.jsx'), 'next/image$': boundaries }
   for (const key of ['@/contexts/auth-context', '@/contexts/demo-context', '@/contexts/organization-invitations-context', '@/lib/application-state', '@/lib/workspace-api', '@/actions/communications', '@/actions/club-onboarding', '@/actions/push-subscriptions', '@/actions/short-links', '@/utils/supabase/client', '@/components/tutorial-walkthrough']) alias[`${key}$`] = boundaries
+  // The account time zone context reads auth and saves through a server action; fixtures read the device's zone.
+  alias['@/contexts/time-zone$'] = path.join(fixture, 'time-zone.js')
+  alias['@/actions/timezone$'] = path.join(fixture, 'time-zone.js')
   if (realNotificationState) delete alias['@/lib/application-state$']
   for (const key of keep) delete alias[`${key}$`]
   Object.assign(alias, aliases)

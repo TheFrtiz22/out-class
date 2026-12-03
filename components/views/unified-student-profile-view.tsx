@@ -86,7 +86,7 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
         <p className="text-muted-foreground">
           {user
             ? "Complete student onboarding to create your recruiting profile."
-            : "Sign in to see your saved education, experience, and résumé. This preview contains no sample personal details."}
+            : "Sign in to see your saved education, experience, and resumé. This preview contains no sample personal details."}
         </p>
       </div>
     )
@@ -95,17 +95,17 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
   const allAdded = completed === checklist.length
   const showChecklist = !allAdded || checklistEditing
   // Where each checklist item is edited, so "Add missing details" opens on the first one still missing.
-  const checklistSection: Record<string, ProfileSection> = { Name: "identity", Education: "education", "Résumé": "links", Experience: "experience", LinkedIn: "links" }
+  const checklistSection: Record<string, ProfileSection> = { Name: "identity", Education: "education", "Resumé": "links", Experience: "experience", LinkedIn: "links" }
   const resume = resolveResumeUrl(profile.resumeUrl)
   const linkedin = safeProfileUrl(profile.linkedinUrl)
-  // One entry point: "Edit profile" opens every section; "Import from résumé" lives inside it.
+  // One entry point: "Edit profile" opens every section; "Import from resumé" lives inside it.
   // No key on the editor: autosave updates the checklist while it is open, and a new key would close it mid-edit.
   const editDialog = (trigger: ReactNode, section?: ProfileSection, onOpenChange?: (open: boolean) => void) => <EditStudentProfileDialog
     section={section}
     onOpenChange={onOpenChange}
     profile={profile!}
     sections={["identity", "education", "experience", "links", "contact"]}
-    extra={sync => <ResumeImportDialog key={profile!.userId} profile={profile!} label="Import from résumé" onSaved={value => { setProfile(value); setSaved(true); sync(value) }} />}
+    extra={sync => <ResumeImportDialog key={profile!.userId} profile={profile!} label="Import from resumé" onSaved={value => { setProfile(value); setSaved(true); sync(value) }} />}
     onSaved={(value) => { setProfile(value); setSaved(true) }}
     trigger={trigger}
   />
@@ -200,10 +200,10 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
               : <p className="text-sm text-muted-foreground">Not added. Add roles, jobs or activities in Edit profile.</p>,
           )}
           {section(
-            "Résumé and links",
+            "Resumé and links",
             "links",
             <ul className="space-y-2 text-sm">
-              <li>{resume ? <a href={resume} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">View résumé<span className="sr-only"> (opens in a new tab)</span></a> : <span className="text-muted-foreground">No résumé added. Upload one in Edit profile.</span>}</li>
+              <li>{resume ? <a href={resume} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">View resumé<span className="sr-only"> (opens in a new tab)</span></a> : <span className="text-muted-foreground">No resumé added. Upload one in Edit profile.</span>}</li>
               <li>{linkedin ? <a href={linkedin} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-4">LinkedIn profile<span className="sr-only"> (opens in a new tab)</span></a> : <span className="text-muted-foreground">No LinkedIn added.</span>}</li>
             </ul>,
           )}
