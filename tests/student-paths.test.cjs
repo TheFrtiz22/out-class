@@ -98,6 +98,14 @@ function entryHarness({ session = null, authError = null, cookies = {}, account 
     "@/lib/launch-clubs": { getLaunchClubs: async () => [] },
     "@/actions/applications": { getStudentDashboardData: async () => { calls.dashboard++; return { applications: ["private"] } } },
     "@/actions/club-directory": { getClubDirectory: async () => { calls.directory = (calls.directory ?? 0) + 1; return { clubs: [{ id: "public-club" }] } } },
+    // The account the root layout already loaded for this request (React cache): it throws for a disabled
+    // account, like the real getCurrentUser, and a test can make it unavailable to exercise the direct reads.
+    "@/utils/current-user": { getCurrentUser: async () => {
+      if (account.layoutError) throw account.layoutError
+      if (account.disabledAt || account.layoutUnavailable) throw Error("Account unavailable")
+      const viewer = platformUser ?? session
+      return { id: account.layoutId ?? viewer.id, disabledAt: null, studentProfile: account.profile === false ? null : { id: "profile" } }
+    } },
     "@/utils/prisma": { prisma: {
       user: { findUnique: async () => { calls.prisma++; return { disabledAt: account.disabledAt ?? null } } },
       studentProfile: { findUnique: async () => { calls.prisma++; return account.profile === false ? null : { id: "profile" } } },
@@ -189,6 +197,45 @@ test("authz: a confirmed UVA student gets their own workspace view; onboarding i
   assert.equal(page.props.hasProfile, true)
   assert.equal((await entryHarness({ session: confirmed, account: { profile: false } }).render("/home")).props.hasProfile, false)
   await assert.rejects(h.render("/settings"), /Not a student workspace path/)
+})
+
+test("surge: the account and profile come from the layout's request-cached account, with direct reads only as a fallback", async () => {
+  let h = entryHarness({ session: confirmed })
+  assert.equal((await h.render("/home")).props.hasProfile, true)
+  assert.equal(h.calls.prisma, 0, "no account or profile query when the layout already loaded the account")
+  h = entryHarness({ session: confirmed, account: { layoutUnavailable: true, profile: false } })
+  const page = await h.render("/explore")
+  assert.equal(page.props.hasProfile, false)
+  assert.equal(h.calls.prisma, 2, "the direct account and profile reads run when the cached account is unavailable")
+  // A cached account for another id (never expected) is not trusted: the direct reads decide.
+  h = entryHarness({ session: confirmed, account: { layoutId: "someone-else", profile: false } })
+  assert.equal((await h.render("/home")).props.hasProfile, false)
+  assert.equal(h.calls.prisma, 2)
+})
+
+test("surge: a disabled account still gets the unavailable notice on /home and /explore, with no dashboard or directory read", async () => {
+  for (const path of ["/home", "/explore"]) {
+    const h = entryHarness({ session: confirmed, account: { disabledAt: new Date() } })
+    assert.equal((await h.render(path)).type, "AccountUnavailable", path)
+    assert.equal(h.calls.dashboard, 0); assert.equal(h.calls.directory ?? 0, 0)
+  }
+})
+
+test("surge: an unexpected account-read failure (pool exhausted) is logged by kind only, then the direct reads run", async () => {
+  const warnings = [], warn = console.warn
+  console.warn = (...args) => warnings.push(args)
+  try {
+    const h = entryHarness({ session: confirmed, account: { layoutError: Object.assign(Error("connect EMAXCONN max clients reached for abc1de@virginia.edu"), { code: "EMAXCONN" }) } })
+    assert.equal((await h.render("/home")).type, "AppShell")
+    assert.equal(h.calls.prisma, 2)
+    assert.equal(warnings.length, 1)
+    assert.deepEqual(warnings[0].slice(1), ["Error", "EMAXCONN"])
+    assert.doesNotMatch(JSON.stringify(warnings), /virginia\.edu|abc1de|student-a/, "no email, computing id or user id in the log")
+    // A disabled account's expected refusal is not logged.
+    warnings.length = 0
+    await entryHarness({ session: confirmed, account: { disabledAt: new Date() } }).render("/home")
+    assert.equal(warnings.length, 0)
+  } finally { console.warn = warn }
 })
 
 // Mocks for the homepage server component (app/page.tsx).

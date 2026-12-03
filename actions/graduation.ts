@@ -1,5 +1,6 @@
 "use server"
-import { revalidatePath, revalidateTag } from "next/cache"
+import { revalidatePath } from "next/cache"
+import { revalidatePublicClub } from "@/lib/public-club-cache"
 import { prisma, type AppTransactionClient } from "@/utils/prisma"
 import { requireAuth } from "@/utils/auth"
 import { ActionError, actionResult } from "@/lib/action-result"
@@ -26,8 +27,7 @@ async function ownProfile(work: (tx: AppTransactionClient, userId: string) => Pr
   revalidatePath("/", "layout")
   // Public club pages show the merged "Where members go" list.
   if (clubIds?.length) {
-    revalidateTag("club-directory")
-    for (const clubId of clubIds) revalidatePath(`/club/${clubId}`)
+    for (const clubId of clubIds) { revalidatePublicClub(clubId, { directory: true }); revalidatePath(`/club/${clubId}`) }
   }
 }
 

@@ -21,7 +21,8 @@ import {
   TOKEN_LIFETIME_MS,
   type CheckInResult,
 } from "@/lib/meetings";
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
+import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { boundedParse } from "@/lib/bounded-input";
 export async function listMeetings(clubId?: string) {
   const { user } = await requireAuth();
@@ -63,7 +64,7 @@ async function saveMeetingCommand(input: unknown) {
   const { user } = await requireClubPermission(data.clubId, [
     "meetings.manage",
   ]);
-  return prisma.$transaction(async (tx) => {
+  const saved = await prisma.$transaction(async (tx) => {
     await lockOperationalClub(tx, data.clubId);
     const { id, revision, ...fields } = data;
     const values = { ...fields, isPublic: data.audience === "RECRUITMENT" };
@@ -96,12 +97,15 @@ async function saveMeetingCommand(input: unknown) {
         clubId: data.clubId,
       },
     });
-    revalidatePath("/", "layout");
-    revalidatePath("/meetings");
-    revalidatePath("/corkboard");
-    revalidateTag("club-directory");
     return meeting!;
   });
+  // After commit, so a concurrent reader cannot refill the club's page cache with the pre-save meeting
+  // (a members-only switch would otherwise stay public for up to 30 s).
+  revalidatePath("/", "layout");
+  revalidatePath("/meetings");
+  revalidatePath("/corkboard");
+  revalidatePublicClub(data.clubId, { directory: true });
+  return saved;
 }
 async function issueMeetingCheckInCommand(clubId: string, meetingId: string) {
   const { user } = await requireClubPermission(clubId, ["meetings.attendance"]);
