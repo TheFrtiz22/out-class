@@ -1,12 +1,13 @@
 # Legal review checklist (for counsel)
 
+> **Published 2026-12-03 (owner decision, before counsel review).** `LEGAL_PAGES_PUBLIC = true`, effective date December 3, 2026, `TERMS_VERSION`/`PRIVACY_VERSION` = `2026-12-03`. The clickwrap and Terms gate are live: every new and signed-in user accepts these versions once. The open questions below remain for counsel; a material change after review means a new date and versions, and users accept again.
+
 Drafts: `lib/legal-content.ts` (Privacy Policy, Terms of Service, Cookie Policy, Legal page). Routes `/privacy`, `/terms`, `/cookies`, `/legal` return 404 until the owner sets `LEGAL_PAGES_PUBLIC = true` after this review. Drafted 2026-11-11 on branch `legal/policy-pack`; facts were checked against the code at `b2476112`.
 
 ## Placeholders to fill
 
 | Placeholder (exact text on the page) | Where | Who |
 |---|---|---|
-| `[effective date]` | Header of every policy; Privacy §17, Terms §22, Cookies §5 | Owner, on publication |
 | `[mailing address: set OUTCLASS_POSTAL_ADDRESS]` | `/legal` when the env var is unset | Owner: set `OUTCLASS_POSTAL_ADDRESS` in Vercel (also used in every email footer) |
 
 DMCA designated agent: registered with the U.S. Copyright Office on 2026-11-24 (DMCA-1087353, agent "Copyright Agent", OutClassPlatforms LLC; amendment active 2026-11-24). The details live in `DMCA_AGENT` (`lib/legal-content.ts`) and are public now on `/copyright`, which does not wait for `LEGAL_PAGES_PUBLIC` because 17 U.S.C. § 512(c)(2) needs them on the site. Change them only together with the filing, and renew the designation every three years. The agent email is the shared contact address, `hello@out-class.net`.

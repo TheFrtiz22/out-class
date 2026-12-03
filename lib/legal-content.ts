@@ -5,17 +5,17 @@ import { ACCOUNT_DELETION_GRACE_DAYS } from "@/lib/account-deletion"
  * Privacy Policy, Terms of Service, Cookie Policy and the Legal (business details) page, for
  * /privacy, /terms, /cookies and /legal (one source; no dialogs).
  *
- * NOT PUBLIC YET (owner decision 2026-11-07). While LEGAL_PAGES_PUBLIC is false, all four routes
- * return 404, are absent from the sitemap and the footer shows no Legal column. Before turning it
- * on: have counsel review this text (docs/legal-review-checklist.md lists every placeholder and
- * open question), set OUTCLASS_POSTAL_ADDRESS, fill every LEGAL_PLACEHOLDERS value and set
- * LEGAL_EFFECTIVE_DATE to the publication date.
+ * PUBLIC since 2026-12-03 (owner decision; published before counsel review, whose open questions
+ * stay in docs/legal-review-checklist.md). Turning LEGAL_PAGES_PUBLIC off again would return /cookies
+ * and /legal to 404, show placeholders on /terms and /privacy and stop the clickwrap.
+ * When the text changes materially, set LEGAL_EFFECTIVE_DATE and TERMS_VERSION/PRIVACY_VERSION
+ * (lib/legal-versions.ts) to the new publication date: users are then asked to accept again.
  *
  * The text describes what the product does today. Update it whenever those facts change: a new
  * processor, a new profile field, or a new cookie (tests/public-seo-legal.test.cjs scans the source
  * for cookies and fails when one is missing from SITE_COOKIES).
  */
-export const LEGAL_PAGES_PUBLIC = false
+export const LEGAL_PAGES_PUBLIC = true
 export const CONTACT_EMAIL = "hello@out-class.net"
 export const CONTACT_HREF = `mailto:${CONTACT_EMAIL}`
 /**
@@ -34,12 +34,11 @@ const SERVICE = "OutClass"
 
 /** Every value counsel or the owner must supply. Bracketed so an unfilled one is obvious on the page. */
 export const LEGAL_PLACEHOLDERS = {
-  effectiveDate: "[effective date]",
   mailingAddress: "[mailing address: set OUTCLASS_POSTAL_ADDRESS]",
 } as const
 /** How the company is described everywhere (About, FAQ, /universities and the policies say the same). */
 const ENTITY_DESCRIPTION = "a Virginia limited liability company"
-export const LEGAL_EFFECTIVE_DATE = LEGAL_PLACEHOLDERS.effectiveDate
+export const LEGAL_EFFECTIVE_DATE = "December 3, 2026"
 /** Promise in Privacy §8 and §12: deletion and other privacy requests are finished within this many days of the request. */
 export const DELETION_COMPLETION_DAYS = 45
 
