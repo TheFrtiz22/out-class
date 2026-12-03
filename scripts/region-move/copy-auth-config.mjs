@@ -16,7 +16,14 @@ const config = await res.json();
 const secretLike = /(secret|pass(word)?$|_token$|api_key$|private_key)/i;
 const reenter = [];
 const body = {};
+// A secret the API didn't return matters when its feature is configured (e.g. smtp_pass with smtp_host).
+const featureInUse = (key) => {
+  const prefix = key.slice(0, key.lastIndexOf('_'));
+  return Object.entries(config).some(([k, v]) => k !== key && k.startsWith(prefix + '_') && !secretLike.test(k)
+    && v !== null && v !== false && v !== '' && !/_(exp|interval|length|max|min)/.test(k));
+};
 for (const [key, value] of Object.entries(config)) {
+  if ((value === null || value === undefined) && secretLike.test(key) && featureInUse(key)) { reenter.push(key); continue; }
   if (value === null || value === undefined) continue;
   if (secretLike.test(key)) {
     if (typeof value === 'string' && value && !/\*{3,}/.test(value)) body[key] = value;
@@ -43,18 +50,33 @@ for (const hook of PAID_ONLY_HOOKS) {
 // Without its secret, CAPTCHA would reject every sign-in, so leave it off until the secret is entered.
 if (body.security_captcha_enabled && !body.security_captcha_secret) {
   body.security_captcha_enabled = false;
+  const i = reenter.indexOf('security_captcha_secret');
+  if (i >= 0) reenter.splice(i, 1);
   reenter.push('security_captcha_secret (then turn CAPTCHA back on)');
 }
 
+// Send only what differs from the new project's current settings. Settings already equal stay
+// out, which also avoids the API's paired-field rules for features that are off on both sides.
+const cur = await api(NEW_REF);
+if (!cur.ok) throw new Error(`Reading new Auth settings failed: ${cur.status} ${await cur.text()}`);
+const current = await cur.json();
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+for (const key of Object.keys(body)) if (same(body[key], current[key])) delete body[key];
+const changed = Object.keys(body).sort();
+console.log(`Settings that differ and will be copied (${changed.length}): ${changed.join(', ') || 'none'}`);
+const reenterNote = () => {
+  if (reenter.length) {
+    console.log('\nRe-enter these by hand in the NEW project (Authentication settings):');
+    for (const k of reenter) console.log(`  - ${k}`);
+  } else {
+    console.log('No secrets need re-entering.');
+  }
+};
+if (!changed.length) { console.log('The new project already matches.'); reenterNote(); process.exit(0); }
 const put = await api(NEW_REF, { method: 'PATCH', body: JSON.stringify(body) });
 if (!put.ok) throw new Error(`Writing new Auth settings failed: ${put.status} ${await put.text()}`);
 
-console.log(`Copied ${Object.keys(body).length} Auth settings to ${NEW_REF}.`);
+console.log(`Copied ${changed.length} Auth settings to ${NEW_REF}.`);
 console.log(`Site URL: ${config.site_url}`);
-if (reenter.length) {
-  console.log('\nRe-enter these by hand in the NEW project (Authentication settings):');
-  for (const k of reenter) console.log(`  - ${k}`);
-} else {
-  console.log('No secrets need re-entering.');
-}
+reenterNote();
 console.log('\nTell Claude the Auth settings are copied.');
