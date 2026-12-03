@@ -25,6 +25,21 @@ for (const [key, value] of Object.entries(config)) {
   }
   body[key] = value;
 }
+// Auth hooks: report which are on, and leave out the paid-plan-only hooks when they are off
+// (sending even their "off" settings is refused on this plan).
+const PAID_ONLY_HOOKS = ['password_verification_attempt', 'mfa_verification_attempt'];
+const enabledHooks = Object.keys(config)
+  .filter((k) => /^hook_.+_enabled$/.test(k) && config[k] === true)
+  .map((k) => k.slice(5, -8));
+console.log(enabledHooks.length
+  ? `Hooks on in the old project: ${enabledHooks.map((h) => `${h} -> ${config[`hook_${h}_uri`] ?? '(no uri)'}`).join(', ')}`
+  : 'No Auth hooks are on in the old project.');
+for (const hook of PAID_ONLY_HOOKS) {
+  if (enabledHooks.includes(hook)) {
+    console.log(`WARNING: ${hook} is ON in the old project but needs a paid plan here. Tell Claude before switching.`);
+  }
+  for (const key of Object.keys(body)) if (key.startsWith(`hook_${hook}_`)) delete body[key];
+}
 // Without its secret, CAPTCHA would reject every sign-in, so leave it off until the secret is entered.
 if (body.security_captcha_enabled && !body.security_captcha_secret) {
   body.security_captcha_enabled = false;
