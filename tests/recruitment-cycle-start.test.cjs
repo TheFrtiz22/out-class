@@ -67,14 +67,16 @@ function harness({deadline=past,undecided=false,extraOpenCycle=false,waitlisted=
  // Serialized like the club row lock; a failure rolls back every write in the command.
  let chain=Promise.resolve(),actor=leader,permissionChecks=[];
  const clubWriteTransaction=work=>{const run=chain.then(async()=>{const before=structuredClone(state);try{return await work(tx)}catch(e){state=before;throw e}});chain=run.catch(()=>{});return run};
+ const revalidatedTags=[];
  const api=load('actions/recruitment-management.ts',{
+  'next/cache':{revalidateTag:tag=>revalidatedTags.push(tag)},
   '@/utils/club-write-transaction':{clubWriteTransaction},
   '@/utils/auth':{requireClubPermission:async(clubId,permissions)=>{permissionChecks.push([clubId,permissions]);return{user:{id:actor}}}},
  });
  // Both actions return actionResult envelopes; unwrapping turns a refusal into the UserFacingError the client shows.
  const start=async(extra={})=>unwrapAction(await api.startRecruitmentCycleFromPrevious({id:newId,clubId:clubX,sourceCycleId:fall,name:'Spring 2027',...extra}));
  const archive=async(id=fall)=>unwrapAction(await api.saveRecruitmentCycle({id,clubId:clubX,name:'Fall 2026',archived:true}));
- return{api,start,archive,state:()=>state,calls,forbidden,locks,permissionChecks,as:id=>actor=id,suspend:()=>state.clubs[0].suspendedAt=new Date()};
+ return{api,start,archive,revalidatedTags,state:()=>state,calls,forbidden,locks,permissionChecks,as:id=>actor=id,suspend:()=>state.clubs[0].suspendedAt=new Date()};
 }
 const configSnapshot=s=>structuredClone({questions:s.questions,rounds:s.rounds,rules:s.rules,votingDefaults:s.votingDefaults,templates:s.clubs[0].decisionLetterTemplates});
 
@@ -88,6 +90,7 @@ test('starts the next cycle: configuration kept in place, source archived and li
  assert.equal(s.cycles.find(c=>c.id===otherClubCycle).archivedAt,null,'another club is untouched');
  assert.deepEqual(configSnapshot(s),before,'questions, rounds and order, rubric/rules, kits, voting defaults and letter templates are kept as is');
  assert.equal(s.clubs[0].applicationDeadline,null);assert.equal(s.clubs[0].applicationVersion,4,'clearing the deadline bumps the application version');
+ assert.deepEqual(h.revalidatedTags,[`club:${clubX}`,'club-directory'],'the cleared deadline refreshes that club\'s page caches and the school-wide lists after commit');
  assert.deepEqual(s.applications,applicationsBefore,'applications keep their original cycle');
  assert.equal(s.audit.length,1);
  assert.deepEqual(s.audit[0],{actorId:leader,clubId:clubX,targetId:newId,action:'recruitment.cycle.started_from_previous',details:{name:'Spring 2027',sourceCycleId:fall,sourceCycleName:'Fall 2026',archivedSourceCycle:true,clearedApplicationDeadline:true,carriedForward:r.carriedForward}});
@@ -110,6 +113,7 @@ test('a future deadline is kept; an already archived source is not re-archived',
  assert.equal(+h.state().clubs[0].applicationDeadline,+future);assert.equal(h.state().clubs[0].applicationVersion,3);
  assert.equal(+h.state().cycles[0].archivedAt,+past);
  assert.ok(!h.calls.includes('application.count'),'no applicant read when nothing is archived');
+ assert.deepEqual(h.revalidatedTags,[],'a kept deadline changes nothing public, so no cache is revalidated');
 });
 
 test('cross-club source is denied without writes',async()=>{
@@ -135,6 +139,7 @@ test('a double submit creates one cycle; a second tab with a new id is refused',
  const h=harness();
  const [a,b]=await Promise.all([h.start(),h.start()]);
  assert.equal(a.replayed,false);assert.deepEqual(b,{success:true,id:newId,replayed:true});
+ assert.deepEqual(h.revalidatedTags,[`club:${clubX}`,'club-directory'],'only the first start revalidates; the replay does not');
  await assert.rejects(h.start({id:uuid(21),name:'Spring 2027 (2)'}),/other open cycles/);
  assert.equal(h.state().cycles.filter(c=>c.clubId===clubX).length,2);assert.equal(h.state().audit.length,1);
  await assert.rejects(h.start({sourceCycleId:uuid(12)}),/Cycle unavailable/,'replaying an id with a different source is refused');
@@ -147,6 +152,7 @@ test('refuses while the source has undecided applications, another cycle is open
  await assert.rejects(h.start(),/other open cycles/);assert.equal(h.state().cycles.length,3);
  h=harness();
  await assert.rejects(h.start({name:'Fall 2026'}),/already exists/);assert.equal(h.state().cycles[0].archivedAt,null);assert.equal(+h.state().clubs[0].applicationDeadline,+past);
+ assert.deepEqual(h.revalidatedTags,[],'a refused (rolled-back) start revalidates nothing');
 });
 
 test('input is strict zod: unknown fields and bad ids are rejected before any authorization',async()=>{
