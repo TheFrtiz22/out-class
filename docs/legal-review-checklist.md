@@ -1,6 +1,6 @@
 # Legal review checklist (for counsel)
 
-> **Published 2026-12-03 (owner decision, before counsel review).** `LEGAL_PAGES_PUBLIC = true`, effective date December 3, 2026, `TERMS_VERSION`/`PRIVACY_VERSION` = `2026-12-03`. The clickwrap and Terms gate are live: every new and signed-in user accepts these versions once. The open questions below remain for counsel; a material change after review means a new date and versions, and users accept again.
+> **Published 2026-12-03 (owner decision, before counsel review).** `LEGAL_PAGES_PUBLIC = true`, effective date December 3, 2026, `TERMS_VERSION`/`PRIVACY_VERSION` = `2026-12-03`. The sign-up clickwrap and the one-time Terms gate are held back (`TERMS_ACCEPTANCE_DEFERRED = true`) until the end-to-end harness records acceptance for the accounts it creates; turning that off asks every new and signed-in user to accept these versions once. The open questions below remain for counsel; a material change after review means a new date and versions, and users accept again.
 
 Drafts: `lib/legal-content.ts` (Privacy Policy, Terms of Service, Cookie Policy, Legal page). Routes `/privacy`, `/terms`, `/cookies`, `/legal` return 404 until the owner sets `LEGAL_PAGES_PUBLIC = true` after this review. Drafted 2026-11-11 on branch `legal/policy-pack`; facts were checked against the code at `b2476112`.
 

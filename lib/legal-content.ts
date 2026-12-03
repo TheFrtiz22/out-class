@@ -16,6 +16,12 @@ import { ACCOUNT_DELETION_GRACE_DAYS } from "@/lib/account-deletion"
  * for cookies and fails when one is missing from SITE_COOKIES).
  */
 export const LEGAL_PAGES_PUBLIC = true
+/**
+ * The pages are public, but the sign-up clickwrap and the one-time Terms gate wait until the
+ * end-to-end harness records acceptance for the accounts it creates (follow-up to PR #729).
+ * Set to false to turn acceptance on; lib/legal-versions.ts reads it.
+ */
+export const TERMS_ACCEPTANCE_DEFERRED = true
 export const CONTACT_EMAIL = "hello@out-class.net"
 export const CONTACT_HREF = `mailto:${CONTACT_EMAIL}`
 /**
