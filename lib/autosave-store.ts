@@ -138,6 +138,8 @@ export function handleSignedOutEvent() {
   try { marker = storage("localStorage")?.getItem(OWNER_MARKER) ?? null } catch { return }
   if (!marker) void sealAutosaveDraftsForSignOut()
 }
+/** True after an explicit sign-out sealed this page (here or in another tab): nothing more may be saved. */
+export function autosaveSealed() { return sealed }
 /** Test hook: a fresh page load starts unsealed. */
 export function resetAutosaveSealForTests() { sealed = false }
 
