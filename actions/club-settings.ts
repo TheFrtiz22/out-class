@@ -13,7 +13,8 @@ import {
   pipelineSettingsSchema,
 } from "@/lib/club-settings";
 import { normalizeProfileFieldVisibility, sameProfileFieldVisibility, saveProfileFieldVisibilityInput } from "@/lib/profile-field-visibility";
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
+import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { boundedParse } from "@/lib/bounded-input";
 import { ActionError, actionResult } from "@/lib/action-result";
 import { deadlineInstant } from "@/lib/application-deadline";
@@ -32,8 +33,9 @@ async function authorize(
   if (!user || user.disabledAt || !hasPermission(await graduateClubAccessOrNull(tx, member), permission))
     throw new ActionError("Settings access changed. Reload before editing.");
 }
+/** After commit: this club's page caches and the school-wide lists its Explore card is in. */
 function invalidate(clubId: string) {
-  revalidateTag("club-directory");
+  revalidatePublicClub(clubId, { directory: true });
   revalidatePath(`/club/${clubId}`);
   revalidatePath(`/club/${clubId}/workspace`);
   revalidatePath("/", "layout");

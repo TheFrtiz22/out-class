@@ -34,6 +34,7 @@ import { prisma, type AppTransactionClient } from "@/utils/prisma";
 import { requireClubPermission } from "@/utils/auth";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { ActionError, actionResult } from "@/lib/action-result";
 
 const pipelineFilter = z.object({ applicationId: z.string().uuid().optional(), roundId: z.string().uuid().optional(), gender: z.enum(genderValues).optional(), genderCounts: z.boolean().optional() }).strict();
@@ -388,7 +389,7 @@ export async function setClubTestRequirement(
 ) {
   const value = z.enum(testRequirements).parse(requirement);
   const { user } = await requireClubPermission(clubId, ["recruitment.manage"]);
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     await authorizeClubTransaction(tx, clubId, user.id, ["recruitment.manage"]);
     await tx.club.update({
       where: { id: clubId },
@@ -406,6 +407,9 @@ export async function setClubTestRequirement(
     revalidatePath("/", "layout");
     return { success: true };
   });
+  // The requirement is on the club's page and its Explore card (shared caches), refreshed after commit.
+  revalidatePublicClub(clubId, { directory: true });
+  return result;
 }
 
 async function saveAnonymousReviewContentCommand(

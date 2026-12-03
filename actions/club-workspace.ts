@@ -2,7 +2,8 @@
 
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization";
 import { lockOperationalClub } from "@/lib/club-suspension";
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
+import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { clubProfileSchema, profileDraft } from "@/lib/club-marketing";
 import { z } from "zod";
 import { prisma } from "@/utils/prisma";
@@ -61,10 +62,11 @@ async function updateClubSettingsCommand(input: ClubSettingsInput) {
     });
     return { success: true };
   });
-  // After commit: delete images this save replaced (best effort, logged on failure).
-  if (images) await releaseReplacedClubImages(clubId, images.previous, images.next);
-  revalidateTag("club-directory");
+  // After commit, and before the best-effort image cleanup, so a cleanup failure cannot skip it.
+  revalidatePublicClub(clubId, { directory: true });
   revalidatePath(`/club/${clubId}`);
+  // Delete images this save replaced (best effort, logged on failure).
+  if (images) await releaseReplacedClubImages(clubId, images.previous, images.next);
   return result;
 }
 function snapshotHasShortName(snapshot: string) {

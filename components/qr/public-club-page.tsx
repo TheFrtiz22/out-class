@@ -35,11 +35,14 @@ export function PublicClubPage({
   const initialOwner = useRef(identity)
   const [privateData, setPrivateData] = useState({ owner: identity, data: initialData ?? null })
   useEffect(() => {
-    if (!authenticated || !identity || initialData && initialOwner.current === identity) return
+    // Signed in (embedded in the workspace), every view change below is a full navigation and the profile
+    // reads the account's own application from the session user, so the dashboard is not loaded here:
+    // it would be a second request with about nine database operations on every club page view.
+    if (!authenticated || embedded || !identity || initialData && initialOwner.current === identity) return
     let current = true
     getStudentDashboardData().then(data => { if (current) setPrivateData({ owner: identity, data }) }).catch(() => { if (current) setPrivateData({ owner: identity, data: null }) })
     return () => { current = false }
-  }, [authenticated, identity, initialData])
+  }, [authenticated, embedded, identity, initialData])
   const dashboard = privateData.owner === identity ? privateData.data : null
   function navigate(next: ViewId) {
     if (next === "auth" || next === "student-onboarding") {

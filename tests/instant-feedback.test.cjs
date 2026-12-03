@@ -128,7 +128,8 @@ test('a board drop stages optimistically, keeps the revision check, and rolls ba
 test('every must-wait submit in the listed surfaces is disabled while pending and says so', () => {
   const read = file => fs.readFileSync(file, 'utf8')
   const expectations = [
-    ['components/applications/application-form.tsx', /disabled=\{busy\}[^\n]*?onClick=\{\(\) => void persist\(true\)\}>\s*\{busy \? "Submitting…"/],
+    // While a busy server is retried (lib/busy-retry.ts) the pending label says so.
+    ['components/applications/application-form.tsx', /disabled=\{busy\}[^\n]*?onClick=\{\(\) => void persist\(true\)\}>\s*\{busy \? retrying \? "Busy. Still submitting…" : "Submitting…"/],
     ['components/interviews/booking-picker.tsx', /<Button disabled=\{busy \|\|[^\n]*?onReserve[^\n]*?>\{busy \? "Saving…"/],
     ['components/organization-invitation-card.tsx', /disabled=\{!!busy\}[^\n]*?respond\("accepted"\)\}>\s*\{busy === "accepted" \?/],
     ['components/organization-invitation-card.tsx', /disabled=\{!!busy\} onClick=\{\(\) => void respond\("declined"\)\}>\{busy === "declined" \? "Declining…"/],
