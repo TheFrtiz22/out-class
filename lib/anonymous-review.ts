@@ -14,7 +14,7 @@ export type ReviewApplication = Prisma.ApplicationGetPayload<{
 }>;
 export type LeaderReviewApplication = Omit<ReviewApplication, "student"> & { student: Omit<ReviewApplication["student"], "studentProfile"> & { studentProfile: RecruitmentProfile | null } };
 export function identifiedApplication(app: ReviewApplication, genderVisible = false, photoMode?: "crm"): LeaderReviewApplication {
-  return { ...app, student: { id: app.student.id, email: app.student.email, role: app.student.role, createdAt: app.student.createdAt, disabledAt: app.student.disabledAt, studentProfile: app.student.studentProfile ? { ...recruitmentProfile(app.student.studentProfile, genderVisible), headshotUrl: profilePhotoSource(app.student.studentProfile.headshotUrl, { clubId: app.clubId, applicationId: app.id, ...(photoMode ? { mode: photoMode } : {}) }) ?? null } : null } };
+  return { ...app, student: { id: app.student.id, email: app.student.email, role: app.student.role, createdAt: app.student.createdAt, disabledAt: app.student.disabledAt, timezone: null, studentProfile: app.student.studentProfile ? { ...recruitmentProfile(app.student.studentProfile, genderVisible), headshotUrl: profilePhotoSource(app.student.studentProfile.headshotUrl, { clubId: app.clubId, applicationId: app.id, ...(photoMode ? { mode: photoMode } : {}) }) ?? null } : null } };
 }
 /** Allowlist projection: never spread applicant/profile/free-text fields into anonymous payloads. */
 export function anonymousApplicantLabel(applicationId: string) {
@@ -50,6 +50,7 @@ export function anonymousApplication(
       role: "STUDENT",
       createdAt: new Date(0),
       disabledAt: null,
+      timezone: null,
       studentProfile: {
         id: `anonymous-${app.id}`,
         userId: `anonymous-${app.id}`,

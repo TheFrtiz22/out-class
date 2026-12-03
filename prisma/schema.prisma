@@ -40,6 +40,9 @@ model User {
   resumeSummaries ResumeSummary[]
   interestProfile StudentInterestProfile?
   disabledAt DateTime? @db.Timestamptz(3)
+  /// IANA zone the account reads times in (lib/time-format.ts). NULL until the first signed-in
+  /// visit detects it from the device; changed only by the account holder.
+  timezone   String?
   id         String    @id @default(uuid())
   email      String    @unique // MUST be @virginia.edu
   role       AppRole   @default(STUDENT) // Global role
