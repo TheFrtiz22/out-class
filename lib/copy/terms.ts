@@ -82,17 +82,7 @@ export function plural(count: number, singular: string, plural = `${singular}s`)
   return count === 1 ? singular : plural
 }
 
-/** Short date and time without seconds: "Oct 21, 2026, 5:06 PM". */
-export function formatDateTime(value: string | number | Date, options: { timeZone?: string } = {}) {
-  return new Date(value).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", ...(options.timeZone ? { timeZone: options.timeZone } : {}) })
-}
-
-/** "Oct 21" for list rows ("Oct 21, 2025" outside the current year), in the given zone. */
-export function formatShortDate(value: string | number | Date, options: { timeZone?: string } = {}) {
-  const date = new Date(value), zone = options.timeZone ? { timeZone: options.timeZone } : {}
-  const year = (d: Date) => d.toLocaleString("en-US", { year: "numeric", ...zone })
-  return date.toLocaleString("en-US", { month: "short", day: "numeric", ...(year(date) === year(new Date()) ? {} : { year: "numeric" }), ...zone })
-}
+// Dates and times are formatted in one place, lib/time-format.ts, in the reader's saved time zone.
 
 /** `<title>` text for a page: "Inbox · OutClass". The root layout's template adds the suffix. */
 export const TITLE_SUFFIX = " · OutClass"

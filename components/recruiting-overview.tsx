@@ -1,4 +1,5 @@
 "use client"
+import { useTimeZone } from "@/contexts/time-zone"
 import type { ReactNode } from "react"
 import { ClubQrButton } from "@/components/clubs/club-qr-button"
 import { useState } from "react"
@@ -36,6 +37,7 @@ export function applicationsClosed(op: Overview["operations"]) {
  * Renders before the overview loads (title and actions come from the membership), then fills in.
  */
 export function RecruitingHero({ clubId, clubName, membership, data }: { clubId: string; clubName: string; membership: ClubAccess & { id: string }; data: Overview | null }) {
+  const timeZone = useTimeZone()
   const now = useWelcomeClock()
   const hrefs = railHrefs(membership, clubId)
   const op = data?.operations
@@ -48,7 +50,7 @@ export function RecruitingHero({ clubId, clubName, membership, data }: { clubId:
   const applicationHref = `/club/${encodeURIComponent(clubId)}/workspace?section=recruitment&tool=application`
   return <DashboardHero className="oc-recruiting-hero" glow="recruiting">
     <PageHeader density="expressive" eyebrow={clubName} title={cycle ? `${cycle} recruiting` : TERMS.recruiting}
-      description={countdown ?? (active && op?.intake?.applicationDeadline ? `Deadline ${memberDate(op.intake.applicationDeadline)}` : undefined)}
+      description={countdown ?? (active && op?.intake?.applicationDeadline ? `Deadline ${memberDate(op.intake.applicationDeadline, timeZone)}` : undefined)}
       action={<DashboardActions className="oc-recruiting-actions">
         {/* One set: the applications status (it opens the Application settings, where intake is opened, closed and
             given a deadline), outline secondary actions, and Schedule interviews as the one filled button. */}
@@ -72,6 +74,7 @@ export function RecruitingHero({ clubId, clubName, membership, data }: { clubId:
 const RecruitingInsightsCards = dynamic(() => import("@/components/recruiting-insights-card").then(module => module.RecruitingInsightsCards), { ssr: false })
 
 export function RecruitingOverview({ data, refreshing = false, onChanged = () => {} }: { data: Overview; refreshing?: boolean; onChanged?: () => void }) {
+  const timeZone = useTimeZone()
   const { club, membership, operations: op } = data
   const [applicant, setApplicant] = useState<string | null>(null), [booking, setBooking] = useState<Overview["operations"]["bookings"][number] | null>(null)
   const [reviewContext, setReviewContext] = useState(false)
@@ -145,7 +148,7 @@ export function RecruitingOverview({ data, refreshing = false, onChanged = () =>
       {hasPermission(membership, "recruitment.manage") && <RecruitingInsightsCards clubId={club.id} index={cards.length + 5} />}
       {op.offers.length > 0 && <DashboardCard id="dashboard-offers" title="Offers awaiting response" index={cards.length + 5}>
         <GlassRowList>{op.offers.map(o => <li key={o.id}><GlassRow data-applicant-id={o.applicationId} onClick={() => { setReviewContext(false); setApplicant(o.applicationId) }}
-          title={o.label} detail={`Pending membership offer · expires ${memberDate(o.expiresAt)}`} trailing={<span className="oc-dashboard-row-end">View offer</span>} /></li>)}</GlassRowList>
+          title={o.label} detail={`Pending membership offer · expires ${memberDate(o.expiresAt, timeZone)}`} trailing={<span className="oc-dashboard-row-end">View offer</span>} /></li>)}</GlassRowList>
       </DashboardCard>}
       {vote && <DashboardCard id="dashboard-voting" title="Voting" index={cards.length + 5} className="oc-voting-summary">
         <GlassRowList><li><GlassRow title={vote.round.name} detail={vote.state === "COMPLETE" || vote.state === "COMPLETED" ? "Voting complete · Send decisions when you are ready" : `${votingStateLabel(vote.state)} session`}

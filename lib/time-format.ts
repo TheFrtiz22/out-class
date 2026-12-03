@@ -76,6 +76,13 @@ export function formatDateTime(value: TimeValue, timeZone: string, options: { da
   const date = instant(value), zone = resolveTimeZone(timeZone)
   return date ? withZone(formatter(zone, { ...dayStyles[options.day ?? "medium"], ...clock }).format(date), zone, date, options.zone ?? "long") : ""
 }
+/** "Oct 21" for list rows, or "Oct 21, 2025" outside the current year, both judged in that zone. */
+export function formatShortDate(value: TimeValue, timeZone: string, now: TimeValue = new Date()) {
+  const date = instant(value), zone = resolveTimeZone(timeZone)
+  if (!date) return ""
+  const year = (at: Date) => formatter(zone, { year: "numeric" }).format(at)
+  return formatter(zone, dayStyles[year(date) === year(instant(now) ?? new Date()) ? "short" : "medium"]).format(date)
+}
 /** "3:00 PM – 3:30 PM Eastern Standard Time"; the zone is named once, as of the start. */
 export function formatTimeRange(start: TimeValue, end: TimeValue, timeZone: string, options: { zone?: ZoneLabel } = {}) {
   const from = instant(start), to = instant(end), zone = resolveTimeZone(timeZone)

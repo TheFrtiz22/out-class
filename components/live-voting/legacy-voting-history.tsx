@@ -5,7 +5,7 @@ import { useAuth } from "@/contexts/auth-context"
 import { getVotingWorkspace, commandVotingSession } from "@/lib/workspace-api"
 import { decisionsHref } from "@/lib/voting-navigation"
 import { votingSessionStage } from "@/lib/voting-presentation"
-import { formatDateTime } from "@/lib/copy/terms"
+import { ViewerTime } from "@/components/time-zone/viewer-time"
 import { PageHeader } from "@/components/ui/page-header"
 import { Button } from "@/components/ui/button"
 import { LoadingState } from "@/components/ui/loading-state"
@@ -62,7 +62,7 @@ export function LegacyVotingHistory({ clubId, sessionId, demoScoped }: { clubId:
   }
   return <div className="vr-page space-y-5">
     <PageHeader eyebrow={round} title="Voting history" description="This session used the earlier board voting tool. It is read-only; new sessions run in voting rooms." />
-    <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">{votingSessionStage(s)}</span> · Created {formatDateTime(s.createdAt)}{s.endedAt ? ` · Closed ${formatDateTime(s.endedAt)}` : ""}</p>
+    <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">{votingSessionStage(s)}</span> · Created <ViewerTime value={s.createdAt} />{s.endedAt ? <> · Closed <ViewerTime value={s.endedAt} /></> : ""}</p>
     {s.state === "DRAFT" && <p role="status">This session was set up but never started. No ballots were cast.</p>}
     {unfinished && <section aria-label="Unfinished session" className="space-y-3 border-y py-3">
       <p>This session was not closed. Voting can no longer continue here{current?.state === "OPEN" ? "; closing it completes the open pass and keeps every ballot already cast" : ""}.</p>

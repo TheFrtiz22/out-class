@@ -79,7 +79,7 @@ function historyView(h,{demoScoped=false,api,clubId:club=clubId,sessionId:sessio
  const ui=names=>Object.fromEntries(names.map(n=>[n,named(n)]));
  const mocks={react,'react/jsx-runtime':{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'Fragment'},'next/link':{default:named('Link')},'@/contexts/auth-context':{useAuth:()=>({loading:false,user:{id:'viewer'}})},
   '@/lib/workspace-api':api??{getVotingWorkspace:(c,s)=>h.api.getVotingWorkspace(c,s),commandVotingSession:input=>h.api.commandVotingSession(input)},
-  '@/lib/voting-navigation':load('lib/voting-navigation.ts'),'@/lib/voting-presentation':{votingSessionStage:s=>s.state},'@/lib/copy/terms':{formatDateTime:v=>String(v)},
+  '@/lib/voting-navigation':load('lib/voting-navigation.ts'),'@/lib/voting-presentation':{votingSessionStage:s=>s.state},'@/components/time-zone/viewer-time':{ViewerTime:'ViewerTime'},
   '@/components/ui/page-header':ui(['PageHeader']),'@/components/ui/button':ui(['Button']),'@/components/ui/loading-state':ui(['LoadingState']),'@/components/ui/alert-dialog':ui(['AlertDialog','AlertDialogCancel','AlertDialogContent','AlertDialogDescription','AlertDialogFooter','AlertDialogHeader','AlertDialogTitle'])};
  const mod={exports:{}};new Function('require','module','exports',ts.transpileModule(fs.readFileSync('components/live-voting/legacy-voting-history.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText)(n=>n in mocks?mocks[n]:require(n),mod,mod.exports);
  const flush=()=>new Promise(r=>setImmediate(r));

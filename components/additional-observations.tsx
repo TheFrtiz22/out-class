@@ -1,4 +1,5 @@
 'use client';
+import { ViewerTime } from '@/components/time-zone/viewer-time';
 import { LoadingState } from "@/components/ui/loading-state"
 import { userMessage } from "@/lib/user-message"
 import {useEffect,useId,useRef,useState} from 'react';
@@ -35,7 +36,7 @@ export function AdditionalObservations({clubId,applicationId,onSaved,embedded=fa
   {error&&!(embedded&&!open)&&<p role="alert" className="text-sm text-destructive">{error} {open?<><Button type="button" size="sm" variant="ghost" disabled={busy||count>50} onClick={()=>void save(pending.current?.remove??false)}>Retry save</Button><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>setRefresh(v=>v+1)}>Reload observations</Button></>:<Button size="sm" variant="ghost" onClick={()=>setRefresh(v=>v+1)}>Retry</Button>}</p>}
   {!rows&&!error&&<LoadingState label="Loading observations…" layout="rows" rows={2} />}
   {rows?.length===0&&<p className="text-xs text-muted-foreground">No shared additional observations.</p>}
-  {rows?.map(row=><article key={row.id} className="space-y-1 border-l pl-3 text-sm"><p className="whitespace-pre-wrap break-words">{row.body}</p>{row.interactionContext&&<p className="text-xs">{row.interactionContext}</p>}<p className="text-xs text-muted-foreground">{row.author} · {new Date(row.updatedAt).toLocaleString()} · {row.roundName} · Version {row.revision}{row.locked?' · Referenced by a locked presentation':''}</p>{(row.canEdit||row.canModerate)&&<Button size="sm" variant="ghost" disabled={busy} onClick={e=>edit(row,e.currentTarget)}>{row.canEdit?'Edit observation':'Moderate observation'}</Button>}</article>)}
+  {rows?.map(row=><article key={row.id} className="space-y-1 border-l pl-3 text-sm"><p className="whitespace-pre-wrap break-words">{row.body}</p>{row.interactionContext&&<p className="text-xs">{row.interactionContext}</p>}<p className="text-xs text-muted-foreground">{row.author} · <ViewerTime value={row.updatedAt} /> · {row.roundName} · Version {row.revision}{row.locked?' · Referenced by a locked presentation':''}</p>{(row.canEdit||row.canModerate)&&<Button size="sm" variant="ghost" disabled={busy} onClick={e=>edit(row,e.currentTarget)}>{row.canEdit?'Edit observation':'Moderate observation'}</Button>}</article>)}
   {open&&<form className="space-y-3" onSubmit={e=>{e.preventDefault();void save();}}>
    <label htmlFor={`${id}-body`} className="block text-sm">Observation</label><Textarea id={`${id}-body`} ref={form} aria-describedby={`${id}-count ${id}-sharing`} aria-invalid={count>50} value={body} disabled={busy} onChange={e=>setBody(e.target.value)} rows={3}/>
    <p id={`${id}-count`} aria-live="polite" className={`text-control ${count>50?'text-destructive':'text-muted-foreground'}`}>{count} / 50 words</p>

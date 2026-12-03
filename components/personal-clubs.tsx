@@ -1,4 +1,5 @@
 "use client"
+import { useTimeZone } from "@/contexts/time-zone"
 import { PillSelect } from "@/components/ui/pill-select"
 import { SearchField } from "@/components/ui/search-field"
 import Link from "next/link"
@@ -60,6 +61,7 @@ function FindOrClaimClub() {
   return <section className="space-y-3 border-t pt-5" aria-label="Request club access"><h2 className="oc-section-heading">Find or claim a club</h2><p className="text-sm leading-6 text-muted-foreground">Find your club in Explore. Unclaimed profiles include a request form for club leaders; managed clubs can invite you to join.</p><Link href="/explore" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">Explore clubs</Link></section>
 }
 function MembershipRow({ member }: { member: ExtendedMembership }) {
+  const timeZone = useTimeZone()
   const [data, setData] = useState<MemberOverviewData | null>(null)
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -77,7 +79,7 @@ function MembershipRow({ member }: { member: ExtendedMembership }) {
   return <li className="oc-membership-card"><article>
     <div className="flex items-start gap-4"><ClubLogo clubId={clubId} logoUrl={member.club.logoUrl} marketing={member.club.marketing} text={clubMonogram(member.club.name)} color={member.club.color || DEFAULT_CLUB_COLOR} size="lg" /><div className="min-w-0 flex-1"><h2 className="oc-section-heading break-words">{member.club.name}</h2><p className="mt-2 text-xs text-muted-foreground">{membershipRoleLabel(member)}{member.title && member.title !== "Member" && member.title !== membershipRoleLabel(member) ? ` · ${member.title}` : ""}</p></div></div>
     <div className="mt-5 border-t pt-4 text-sm leading-7">
-      {failed ? <div role="status" className="flex flex-wrap items-center gap-2"><p className="text-muted-foreground">Couldn’t load the next item.</p><Button variant="ghost" size="sm" onClick={() => setRetry(n => n + 1)}>Retry</Button></div> : !data ? <LoadingState label="Loading club activity…" layout="inline" /> : taskFirst && task ? <><p className="text-xs text-muted-foreground">Your next task{task.dueAt ? ` · ${+new Date(task.dueAt) < Date.now() ? "Overdue" : "Due"} ${memberDate(task.dueAt)}` : " · No due date"}</p><p className="mt-1 break-words font-medium">{task.title}</p></> : meeting ? <><p className="text-xs text-muted-foreground">Next meeting · {memberDate(meeting.date)}</p><p className="mt-1 break-words font-medium">{meeting.title}</p></> : <p className="text-muted-foreground">No upcoming meeting or outstanding personal work.</p>}
+      {failed ? <div role="status" className="flex flex-wrap items-center gap-2"><p className="text-muted-foreground">Couldn’t load the next item.</p><Button variant="ghost" size="sm" onClick={() => setRetry(n => n + 1)}>Retry</Button></div> : !data ? <LoadingState label="Loading club activity…" layout="inline" /> : taskFirst && task ? <><p className="text-xs text-muted-foreground">Your next task{task.dueAt ? ` · ${+new Date(task.dueAt) < Date.now() ? "Overdue" : "Due"} ${memberDate(task.dueAt, timeZone)}` : " · No due date"}</p><p className="mt-1 break-words font-medium">{task.title}</p></> : meeting ? <><p className="text-xs text-muted-foreground">Next meeting · {memberDate(meeting.date, timeZone)}</p><p className="mt-1 break-words font-medium">{meeting.title}</p></> : <p className="text-muted-foreground">No upcoming meeting or outstanding personal work.</p>}
     </div>
     <Link href={clubWorkspaceHref(clubId)} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-sm text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">{hasWorkspace(member) ? "Open club workspace" : "Open member workspace"}<ArrowRight size={16} aria-hidden="true" /><span className="sr-only"> · {member.club.name}</span></Link>
   </article></li>

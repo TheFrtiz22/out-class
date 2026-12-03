@@ -1,4 +1,5 @@
 "use client"
+import { ViewerTime } from "@/components/time-zone/viewer-time"
 import { userMessage } from "@/lib/user-message"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
@@ -11,9 +12,7 @@ import { PillGroup } from "@/components/ui/segmented-control"
 import { RangeSlider } from "@/components/ui/range-slider"
 import { useConfirm } from "@/components/ui/confirm-dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import { SCHEDULING_TIMEZONE } from "@/lib/scheduling-config"
 
-const eventDate = new Intl.DateTimeFormat("en-US", { timeZone: SCHEDULING_TIMEZONE, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
 
 type Rules = Awaited<ReturnType<typeof getRecruitingRules>>
 type Round = Rules["rounds"][number]
@@ -104,7 +103,7 @@ function RuleEditor({ clubId, round, data, onSaved, onReload, onReview }: { club
         {!data.events.length ? <p className="text-sm text-muted-foreground">No recruiting events yet. Create them in Events, then choose them here.</p> :
           <ul className="max-h-56 space-y-2 overflow-y-auto">{data.events.map(event => <li key={event.id}><label className="flex items-start gap-2 text-sm">
             <Checkbox className="mt-0.5" checked={thresholds.requiredEventIds.includes(event.id)} onCheckedChange={value => toggleEvent(event.id, value === true)} />
-            <span>{event.title} <span className="text-muted-foreground">· {eventDate.format(new Date(event.date))}</span></span>
+            <span>{event.title} <span className="text-muted-foreground">· <ViewerTime value={event.date} /></span></span>
           </label></li>)}</ul>}
         {unlistedRequired > 0 && <p className="text-xs text-muted-foreground">{unlistedRequired} more selected {unlistedRequired === 1 ? "event isn’t" : "events aren’t"} listed here. <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={() => { setThresholds(current => ({ ...current, requiredEventIds: current.requiredEventIds.filter(id => listedEvents.has(id)) })); setPreview(null) }}>Remove</Button></p>}
       </fieldset>
@@ -130,7 +129,7 @@ function RuleEditor({ clubId, round, data, onSaved, onReload, onReview }: { club
       </div>}
     </section>
     {canPreview && <section className="space-y-3 border-t pt-5"><h3 className="oc-card-heading ">Saved review flags</h3><p className="text-xs text-muted-foreground">These are snapshots, not decisions. Preview again to account for updated scores. Applicants who leave this round or receive a decision are omitted.</p>
-      {flags === null ? <LoadingState label="Loading saved review flags…" layout="rows" rows={2} /> : !flags.length ? <p className="text-sm text-muted-foreground">No active flags in this round.</p> : <><ul className="divide-y">{flags.map(flag => <li key={flag.applicationId} className="space-y-1 py-3 text-sm"><p className="font-medium">{flag.label}</p><p>{flag.reasons.join("; ")}</p><p className="text-xs text-muted-foreground">Version {flag.ruleRevision} · {new Date(flag.flaggedAt).toLocaleString()}</p>{onReview && <Button variant="outline" disabled={busy || dirty} onClick={() => review(flag.applicationId)}>Review applicant</Button>}</li>)}</ul><Button variant="outline" disabled={busy || !data.canApply || dirty} onClick={() => void run(async () => { await clearRecruitingRuleFlags(scope); setFlags([]); setPreview(null); setMessage("Flags cleared. Decisions are unchanged.") })}>Clear saved flags</Button></>}
+      {flags === null ? <LoadingState label="Loading saved review flags…" layout="rows" rows={2} /> : !flags.length ? <p className="text-sm text-muted-foreground">No active flags in this round.</p> : <><ul className="divide-y">{flags.map(flag => <li key={flag.applicationId} className="space-y-1 py-3 text-sm"><p className="font-medium">{flag.label}</p><p>{flag.reasons.join("; ")}</p><p className="text-xs text-muted-foreground">Version {flag.ruleRevision} · <ViewerTime value={flag.flaggedAt} /></p>{onReview && <Button variant="outline" disabled={busy || dirty} onClick={() => review(flag.applicationId)}>Review applicant</Button>}</li>)}</ul><Button variant="outline" disabled={busy || !data.canApply || dirty} onClick={() => void run(async () => { await clearRecruitingRuleFlags(scope); setFlags([]); setPreview(null); setMessage("Flags cleared. Decisions are unchanged.") })}>Clear saved flags</Button></>}
     </section>}
   </div>
 }

@@ -4,7 +4,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const listeners={};globalThis.window={addEventListener(t,f){listeners[t]=f},removeEventListener(){}}
 const tick=async()=>{for(let n=0;n<40;n++)await Promise.resolve()}
 const transpile=file=>ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText
-function load(file,mocks){const resolved=[file,`${file}.ts`,`${file}.tsx`].find(f=>fs.existsSync(f)&&fs.statSync(f).isFile());const mod={exports:{}};new Function('require','module','exports',transpile(resolved))(n=>n in mocks?mocks[n]:n.startsWith('@/')?load(path.join(n.slice(2)),mocks):require(n),mod,mod.exports);return mod.exports}
+function load(file,mocks){const resolved=[file,`${file}.ts`,`${file}.tsx`].find(f=>fs.existsSync(f)&&fs.statSync(f).isFile());const mod={exports:{}};new Function('require','module','exports',transpile(resolved))(n=>n==='@/components/time-zone/viewer-time'?{ViewerTime:'ViewerTime'}:n in mocks?mocks[n]:n.startsWith('@/')?load(path.join(n.slice(2)),mocks):require(n),mod,mod.exports);return mod.exports}
 const ALL=['applications.review','decisions.view','decisions.vote','decisions.start','decisions.manage']
 function setup({permissions=ALL,search='cycleId=c1&roundId=r1',setup:setupRead}={}){
  const state=[],effects=[],cleanups=new Map();let cursor=0;const calls=[]

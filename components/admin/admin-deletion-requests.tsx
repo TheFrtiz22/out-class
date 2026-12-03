@@ -1,4 +1,5 @@
 "use client";
+import { ViewerTime } from "@/components/time-zone/viewer-time";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
@@ -10,7 +11,6 @@ import { completeAccountDeletion, listAccountDeletionRequests } from "@/actions/
 import { userMessage } from "@/lib/user-message"
 
 type Row = Awaited<ReturnType<typeof listAccountDeletionRequests>>[number];
-const day = (iso: string) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/New_York" }).format(new Date(iso));
 
 /** Pending account deletion requests. Completion needs fresh Admin verification and a reason. */
 export function AdminDeletionRequests() {
@@ -35,7 +35,7 @@ export function AdminDeletionRequests() {
     {loading && !rows.length ? <LoadingState label="Loading deletion requests…" rows={2} /> : rows.length ? rows.map(row => <Panel as="article" key={row.id} className="space-y-2">
       <p className="text-xs font-semibold uppercase text-muted-foreground">{row.due ? "Due" : "In cancellation window"}</p>
       <p className="break-all text-sm">Account: {row.userId}</p>
-      <p className="text-sm">Requested {day(row.requestedAt)} · Due {day(row.dueAt)}</p>
+      <p className="text-sm">Requested <ViewerTime value={row.requestedAt} kind="date" /> · Due <ViewerTime value={row.dueAt} kind="date" /></p>
       <p className="text-sm">{row.emailSent === false ? "Confirmation email failed to send" : row.emailSent ? "Confirmation email sent" : "Confirmation email status unknown"}{row.status === "INVESTIGATING" ? " · A previous run didn’t finish; run it again" : ""}</p>
       <Button variant="destructive" disabled={busy || !row.due || reason.trim().length < 10} onClick={() => void complete(row)}>Complete deletion</Button>
     </Panel>) : !error && <EmptyState density="compact" align="start" tone="outlined" title="No pending deletion requests" description="Account deletion requests appear here when someone asks to delete their account." />}

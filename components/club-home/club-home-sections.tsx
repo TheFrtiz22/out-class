@@ -32,12 +32,13 @@ export function clubLinkProps(clubId: string, href: string) {
 
 /** Stage counts from application statuses; bars are decorative, every number is text. */
 export function PipelineCard({ data, hrefs, index }: { data: Overview; hrefs: RailHrefs; index: number }) {
+  const timeZone = useTimeZone()
   const model = pipeline(data.recruitment)
   if (!model || !model.total) return null
   const op = data.operations
   const dates = [
-    ...(op.intake?.applicationDeadline ? [`${op.intake.applicationOpen && +new Date(op.intake.applicationDeadline) > +new Date(op.asOf) ? "Applications close" : "Applications closed"} ${memberDate(op.intake.applicationDeadline)}`] : []),
-    ...op.scheduled.slice(0, 1).map(s => `${s.kind === "DECISION" ? "Decisions publish" : "Message scheduled"} ${memberDate(s.scheduledAt)}`),
+    ...(op.intake?.applicationDeadline ? [`${op.intake.applicationOpen && +new Date(op.intake.applicationDeadline) > +new Date(op.asOf) ? "Applications close" : "Applications closed"} ${memberDate(op.intake.applicationDeadline, timeZone)}`] : []),
+    ...op.scheduled.slice(0, 1).map(s => `${s.kind === "DECISION" ? "Decisions publish" : "Message scheduled"} ${memberDate(s.scheduledAt, timeZone)}`),
   ]
   const facts = [...dates, ...(model.waitlisted ? [`${model.waitlisted} waitlisted`] : []), ...(model.declined ? [`${model.declined} not accepted`] : [])]
   return <DashboardCard id="club-home-pipeline" title="Recruiting pipeline" aside="All cycles" index={index} className="oc-club-home-card oc-club-home-pipeline"
@@ -59,8 +60,8 @@ export function InterviewsCard({ data, hrefs, index, onOpen }: { data: Overview;
         <span className="oc-dashboard-avatar" aria-hidden="true">{person.initials || <UserRound size={16} />}</span>
         <span className="oc-dashboard-row-copy"><strong>{person.label}</strong><small>{[booking.round?.name, booking.slot.location].filter(Boolean).join(" · ")}</small></span>
         {/* Every booking can open its preparation; the first one with a room can also be entered. */}
-        <span className="oc-interview-actions"><Button size="lg" className="px-3" variant="outline" onClick={() => onOpen(booking)} aria-label={`Prep: ${person.label}, ${memberDate(booking.slot.startTime)}`}>Prep</Button>
-          {i === 0 && booking.slot.roomId && booking.roundId && <Button size="lg" className="px-3" data-tone="interview" asChild><Link {...clubLinkProps(data.club.id, interviewEntryHref({ clubId: data.club.id, applicationId: booking.applicationId, roundId: booking.roundId, slotId: booking.slot.id, bookingId: booking.id, roomId: booking.slot.roomId }))} aria-label={`Open room: ${person.label}, ${memberDate(booking.slot.startTime)}`}>Open room</Link></Button>}</span>
+        <span className="oc-interview-actions"><Button size="lg" className="px-3" variant="outline" onClick={() => onOpen(booking)} aria-label={`Prep: ${person.label}, ${memberDate(booking.slot.startTime, timeZone)}`}>Prep</Button>
+          {i === 0 && booking.slot.roomId && booking.roundId && <Button size="lg" className="px-3" data-tone="interview" asChild><Link {...clubLinkProps(data.club.id, interviewEntryHref({ clubId: data.club.id, applicationId: booking.applicationId, roundId: booking.roundId, slotId: booking.slot.id, bookingId: booking.id, roomId: booking.slot.roomId }))} aria-label={`Open room: ${person.label}, ${memberDate(booking.slot.startTime, timeZone)}`}>Open room</Link></Button>}</span>
       </li> })}
       {unscheduled.map(round => <li key={round.id} className="oc-interview-row" data-unscheduled="true">
         <span className="oc-interview-time">Not set</span>
@@ -97,6 +98,7 @@ export function WeekCard({ data, hrefs, index, onMeeting, onTask }: { data: Over
 
 /** The next meeting, large, then the rest of the next fourteen days as rows. */
 export function NextMeetingCard({ data, hrefs, index, onOpen }: { data: Overview; hrefs: RailHrefs; index: number; onOpen: (id: string, title: string) => void }) {
+  const timeZone = useTimeZone()
   const [next, ...rest] = data.operations.meetings
   const manage = hasPermission(data.membership, "meetings.manage"), attendance = hasPermission(data.membership, "meetings.attendance")
   if (!next && !manage) return null
@@ -107,7 +109,7 @@ export function NextMeetingCard({ data, hrefs, index, onOpen }: { data: Overview
         <DateChip at={new Date(next.date)} kind="meeting" />
         <div className="oc-next-meeting-copy">
           <p className="oc-next-meeting-title">{next.title}</p>
-          <p className="oc-next-meeting-when"><time dateTime={new Date(next.date).toISOString()}>{memberDate(next.date)}</time>{next.location ? ` · ${next.location}` : ""}</p>
+          <p className="oc-next-meeting-when"><time dateTime={new Date(next.date).toISOString()}>{memberDate(next.date, timeZone)}</time>{next.location ? ` · ${next.location}` : ""}</p>
           {next.agenda?.trim() ? <p className="oc-next-meeting-agenda">{next.agenda.trim().split("\n").filter(Boolean).slice(0, 3).join(" · ")}</p> : manage ? <p className="oc-next-meeting-agenda" data-empty="true">No agenda yet.</p> : null}
           {next.canRsvp && <p className="oc-next-meeting-agenda">RSVP open</p>}
         </div>
@@ -117,7 +119,7 @@ export function NextMeetingCard({ data, hrefs, index, onOpen }: { data: Overview
         {attendance && <Button size="lg" variant="outline" onClick={() => onOpen(next.id, next.title)}>Take attendance · QR check-in</Button>}
         {manage && <Button size="lg" variant="ghost" onClick={() => onOpen(next.id, next.title)}>Edit</Button>}
       </div>
-      {rest.length > 0 && <GlassRowList className="oc-next-meetings">{rest.map(meeting => <li key={meeting.id}><GlassRow onClick={() => onOpen(meeting.id, meeting.title)} lead={<DateChip at={new Date(meeting.date)} kind="meeting" />} title={meeting.title} detail={<><time dateTime={new Date(meeting.date).toISOString()}>{memberDate(meeting.date)}</time>{meeting.location ? ` · ${meeting.location}` : ""}</>} /></li>)}</GlassRowList>}
+      {rest.length > 0 && <GlassRowList className="oc-next-meetings">{rest.map(meeting => <li key={meeting.id}><GlassRow onClick={() => onOpen(meeting.id, meeting.title)} lead={<DateChip at={new Date(meeting.date)} kind="meeting" />} title={meeting.title} detail={<><time dateTime={new Date(meeting.date).toISOString()}>{memberDate(meeting.date, timeZone)}</time>{meeting.location ? ` · ${meeting.location}` : ""}</>} /></li>)}</GlassRowList>}
     </>}
   </DashboardCard>
 }
@@ -189,11 +191,12 @@ export function TeamPulse({ data, hrefs, index }: { data: Overview; hrefs: RailH
 }
 
 export function AssignmentsCard({ data, hrefs, index, onOpen }: { data: Overview; hrefs: RailHrefs; index: number; onOpen: (item: Overview["work"][number]) => void }) {
+  const timeZone = useTimeZone()
   const now = +new Date(data.operations.asOf)
   const overdue = data.work.filter(item => isOverdue(item.task.dueAt, now))
   const list = (items: Overview["work"], empty: string) => items.length ? <GlassRowList>{items.map(item => <li key={item.id}><GlassRow onClick={() => onOpen(item)}
     lead={<span className="oc-dashboard-dot" data-urgent={isOverdue(item.task.dueAt, now)} aria-hidden="true" />} title={item.task.title}
-    detail={item.task.dueAt ? `${isOverdue(item.task.dueAt, now) ? "Overdue · " : "Due "}${memberDate(item.task.dueAt)}` : "No deadline"} /></li>)}</GlassRowList> : <DashboardQuiet>{empty}</DashboardQuiet>
+    detail={item.task.dueAt ? `${isOverdue(item.task.dueAt, now) ? "Overdue · " : "Due "}${memberDate(item.task.dueAt, timeZone)}` : "No deadline"} /></li>)}</GlassRowList> : <DashboardQuiet>{empty}</DashboardQuiet>
   return <DashboardCard id="club-home-assignments" title={TERMS.yourTasks} index={index} className="oc-club-home-card oc-club-home-assignments"
     more={hrefs.tasks ? { ...clubLinkProps(data.club.id, `${hrefs.tasks}&taskView=mine`), label: "All work" } : undefined}>
     {data.work.length ? <Tabs defaultValue="upcoming">

@@ -228,6 +228,8 @@ export function CalendarView({ onNavigate, serverNow }: { onNavigate?: (view: Vi
           <DateField label="Go to date" value={date} onChange={(value) => { if (value) setDate(value) }} placeholder="Choose a date" clearLabel="Today" />
         </div>
       )}
+      {/* Every time below is on the viewer's own clock; say which, once. */}
+      {events.length > 0 && <p className="text-xs text-muted-foreground" data-calendar-zone>Times are in {timeZoneName(timeZone, now)}.</p>}
       {/* Phones, as in the app: search and filters sit behind a Filter button. */}
       {events.length > 0 && <FilterButton size="sm" count={phoneActive} className="oc-calendar-filter-toggle" aria-expanded={phoneFilters} aria-controls="calendar-tools" onClick={() => setPhoneFilters(open => !open)} />}
       {events.length > 0 && <div id="calendar-tools" className="oc-toolbar oc-calendar-tools" data-phone-open={phoneFilters || undefined}>
