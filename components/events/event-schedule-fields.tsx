@@ -13,14 +13,16 @@ function TimePicker({ value, onChange, label }: { value: string; onChange: (valu
     return <option key={time} value={time}>{h % 12 || 12}:{String(m).padStart(2, "0")} {h < 12 ? "AM" : "PM"}</option>;
   })}</NativeSelect></label>;
 }
-export function EventScheduleFields({ start, end, duration, allDay, lastDay, existing, setStart, setEnd, setDuration, setAllDay, setLastDay }: {
+export function EventScheduleFields({ start, end, duration, allDay, lastDay, existing, timeZone, setStart, setEnd, setDuration, setAllDay, setLastDay }: {
   existing?: Pick<CampusEvent, "date" | "endDate" | "allDay">;
+  /** The zone the times are typed in (the editor's saved zone); the summary below names it. */
+  timeZone: string;
   start: string; end: string; duration: string; allDay: boolean; lastDay: string;
   setStart: (v: string) => void; setEnd: (v: string) => void; setDuration: (v: string) => void; setAllDay: (v: boolean) => void; setLastDay: (v: string) => void;
 }) {
   let summary = "", error = "";
   if (start.slice(0, 10) && (allDay || start.slice(11))) {
-    try { const result = eventSchedule(start, end, duration, allDay, lastDay, existing); summary = eventScheduleLabel({ date: result.date.toISOString(), endDate: result.endDate.toISOString(), allDay }); }
+    try { const result = eventSchedule(start, end, duration, allDay, lastDay, existing, timeZone); summary = eventScheduleLabel({ date: result.date.toISOString(), endDate: result.endDate.toISOString(), allDay }, timeZone); }
     catch (e) { error = e instanceof Error ? e.message : "Check your dates."; }
   }
   return <div className="space-y-4">
@@ -32,7 +34,7 @@ export function EventScheduleFields({ start, end, duration, allDay, lastDay, exi
     {allDay ? <label>End date<Input required type="date" min={start.slice(0, 10)} value={lastDay || start.slice(0, 10)} onChange={e => setLastDay(e.target.value)} /></label> : <>
       <label>Duration<NativeSelect aria-label="Duration" value={duration} onChange={e => {
         if (e.target.value === "custom" && !end && start) {
-          try { const result = eventSchedule(start, "", duration, false, "", existing); setEnd(newYorkInput(result.endDate.toISOString())); } catch {}
+          try { const result = eventSchedule(start, "", duration, false, "", existing, timeZone); setEnd(newYorkInput(result.endDate.toISOString(), timeZone)); } catch {}
         }
         setDuration(e.target.value);
       }}>{eventDurations.map(minutes => <option key={minutes} value={minutes}>{minutes < 60 ? `${minutes} minutes` : minutes === 60 ? "1 hour" : `${minutes / 60} hours`}</option>)}<option value="custom">Custom ending</option></NativeSelect></label>

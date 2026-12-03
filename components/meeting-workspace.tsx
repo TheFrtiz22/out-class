@@ -2,6 +2,9 @@
 import { TERMS } from "@/lib/copy/terms";
 import { UserFacingError } from "@/lib/action-result"
 import { userMessage } from "@/lib/user-message"
+import { useTimeZone } from "@/contexts/time-zone"
+import { formatDateTime } from "@/lib/time-format"
+import { instantToWallTime, wallTimeToInstant, wallTimeZoneName } from "@/lib/wall-time"
 import { MeetingGroupInvitation } from "@/components/meeting-group-invitation"
 import { useEditorDraft } from "@/hooks/use-editor-draft"
 import { AutosaveStatus } from "@/components/ui/autosave-status"
@@ -15,7 +18,7 @@ import dynamic from "next/dynamic";
 import { ActionWorkflow } from "@/components/product/action-workflow";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { flushEditors } from "@/lib/autosave-navigation";
-import { meetingIsUpcoming, meetingDate } from "@/lib/meeting-presentation";
+import { meetingIsUpcoming } from "@/lib/meeting-presentation";
 import { CalendarClock, CalendarDays, MapPin, ArrowRight, Plus } from "@/components/icons";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRevalidate } from "@/hooks/use-revalidate";
@@ -44,16 +47,12 @@ import { PageHeader } from "@/components/ui/page-header";
 // The planner (heatmap and its reads) loads only when a leader opens it.
 const MeetingTimePlanner = dynamic(() => import("@/components/availability/meeting-time-planner").then(module => module.MeetingTimePlanner), { loading: () => <LoadingState label="Loading member availability…" layout="calendar" calendarView="week" /> });
 type Meeting = Awaited<ReturnType<typeof getMeeting>>;
-const localDate = (date: Date) => {
-  const copy = new Date(date);
-  copy.setMinutes(copy.getMinutes() - copy.getTimezoneOffset());
-  return copy.toISOString().slice(0, 16);
-};
 /**
  * `clubIds` keeps an all-clubs list (no `clubId`) to those clubs, e.g. only clubs the person belongs to.
  * `filters` adds controls at the start of the filter row, so a page with its own club filter keeps one toolbar.
  */
 export function MeetingList({ clubId, clubIds, filters, embedded = false, initialAudience = "ALL", personalOnly = false, openCreate = false }: { clubId?: string; clubIds?: string[]; filters?: ReactNode; embedded?: boolean; initialAudience?: string; personalOnly?: boolean; openCreate?: boolean }) {
+  const timeZone = useTimeZone();
   const [meetings, setMeetings] = useState<Meeting[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
@@ -102,7 +101,7 @@ export function MeetingList({ clubId, clubIds, filters, embedded = false, initia
       ? <EmptyState tone="outlined" density="compact" align="start" title={`No ${period} meetings`} description={period === "upcoming" ? "Nothing is scheduled yet." : "No meetings have happened yet."} />
       : <EmptyState tone="outlined" density="compact" align="start" title={`No ${period} meetings for this audience`} description={period === "upcoming" ? "Nothing is scheduled for this audience yet." : "No meetings for this audience have happened yet."} />)}
     <ul className="oc-meeting-list grid gap-2">{visible.map(meeting => <li key={meeting.id} className="min-w-0">
-      <button type="button" onClick={() => setActiveId(meeting.id)} className="oc-content-panel group flex w-full text-left gap-3 hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:px-5 sm:py-4"><CalendarDays aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" /><div className="min-w-0 flex-1"><p className="text-xs text-muted-foreground">{!clubId && `${meeting.club.name} · `}{meeting.audience === "MEMBERS" ? "Members" : "Recruitment / Interest"}{meeting.recap?.trim() ? " · Recap available" : ""}</p><h3 className="oc-card-heading mt-1 break-words">{meeting.title}</h3><p className="mt-1.5 flex flex-wrap items-start gap-x-4 gap-y-1 text-sm"><span>{meetingDate(meeting.date)}{meeting.endDate && ` – ${meetingDate(meeting.endDate)}`}</span><span className="flex min-w-0 items-start gap-1.5 break-words text-muted-foreground"><MapPin aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />{meeting.location}</span></p><span className="sr-only">Open agenda, resources and attendance</span></div><ArrowRight aria-hidden="true" className="mt-1 size-4 shrink-0" /></button>
+      <button type="button" onClick={() => setActiveId(meeting.id)} className="oc-content-panel group flex w-full text-left gap-3 hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:px-5 sm:py-4"><CalendarDays aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" /><div className="min-w-0 flex-1"><p className="text-xs text-muted-foreground">{!clubId && `${meeting.club.name} · `}{meeting.audience === "MEMBERS" ? "Members" : "Recruitment / Interest"}{meeting.recap?.trim() ? " · Recap available" : ""}</p><h3 className="oc-card-heading mt-1 break-words">{meeting.title}</h3><p className="mt-1.5 flex flex-wrap items-start gap-x-4 gap-y-1 text-sm"><span>{formatDateTime(meeting.date, timeZone, { day: "weekday", zone: "short" })}{meeting.endDate && ` – ${formatDateTime(meeting.endDate, timeZone, { day: "weekday", zone: "short" })}`}</span><span className="flex min-w-0 items-start gap-1.5 break-words text-muted-foreground"><MapPin aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />{meeting.location}</span></p><span className="sr-only">Open agenda, resources and attendance</span></div><ArrowRight aria-hidden="true" className="mt-1 size-4 shrink-0" /></button>
       {!personalOnly && hasPermission(user?.memberships.find(m => m.clubId === meeting.clubId), "meetings.attendance") && <MeetingAttendanceState key={`${meeting.id}:${refresh}`} meeting={meeting} polling={pollingId === meeting.id} onOpen={setPollingId} />}
     </li>)}</ul>
     <Sheet open={!!activeId} onOpenChange={open => { if (!open && !document.querySelector('[data-saving="true"]')) void flushEditors().then(() => setActiveId(null)).catch(() => {}) }}><SheetContent className="oc-workspace-drawer w-full overflow-y-auto sm:max-w-[var(--oc-reading-width)]"><SheetTitle className="sr-only">Meeting details</SheetTitle><SheetDescription className="sr-only">Agenda, resources, and attendance.</SheetDescription>{activeId && <MeetingDetail id={activeId} onUpdated={() => { setRefresh(value => value + 1); setNotice("Meeting updated.") }} />}</SheetContent></Sheet>
@@ -157,11 +156,13 @@ function MeetingEditor({
 }) {
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""), [failed, setFailed] = useState(false);
+  // Times are typed in the editor's saved time zone, fixed for the life of the form, and stored in UTC.
+  const timeZone = useTimeZone(), [zone] = useState(timeZone);
   const initial = resourceSchema.array().safeParse(meeting?.resources || []);
   const [resources, setResources] = useState(
     initial.success ? initial.data : [],
   );
-  const [fields,setFields] = useState(() => ({ title: meeting?.title ?? "", description: meeting?.description ?? "", date: localDate(meeting ? new Date(meeting.date) : new Date()), endDate: meeting?.endDate ? localDate(new Date(meeting.endDate)) : "", location: meeting?.location ?? "", audience: meeting?.audience ?? "RECRUITMENT", agenda: meeting?.agenda ?? "", recap: meeting?.recap ?? "" }));
+  const [fields,setFields] = useState(() => ({ title: meeting?.title ?? "", description: meeting?.description ?? "", date: instantToWallTime(meeting ? new Date(meeting.date) : new Date(), zone), endDate: instantToWallTime(meeting?.endDate, zone), location: meeting?.location ?? "", audience: meeting?.audience ?? "RECRUITMENT", agenda: meeting?.agenda ?? "", recap: meeting?.recap ?? "" }));
   const draftSave = useEditorDraft({ scope: { kind: "meeting", clubId, resourceId: meeting?.id ?? "new" }, value: { fields,resources }, restore: d=>{setFields(d.fields);setResources(d.resources)}, base: meeting ? String(meeting.revision) : "new" });
   const [tab, setTab] = useState("details");
   // An edit answers the last refusal ("End time must follow the start."), so the stale message goes with it.
@@ -183,9 +184,9 @@ function MeetingEditor({
             clubId,
             title: fields.title,
             description: fields.description,
-            date: new Date(fields.date),
+            date: wallTimeToInstant(fields.date, zone),
             endDate: fields.endDate
-              ? new Date(fields.endDate)
+              ? wallTimeToInstant(fields.endDate, zone)
               : null,
             location: fields.location,
             audience: fields.audience,
@@ -237,7 +238,7 @@ function MeetingEditor({
         </label>
         <div className="grid gap-4 sm:grid-cols-2">
           <label>
-            Starts (your local time)
+            Starts ({wallTimeZoneName(fields.date, zone)})
             <Input
               name="date"
               type="datetime-local"
@@ -366,6 +367,7 @@ function MeetingEditor({
 }
 /** `headerAction` is the page's own link (All meetings), placed in the title row rather than above it. */
 export function MeetingDetail({ id, onUpdated, headerAction }: { id: string; onUpdated?: () => void; headerAction?: ReactNode }) {
+  const timeZone = useTimeZone();
   const [meeting, setMeeting] = useState<Meeting | null>(null),
     [error, setError] = useState(""),
     [refresh, setRefresh] = useState(0);
@@ -411,9 +413,9 @@ export function MeetingDetail({ id, onUpdated, headerAction }: { id: string; onU
         {/* Managers edit from the title row, not from the bottom of a long page. */}
         <PageHeader title={meeting.title} action={headerAction || canManage ? <div className="flex flex-wrap items-center gap-3">{headerAction}{canManage && <ActionWorkflow showCloseAction={false} title="Edit meeting" description="Update the meeting details, agenda, recap, or shared resources." trigger="Edit meeting">{done => <MeetingEditor key={meeting.revision} clubId={meeting.clubId} meeting={meeting} onCancel={done} onSaved={() => { done(); setRefresh(v => v + 1); onUpdated?.() }} />}</ActionWorkflow>}</div> : undefined} />
         <p className="text-sm font-medium">
-          {meetingDate(meeting.date)}
+          {formatDateTime(meeting.date, timeZone, { day: "weekday", zone: "short" })}
           {meeting.endDate &&
-            ` – ${meetingDate(meeting.endDate)}`}{" "}
+            ` – ${formatDateTime(meeting.endDate, timeZone, { day: "weekday", zone: "short" })}`}{" "}
           · {meeting.location}
         </p>
         {meeting.description && <p className="whitespace-pre-wrap text-sm leading-6">{meeting.description}</p>}
@@ -454,7 +456,7 @@ export function MeetingDetail({ id, onUpdated, headerAction }: { id: string; onU
   );
 }
 function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Parameters<typeof hasPermission>[0] }) {
-  const demo = useDemoMode();
+  const demo = useDemoMode(), timeZone = useTimeZone();
   const [attendanceLoading, setAttendanceLoading] = useState(true);
   const [open, setOpen] = useState(false),
     [code, setCode] = useState<{ token: string; expiresAt: string; shortUrl?: string; shortCode?: string } | null>(
@@ -609,7 +611,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
             <p className="font-medium">{row.name}</p>
             {row.email && <p>{row.email}</p>}
             <p className="text-muted-foreground">
-              {new Date(row.checkedInAt).toLocaleString()}
+              {formatDateTime(row.checkedInAt, timeZone, { zone: "short" })}
             </p>
           </li>
         ))}

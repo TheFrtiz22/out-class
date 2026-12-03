@@ -187,6 +187,7 @@ test('personal welcome uses current authenticated applications, neutral loading 
     '@/hooks/use-server-now': { useServerAnchoredNow: () => +now },
     '@/hooks/use-suggested-clubs': { useSuggestedClubs: () => ({ suggestions: [], hasSignal: false }) },
     '@/contexts/demo-mode': { useDemoMode: () => demo },
+    '@/contexts/time-zone': { useTimeZone: () => 'America/New_York' },
   }
   // Unrelated content uses element sentinels; the actual welcome logic is evaluated below.
   for (const name of [...fs.readFileSync('components/views/student-dashboard-view.tsx', 'utf8').matchAll(/from "(@\/components\/[^"]+)"/g)].map(m => m[1])) mocks[name] = new Proxy({}, { get: (_, key) => key })
@@ -220,6 +221,7 @@ test('signed-in Home renders its records in the server HTML instead of a placeho
     '@/hooks/use-server-now': { useServerAnchoredNow: serverNow => serverNow ?? +now },
     '@/hooks/use-suggested-clubs': { useSuggestedClubs: () => ({ suggestions: [], hasSignal: false }) },
     '@/contexts/demo-mode': { useDemoMode: () => demo },
+    '@/contexts/time-zone': { useTimeZone: () => 'America/New_York' },
   }
   for (const name of [...fs.readFileSync('components/views/student-dashboard-view.tsx', 'utf8').matchAll(/from "(@\/components\/[^"]+)"/g)].map(m => m[1])) mocks[name] = new Proxy({}, { get: (_, key) => key })
   const { StudentDashboardView } = load('components/views/student-dashboard-view.tsx', mocks)

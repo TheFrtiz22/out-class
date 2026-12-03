@@ -39,8 +39,8 @@ import { joinFacts } from "@/lib/join-facts"
 import { profilePhotoSource } from "@/lib/profile-photo"
 import { resolveRecruitingResumeUrl, safeProfileUrl } from "@/lib/student-profile"
 import { anonymousApplicantLabel } from "@/lib/anonymous-review"
-import { schedulingDateTime, SCHEDULING_TIMEZONE } from "@/lib/scheduling-config"
-import { slotTime } from "@/lib/interview-rooms"
+import { useTimeZone } from "@/contexts/time-zone"
+import { formatDateTime, formatTime } from "@/lib/time-format"
 import { defaultProfileFieldVisibility } from "@/lib/profile-field-visibility"
 import { defaultReviewRubric } from "@/lib/review-rubric"
 import { advanceLabel, canStage, sentDecisionHint, stagedLabel, type StagedOutcome } from "@/lib/staged-decisions"
@@ -60,7 +60,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
   membership: ExtendedMembership; ids: readonly string[]; startId: string; title: string
   staged?: StagedDecisions | null; onClose: (lastId: string | null) => void; onChanged?: () => void; onNext?: () => void
 }) {
-  const clubId = membership.clubId
+  const clubId = membership.clubId, timeZone = useTimeZone()
   const confirm = useConfirm()
   const [index, setIndex] = useState(() => Math.max(0, ids.indexOf(startId)))
   const [revision, setRevision] = useState(0)
@@ -212,7 +212,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
               <iframe key={app.id} title={`Resumé for ${displayName(app)}`} src={resumeUrl} referrerPolicy="no-referrer" className="h-[60dvh] min-h-80 w-full rounded-lg border bg-muted" />
             </ReviewSection>}
             {!anonymous && <ReviewSection id={`flow-interviews-${app.id}`} title="Interviews" count={app.bookings.length} open={openSections.includes("interviews")} onOpenChange={toggle("interviews")}>
-              {app.bookings.length ? <ul className="divide-y">{app.bookings.map(booking => <li key={booking.id} className="py-2 text-sm"><p>{schedulingDateTime(booking.slot.startTime)} – {slotTime(booking.slot.endTime, SCHEDULING_TIMEZONE)}</p><p className="text-muted-foreground">{booking.slot.location || "Location not provided"}</p></li>)}</ul> : <p className="text-sm text-muted-foreground">No interview scheduled.</p>}
+              {app.bookings.length ? <ul className="divide-y">{app.bookings.map(booking => <li key={booking.id} className="py-2 text-sm"><p>{formatDateTime(booking.slot.startTime, timeZone, { zone: false })} – {formatTime(booking.slot.endTime, timeZone, { zone: "short" })}</p><p className="text-muted-foreground">{booking.slot.location || "Location not provided"}</p></li>)}</ul> : <p className="text-sm text-muted-foreground">No interview scheduled.</p>}
             </ReviewSection>}
             {canReview && !anonymous && <ReviewSection id={`flow-notes-${app.id}`} title="Interview notes" open={openSections.includes("notes")} onOpenChange={toggle("notes")}>
               <InterviewFeedbackPanel key={app.id} embedded clubId={clubId} applicationId={app.id} roundId={app.roundId} refreshKey={JSON.stringify(app.evaluations)} />

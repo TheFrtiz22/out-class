@@ -4,6 +4,8 @@ import { userMessage } from "@/lib/user-message"
 
 import { useEffect, useRef, useState } from "react"
 import { useDemoMode } from "@/contexts/demo-context"
+import { useTimeZone } from "@/contexts/time-zone"
+import { formatDateTime } from "@/lib/time-format"
 import { publishClubAnnouncement as publishClubAnnouncementAction } from "@/actions/communications"
 const publishClubAnnouncement = unwrapped(publishClubAnnouncementAction)
 import { getRecipientGroups, previewRecipientAudience as previewRecipientAudienceAction } from "@/actions/recipient-groups"
@@ -12,7 +14,6 @@ import { AudienceEditor, AudiencePreview } from "@/components/recipient-audience
 import { recipientAudienceSchema } from "@/lib/recipient-audience"
 import { ActionWorkflow } from "@/components/product/action-workflow"
 import { Button } from "@/components/ui/button"
-import { meetingDate } from "@/lib/meeting-presentation"
 
 type Meeting = { id: string; clubId: string; title: string; date: Date | string; location: string }
 export function MeetingGroupInvitation({ meeting }: { meeting: Meeting }) {
@@ -22,6 +23,7 @@ export function MeetingGroupInvitation({ meeting }: { meeting: Meeting }) {
   </ActionWorkflow>
 }
 function InvitationComposer({ meeting, done }: { meeting: Meeting; done: () => void }) {
+  const timeZone = useTimeZone()
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof getRecipientGroups>> | null>(null)
   const [audience, setAudience] = useState(() => recipientAudienceSchema.parse({ include: [{ source: "MEMBERS" }] }))
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof previewRecipientAudience>> | null>(null)
@@ -39,14 +41,14 @@ function InvitationComposer({ meeting, done }: { meeting: Meeting; done: () => v
       if (!send) setPreview(await previewRecipientAudience(meeting.clubId, audience))
       else {
         requestKey.current ??= crypto.randomUUID()
-        await publishClubAnnouncement({ clubId: meeting.clubId, title: `Meeting: ${meeting.title}`.slice(0, 200), body: `${meetingDate(meeting.date)} · ${meeting.location}\n\nJoin us for ${meeting.title}.\n${window.location.origin}/meetings/${meeting.id}`, audience: "CUSTOM", audienceSpec: audience, requestKey: requestKey.current })
+        await publishClubAnnouncement({ clubId: meeting.clubId, title: `Meeting: ${meeting.title}`.slice(0, 200), body: `${formatDateTime(meeting.date, timeZone, { day: "weekday", zone: "short" })} · ${meeting.location}\n\nJoin us for ${meeting.title}.\n${window.location.origin}/meetings/${meeting.id}`, audience: "CUSTOM", audienceSpec: audience, requestKey: requestKey.current })
         done()
       }
     } catch (error) { setError(userMessage(error, "Could not send the meeting announcement. Try again.")) }
     finally { working.current = false; setBusy(false) }
   }
   return <div className="space-y-5" data-saving={busy}>
-    <section className="rounded-lg bg-secondary p-4"><h3 className="font-medium">{meeting.title}</h3><p className="mt-2 text-sm">{meetingDate(meeting.date)} · {meeting.location}</p></section>
+    <section className="rounded-lg bg-secondary p-4"><h3 className="font-medium">{meeting.title}</h3><p className="mt-2 text-sm">{formatDateTime(meeting.date, timeZone, { day: "weekday", zone: "short" })} · {meeting.location}</p></section>
     <AudienceEditor value={audience} catalog={catalog} disabled={busy || !catalog} onChange={value => { setAudience(value); setPreview(null); requestKey.current = null }} />
     <Button type="button" variant="outline" disabled={busy || !catalog} onClick={() => void work(false)}>Preview recipients</Button>
     <AudiencePreview preview={preview} />

@@ -35,11 +35,12 @@ import {
 } from "@/components/ui/dialog";
 import "@/components/clubs/club-settings.css";
 import { unwrapped } from "@/lib/action-result"
-import { deadlineInputValue } from "@/lib/application-deadline"
-import { SCHEDULING_TIMEZONE_LABEL } from "@/lib/scheduling-config"
+import { deadlineInputValue, resolveDeadline } from "@/lib/application-deadline"
+import { useTimeZone } from "@/contexts/time-zone"
+import { wallTimeZoneName } from "@/lib/wall-time"
 const saveApplicationSettings = unwrapped(saveApplicationSettingsAction)
-/** The deadline is shown and entered in Eastern Time, like interview scheduling, whatever the browser's zone. */
-const localDate = (date: Date | string | null) => deadlineInputValue(date);
+/** The deadline is shown and entered in the editor's saved time zone (never the browser's) and stored in UTC. */
+const localDate = (date: Date | string | null, zone: string) => deadlineInputValue(date, zone);
 export function ApplicationBuilderView({
   clubId: provided,
 }: {
@@ -49,6 +50,7 @@ export function ApplicationBuilderView({
     demo = useDemoMode(),
     clubId = provided || activeClubId;
   const confirm = useConfirm();
+  const timeZone = useTimeZone(), [zone] = useState(timeZone);
   const [questions, setQuestions] = useState<QuestionDraft[]>([]),
     [open, setOpen] = useState(true),
     [deadline, setDeadline] = useState("");
@@ -74,7 +76,7 @@ export function ApplicationBuilderView({
     getApplicationSettings(clubId)
       .then((data) => {
         if (current) {
-          const date = localDate(data.applicationDeadline);
+          const date = localDate(data.applicationDeadline, zone);
           const loadedQuestions = data.questions.map((q) => ({ ...q, showIf: questionCondition(q.showIf) }));
           setName(data.name);
           setQuestions(loadedQuestions);
@@ -100,7 +102,7 @@ export function ApplicationBuilderView({
     return () => {
       current = false;
     };
-  }, [clubId, demo.ready, demo.isDemoEnabled, retry]);
+  }, [clubId, demo.ready, demo.isDemoEnabled, retry, zone]);
   const draftSave = useEditorDraft({
     scope: { kind: "application-builder", clubId }, value: { questions, open, deadline },
     restore: draft => { setQuestions(draft.questions); setOpen(draft.open); setDeadline(draft.deadline) },
@@ -124,13 +126,15 @@ export function ApplicationBuilderView({
   }
   async function save() {
     if (working.current) return;
-    // The Eastern wall time as shown; the schema refuses times a clock change skips or repeats, and the
-    // server resolves it with the same deadlineInstant.
+    // The wall time as typed in the editor's zone becomes one UTC instant here; a time a clock change skips or
+    // repeats is refused in words, and the server stores the instant as is.
+    const due = deadline ? resolveDeadline(deadline, zone) : null;
+    if (due?.problem) { setError(due.problem); return; }
     const input = {
       clubId,
       version,
       open,
-      deadline: deadline || null,
+      deadline: due?.at ? due.at.toISOString() : null,
       questions,
     };
     const parsed = applicationSettingsSchema.safeParse(input);
@@ -226,7 +230,7 @@ export function ApplicationBuilderView({
           >
             <Toggle label="Applications open" checked={open} onCheckedChange={setOpen} className="self-start" />
             <label className="space-y-2 text-sm">
-              Deadline (optional, {SCHEDULING_TIMEZONE_LABEL})
+              Deadline (optional, {wallTimeZoneName(deadline, zone)})
               <Input
                 type="datetime-local"
                 value={deadline}

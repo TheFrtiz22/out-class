@@ -128,15 +128,16 @@ test('#18 SAT and ACT are opt-in for new clubs only; existing clubs keep their s
   assert.ok(!fs.readdirSync('prisma/migrations').some(dir => /profile_field/.test(dir) && dir > '20261118'), 'no data migration')
 })
 
-test('#24 the application deadline is shown and entered in Eastern Time', () => {
+test('#24 the application deadline is shown and entered in the editor\'s saved time zone, never the browser\'s', () => {
   const rooms = load('lib/interview-rooms.ts', { zod: require('zod') })
   // 5 PM Eastern on Dec 1 is 22:00 UTC (EST); on Jul 1 it is 21:00 UTC (EDT), whatever the browser's zone.
   assert.equal(rooms.zonedInputValue('2026-12-01T22:00:00.000Z', 'America/New_York'), '2026-12-01T17:00')
   assert.equal(rooms.zonedInstant('2026-07-01', '17:00', 'America/New_York').toISOString(), '2026-07-01T21:00:00.000Z')
   const src = read('components/views/club-manager/application-builder-view.tsx')
-  assert.match(src, /const localDate = \(date: Date \| string \| null\) => deadlineInputValue\(date\)/)
-  assert.match(src, /deadline: deadline \|\| null,/, 'the Eastern wall time is sent as shown')
-  assert.match(src, /Deadline \(optional, \{SCHEDULING_TIMEZONE_LABEL\}\)/)
+  assert.match(src, /const localDate = \(date: Date \| string \| null, zone: string\) => deadlineInputValue\(date, zone\)/)
+  assert.match(src, /const due = deadline \? resolveDeadline\(deadline, zone\) : null;/, 'a skipped or repeated time is refused before saving')
+  assert.match(src, /deadline: due\?\.at \? due\.at\.toISOString\(\) : null,/, 'the typed wall time is sent as one UTC instant')
+  assert.match(src, /Deadline \(optional, \{wallTimeZoneName\(deadline, zone\)\}\)/, 'the field names the zone it is typed in')
   assert.doesNotMatch(src, /getTimezoneOffset|your local time/)
 })
 

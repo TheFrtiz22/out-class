@@ -1,6 +1,6 @@
 "use client"
 import type { ReactNode } from "react"
-import { SCHEDULING_TIMEZONE } from "@/lib/scheduling-config"
+import { useTimeZone } from "@/contexts/time-zone"
 import { AvailabilityDashboardRequests } from "@/components/availability/dashboard-requests"
 import { GraduationPrompt } from "@/components/graduation-prompt"
 import { InterestSurveyPrompt } from "@/components/interests/interest-survey-prompt"
@@ -39,9 +39,9 @@ import { applicationStage, applicationStages as sharedStages, stageCounts } from
 import { TERMS, membershipRoleLabel, pluralize as plural } from "@/lib/copy/terms"
 import { clubMonogram } from "@/lib/club-assets"
 
-function when(event: ClubEvent | Date) {
+function when(event: ClubEvent | Date, timeZone: string) {
   return (event instanceof Date ? event : eventStart(event)).toLocaleString("en-US", {
-    timeZone: SCHEDULING_TIMEZONE, hour12: true,
+    timeZone, hour12: true, timeZoneName: "short",
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -49,13 +49,13 @@ function when(event: ClubEvent | Date) {
     minute: "2-digit",
   })
 }
-function applicationNote(app: HomeApplication) {
+function applicationNote(app: HomeApplication, timeZone: string) {
   return app.draft
     // A draft the club no longer accepts can't be finished, so don't invite the student back into it.
     ? app.intakeClosed
       ? "Applications closed"
       : app.deadline
-      ? `Deadline · ${when(app.deadline)}`
+      ? `Deadline · ${when(app.deadline, timeZone)}`
       : app.responsesSaved !== undefined
         ? `${app.responsesSaved} ${app.responsesSaved === 1 ? "response" : "responses"} saved`
         : "Pick up where you left off"
@@ -99,6 +99,7 @@ export function StudentDashboardView({
     focusNotification,
     hydrated,
   } = useApplicationState()
+  const timeZone = useTimeZone()
   const { user, loading } = useAuth()
   const { isDemoEnabled } = useDemoMode()
   // The greeting reads the device clock after hydration; deadlines and the agenda use the
@@ -181,12 +182,12 @@ export function StudentDashboardView({
   const urgentUpdate = updates.find(update => update.urgent && !update.read && !(update.type === "Interview Invite" && interviewing.some(app => app.clubId === update.clubId)))
   const readUpdate = (id: string) => { focusNotification(id); onNavigate("inbox") }
   const needs: (NeedsItem & { order: number })[] = []
-  if (upcomingDeadlines[0]) { const app = upcomingDeadlines[0]; needs.push({ order: next.kind === "application" && next.application.id === app.id ? 0 : 1, id: "deadline", title: upcomingDeadlines.length === 1 ? `${app.name} application due` : `${plural(upcomingDeadlines.length, "application")} due`, detail: `Application deadline: ${when(app.deadline!)}`, action: <NeedsAction onClick={() => openApplication(app)}>Continue draft</NeedsAction> }) }
+  if (upcomingDeadlines[0]) { const app = upcomingDeadlines[0]; needs.push({ order: next.kind === "application" && next.application.id === app.id ? 0 : 1, id: "deadline", title: upcomingDeadlines.length === 1 ? `${app.name} application due` : `${plural(upcomingDeadlines.length, "application")} due`, detail: `Application deadline: ${when(app.deadline!, timeZone)}`, action: <NeedsAction onClick={() => openApplication(app)}>Continue draft</NeedsAction> }) }
   if (overdueTasks.length) needs.push({ order: 2, id: "tasks", title: `${plural(overdueTasks.length, "club task")} overdue`, detail: "Submit your work or ask your club for more time.", action: <NeedsAction href={`${clubWorkspaceHref(overdueTasks[0]!, "tasks")}&taskView=mine`}>Open tasks</NeedsAction> })
   if (interviewing.length) needs.push({ order: 3, id: "interviews", title: interviewing.length === 1 ? `Interview with ${interviewing[0]!.name}` : `${plural(interviewing.length, "interview invitation")}`, detail: "Book your interview or view your appointment.", action: <NeedsAction onClick={() => openApplication(interviewing[0]!)}>View interview</NeedsAction> })
   if (urgentUpdate) needs.push({ order: next.kind === "notification" ? 0 : 4, id: "update", title: urgentUpdate.title, detail: urgentUpdate.preview, action: <NeedsAction onClick={() => readUpdate(urgentUpdate.id)}>Read update</NeedsAction> })
   if (drafts.length) needs.push({ order: next.kind === "application" && drafts.includes(next.application) ? 0 : 5, id: "drafts", title: drafts.length === 1 ? `Finish your ${drafts[0]!.name} application` : `${plural(drafts.length, "draft")} in progress`, detail: drafts[0]!.responsesSaved !== undefined ? `${plural(drafts[0]!.responsesSaved, "response")} saved` : "Pick up where you left off.", action: <NeedsAction onClick={() => openApplication(drafts[0]!)}>Continue draft</NeedsAction> })
-  if (next.kind === "event" && eventStart(next.event).getTime() <= current.getTime() + 48 * 3600000) needs.push({ order: 0, id: "event", title: next.event.title, detail: `${when(next.event)}${next.event.location ? ` · ${next.event.location}` : ""}`, action: <NeedsAction onClick={() => openEvent(next.event)}>View event details</NeedsAction> })
+  if (next.kind === "event" && eventStart(next.event).getTime() <= current.getTime() + 48 * 3600000) needs.push({ order: 0, id: "event", title: next.event.title, detail: `${when(next.event, timeZone)}${next.event.location ? ` · ${next.event.location}` : ""}`, action: <NeedsAction onClick={() => openEvent(next.event)}>View event details</NeedsAction> })
   const needsItems = needs.sort((a, b) => a.order - b.order).slice(0, 4)
 
   const coming: DateChipItem[] = [
@@ -213,7 +214,7 @@ export function StudentDashboardView({
           : <DashboardQuiet><strong>You’re clear for now.</strong> Deadlines, interview invitations and club tasks that need you will show up here.</DashboardQuiet>}
       </DashboardCard>}
     {coming.length > 0 && <DashboardCard id="home-phone-agenda-title" title="Coming up" className="oc-home-phone-agenda" more={{ onClick: () => onNavigate("calendar"), label: "Calendar" }}>
-      <DateChipList items={coming.slice(0, 3)} when={when} timeZone={SCHEDULING_TIMEZONE} empty="" />
+      <DateChipList items={coming.slice(0, 3)} when={event => when(event, timeZone)} timeZone={timeZone} empty="" />
     </DashboardCard>}
     {furthest && <section className="oc-home-furthest" aria-labelledby="home-phone-furthest-title">
       <h2 id="home-phone-furthest-title" className="oc-home-phone-heading">Furthest along</h2>
@@ -231,7 +232,7 @@ export function StudentDashboardView({
       </div>
     </section>}
     <DashboardCard id="home-phone-applications-title" title="Applications" className="oc-home-phone-applications" more={{ onClick: () => onNavigate("tracker"), label: "View all" }}>
-      {applications.length ? <GlassRowList>{applications.slice(0, 5).map(app => <li key={app.id}><GlassRow onClick={() => openApplication(app)} className="oc-home-application" title={app.name} detail={applicationNote(app)}
+      {applications.length ? <GlassRowList>{applications.slice(0, 5).map(app => <li key={app.id}><GlassRow onClick={() => openApplication(app)} className="oc-home-application" title={app.name} detail={applicationNote(app, timeZone)}
         lead={<ClubLogo clubId={app.clubId} logoUrl={app.logoUrl} marketing={app.marketing} text={clubMonogram(app.name)} color={app.color} />}
         trailing={<span className="oc-dashboard-row-end"><StatusPill status={app.status} /></span>} /></li>)}</GlassRowList>
         : <DashboardQuiet><strong>Nothing submitted yet.</strong> Find clubs to apply to in Explore. <DashboardMore onClick={() => onNavigate("explore")}>Explore clubs</DashboardMore></DashboardQuiet>}
@@ -268,7 +269,7 @@ export function StudentDashboardView({
             <DashboardCard id="home-applications-title" title="Your applications" index={needsItems.length + 1} className="oc-home-applications" more={{ onClick: () => onNavigate("tracker"), label: "View all" }}>
               {applications.length ? <>
                 <PipelineBars stages={stages} compactStages={stages} />
-                <GlassRowList>{applications.slice(0, 4).map(app => <li key={app.id}><GlassRow onClick={() => openApplication(app)} className="oc-home-application" title={app.name} detail={applicationNote(app)}
+                <GlassRowList>{applications.slice(0, 4).map(app => <li key={app.id}><GlassRow onClick={() => openApplication(app)} className="oc-home-application" title={app.name} detail={applicationNote(app, timeZone)}
                   lead={<ClubLogo clubId={app.clubId} logoUrl={app.logoUrl} marketing={app.marketing} text={clubMonogram(app.name)} color={app.color} />}
                   trailing={<span className="oc-dashboard-row-end"><StatusPill status={app.status} /><ChevronRight size={16} aria-hidden="true" /></span>} /></li>)}</GlassRowList>
                 {applications.length > 4 && <DashboardFoot>Showing 4 of {applications.length} applications</DashboardFoot>}
@@ -283,7 +284,7 @@ export function StudentDashboardView({
           </div>
           <div className="oc-dashboard-side">
             <DashboardCard id="home-agenda-title" title="Coming up" index={needsItems.length + 2} className="oc-home-agenda" more={{ onClick: () => onNavigate("calendar"), label: "Calendar" }}>
-              <DateChipList items={coming} when={when} timeZone={SCHEDULING_TIMEZONE}
+              <DateChipList items={coming} when={event => when(event, timeZone)} timeZone={timeZone}
                 empty={agendaUnavailable
                   ? empty("Your agenda is unavailable", "We couldn’t load your scheduled events just now.", <Button variant="outline" onClick={() => window.location.reload()}>Try again</Button>)
                   : empty("Nothing scheduled yet", "You have no interviews or RSVP’d events coming up.", <DashboardMore onClick={() => onNavigate("corkboard")}>{TERMS.browseEvents}</DashboardMore>)} />

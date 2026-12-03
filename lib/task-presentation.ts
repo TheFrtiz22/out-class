@@ -1,4 +1,5 @@
 import { academicYear } from "@/lib/recruitment-profile"
+import { formatDateTime } from "@/lib/time-format"
 import type { getTaskWorkspace } from "@/actions/tasks"
 import { taskState, taskAudienceSchema, type TaskAudience } from "@/lib/tasks"
 export type TaskWorkspace = Awaited<ReturnType<typeof getTaskWorkspace>>
@@ -20,9 +21,13 @@ export const taskRoleLabels: Record<string,string> = { PRESIDENT:"President", RE
 export function taskYearLabel(year: number, now=Date.now()) {
   return academicYear({ gradYear: year }, new Date(now))
 }
-export function taskDate(value: Date|string|null) { return value ? new Date(value).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}) : "No due date" }
+/** With the reader's zone: "Dec 1, 5:00 PM EST". Without one, the device's zone, unlabelled. */
+export function taskDate(value: Date|string|null, timeZone?: string) {
+  if (!value) return "No due date"
+  return timeZone ? formatDateTime(value, timeZone, { day: "short", zone: "short" }) : new Date(value).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})
+}
 /** "Due Dec 1, 5:00 PM", or "No due date" alone, never "Due No due date". */
-export function taskDueLabel(value: Date|string|null) { return value ? `Due ${taskDate(value)}` : "No due date" }
+export function taskDueLabel(value: Date|string|null, timeZone?: string) { return value ? `Due ${taskDate(value, timeZone)}` : "No due date" }
 /** The task's status in the same words as the builder's Status menu: "Open", "In progress", "Closed", or "Draft". */
 export function taskStatusLabel(status: string) { return ({ DRAFT: "Draft", OPEN: "Open", IN_PROGRESS: "In progress", DONE: "Closed" } as Record<string,string>)[status] ?? status }
 export function taskLocalDate(value: Date|string|null) { if(!value)return ""; const date=new Date(value);date.setMinutes(date.getMinutes()-date.getTimezoneOffset());return date.toISOString().slice(0,16) }
