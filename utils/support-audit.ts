@@ -33,6 +33,22 @@ export async function supportContext(): Promise<SupportSession | null> {
   });
 }
 
+/** True when this request carries, or runs inside, a support session. It reads only the
+ * cookie or the active transaction scope and makes no Auth call, so it is cheap to ask before
+ * choosing a write path. It never grants authority: callers that get true must still go
+ * through supportContext(), which validates the session and refuses an expired one. */
+export async function supportRequested(): Promise<boolean> {
+  if (supportInternal.getStore()) return false;
+  const transaction = supportTransactionScope.getStore();
+  if (transaction) return transaction.session !== null;
+  let jar;
+  try { jar = await cookies(); } catch (error) {
+    if (error instanceof Error && /outside a request scope/.test(error.message)) return false;
+    throw error;
+  }
+  return jar.has(PLATFORM_VIEW_COOKIE);
+}
+
 /** External side effects (e.g. signed Storage capabilities) also require an audit before issuance. */
 export async function auditSupportAction(action: string, targetId: string) {
   const session = await supportContext();

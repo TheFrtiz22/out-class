@@ -4,6 +4,8 @@ import { storagePathSchema, resumeReferenceSchema } from "@/lib/student-profile"
 /** Longest answer one question accepts; the essay box stops typing at the same length. */
 export const MAX_ANSWER_CHARACTERS = 100000
 export const ANSWER_TOO_LONG_MESSAGE = "One of your answers is longer than 100,000 characters. Shorten it and try again."
+export const APPLICATIONS_CLOSED_MESSAGE = "Applications are closed for this club. Your saved draft is retained."
+export const APPLICATION_ALREADY_SUBMITTED_MESSAGE = "This application has already been submitted. Reload to see its current status."
 export const applicationInputSchema = z.object({
   clubId: z.string().uuid(),
   expectedAnswers: z.string().max(300000).optional(),
