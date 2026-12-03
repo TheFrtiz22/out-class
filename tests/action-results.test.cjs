@@ -2,7 +2,7 @@
 // replaces thrown messages in production. These tests load real actions with
 // stubbed persistence and check the returned envelope the browser receives.
 const { test } = require('node:test'), assert = require('node:assert/strict');
-const fs = require('node:fs'), ts = require('typescript');
+const fs = require('node:fs'), ts = require('typescript'), { clubWriteMock } = require('./helpers/club-write-mock.cjs');
 const { UVA, schoolScope } = require('./helpers/school-scope.cjs');
 
 function loader(mocks) {
@@ -33,7 +33,7 @@ function applications({ applicationOpen = true, profile = true, status = 'DRAFTI
   };
   return loader({
     '@/utils/auth': { requireAuth: async () => ({ user: { id: 'student' } }) },
-    '@/utils/club-write-transaction': { clubWriteTransaction: async fn => fn(tx) },
+    '@/utils/club-write-transaction': clubWriteMock({ clubWriteTransaction: async fn => fn(tx) }),
     '@/utils/prisma': { prisma: {} },
     '@/utils/official-panel-schedule': {},
     '@/utils/school-scope': schoolScope(),
@@ -94,7 +94,7 @@ test('decision guards return safe failures for stale offers and suspended clubs'
   const suspension = loader({})('lib/club-suspension.ts');
   const suspended = loader({
     '@/utils/auth': { requireAuth: async () => ({ user: { id: 'student' } }) },
-    '@/utils/club-write-transaction': { clubWriteTransaction: async fn => fn({ $queryRaw: async () => [{ id: clubId }] }) },
+    '@/utils/club-write-transaction': clubWriteMock({ clubWriteTransaction: async fn => fn({ $queryRaw: async () => [{ id: clubId }] }) }),
     '@/utils/prisma': { prisma: {} },
     '@/utils/official-panel-schedule': {},
     '@/utils/school-scope': schoolScope(),

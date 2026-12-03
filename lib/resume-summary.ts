@@ -2,7 +2,7 @@ import { z } from "zod"
 import { EXPERIENCE_HEADINGS, OTHER_SECTION_HEADINGS, RESUME_GPA_SOURCE, RESUME_MONTHS } from "@/lib/resume-import"
 
 /**
- * Deterministic résumé section summary: text lines in, sections out. No model, no network.
+ * Deterministic resumé section summary: text lines in, sections out. No model, no network.
  * The contact header (everything above the first recognized heading) is never kept, and
  * e-mail addresses, phone numbers, links and street addresses are removed wherever they appear.
  * Bump RESUME_SUMMARY_PARSER_VERSION whenever the output for the same text can change: cached
@@ -54,7 +54,7 @@ const SYNONYMS: Record<Exclude<ResumeSectionKind, "Other">, string[]> = {
 const SKIPPED = new Set(["summary", "professional summary", "objective", "career objective", "profile", "about", "about me", "references", "contact", "contact information", "personal information"])
 const KIND_BY_HEADING = new Map<string, ResumeSectionKind>()
 for (const [kind, names] of Object.entries(SYNONYMS)) for (const name of names) KIND_BY_HEADING.set(name, kind as ResumeSectionKind)
-for (const name of [...EXPERIENCE_HEADINGS, ...OTHER_SECTION_HEADINGS]) if (!KIND_BY_HEADING.has(name)) throw Error(`Unmapped résumé heading: ${name}`)
+for (const name of [...EXPERIENCE_HEADINGS, ...OTHER_SECTION_HEADINGS]) if (!KIND_BY_HEADING.has(name)) throw Error(`Unmapped resumé heading: ${name}`)
 
 const normalizeHeading = (line: string) => line.toLowerCase().replace(/&/g, " and ").replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim()
 const words = (line: string) => line.split(/\s+/).filter(Boolean).length

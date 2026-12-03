@@ -57,7 +57,7 @@ export function slideModel(data:VotingSlideData):SlideModel{
  for(const r of earlierGroups){const said=r.entries.filter(e=>e.summary?.trim());if(said.length)notes.push(note(`earlier:${r.roundId}`,`Earlier round · ${r.roundName}`,said.map(e=>({text:e.summary!,quote:true}))));}
  if(feedback){const other=data.finalInterviewThoughts??[];if(other.length)notes.push(note("otherThoughts","Interview thoughts from other rounds",other.map(t=>({text:t.text,quote:true,meta:t.roundName}))));}
  if(data.requestedFields?.includes("resumeHighlight")&&"resumeHighlight"in data)
-  notes.push(note("resumeHighlight","From the résumé",data.resumeHighlight?[{text:data.resumeHighlight.quote,meta:`Page ${data.resumeHighlight.page}`}]:[{text:"No selected résumé excerpt."}]));
+  notes.push(note("resumeHighlight","From the resumé",data.resumeHighlight?[{text:data.resumeHighlight.quote,meta:`Page ${data.resumeHighlight.page}`}]:[{text:"No selected resumé excerpt."}]));
  const prepared="preparedHighlights"in data?data.preparedHighlights??[]:[];
  if(prepared.length)notes.push(note("preparedHighlights","Leader-selected highlights",prepared.map(h=>({text:h.mode==="QUOTE"?h.text:`Leader summary: ${h.text}`,quote:h.mode==="QUOTE",meta:highlightAttribution(h)}))));
  const observations=data.requestedFields?.includes("additionalObservations")?data.additionalObservations:undefined;

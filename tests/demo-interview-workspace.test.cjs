@@ -146,7 +146,7 @@ test('profile additions preserve historical GPA and saved Demo work instead of r
  const restored=demoStore.get();assert.equal(restored.students[0].profile.gpa,3.1234);assert.equal(restored.students[1].profile.gpa,4.6);assert.equal(restored.students[0].profile.major,'Preserve customized education');assert.equal(restored.students[0].profile.highSchool,'Example school');assert.equal(restored.students[0].profile.gender,'Female');assert.equal(restored.students[0].profile.pronouns,'She/Her');assert.equal(restored.students[0].profile.transferStudent,true);assert.deepEqual(persisted(restored.interviews),interviews);assert.equal(h.calls(),0);demoStore.stop();
 });
 
-test('Demo résumé summary comes from the bundled fixture with the same access rules and no server call', async () => {
+test('Demo resumé summary comes from the bundled fixture with the same access rules and no server call', async () => {
   const { demoStore, api, h } = setup()
   const s = demoStore.get(), club = s.clubs[0], round = club.rounds.find(r => r.name === 'Interview')
   const applicant = (await api.getInterviewWorkspace(club.id)).applications.find(a => a.roundId === round.id)

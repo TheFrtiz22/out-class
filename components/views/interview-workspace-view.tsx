@@ -101,9 +101,9 @@ function InterviewSession({
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [revokedNotes, setRevokedNotes] = useState(false)
-  // A résumé comment the server refused with ACCESS_REVOKED. It cannot be kept, so it is shown once.
+  // A resumé comment the server refused with ACCESS_REVOKED. It cannot be kept, so it is shown once.
   const [revokedComment, setRevokedComment] = useState<string | null>(null)
-  // The résumé comment open in the viewer, so a refusal reported by any room part can still show it.
+  // The resumé comment open in the viewer, so a refusal reported by any room part can still show it.
   const openComment = useRef<string | undefined>(undefined)
   const trackComment = useCallback((comment: string | undefined) => { openComment.current = comment }, [])
   const [retry, setRetry] = useState(0)
@@ -156,7 +156,7 @@ function InterviewSession({
   const handleKitState = useCallback((changed: boolean, pending: boolean) => { setKitDirty(changed); setBusy(pending) }, [])
   const dirty = kitDirty
   const dirtyRef = useRef(dirty); dirtyRef.current = dirty
-  // The applicant panel and résumé viewer do not see the notes; this view does.
+  // The applicant panel and resumé viewer do not see the notes; this view does.
   const panelAccessRevoked = useCallback((unsavedComment?: string) => accessRevoked(dirtyRef.current, unsavedComment), [accessRevoked])
   const progress = { total: queue.length, completed: queue.filter(app => app.completedRoundIds.includes(roundId)).length }
   useEffect(() => () => { navigation.current++ }, [])
@@ -324,7 +324,7 @@ function InterviewSession({
       <div role="alert" className="space-y-4 py-12">
         <p>We couldn’t open this interview. It may have changed, or you may no longer have access. Use Exit to return to your interviews.</p>
         {revokedNotes && <p className="text-sm text-muted-foreground">Notes you hadn’t saved stay in this browser and return if you reopen this interview. Re-enter any unsaved score.</p>}
-        {revokedComment !== null && <div className="space-y-2"><p className="text-sm text-muted-foreground">{revokedComment.trim() ? "Your résumé comment wasn’t saved. Copy it if you need it:" : "Your résumé highlight wasn’t saved."}</p>{revokedComment.trim() && <blockquote className="whitespace-pre-wrap break-words rounded-md border p-3 text-sm">{revokedComment}</blockquote>}</div>}
+        {revokedComment !== null && <div className="space-y-2"><p className="text-sm text-muted-foreground">{revokedComment.trim() ? "Your resumé comment wasn’t saved. Copy it if you need it:" : "Your resumé highlight wasn’t saved."}</p>{revokedComment.trim() && <blockquote className="whitespace-pre-wrap break-words rounded-md border p-3 text-sm">{revokedComment}</blockquote>}</div>}
         <Button variant="outline" onClick={() => { setRevokedNotes(false); setRevokedComment(null); setRetry((value) => value + 1) }}>
           Try again
         </Button>

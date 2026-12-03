@@ -1,4 +1,4 @@
-# Interview résumé viewer
+# Interview resumé viewer
 
 > October 5 audit update: [Current audit repairs and release handoff](interview-audit-fixes.md) supersedes the stage migration counts, missing setup integration and anonymous-review exclusions below.
 
@@ -6,7 +6,7 @@ This stage extends the existing application/round document and annotation action
 
 ## Format support and dependencies
 
-Uploads already require a validated PDF signature and a maximum size of 10 MB. Text PDFs use Mozilla PDF.js **6.4.299**, pinned in `package.json`/`pnpm-lock.yaml`. The viewer renders a canvas and a selectable text layer; the browser iframe is used only for the small thumbnail. The full viewer and PDF.js load when the résumé overlay opens. One page renders at a time, with page navigation and 50–200% zoom. Canvas rasterization is capped at 12 million pixels.
+Uploads already require a validated PDF signature and a maximum size of 10 MB. Text PDFs use Mozilla PDF.js **6.4.299**, pinned in `package.json`/`pnpm-lock.yaml`. The viewer renders a canvas and a selectable text layer; the browser iframe is used only for the small thumbnail. The full viewer and PDF.js load when the resumé overlay opens. One page renders at a time, with page navigation and 50–200% zoom. Canvas rasterization is capped at 12 million pixels.
 
 PDF.js is Apache-2.0; the adapted text-layer CSS retains attribution. Its release requires Node 22.13+ or 24+. The repository now requires Node 22.13+. The optional Node canvas dependency has its own MIT license/native binaries; server anchor validation uses PDF.js's Node-compatible entry point. Preserve the package's license notices, including font and codec notices, when distributing generated assets. See [Mozilla setup documentation](https://mozilla.github.io/pdf.js/getting_started/) and the installed package LICENSE.
 
@@ -20,7 +20,7 @@ Scanned pages have no text layer, so an interviewer can draw a rectangle on any 
 
 Permissions, revisions, moderation, audit, access-loss clearing and applicant exclusion are the text-highlight paths unchanged; the save action also checks the page exists in the pinned PDF. Migration `20261111190000_resume_area_highlights` widens the two foundation checks (rect within 0–1, positive size, no quote/offset keys); it is additive and **not applied anywhere** yet. Until it is applied, area writes fail at the database check and nothing else changes.
 
-Prepare slides offers each area highlight as a **Résumé area highlight** source (label "Area highlight · Page N", the note, its author), summary-only: a QUOTE is refused on save and dropped on read, so it can never become an "Original quotation". The live "Leader-selected résumé excerpt" field stays text-only. When the club hides résumés, no résumé highlight of either kind is offered or shown in voting setup, preparation or slides. As before, the interview room's own résumé viewer does not apply the club résumé setting (for the document, text or area highlights).
+Prepare slides offers each area highlight as a **Resumé area highlight** source (label "Area highlight · Page N", the note, its author), summary-only: a QUOTE is refused on save and dropped on read, so it can never become an "Original quotation". The live "Leader-selected resumé excerpt" field stays text-only. When the club hides resumés, no resumé highlight of either kind is offered or shown in voting setup, preparation or slides. As before, the interview room's own resumé viewer does not apply the club resumé setting (for the document, text or area highlights).
 
 OCR: not added. Browser OCR (e.g. Tesseract.js) needs a new dependency, several MB of self-hosted WASM and language data, and CSP changes, and its defaults fetch from third-party CDNs; server OCR would need a native engine in the serverless runtime. Neither fits "no third party, no large bundle" without owner approval.
 
@@ -30,13 +30,13 @@ Demo: some fictional applicants now have the bundled image-only `public/demo/sam
 
 ## Interaction and access
 
-The existing Radix dialog supplies modal semantics, focus trapping, Escape and focus return to the thumbnail. Explicit Minimize to questions and Close controls preserve the separately mounted question draft. Desktop puts comments beside the PDF. Mobile has Document/Panel comments buttons, a right-edge General résumé notes icon with a visible label, and contained scrolling.
+The existing Radix dialog supplies modal semantics, focus trapping, Escape and focus return to the thumbnail. Explicit Minimize to questions and Close controls preserve the separately mounted question draft. Desktop puts comments beside the PDF. Mobile has Document/Panel comments buttons, a right-edge General resumé notes icon with a visible label, and contained scrolling.
 
 Select actual PDF text and choose Comment on selection. A keyboard/touch alternative finds a unique exact phrase on the current page. Repeated matches require more context or direct selection. Highlights store page, UTF-16 text offsets, exact quote, prefix/suffix and page-relative rectangles; rendering also checks text anchors against the pinned page. Geometry scales with zoom. Server writes verify quote/context/offset/page against the immutable database PDF, and normalized rectangles must remain within page bounds. They are never resolved against the student's current upload.
 
 Comments show their original author and render as plain text. Server-projected `canEdit` controls editing/deletion; the backend independently authorizes every operation. Only the author or an explicit president/vice-president moderator can modify a comment. Moderation preserves author identity, restricted revision evidence and append-only metadata audit. General panel responses contain no deleted/original moderation content. Existing round anonymity, applicant exclusion, current membership and assignment checks still apply after an interview ends.
 
-Interview management also has a Résumé moderation tab for explicit presidents/vice-presidents. Its narrowly projected queue lists up to 100 newest preserved documents, including past rounds, and excludes the moderator's own application, other clubs, drafts and documents forbidden by either current or recorded round anonymity. It needs no panel assignment and returns no question notes, annotation evidence, storage paths or PDF bytes. Ordinary board/admin members do not receive it. Opening a row still reauthorizes the document and annotations.
+Interview management also has a Resumé moderation tab for explicit presidents/vice-presidents. Its narrowly projected queue lists up to 100 newest preserved documents, including past rounds, and excludes the moderator's own application, other clubs, drafts and documents forbidden by either current or recorded round anonymity. It needs no panel assignment and returns no question notes, annotation evidence, storage paths or PDF bytes. Ordinary board/admin members do not receive it. Opening a row still reauthorizes the document and annotations.
 
 Shared annotations refresh every five seconds while visible, and on focus/visibility return or explicit refresh. A local comment draft retains its original revision while refreshed shared rows change. Conflicts preserve entered text, display the latest content and require an explicit revision review before retry. New comments keep a stable creation UUID across retries. Each mutation affects one row; peers' comments are never submitted as a replacement collection. Access failure removes annotations and the rendered document, aborts thumbnail loading and revokes its object URL. Retry rechecks current access. The enforceable boundary cannot recall bytes someone already downloaded.
 

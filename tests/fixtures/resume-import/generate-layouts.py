@@ -1,4 +1,4 @@
-# Regenerates the made-up layout-*.pdf résumé fixtures (no real people): run from this folder with ReportLab installed.
+# Regenerates the made-up layout-*.pdf resumé fixtures (no real people): run from this folder with ReportLab installed.
 # python3 generate-layouts.py
 import sys
 from reportlab.lib.pagesizes import letter

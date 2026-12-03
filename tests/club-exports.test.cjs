@@ -225,7 +225,7 @@ test('applicant export: per round, anonymous round hides names, no notes/votes/r
   const body = await res.text()
   const [header, identified, anonymous] = body.replace(/^\uFEFF/, '').trim().split('\r\n')
   assert.equal(header, 'First name,Last name,Grad year,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Submitted,Average score,Reviews submitted')
-  assert.doesNotMatch(header, /note|vote|ballot|resume|résumé|gpa|sat|act\b|linkedin/i)
+  assert.doesNotMatch(header, /note|vote|ballot|resume|resumé|gpa|sat|act\b|linkedin/i)
   assert.match(identified, /^Realx1,Name,2028,Admin,true,Fall 2026,x1@virginia\.edu,cidx1,Submitted,/)
   assert.match(anonymous, /^Applicant,[^,]+,,,,Fall 2026,,,Submitted,/)
   assert.doesNotMatch(body, /cidx2/)
