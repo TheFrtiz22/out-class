@@ -115,7 +115,7 @@ async function saveInOneStatement(userId: string, schoolId: string, parsed: Appl
     studentId: userId, clubId: parsed.clubId, schoolId, submit, now,
     testRequirement: submit ? configuration.testRequirement : null,
     profile: graduation ? { alumni: false, phone: submit ? profile?.phone ?? null : null, sat: submit ? profile?.satScore ?? null : null, act: submit ? profile?.actScore ?? null : null } : null,
-    questions: plan.questions.map(q => ({ id: q.id, type: q.type, required: q.required, options: q.options, wordLimit: q.wordLimit, showIf: q.showIf ?? null })),
+    questions: plan.questions.map(q => ({ id: q.id, type: q.type, required: q.required, options: q.options, wordLimit: q.wordLimit, characterLimit: q.characterLimit ?? null, showIf: q.showIf ?? null })),
     roundId: plan.firstRound.id,
     applicationId: existing?.id ?? null,
     checkCycle: submit || !existing,

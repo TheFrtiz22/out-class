@@ -21,7 +21,7 @@ export type ApplicationStatementInput = {
   /** The profile facts the early read used, or null when the student has no profile. */
   profile: { alumni: boolean; phone: string | null; sat: number | null; act: number | null } | null
   /** The questions the answers were validated against, in form order. */
-  questions: { id: string; type: string; required: boolean; options: string[]; wordLimit: number | null; showIf: unknown }[]
+  questions: { id: string; type: string; required: boolean; options: string[]; wordLimit: number | null; characterLimit: number | null; showIf: unknown }[]
   roundId: string
   /** The student's open application the early read found, or null for none. */
   applicationId: string | null

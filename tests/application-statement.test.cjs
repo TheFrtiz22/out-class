@@ -129,7 +129,7 @@ test('a written statement is the whole save: no interactive transaction', async 
   const [studentId, club, school, submit, , requirement, profile, questions, round, application, checkCycle, cycle] = seen.last
   assert.deepEqual([studentId, club, school, submit, requirement, round, application, checkCycle, cycle], ['student', clubId, UVA.id, true, 'OPTIONAL', 'round', 'app', true, 'cycle'])
   assert.deepEqual(JSON.parse(profile), { alumni: false, phone: '+14345550123', sat: null, act: null })
-  assert.deepEqual(JSON.parse(questions), [{ id: questionId, type: 'ESSAY', required: true, options: [], wordLimit: 50, showIf: null }])
+  assert.deepEqual(JSON.parse(questions), [{ id: questionId, type: 'ESSAY', required: true, options: [], wordLimit: 50, characterLimit: null, showIf: null }])
 })
 
 test('stale and missing-function results hand the save to the interactive path', async () => {
