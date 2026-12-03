@@ -7,7 +7,8 @@ import { prisma } from "@/utils/prisma";
 import { privateFlyerStorage } from "@/utils/event-flyer-storage";
 import { validateProfileFile } from "@/lib/student-profile";
 import { auditSupportAction } from "@/utils/support-audit";
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
+import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { UPLOAD_QUOTA_MESSAGES, UPLOAD_QUOTAS, uploadQuotaError, uploadWindowStart } from "@/lib/upload-quotas";
 import { ActionError, actionResult } from "@/lib/action-result";
 async function uploadEventFlyerCommand(input: FormData) {
@@ -133,7 +134,7 @@ async function uploadEventFlyerCommand(input: FormData) {
   await import("@/utils/event-flyer-cleanup").then(m => m.cleanupEventFlyers()).catch(() => {});
   revalidatePath("/corkboard");
   revalidatePath("/", "layout");
-  revalidateTag("club-directory");
+  revalidatePublicClub(clubId, { directory: true });
   return result;
 }
 

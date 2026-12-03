@@ -18,7 +18,8 @@ import {
   type ManagedCampusEvent,
   type EventFilters,
 } from "@/lib/campus-events";
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
+import { clubPageCache, revalidatePublicClub } from "@/lib/public-club-cache";
 import { resolveViewerSchool } from "@/utils/school-scope";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
@@ -86,11 +87,13 @@ function managed(e: EventRecord): ManagedCampusEvent {
     publishedAt: e.publication!.publishedAt?.toISOString() || null,
   };
 }
-function refresh() {
+/** After commit. `clubId` when the write changes what the club's page lists (not RSVP counts, which it does not show). */
+function refresh(clubId?: string) {
   revalidatePath("/corkboard");
   revalidatePath("/", "layout");
   revalidatePath("/platform/events");
-  revalidateTag("club-directory");
+  // The default public board (and its RSVP counts) is a school-wide list.
+  revalidatePublicClub(clubId, { directory: true });
 }
 /** Expected refusals that a student can act on. Production redacts thrown
  * server-action messages, so RSVP returns these as values. */
@@ -213,6 +216,21 @@ export async function getDefaultPublicCorkboard() {
   }
   return defaultBoard(school.id);
 }
+/**
+ * One club's published public events, as its profile page lists them (the same visibility as
+ * getPublicCorkboard({ clubId })). Club pages are the apply-surge path, so the list is shared across
+ * requests (lib/public-club-cache.ts): keyed by the viewer's school and the club id, tagged with that club,
+ * at most 30 s old. Every event writer revalidates the club's tag after commit (refresh(clubId), meetings,
+ * flyers, Admin edits). Only the board's public projection is held: no RSVPs, saves or member-only meetings.
+ */
+export async function getPublicClubEvents(clubId: string) {
+  const filters = eventFiltersSchema.parse({ clubId });
+  if (!filters.clubId) return [];
+  const school = await resolveViewerSchool();
+  return clubPageCache("public-club-events-v2", filters.clubId, async (schoolId: string, clubId: string) =>
+    (await readPublicCorkboard(schoolId, eventFiltersSchema.parse({ clubId }), null)).events,
+  )(school.id, filters.clubId);
+}
 export async function getPublicCampusEvent(eventId: string) {
   z.string().uuid().parse(eventId);
   const school = await resolveViewerSchool();
@@ -333,7 +351,7 @@ async function saveCampusEventCommand(input: unknown) {
       (await tx.meeting.findUnique({ where: { id }, select: eventSelect }))!,
     );
   });
-  refresh();
+  refresh(d.clubId);
   await import("@/utils/event-flyer-cleanup").then(m => m.cleanupEventFlyers()).catch(() => {});
   return result;
 }
@@ -404,7 +422,7 @@ async function commandCampusEventCommand(input: unknown) {
       }))!,
     );
   });
-  refresh();
+  refresh(d.clubId);
   return result;
 }
 export async function listEventApprovals(status = "PENDING") {
@@ -431,9 +449,11 @@ export async function listEventApprovals(status = "PENDING") {
 async function reviewCampusEventCommand(input: unknown) {
   const d = eventReviewSchema.parse(input),
     actor = await requirePlatformAdmin({ fresh: true });
+  let reviewedClubId = "";
   const result = await prisma.$transaction(async (tx) => {
     const e = await locked(tx, d.eventId, undefined, d.revision),
       p = e.publication!;
+    reviewedClubId = e.clubId;
     if (p.status !== "PENDING")
       throw new ActionError("This submission is no longer pending.");
     const membership = await tx.clubMember.findUnique({
@@ -504,7 +524,7 @@ async function reviewCampusEventCommand(input: unknown) {
       });
     return { success: true };
   });
-  refresh();
+  refresh(reviewedClubId);
   return result;
 }
 export async function getCampusEventRsvp(eventId: string) {
