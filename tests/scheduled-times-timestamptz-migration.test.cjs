@@ -3,7 +3,7 @@
 // "New York midnights" whatever zone a session is in; and each scheduled item gains a nullable zone.
 const { test } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { PGlite } = require('@electric-sql/pglite')
 
-const NAME = '20261129120000_scheduled_times_timestamptz'
+const NAME = '20261203130000_scheduled_times_timestamptz'
 const COLUMNS = [['Event', 'date'], ['Event', 'endDate'], ['EventPublication', 'rsvpDeadline'], ['InterviewSlot', 'startTime'], ['InterviewSlot', 'endTime'],
   ['InterviewAvailabilityOverride', 'startTime'], ['InterviewAvailabilityOverride', 'endTime'], ['ClubTask', 'dueAt'], ['Club', 'applicationDeadline'], ['ScheduledCommunication', 'scheduledAt']]
 
