@@ -8,9 +8,10 @@ function bundle(entry,mocks={}){
  // Server actions are RPC stubs in Next's client bundle. The club website import action pulls in
  // Node-only code (DNS, sockets, sharp), so fixtures get a stub that fails like an unreachable server.
  mocks={'@/actions/club-website-import':`exports.importClubFromWebsite=async()=>{throw new Error('Fixture has no server.')}`,...mocks}
- // The account time zone context reads auth and saves through a server action (Node-only);
- // fixtures read times in the device's zone, as a signed-out viewer does, and never save.
- mocks={'@/contexts/time-zone':"const device=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'America/New_York';exports.useDeviceTimeZone=device;exports.useTimeZone=device;exports.useTimeZoneSetting=()=>({timeZone:device(),saved:null,device:device(),canChange:false,change:async()=>null,adopt:()=>{}})",...mocks}
+ // The account time zone context reads auth and saves through a server action (Node-only).
+ // Fixtures read times in Eastern Time, as the hand-listed mocks do (shell-stubs.cjs), so they
+ // read the same on any machine, and never save.
+ mocks={'@/contexts/time-zone':"const zone='America/New_York';exports.useDeviceTimeZone=()=>zone;exports.useTimeZone=()=>zone;exports.useTimeZoneSetting=()=>({timeZone:zone,saved:zone,device:zone,canChange:false,change:async()=>null,adopt:()=>{}})",...mocks}
  mocks={'@/actions/timezone':'exports.saveTimezone=async zone=>({timezone:zone});exports.recordDetectedTimezone=async zone=>({timezone:zone})',...mocks}
  mocks={'@/actions/push-subscriptions':'exports.removePushSubscription=async()=>({ok:true})',...mocks}
  // The app mounts ConfirmProvider once in the root layout; give every fixture root the same
