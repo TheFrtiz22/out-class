@@ -1,6 +1,9 @@
+import { ActionError } from "@/lib/action-result"
 import { scholarStatusSchema } from "@/lib/scholar-status"
 import { actShape } from "@/lib/test-scores"
+import { graduationYearSchemaFor } from "@/lib/graduation-years"
 import { z } from "zod"
+import { phoneSchema } from "@/lib/phone"
 import type { Experience, StudentProfile } from "@prisma/client"
 
 export const genderValues = ["Male", "Female", "Other", "Prefer not to say"] as const
@@ -36,15 +39,15 @@ export const webUrlSchema = z.string().transform((value, ctx) => {
 export const headshotUrlSchema = z.string().trim().refine(value => !!value && storagePathSchema.safeParse(value).success, "Use an uploaded OutClass profile photo")
 export const linkedinUrlSchema = webUrlSchema.refine(value => { try { return /(^|\.)linkedin\.com$/i.test(new URL(value).hostname) } catch { return false } }, "Use a LinkedIn URL")
 export function validateProfileFile(bytes: Uint8Array, type: string, kind: 'resume' | 'headshot' | 'flyer') {
-  if (!bytes.length) throw new Error("Choose a file")
-  if (bytes.length > (kind === 'headshot' ? 5 : 10) * 1024 * 1024) throw new Error(kind === 'resume' ? "Choose a PDF up to 10 MB" : kind === 'flyer' ? "Choose an image up to 10 MB" : "Choose an image up to 5 MB")
+  if (!bytes.length) throw new ActionError("Choose a file")
+  if (bytes.length > (kind === 'headshot' ? 5 : 10) * 1024 * 1024) throw new ActionError(kind === 'resume' ? "Choose a PDF up to 10 MB" : kind === 'flyer' ? "Choose an image up to 10 MB" : "Choose an image up to 5 MB")
   const starts = (signature: number[]) => signature.every((v, i) => bytes[i] === v)
   if (kind === 'resume') {
-    if (!['application/pdf', 'application/octet-stream', ''].includes(type) || !starts([37,80,68,70,45])) throw new Error("Choose a valid PDF")
+    if (!['application/pdf', 'application/octet-stream', ''].includes(type) || !starts([37,80,68,70,45])) throw new ActionError("Choose a valid PDF")
     return 'application/pdf'
   }
   const detected = starts([137,80,78,71,13,10,26,10]) ? 'image/png' : starts([255,216,255]) ? 'image/jpeg' : starts([82,73,70,70]) && [87,69,66,80].every((v,i) => bytes[i+8] === v) ? 'image/webp' : null
-  if (!detected || (type && type !== detected)) throw new Error("Choose a JPEG, PNG or WebP image")
+  if (!detected || (type && type !== detected)) throw new ActionError("Choose a JPEG, PNG or WebP image")
   return detected
 }
 export const storagePathSchema = z.string().trim().refine((val) => {
@@ -69,15 +72,16 @@ export const storagePathSchema = z.string().trim().refine((val) => {
 
 export const resumeReferenceSchema = z.string().trim().transform((value, ctx) => {
   if (!value || storagePathSchema.safeParse(value).success) return value
-  try { return normalizeWebUrl(value) } catch { ctx.addIssue({ code: 'custom', message: 'Enter a valid résumé URL or upload a PDF' }); return z.NEVER }
+  try { return normalizeWebUrl(value) } catch { ctx.addIssue({ code: 'custom', message: 'Enter a valid resumé URL or upload a PDF' }); return z.NEVER }
 })
 export function isPrivateResume(value: string) { return !!value && storagePathSchema.safeParse(value).success }
 
-export const profileSectionSchema = z.discriminatedUnion("section", [
+/** `storedGradYear` lets an edit keep the year already on file (see lib/graduation-years.ts). */
+export const profileSectionSchemaFor = (storedGradYear?: number | null) => z.discriminatedUnion("section", [
   z.object({
     section: z.literal("identity"),
-    firstName: z.string().trim().min(1).max(100),
-    lastName: z.string().trim().min(1).max(100),
+    firstName: z.string().trim().min(1, "Add your first name.").max(100),
+    lastName: z.string().trim().min(1, "Add your last name.").max(100),
     headshotUrl: headshotUrlSchema.nullable().or(z.literal("")).optional(),
   }),
   z.object({
@@ -85,8 +89,8 @@ export const profileSectionSchema = z.discriminatedUnion("section", [
     ...profileEducationFields,
     scholarStatus: scholarStatusSchema.optional(),
     ...actShape,
-    major: z.string().trim().min(1).max(200),
-    gradYear: z.number().int().min(2020).max(2030),
+    major: z.string().trim().min(1, "Add your major.").max(200),
+    gradYear: graduationYearSchemaFor(storedGradYear),
     gpa: gpaSchema.nullable().optional(),
     satScore: z.number().int().min(400).max(1600).nullable(),
   }),
@@ -95,8 +99,8 @@ export const profileSectionSchema = z.discriminatedUnion("section", [
     experiences: z
       .array(
         z.object({
-          title: z.string().trim().min(1).max(200),
-          subtitle: z.string().trim().min(1).max(200),
+          title: z.string().trim().min(1, "Add a role or project for each experience.").max(200),
+          subtitle: z.string().trim().min(1, "Add an organization for each experience.").max(200),
           period: z.string().trim().max(100),
         }),
       )
@@ -107,7 +111,13 @@ export const profileSectionSchema = z.discriminatedUnion("section", [
     linkedinUrl: linkedinUrlSchema.nullable().or(z.literal("")),
     resumeUrl: resumeReferenceSchema.nullable().or(z.literal("")),
   }),
+  // Appended last: lib/resume-import.ts reads the first three options by position.
+  z.object({
+    section: z.literal("contact"),
+    phone: phoneSchema,
+  }),
 ])
+export const profileSectionSchema = profileSectionSchemaFor()
 export type ProfileSection = z.infer<typeof profileSectionSchema>["section"]
 export function safeProfileUrl(value?: string | null) {
   return value && /^https?:\/\//i.test(value) ? value : undefined
@@ -127,15 +137,28 @@ export function profileChecklist(profile: FullStudentProfile) {
   return [
     { label: "Name", complete: Boolean(profile.firstName.trim() && profile.lastName.trim()) },
     { label: "Education", complete: Boolean(profile.major.trim() && profile.gradYear) },
-    { label: "Résumé", complete: Boolean(resolveResumeUrl(profile.resumeUrl)) },
+    { label: "Resumé", complete: Boolean(resolveResumeUrl(profile.resumeUrl)) },
+    { label: "Experience", complete: (profile.experiences ?? []).some(item => item.title.trim()) },
     { label: "LinkedIn", complete: Boolean(safeProfileUrl(profile.linkedinUrl)) },
   ]
+}
+
+/** An experience row with something in it; blank rows stay in the editor but are never saved. */
+export function hasExperienceContent(item: { title: string; subtitle: string; period: string }) {
+  return [item.title, item.subtitle, item.period].some(value => (value ?? "").trim())
 }
 
 /** Compare only this section so independent profile sections can save concurrently. */
 export function profileSectionSnapshot(profile: object, section: ProfileSection) {
   const source = profile as Record<string, unknown>
-  if (section === "experience") return JSON.stringify((source.experiences as { title: string; subtitle: string; period: string }[] ?? []).map(({ title, subtitle, period }) => ({ title, subtitle, period })))
-  const keys = section === "identity" ? ["firstName", "lastName", "headshotUrl"] : section === "links" ? ["linkedinUrl", "resumeUrl"] : ["highSchool", "gender", "pronouns", "transferStudent", "major", "gradYear", "scholarStatus", "gpa", "satScore", "actScore", "actEnglish", "actMath", "actReading", "actScience"]
+  // Blank rows are left out, so an editor still holding one matches the saved list it came from.
+  if (section === "experience") return JSON.stringify((source.experiences as { title: string; subtitle: string; period: string }[] ?? []).filter(hasExperienceContent).map(({ title, subtitle, period }) => ({ title, subtitle, period })))
+  const keys = section === "identity" ? ["firstName", "lastName", "headshotUrl"] : section === "links" ? ["linkedinUrl", "resumeUrl"] : section === "contact" ? ["phone"] : ["highSchool", "gender", "pronouns", "transferStudent", "major", "gradYear", "scholarStatus", "gpa", "satScore", "actScore", "actEnglish", "actMath", "actReading", "actScience"]
   return JSON.stringify(keys.map(key => [key, source[key] ?? null]))
+}
+
+const gpaFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 })
+/** A GPA as it reads on a transcript: 4 → "4.00", 3.7 → "3.70", 3.875 → "3.875". */
+export function formatGpa(gpa: number) {
+  return Number.isFinite(gpa) ? gpaFormat.format(gpa) : String(gpa)
 }

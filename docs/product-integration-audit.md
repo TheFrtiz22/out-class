@@ -36,7 +36,7 @@ Suggested walkthrough:
 5. Open Recruitment voting; review Pass 1 and the live Pass 2, finish ballots, complete the pass, start another pass for held/unresolved candidates, finish/reopen if needed, and explicitly review/publish. Switch to Student to see Jordan's resulting application status.
 6. Use Tutorial help in either perspective; reset from the demo menu and repeat.
 
-Repeated reset returns the full graph (including Corkboard, voting history, Pros/Cons, rooms, kits, drafts, evaluations, configuration and tutorial progress) to byte-equivalent initial data. Existing saved presentations retain edits until reset. Older admin templates receive missing defaults on both hydration and reset; their existing records are preserved. There are no live uploads, real student records, messages, invitations, external calendar synchronization, recordings, or AI-generated evaluations in the demo. Sample résumé links open only the bundled fictional document.
+Repeated reset returns the full graph (including Corkboard, voting history, Pros/Cons, rooms, kits, drafts, evaluations, configuration and tutorial progress) to byte-equivalent initial data. Existing saved presentations retain edits until reset. Older admin templates receive missing defaults on both hydration and reset; their existing records are preserved. There are no live uploads, real student records, messages, invitations, external calendar synchronization, recordings, or AI-generated evaluations in the demo. Sample resumé links open only the bundled fictional document.
 
 ## Tutorials and regressions fixed
 
@@ -44,12 +44,12 @@ Student/leader tutorials retain eight/six step indices and schema version 1, pre
 
 Concrete fixes:
 
-- Suspended/former reviewers could satisfy the old application-attachment capability query. It now also requires ACTIVE membership, matching résumé downloads; signing is never reached for inactive reviewers.
+- Suspended/former reviewers could satisfy the old application-attachment capability query. It now also requires ACTIVE membership, matching resumé downloads; signing is never reached for inactive reviewers.
 - Demo perspective/reset retained stale student view/section parameters. Manual perspective changes now clear stale parameters, while explicit student bookmarks are preserved when changing perspective to open that bookmark. Reset navigates to canonical student Home, clearing Next’s cached route state and preventing a club route from immediately restoring leader mode.
 - Demo room timestamps revived into Dates on reload, crashing the booking picker’s ISO-string sort. Demo room and booking DTOs now normalize timestamps to the same ISO contract as production, including saved bookings.
 - Older admin template resets skipped defaults applied during initial hydration. Hydration and reset now share the same compatibility normalization.
 - ApplicantBooking retained another application's data while loading a changed application. New requests now clear it and show the existing loading state.
-- Configured demo applicant displays omitted their local sample résumé because the production projector correctly rejects public paths. Only the demo adapter adds the bundled link, and only when the field is selected and the round is identified.
+- Configured demo applicant displays omitted their local sample resumé because the production projector correctly rejects public paths. Only the demo adapter adds the bundled link, and only when the field is selected and the round is identified.
 - Demo publication accepted duplicate selections or applications moved to another round. It now rejects both atomically, matching production conflicts.
 - Demo voting falsely said its data was saved on the server; copy now states the actual isolated-browser boundary.
 - Interview notifications distinguished only status, falsely calling unbooked invitations scheduled; they now distinguish invitations from actual bookings.
@@ -63,7 +63,7 @@ The only production `discover`/`discovery`/`categories` view tokens are compatib
 
 Focused tests exercise Demo Mode, tutorial behavior, Explore/Corkboard, application save/submit, rooms/booking/cancellation, kit snapshots, interview completion/evaluations, applicant information/privacy, Pros/Cons, durable voting, attachment access and authorization. New connected adapter tests cover the full student and leader sequences, reloads, repeated reset, older templates, and publication conflict rollback; all assert zero production action calls.
 
-Actual browser verification uses an isolated temporary local fixture with repository components and synthetic demo providers, without changing production authentication or adding a product test route. It checks 27 page layouts at 1440/768/390px, three voting boards, shared sample résumés, tutorial restart/advance/show/skip, booking/reload/cancellation, menu reset back to Home and seeded saves, no horizontal overflow, no runtime exceptions, and zero live server-action requests. Prompt 35 already verified Explore/Corkboard at 320px as well.
+Actual browser verification uses an isolated temporary local fixture with repository components and synthetic demo providers, without changing production authentication or adding a product test route. It checks 27 page layouts at 1440/768/390px, three voting boards, shared sample resumés, tutorial restart/advance/show/skip, booking/reload/cancellation, menu reset back to Home and seeded saves, no horizontal overflow, no runtime exceptions, and zero live server-action requests. Prompt 35 already verified Explore/Corkboard at 320px as well.
 
 Verification results:
 

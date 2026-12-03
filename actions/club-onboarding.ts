@@ -1,4 +1,6 @@
 "use server";
+import { assertNotAlumni } from "@/utils/graduation";
+import { graduateClubAccessOrNull } from "@/lib/graduate-access";
 import { clubWriteTransaction } from "@/utils/club-write-transaction";
 
 import { lockOperationalClub } from "@/lib/club-suspension";
@@ -13,6 +15,8 @@ import { canGrantOnboardingRole } from "@/lib/club-onboarding";
 import { acceptIdentityInvitationInTransaction, recipientInvitation, createIdentityInvitationInTransaction } from "@/utils/club-onboarding";
 import { hasPermission, type ClubPermission } from "@/lib/permissions";
 import { boundedParse } from "@/lib/bounded-input";
+import { ActionError, actionResult } from "@/lib/action-result";
+import { adminActionResult } from "@/lib/admin-failure";
 
 const id = z.string().uuid();
 const invitationInput = z.object({
@@ -43,7 +47,7 @@ export async function createClubIdentityInvitation(input: unknown) {
 export async function getOrganizationInvitations(includeDismissed = false) {
   z.boolean().parse(includeDismissed);
   const account = await requireAuth({ verifyEmail: true });
-  await prepareVerifiedSchoolAccount(account);
+  await prepareVerifiedSchoolAccount(account, "view");
   const identities = await previewVerifiedSchoolIdentities(prisma, account);
   if (!identities.length) return [];
   return prisma.clubInvitation.findMany({
@@ -53,7 +57,7 @@ export async function getOrganizationInvitations(includeDismissed = false) {
   });
 }
 
-export async function acceptIdentityClubInvitation(invitationId: string) {
+async function acceptIdentityClubInvitationCommand(invitationId: string) {
   id.parse(invitationId);
   const account = await requireAuth({ verifyEmail: true });
   await prepareVerifiedSchoolAccount(account);
@@ -61,63 +65,67 @@ export async function acceptIdentityClubInvitation(invitationId: string) {
 }
 
 /** Dismissal is reversible and never changes invitation status or membership. */
-export async function setOrganizationInvitationDismissed(invitationId: string, dismissed: boolean) {
+async function setOrganizationInvitationDismissedCommand(invitationId: string, dismissed: boolean) {
   id.parse(invitationId); z.boolean().parse(dismissed);
   const account = await requireAuth({ verifyEmail: true });
   await prepareVerifiedSchoolAccount(account);
   return clubWriteTransaction(async tx => {
+    // Alumni accounts are read-only (lib/graduation.ts).
+    await assertNotAlumni(tx, account.user.id, "respond");
     const invitation = await recipientInvitation(tx, invitationId, account);
     await tx.clubInvitation.update({ where: { id: invitation.id }, data: { dismissedAt: dismissed ? new Date() : null } });
     await tx.auditLog.create({ data: { actorId: account.user.id, action: dismissed ? "club.invite.dismiss" : "club.invite.restore", targetId: invitation.id, clubId: invitation.clubId } });
   });
 }
 
-export async function declineIdentityClubInvitation(invitationId: string) {
+async function declineIdentityClubInvitationCommand(invitationId: string) {
   id.parse(invitationId);
   const account = await requireAuth({ verifyEmail: true });
   await prepareVerifiedSchoolAccount(account);
   return clubWriteTransaction(async tx => {
+    // Alumni accounts are read-only (lib/graduation.ts).
+    await assertNotAlumni(tx, account.user.id, "respond");
     const invitation = await recipientInvitation(tx, invitationId, account);
     await tx.clubInvitation.update({ where: { id: invitation.id }, data: { status: "DECLINED", declinedAt: new Date() } });
     await tx.auditLog.create({ data: { actorId: account.user.id, action: "club.invite.decline", targetId: invitation.id, clubId: invitation.clubId } });
   });
 }
 
-export async function revokeIdentityClubInvitation(invitationId: string, platformOperation = false) {
+async function revokeIdentityClubInvitationCommand(invitationId: string, platformOperation = false) {
   id.parse(invitationId); z.boolean().parse(platformOperation);
   const user = platformOperation ? await requirePlatformAdmin({ fresh: true }) : (await requireAuth()).user;
   return prisma.$transaction(async tx => {
     const hint = await tx.clubInvitation.findUnique({ where: { id: invitationId } });
-    if (!hint) throw new Error("Invitation unavailable.");
+    if (!hint) throw new ActionError("Invitation unavailable.");
     await lockOperationalClub(tx, hint.clubId);
     const invitation = await tx.clubInvitation.findUniqueOrThrow({ where: { id: invitationId } });
-    const member = await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId: invitation.clubId } } });
+    const member = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId: invitation.clubId } } }));
     if (!platformOperation && (!canGrantOnboardingRole(member, invitation.requestedRole) || invitation.permissions.some(p => !hasPermission(member, p as ClubPermission)))) {
-      throw new Error("You cannot revoke this invitation's grant.");
+      throw new ActionError("You cannot revoke this invitation's grant.");
     }
-    if (!invitation.schoolIdentityId || invitation.status !== "PENDING") throw new Error("Invitation unavailable.");
+    if (!invitation.schoolIdentityId || invitation.status !== "PENDING") throw new ActionError("Invitation unavailable.");
     await tx.clubInvitation.update({ where: { id: invitation.id }, data: { status: "REVOKED", revokedAt: new Date() } });
     await tx.auditLog.create({ data: { actorId: user.id, action: "club.invite.revoke", targetId: invitation.id, clubId: invitation.clubId } });
   });
 }
 
 /** Audit foundation only: CSV parsing/confirmation and invitation processing come later. */
-export async function recordRosterImport(input: unknown) {
+async function recordRosterImportCommand(input: unknown) {
   const data = boundedParse(z.object({
     clubId: id, filename: z.string().trim().min(1).max(255), idempotencyKey: z.string().min(1).max(100),
     rows: z.array(z.record(z.string().max(2000))).max(10000),
   }).strict(), input);
   const serialized = JSON.stringify(data.rows);
-  if (Buffer.byteLength(serialized) > 1024 * 1024) throw new Error("Roster audit payload exceeds 1 MB.");
+  if (Buffer.byteLength(serialized) > 1024 * 1024) throw new ActionError("Roster audit payload exceeds 1 MB.");
   const { user } = await requireClubPermission(data.clubId, ["members.manage"]);
   return prisma.$transaction(async tx => {
     await lockOperationalClub(tx, data.clubId);
-    const manager = await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId: data.clubId } } });
-    if (!hasPermission(manager, "members.manage")) throw new Error("Roster upload access denied.");
+    const manager = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId: data.clubId } } }));
+    if (!hasPermission(manager, "members.manage")) throw new ActionError("Roster upload access denied.");
     const fileHash = createHash("sha256").update(serialized).digest("hex");
     const existing = await tx.rosterImport.findUnique({ where: { clubId_idempotencyKey: { clubId: data.clubId, idempotencyKey: data.idempotencyKey } } });
     if (existing) {
-      if (existing.fileHash !== fileHash || existing.filename !== data.filename) throw new Error("Import key was already used for another upload.");
+      if (existing.fileHash !== fileHash || existing.filename !== data.filename) throw new ActionError("Import key was already used for another upload.");
       return { id: existing.id, reused: true };
     }
     const record = await tx.rosterImport.create({ data: {
@@ -138,8 +146,28 @@ export async function getRosterImport(importId: string) {
   return prisma.$transaction(async tx => {
     const hint = await tx.rosterImport.findUniqueOrThrow({ where: { id: importId } });
     await lockOperationalClub(tx, hint.clubId);
-    const member = await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId: hint.clubId } } });
-    if (!hasPermission(member, "members.manage")) throw new Error("Roster access denied.");
+    const member = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId: hint.clubId } } }));
+    if (!hasPermission(member, "members.manage")) throw new ActionError("Roster access denied.");
     return tx.rosterImport.findUniqueOrThrow({ where: { id: importId }, include: { rows: { orderBy: { rowNumber: "asc" } } } });
   });
+}
+
+export async function acceptIdentityClubInvitation(...args: Parameters<typeof acceptIdentityClubInvitationCommand>) {
+  return actionResult(() => acceptIdentityClubInvitationCommand(...args), "acceptIdentityClubInvitation")
+}
+
+export async function declineIdentityClubInvitation(...args: Parameters<typeof declineIdentityClubInvitationCommand>) {
+  return actionResult(() => declineIdentityClubInvitationCommand(...args), "declineIdentityClubInvitation")
+}
+
+export async function revokeIdentityClubInvitation(...args: Parameters<typeof revokeIdentityClubInvitationCommand>) {
+  return adminActionResult(() => revokeIdentityClubInvitationCommand(...args), "revokeIdentityClubInvitation")
+}
+
+export async function recordRosterImport(...args: Parameters<typeof recordRosterImportCommand>) {
+  return actionResult(() => recordRosterImportCommand(...args), "recordRosterImport")
+}
+
+export async function setOrganizationInvitationDismissed(...args: Parameters<typeof setOrganizationInvitationDismissedCommand>) {
+  return actionResult(() => setOrganizationInvitationDismissedCommand(...args), "setOrganizationInvitationDismissed")
 }

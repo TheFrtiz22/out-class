@@ -20,7 +20,7 @@ const nextConfig = {
   serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas"],
   // Native PDF workers resolve the package manifest at runtime, outside the bundle.
   // Link-preview cards read their fonts and artwork from disk at request time (lib/share-card.tsx).
-  outputFileTracingIncludes: { "/club/**": ["./app/fonts/libre-caslon-text/*-static.ttf", "./public/brand/premium-board/04_wordmark_no_sword.svg", "./public/images/campus/sunset-rotunda-1600.webp", "./public/logos/**"], "/og/**": ["./app/fonts/libre-caslon-text/*-static.ttf", "./public/brand/premium-board/04_wordmark_no_sword.svg", "./public/images/campus/sunset-rotunda-1600.webp"], "/*": ["./prisma/certs/supabase-root.crt", "./public/brand/premium-board/07_favicon.svg", "./public/apple-icon.png", "./public/brand/pwa/apple-touch-icon-180.png", "./node_modules/pdfjs-dist/package.json", "./node_modules/pdfjs-dist/legacy/build/*.mjs", "./node_modules/pdfjs-dist/cmaps/**", "./node_modules/pdfjs-dist/standard_fonts/**", "./node_modules/.pnpm/@napi-rs+canvas*/**/*"] },
+  outputFileTracingIncludes: { "/club/**": ["./app/fonts/libre-caslon-text/*-static.ttf", "./public/brand/premium-board/04_wordmark_no_sword.svg", "./public/images/campus/rotunda-1600.webp", "./public/logos/**"], "/og/**": ["./app/fonts/libre-caslon-text/*-static.ttf", "./public/brand/premium-board/04_wordmark_no_sword.svg", "./public/images/campus/rotunda-1600.webp"], "/*": ["./prisma/certs/supabase-root.crt", "./public/brand/premium-board/07_favicon.svg", "./public/apple-icon.png", "./public/brand/pwa/apple-touch-icon-180.png", "./node_modules/pdfjs-dist/package.json", "./node_modules/pdfjs-dist/legacy/build/*.mjs", "./node_modules/pdfjs-dist/cmaps/**", "./node_modules/pdfjs-dist/standard_fonts/**", "./node_modules/.pnpm/@napi-rs+canvas*/**/*"] },
   trailingSlash: false,
   htmlLimitedBots: /.*/,
   images: { formats: ["image/avif", "image/webp"] },
@@ -45,8 +45,9 @@ const nextConfig = {
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         // Pages may be framed only by this origin (the leader workspace frames /api/recruiting-resumes).
-        // X-Frame-Options covers browsers without CSP frame-ancestors support.
-        { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+        // No Content-Security-Policy here: on Vercel a config-level one also reaches the rendered
+        // request and hides the nonce from Next.js. middleware.ts sends frame-ancestors instead
+        // (lib/csp.ts, docs/csp.md).
         { key: "X-Frame-Options", value: "SAMEORIGIN" },
       ] },
       ...privateRoutes.map(route => ({ source: `/${route}/:path*`, headers: noindex })),

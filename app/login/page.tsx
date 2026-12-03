@@ -1,14 +1,17 @@
 import { LoginPageView } from "@/components/auth/login-page-view"
+import { AccountUnavailable } from "@/components/auth/account-unavailable"
 import { getAuthEntryAccount } from "@/utils/auth-entry"
 import { safeReturnPath, authEntryHref, authenticationError } from "@/lib/auth"
 import { redirect } from "next/navigation"
+import { returnClub } from "@/lib/auth-club-context"
+import { getPublicClubSeo } from "@/lib/public-club-seo"
 
 export const metadata = { title: "Sign in", robots: { index: false, follow: false } }
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams
   const account = await getAuthEntryAccount()
-  if (account?.disabled) return <main className="p-8">Your account is unavailable. Contact OutClass support.</main>
+  if (account?.disabled) return <AccountUnavailable />
   if (account) {
     const next = safeReturnPath(typeof params.next === "string" ? params.next : undefined)
     // Deliberate platform entry retains its independent authorization and MFA checks.
@@ -23,5 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     }
     redirect(next === "/" || next === "/login" ? account.destination : next)
   }
-  return <LoginPageView initialError={authenticationError(params.error)} />
+  const target = returnClub(safeReturnPath(typeof params.next === "string" ? params.next : undefined))
+  const club = target ? await getPublicClubSeo(target.ref) : null
+  return <LoginPageView initialError={authenticationError(params.error)} club={club && target ? { name: club.name, follow: target.follow } : undefined} />
 }

@@ -9,7 +9,7 @@ import * as demoInterviewEntry from "./interview-entry";
 import * as demoBookingApi from "./interview-booking";
 import * as demoDecisionCommunications from "./communications";
 import * as demoOffers from "./recruitment-offers";
-import { assertRecruitmentRoundMove } from "@/lib/recruitment-lifecycle";
+import { assertRecruitmentRoundMove, statusAfterRoundMove } from "@/lib/recruitment-lifecycle";
 import { interviewCapabilities } from "@/lib/interview-access";
 import { hasPermission } from "@/lib/permissions";
 import { organizationCapabilities } from "@/lib/organization-authorization";
@@ -21,15 +21,17 @@ import type * as tutorials from "@/actions/tutorials"
 import { tutorialExperience, tutorialInput } from "@/lib/tutorials"
 import { corkboardInput } from "@/lib/corkboard"
 import * as demoVoting from "./voting"
-import { defaultDisplayConfig, displayConfigSchema, projectApplicantDisplay } from "@/lib/applicant-display"
+import { defaultDisplayConfig, displayConfigSchema, projectApplicantDisplay, reviewerLabel } from "@/lib/applicant-display"
 import { z } from "zod"
 import * as demoAccessSetup from "./interview-access-setup"
 import * as demoRoomApi from "./interview-rooms"
 import * as demoRecruitingRules from "./recruiting-rules"
 import { demoDashboardSummary } from "./dashboard-summary"
 import * as demoTasks from "./tasks"
+import * as demoReview from "./review-decisions"
 import { anonymousApplication, identifiedApplication, validateAnonymousText, type ReviewApplication } from "@/lib/anonymous-review"
 import { meetsTestRequirement, testRequirements } from "@/lib/test-scores"
+import { PHONE_REQUIRED_MESSAGE, validPhone } from "@/lib/phone"
 import * as demoInterviews from "./interview-foundation"
 import * as demoCollaboration from "./interview-collaboration"
 import { meetingInputSchema, canReadMeeting, TOKEN_LIFETIME_MS } from "@/lib/meetings"
@@ -42,6 +44,7 @@ import { normalizeProfileFieldVisibility, restrictApplicationProfile, sameProfil
 import { applicationInputSchema, applicationAnswersKey, answerErrors, normalizeApplicationAttachments, assertApplicationAttachmentOwnership } from "@/lib/student-applications"
 import { genderValues, profileSectionSchema } from "@/lib/student-profile"
 import * as api from "@/lib/workspace-api"
+import { offerTally } from "@/lib/offer-tally"
 type Api = typeof api
 type Demo<K extends keyof Api> = (...args: Parameters<Api[K]>) => unknown
 export { demoVoting }
@@ -62,6 +65,7 @@ async function persist(input: Parameters<typeof apps.saveApplicationDraft>[0], s
   if (s.perspective.role !== "student" || !club)
     throw new Error("Switch to the sample student first.")
   if (submit && !meetsTestRequirement(club.testRequirement, demoUser().profile)) throw new Error("Update your profile to meet this club’s SAT/ACT requirement.")
+  if (submit && !validPhone(demoUser().profile.phone)) throw new Error(PHONE_REQUIRED_MESSAGE)
   parsed.answers = normalizeApplicationAttachments(club.questions, parsed.answers)
   assertApplicationAttachmentOwnership(club.questions, parsed.answers, demoUser().id)
   const errors = answerErrors(club.questions, parsed.answers, submit)
@@ -103,6 +107,7 @@ export const discardPanelProposal: Demo<"discardPanelProposal"> = (scope) => dem
 export const beginPanelScheduleRevision: Demo<"beginPanelScheduleRevision"> = (scope) => demoBookingApi.beginPanelScheduleRevision(scope as Parameters<typeof demoBookingApi.beginPanelScheduleRevision>[0])
 export const revalidatePanelDraft: Demo<"revalidatePanelDraft"> = (scope) => demoBookingApi.revalidatePanelDraft(scope as Parameters<typeof demoBookingApi.revalidatePanelDraft>[0])
 export const reviewPanelPublication: Demo<"reviewPanelPublication"> = (scope) => demoBookingApi.reviewPanelPublication(scope as Parameters<typeof demoBookingApi.reviewPanelPublication>[0])
+export const requestPanelApproval: Demo<"requestPanelApproval"> = (scope) => demoBookingApi.requestPanelApproval(scope as Parameters<typeof demoBookingApi.requestPanelApproval>[0])
 export const publishPanelSchedule: Demo<"publishPanelSchedule"> = (scope) => demoBookingApi.publishPanelSchedule(scope as Parameters<typeof demoBookingApi.publishPanelSchedule>[0])
 export const assignPanelAvailabilityOverride: Demo<"assignPanelAvailabilityOverride"> = (scope) => demoBookingApi.assignPanelAvailabilityOverride(scope as Parameters<typeof demoBookingApi.assignPanelAvailabilityOverride>[0])
 export const revokePanelAvailabilityOverride: Demo<"revokePanelAvailabilityOverride"> = (scope) => demoBookingApi.revokePanelAvailabilityOverride(scope as Parameters<typeof demoBookingApi.revokePanelAvailabilityOverride>[0])
@@ -128,6 +133,7 @@ export const getClubPipeline: Demo<"getClubPipeline"> = (clubId, filter = {}) =>
   const profileFields = demoProfileFieldVisibility(clubId)
   return {
     profileFields,
+    rubric: demoReview.demoReviewRubric(clubId),
     genderCounts: filter.genderCounts ? genderValues.map(gender => ({ gender, count: scoped.filter(a => s.students.find(u => u.id === a.studentId)?.profile.gender === gender).length })) : null,
     rounds: rounds.map(r => ({ ...r, type: /interview/i.test(r.name) ? "INTERVIEW" : "CUSTOM", genderVisible: genderVisibility(s.applicantDisplay[r.id]?.config) })),
     applications: s.applications
@@ -141,7 +147,7 @@ export const getClubPipelinePage: Demo<"getClubPipelinePage"> = async (clubId, i
     const query = pipelinePageQuery.parse(input), member = demoMember()
     const list = await api.getClubPipeline(clubId, { roundId: query.roundId, gender: query.gender, genderCounts: query.genderCounts })
     const page = pagePipeline(list, query, member.id, member.userId, `demo:${clubId}:${member.id}:${pipelineSelectionKey(query)}`)
-    return { ...page, profileFields: list.profileFields, coverage: { mode: query.mode, complete: !query.roundId && !query.gender && !query.genderCounts && page.page.start === 0 && page.applications.length === page.page.baseTotal } }
+    return { ...page, profileFields: list.profileFields, rubric: list.rubric, coverage: { mode: query.mode, complete: !query.roundId && !query.gender && !query.genderCounts && page.page.start === 0 && page.applications.length === page.page.baseTotal } }
   }
 export const getClubPipelineSelection: Demo<"getClubPipelineSelection"> = async (clubId, input = {}) => {
     const query = pipelinePageQuery.omit({ cursor: true }).parse(input), member = demoMember()
@@ -163,7 +169,7 @@ export const moveApplicantRound: Demo<"moveApplicantRound"> = (input) => {
       throw new Error("Application changed. Reload the page and try again.")
     assertRecruitmentRoundMove(app.status)
     const round = s.clubs.find(c=>c.id===input.clubId)!.rounds.find(r=>r.id===input.newRoundId)!
-    if(app.status === "INTERVIEWING" && !/interview/i.test(round.name)) app.status = "IN_REVIEW"
+    app.status = statusAfterRoundMove(app.status, (round as { type?: string }).type ?? (/interview/i.test(round.name) ? "INTERVIEW" : "CUSTOM"))
     app.roundId = input.newRoundId
     return { success: true, application: app }
   })
@@ -226,10 +232,15 @@ export const updateStudentProfileSection: Demo<"updateStudentProfileSection"> = 
     return { profile: user.profile }
   })
 }
+// Interest answers are private to a real account; Demo Mode has none and saves none.
+export const getMyInterestSurvey: Demo<"getMyInterestSurvey"> = () => null
+const noDemoInterestWrite = () => { throw new Error("Exit Demo Mode to save your club interests.") }
+export const saveMyInterestSurvey: Demo<"saveMyInterestSurvey"> = () => noDemoInterestWrite()
+export const dismissInterestSurveyPrompt: Demo<"dismissInterestSurveyPrompt"> = () => noDemoInterestWrite()
 export const uploadProfileFile: Demo<"uploadProfileFile"> = () => {
   throw new Error("Uploads are disabled in Demo Mode. The sample PDF and photos stay isolated from production.")
 }
-export const searchWorkspace: Demo<"searchWorkspace"> = (query, leader = false) => {
+export const searchWorkspace: Demo<"searchWorkspace"> = (query) => {
   const s = demoStore.get(),
     text = query.trim().toLowerCase()
   if (text.length < 2) return []
@@ -254,7 +265,8 @@ export const searchWorkspace: Demo<"searchWorkspace"> = (query, leader = false) 
       detail: a.status,
     }))
   const applicants =
-    leader && s.perspective.role === "leader" && s.perspective.clubId === s.clubs[0].id
+    // Role-based, as in production: the leader perspective finds its applicants from any workspace.
+    s.perspective.role === "leader" && s.perspective.clubId === s.clubs[0].id
       ? s.applications
           .filter((a) => a.clubId === s.perspective.clubId && a.status !== "DRAFTING" && !s.clubs.find(c => c.id === a.clubId)?.rounds.find(r => r.id === a.roundId)?.anonymousReview)
           .map((a) => {
@@ -303,15 +315,19 @@ export const leaveInterviewCollaboration: Demo<"leaveInterviewCollaboration"> = 
 export const dismissInterviewInvitation: Demo<"dismissInterviewInvitation"> = demoCollaboration.dismissInterviewInvitation
 export const prepareInterviewAdvance: Demo<"prepareInterviewAdvance"> = demoCollaboration.prepareInterviewAdvance
 export const confirmInterviewAdvance: Demo<"confirmInterviewAdvance"> = demoCollaboration.confirmInterviewAdvance
+export const controlInterviewTimer: Demo<"controlInterviewTimer"> = demoCollaboration.controlInterviewTimer
 export const saveInterviewKit: Demo<"saveInterviewKit"> = demoInterviews.saveInterviewKit
 export const openInterviewSession: Demo<"openInterviewSession"> = demoInterviews.openInterviewSession
 export const saveInterviewSession: Demo<"saveInterviewSession"> = demoInterviews.saveInterviewSession
 export const getSubmittedInterviewReview: Demo<"getSubmittedInterviewReview"> = demoInterviews.getSubmittedInterviewReview
 export const getSubmittedInterviewReviews: Demo<"getSubmittedInterviewReviews"> = demoInterviews.getSubmittedInterviewReviews
+export const getSubmittedInterviewReviewPage: Demo<"getSubmittedInterviewReviewPage"> = demoInterviews.getSubmittedInterviewReviewPage
 export const getPreviousInterviewScores: Demo<"getPreviousInterviewScores"> = demoInterviews.getPreviousInterviewScores
 export const getInterviewApplicantPanel: Demo<"getInterviewApplicantPanel"> = demoInterviews.getInterviewApplicantPanel
 export const getInterviewResumeModerationQueue: Demo<"getInterviewResumeModerationQueue"> = demoInterviews.getInterviewResumeModerationQueue
+export const getInterviewResumeModerationPage: Demo<"getInterviewResumeModerationPage"> = demoInterviews.getInterviewResumeModerationPage
 export const pinInterviewResume: Demo<"pinInterviewResume"> = demoInterviews.pinInterviewResume
+export const getResumeSummary: Demo<"getResumeSummary"> = demoInterviews.getResumeSummary
 export const getInterviewResumeAnnotations: Demo<"getInterviewResumeAnnotations"> = demoInterviews.getInterviewResumeAnnotations
 export const saveInterviewResumeAnnotation: Demo<"saveInterviewResumeAnnotation"> = demoInterviews.saveInterviewResumeAnnotation
 export const deleteInterviewResumeAnnotation: Demo<"deleteInterviewResumeAnnotation"> = demoInterviews.deleteInterviewResumeAnnotation
@@ -390,17 +406,20 @@ export const getClubWorkspaceOverview: Demo<"getClubWorkspaceOverview"> = (clubI
   upcomingInterviews:null,votingSessions:null,
   // Read-only counts from the demo store; demo has no pending invitations.
   members:organizationCapabilities(membership).canManageMembers||organizationCapabilities(membership).canChangeRoles?{active:s.memberships.filter(m=>m.clubId===clubId&&m.status==="ACTIVE").length,pendingInvitations:0,recent:0}:null,
-  club:{id:club.id,name:club.name,tagline:""},membership:{id:membership.id,isOwner:membership.isOwner,permissions:membership.permissions,interviewOffices:membership.interviewOffices,status:membership.status},
+  club:{id:club.id,name:club.name,tagline:"",isDiscoverable:true},membership:{id:membership.id,isOwner:membership.isOwner,permissions:membership.permissions,interviewOffices:membership.interviewOffices,status:membership.status},
   meeting:s.meetings.filter(m=>m.clubId===clubId&&m.date>=now).sort((a,b)=>+a.date-+b.date).map(m=>({id:m.id,title:m.title,date:m.date,location:m.location,audience:m.audience}))[0]??null,
   work:s.tasks.filter(t=>t.clubId===clubId&&!["DRAFT","DONE"].includes(t.status)).flatMap(t=>t.assignments.filter(a=>a.memberId===membership.id&&(!a.submittedAt||a.revisionRequestedAt)&&!a.reviewedAt).map(a=>({id:a.id,task:{id:t.id,title:t.title,dueAt:t.dueAt,kind:t.kind}}))).sort((a,b)=>(a.task.dueAt?+a.task.dueAt:Infinity)-(b.task.dueAt?+b.task.dueAt:Infinity)).slice(0,5),
   awaitingReview:manage?s.tasks.filter(t=>t.clubId===clubId).flatMap(t=>t.assignments).filter(a=>a.submittedAt&&!a.reviewedAt).length:null,
   recruitment:manage?[...new Set(s.applications.filter(a=>a.clubId===clubId&&a.status!=="DRAFTING").map(a=>a.status))].map(status=>({status,count:s.applications.filter(a=>a.clubId===clubId&&a.status===status).length})):null,
+  // Same tally as the live reader: current offers sent (pending, accepted, declined, expired); revoked offers are not sent.
+  offerTally:manage?offerTally(s.recruitmentOffers.flatMap(o=>s.applications.some(a=>a.id===o.applicationId&&a.clubId===clubId)?[{offer:o.status==="PENDING"&&o.expiresAt<=now?"EXPIRED":o.status,count:1}]:[])):null,
  }
 }
 export const getDashboardReviewQueue: Demo<"getDashboardReviewQueue"> = async (clubId, roundId) => { const data = await api.getClubWorkspaceOverview(clubId); return demoDashboardSummary(clubId, data.membership.id, roundId).queue }
-export const getWorkspaceRounds: Demo<"getWorkspaceRounds"> = clubId=>{
+// The isolated sample has no recruiting cycles, so a cycle filter matches no applicants.
+export const getWorkspaceRounds: Demo<"getWorkspaceRounds"> = (clubId,scope={})=>{
  const s=demoStore.get();if(clubId!==s.clubs[0].id)throw new Error("Demo management is limited to MII.")
- return s.clubs[0].rounds.map(r=>({id:r.id,name:r.name,anonymousReview:r.anonymousReview}))
+ return s.clubs[0].rounds.map(r=>({id:r.id,name:r.name,anonymousReview:r.anonymousReview,active:s.applications.filter(a=>a.clubId===clubId&&a.roundId===r.id&&!scope.cycleId&&["SUBMITTED","IN_REVIEW","INTERVIEWING"].includes(a.status)).length}))
 }
 export const getRecruitingRules: Demo<"getRecruitingRules"> = demoRecruitingRules.getRecruitingRules
 export const saveRecruitingRule: Demo<"saveRecruitingRule"> = demoRecruitingRules.saveRecruitingRule
@@ -410,6 +429,8 @@ export const getRecruitingRuleFlags: Demo<"getRecruitingRuleFlags"> = demoRecrui
 export const clearRecruitingRuleFlags: Demo<"clearRecruitingRuleFlags"> = demoRecruitingRules.clearRecruitingRuleFlags
 export const getRoomWorkspace: Demo<"getRoomWorkspace"> = demoRoomApi.getRoomWorkspace
 export const createInterviewRoom: Demo<"createInterviewRoom"> = demoRoomApi.createInterviewRoom
+export const addInterviewRoomTimes: Demo<"addInterviewRoomTimes"> = demoRoomApi.addInterviewRoomTimes
+export const removeInterviewRoomTime: Demo<"removeInterviewRoomTime"> = demoRoomApi.removeInterviewRoomTime
 export const setInterviewStaffingRequirement: Demo<"setInterviewStaffingRequirement"> = raw=>demoRoomApi.setInterviewStaffingRequirement(raw as Parameters<typeof demoRoomApi.setInterviewStaffingRequirement>[0])
 export const setInterviewRoomOpen: Demo<"setInterviewRoomOpen"> = demoRoomApi.setInterviewRoomOpen
 export const renameInterviewRoom: Demo<"renameInterviewRoom"> = demoRoomApi.renameInterviewRoom
@@ -440,14 +461,15 @@ export const getApplicantDisplay: Demo<"getApplicantDisplay"> = input => {
       const historical = s.clubs[0].rounds.find(r => r.id === evaluation.roundId);
       if (!evaluation.submittedAt || !historical || historical.anonymousReview
         || s.interviews.some(r => r.applicationId === app.id && r.roundId === evaluation.roundId && r.interviewerId === evaluation.interviewerId && r.anonymousReview)) feedback.withheld = true;
-      else if (evaluation.notes) feedback.items.push(`${evaluation.round} · Reviewer ${evaluation.interviewerId}\n${evaluation.notes}`);
+      else if (evaluation.notes) feedback.items.push(`${evaluation.round} · ${reviewerLabel(app.evaluations)(evaluation.interviewerId)}\n${evaluation.notes}`);
     }
   }
   const display = projectApplicantDisplay(joinedApplication(app.id) as unknown as ReviewApplication, { ...round, applicantDisplay: s.applicantDisplay[round.id]?.config }, config, (s.observations || []).filter(o => o.applicationId === app.id), feedback, demoProfileFieldVisibility(input.clubId));
-  // The bundled fictional résumé is a demo asset, never a live private-download request.
-  if (!display.anonymous && display.visible.includes("resume") && s.students.find(u => u.id === app.studentId)?.profile.resumeUrl === "/demo/sample-resume.pdf") {
+  // The bundled fictional resumé is a demo asset, never a live private-download request.
+  const demoResume = s.students.find(u => u.id === app.studentId)?.profile.resumeUrl;
+  if (!display.anonymous && display.visible.includes("resume") && (demoResume === "/demo/sample-resume.pdf" || demoResume === "/demo/sample-scanned-resume.pdf")) {
     display.links = display.links.filter(link => link.field !== "resume")
-    display.links.push({ field: "resume", label: "Sample résumé", href: "/demo/sample-resume.pdf" })
+    display.links.push({ field: "resume", label: demoResume === "/demo/sample-resume.pdf" ? "Sample resumé" : "Sample scanned resumé", href: demoResume })
   }
   return display;
 }
@@ -589,3 +611,10 @@ export const getRankedReviewSettings: Demo<"getRankedReviewSettings"> = demoRank
 export const saveRankedReviewBands: Demo<"saveRankedReviewBands"> = demoRankedReview.saveRankedReviewBands
 
 export const getRoundTargetSummary: Demo<"getRoundTargetSummary"> = input => demoRoundTargetSummary(input)
+
+export const getReviewRubric: Demo<"getReviewRubric"> = demoReview.getReviewRubric
+export const saveReviewRubric: Demo<"saveReviewRubric"> = demoReview.saveReviewRubric
+export const listStagedDecisions: Demo<"listStagedDecisions"> = demoReview.listStagedDecisions
+export const stageDecision: Demo<"stageDecision"> = demoReview.stageDecision
+export const clearStagedDecision: Demo<"clearStagedDecision"> = demoReview.clearStagedDecision
+export const sendStagedDecisions: Demo<"sendStagedDecisions"> = demoReview.sendStagedDecisions

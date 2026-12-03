@@ -1,12 +1,14 @@
 "use client"
+import { userMessage } from "@/lib/user-message"
 import { useAutosave } from "@/hooks/use-autosave"
 import { AutosaveStatus } from "@/components/ui/autosave-status"
 import { useAuth } from "@/contexts/auth-context"
 import { useDemoMode } from "@/contexts/demo-context"
-import { applicationAnswersKey } from "@/lib/student-applications"
+import { applicationAnswersKey, normalizeApplicationAttachments } from "@/lib/student-applications"
 import { QuestionField } from "@/components/applications/question-field"
 import { applicationAvailability } from "@/lib/club-settings"
 import { meetsTestRequirement, testRequirementLabels } from "@/lib/test-scores"
+import { validPhone } from "@/lib/phone"
 
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Check } from "@/components/icons"
@@ -16,7 +18,7 @@ import {
   type getStudentApplications,
 } from "@/lib/workspace-api"
 import { uploadProfileFile } from "@/lib/workspace-api"
-import { answerErrors, wordCount, applicationResponseProgress, visibleQuestionIds } from "@/lib/student-applications"
+import { answerErrors, wordCount, characterCount, shortAnswerLimit, applicationResponseProgress, visibleQuestionIds } from "@/lib/student-applications"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -27,6 +29,10 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog"
+
+function storedForm(questions: Parameters<typeof normalizeApplicationAttachments>[0], answers: { questionId: string; response: string }[]) {
+  try { return normalizeApplicationAttachments(questions, answers) } catch { return answers }
+}
 
 export type StudentApplication = Awaited<ReturnType<typeof getStudentApplications>>[number]
 export function ApplicationForm({
@@ -60,17 +66,19 @@ export function ApplicationForm({
     response: responses[question.id] || "",
   }))
   const autosave = useAutosave({
-    identity: `${demo.isDemoEnabled ? "demo:" : ""}${user?.id}:application:${application.id}`,
+    identity: `${demo.isDemoEnabled ? "demo:" : ""}${user?.id}:application:${application.id}`, owner: demo.isDemoEnabled ? null : user?.id,
     value: responses, restore: setResponses,
     save: async snapshot => {
       const savedAnswers = questions.map(q => ({ questionId: q.id, response: snapshot[q.id] || "" }))
       await saveApplicationDraft({ clubId: application.clubId, answers: savedAnswers, expectedAnswers: expected.current })
-      expected.current = applicationAnswersKey(savedAnswers)
+      // The server stores links normalized (a trailing slash, an added https://), so compare against that form.
+      expected.current = applicationAnswersKey(storedForm(questions, savedAnswers))
       onSaved(false, savedAnswers)
     },
   })
   const missingProfile = !user?.profile
   const missingScores = !meetsTestRequirement(application.club.testRequirement, user?.profile ?? null)
+  const missingPhone = !!user?.profile && !validPhone(user.profile.phone)
   const dirty = autosave.dirty
   // Follow-up questions appear only after the answer they depend on.
   const visible = visibleQuestionIds(questions, answers)
@@ -117,12 +125,7 @@ export function ApplicationForm({
       setMessage(final ? "Application submitted." : "Draft saved to your account.")
       onSaved(final, answers)
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : ""
-      setError(
-        /already|profile|pipeline|questions|words|response|URL|closed|option/.test(message)
-          ? message
-          : "We couldn’t save your application. Your responses are still here. Please try again.",
-      )
+      setError(userMessage(cause, "We couldn’t save your application. Your responses are still here. Please try again."))
       setConfirm(false)
     } finally {
       setBusy(false)
@@ -171,8 +174,8 @@ export function ApplicationForm({
           <AutosaveStatus save={autosave} />
         </div>
       </div>
-      {(missingProfile || missingScores) && <div className="oc-writing-profile-warning" role="note" aria-label="Missing profile requirements">
-        <p>{missingProfile ? "Complete your shared profile before submitting." : `${testRequirementLabels[(application.club.testRequirement || "OPTIONAL") as keyof typeof testRequirementLabels]}. Add the missing scores to your profile before submitting.`}</p>
+      {(missingProfile || missingScores || missingPhone) && <div className="oc-writing-profile-warning" role="note" aria-label="Missing profile requirements">
+        <p>{missingProfile ? "Complete your shared profile before submitting." : missingPhone ? "Add a phone number to your profile before submitting. Clubs call applicants they accept." : `${testRequirementLabels[(application.club.testRequirement || "OPTIONAL") as keyof typeof testRequirementLabels]}. Add the missing scores to your profile before submitting.`}</p>
         <Button type="button" variant="link" className="h-auto px-0 py-1" disabled={busy} onClick={onProfile}>Update profile</Button>
       </div>}
       {error && (
@@ -205,7 +208,7 @@ export function ApplicationForm({
               <QuestionField question={question} value={responses[question.id] || ""} onChange={value => change(question.id, value)} invalid={!!errors[question.id]} />
               {question.type === "FILE_UPLOAD" && (
                 <div className="space-y-2">
-                  <Label htmlFor={`upload-${question.id}`} className="text-xs">
+                  <Label htmlFor={`upload-${question.id}`} className="text-control">
                     Or upload a PDF (up to 10 MB)
                   </Label>
                   <Input
@@ -223,13 +226,15 @@ export function ApplicationForm({
               )}
               <div
                 id={`help-${question.id}`}
-                className="text-xs leading-relaxed text-muted-foreground"
+                className="text-control leading-relaxed text-muted-foreground"
               >
                 {question.type === "ESSAY"
-                  ? `${wordCount(responses[question.id] || "")} words${question.wordLimit != null ? ` · ${question.wordLimit} maximum` : " · No word limit specified"}`
+                  ? <EssayWordCount words={wordCount(responses[question.id] || "")} limit={question.wordLimit} />
+                  : question.type === "SHORT_ANSWER"
+                    ? `${characterCount(responses[question.id] || "")} / ${shortAnswerLimit(question)} characters`
                   : question.type === "FILE_UPLOAD"
                     ? "Use a document link the club can access. Attachments save automatically; uploading never submits your application."
-                    : question.type === "MULTIPLE_CHOICE" ? "Select one option. If no choices are listed, ask the club for clarification." : "Enter your response."}
+                    : question.type === "MULTIPLE_CHOICE" ? question.options?.length ? "Select one option." : "This question has no choices yet. Ask the club, then come back to answer it." : "Enter your response."}
                 {errors[question.id] && (
                   <p className="mt-2 text-destructive">
                     {errors[question.id]}
@@ -305,4 +310,12 @@ export function ApplicationForm({
       </Dialog>
     </div>
   )
+}
+
+/** The essay word count, which turns red and says how far over as soon as an answer passes the club's limit. */
+function EssayWordCount({ words, limit }: { words: number; limit: number | null | undefined }) {
+  if (limit == null) return <>{words} {words === 1 ? "word" : "words"} · No word limit specified</>
+  const over = words - limit
+  if (over > 0) return <span className="font-medium text-destructive" data-word-limit-over>{words} words · {over} over the {limit}-word limit. Shorten your answer to submit.</span>
+  return <>{words} {words === 1 ? "word" : "words"} · {limit} maximum</>
 }

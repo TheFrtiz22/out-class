@@ -3,6 +3,9 @@ import { clubWriteTransaction } from "@/utils/club-write-transaction";
 import { prepareVerifiedSchoolAccount } from "@/utils/school-identity";
 import { revokeClubInvitations } from "@/utils/revoke-club-invitations";
 import { respondToRecruitmentOffer } from "@/utils/recruitment-offers";
+import { assertNotAlumni } from "@/utils/graduation";
+import { graduateClubAccessOrNull } from "@/lib/graduate-access";
+import { ALUMNI_REFUSALS, ALUMNI_REFUSED } from "@/lib/graduation";
 import { memberAcademicProfile } from "@/lib/recruitment-profile";
 import { rosterMembers } from "@/lib/profile-field-visibility";
 
@@ -12,13 +15,14 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/utils/prisma";
 import { requireAuth, requireClubPermission } from "@/utils/auth";
-import { clubPermissions, hasPermission } from "@/lib/permissions";
+import { clubPermissions, hasPermission, activeMemberWhere } from "@/lib/permissions";
 import { onboardingRolePermissions } from "@/lib/club-onboarding";
-import { canControlOrganizationAccess, canManageOrganizationInvitation, organizationCapabilities } from "@/lib/organization-authorization";
+import { canControlOrganizationAccess, canManageOfferInvitation, canManageOrganizationInvitation, canSeeRecruitmentOffers, organizationCapabilities } from "@/lib/organization-authorization";
 import { isUvaEmail } from "@/lib/auth";
 import { hasConfirmedUniversityEmail } from "@/utils/verified-email-policy";
 import { isActiveMembership } from "@/lib/permissions";
 import { boundedParse } from "@/lib/bounded-input";
+import { ActionError, actionResult } from "@/lib/action-result";
 
 const permissionsSchema = z
   .array(z.enum(clubPermissions))
@@ -30,7 +34,7 @@ const invitationSchema = z.object({
 }).strict();
 
 export async function getClubAccess(clubId: string) {
-  await requireClubPermission(clubId, ["leaders.manage"]);
+  const { membership } = await requireClubPermission(clubId, ["leaders.manage"]);
   return {
     members: rosterMembers((await prisma.clubMember.findMany({
       where: { clubId },
@@ -43,13 +47,15 @@ export async function getClubAccess(clubId: string) {
         declinedAt: null,
         revokedAt: null,
         expiresAt: { gt: new Date() },
+        // Recruitment offers name accepted applicants; they stay behind the Decisions gate.
+        ...(canSeeRecruitmentOffers(membership) ? {} : { applicationId: null }),
       },
       orderBy: { createdAt: "desc" },
     }),
   };
 }
 
-export async function inviteClubManager(
+async function inviteClubManagerCommand(
   input: z.infer<typeof invitationSchema>,
 ) {
   const data = boundedParse(invitationSchema, input);
@@ -57,15 +63,18 @@ export async function inviteClubManager(
   return prisma.$transaction(async (tx) => {
     // Serialize grants/revocations/ownership changes on the club, including last-owner checks.
     await lockOperationalClub(tx, data.clubId);
-    const actor = await tx.clubMember.findUnique({
+    // A graduate kept as owner comes back handOverOnly (lib/graduate-access.ts).
+    const actor = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({
       where: { userId_clubId: { userId: user.id, clubId: data.clubId } },
-    });
+    }));
+    // A graduate kept as owner hands over by transfer or by making a current member owner, not by invitation.
+    if (actor?.handOverOnly) throw new ActionError(ALUMNI_REFUSALS.manage, ALUMNI_REFUSED);
     if (
       !hasPermission(actor, "leaders.manage") ||
       !actor ||
       data.permissions.some((p) => !hasPermission(actor, p))
     )
-      throw new Error("You cannot grant these permissions.");
+      throw new ActionError("You cannot grant these permissions.");
     const invitation = await tx.clubInvitation.create({
       data: {
         ...data,
@@ -87,15 +96,15 @@ export async function inviteClubManager(
   });
 }
 
-export async function acceptClubInvitation(invitationId: string) {
+async function acceptClubInvitationCommand(invitationId: string) {
   const id = z.string().uuid().parse(invitationId);
   const account = await requireAuth({ verifyEmail: true });
   const { user } = account;
-  if (!hasConfirmedUniversityEmail(account)) throw new Error("Verify your UVA email before accepting an invitation.");
+  if (!hasConfirmedUniversityEmail(account)) throw new ActionError("Verify your UVA email before accepting an invitation.");
   await prepareVerifiedSchoolAccount(account);
   return clubWriteTransaction(async (tx) => {
     const hint = await tx.clubInvitation.findUnique({ where: { id } });
-    if (!hint) throw new Error("Invitation unavailable.");
+    if (!hint) throw new ActionError("Invitation unavailable.");
     if (hint.applicationId) return respondToRecruitmentOffer(tx, hint.applicationId, user.id, "ACCEPT");
     if (hint.schoolIdentityId) {
       const { acceptIdentityInvitationInTransaction } = await import("@/utils/club-onboarding");
@@ -112,30 +121,33 @@ export async function acceptClubInvitation(invitationId: string) {
       invitation.revokedAt ||
       invitation.expiresAt <= new Date()
     )
-      throw new Error("Invitation unavailable or expired.");
-    const inviter = await tx.clubMember.findUnique({
+      throw new ActionError("Invitation unavailable or expired.");
+    // An inviter who has since graduated no longer grants access (another leader can reissue).
+    const inviter = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({
       where: {
         userId_clubId: {
           userId: invitation.invitedBy,
           clubId: invitation.clubId,
         },
       },
-    });
+    }));
     const inviterAccount = await tx.user.findUnique({ where: { id: invitation.invitedBy }, select: { disabledAt: true } });
     if (
-      !inviterAccount || inviterAccount.disabledAt ||
+      !inviterAccount || inviterAccount.disabledAt || inviter?.handOverOnly ||
       !hasPermission(inviter, "leaders.manage") ||
       invitation.permissions.some(
         (p) => !hasPermission(inviter, p as (typeof clubPermissions)[number]),
       )
     )
-      throw new Error(
+      throw new ActionError(
         "The inviter no longer has permission to grant this access.",
       );
     const existing = await tx.clubMember.findUnique({
       where: { userId_clubId: { userId: user.id, clubId: invitation.clubId } },
     });
-    if (existing && !isActiveMembership(existing)) throw new Error("Membership is inactive. Request a new identity invitation.");
+    if (existing && !isActiveMembership(existing)) throw new ActionError("Membership is inactive. Request a new identity invitation.");
+    // Alumni cannot join clubs or take club roles (lib/graduation.ts).
+    await assertNotAlumni(tx, user.id, "join");
     // Accepting an invite adds access; it never strips existing ownership or capabilities.
     const permissions = Array.from(
       new Set([...(existing?.permissions || []), ...invitation.permissions]),
@@ -161,7 +173,7 @@ export async function acceptClubInvitation(invitationId: string) {
   });
 }
 
-export async function updateClubAccess(input: {
+async function updateClubAccessCommand(input: {
   clubId: string;
   memberId: string;
   permissions: string[];
@@ -178,14 +190,20 @@ export async function updateClubAccess(input: {
   const { user } = await requireAuth();
   return prisma.$transaction(async (tx) => {
     await lockOperationalClub(tx, data.clubId);
-    const actor = await tx.clubMember.findUnique({
+    // A graduate kept as owner comes back handOverOnly (lib/graduate-access.ts).
+    const actor = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({
       where: { userId_clubId: { userId: user.id, clubId: data.clubId } },
-    });
+    }));
     const target = await tx.clubMember.findFirst({
       where: { id: data.memberId, clubId: data.clubId },
     });
     if (!actor || !target || !organizationCapabilities(actor).canChangeRoles || (target.status && target.status !== "ACTIVE"))
-      throw new Error("Access denied.");
+      throw new ActionError("Access denied.");
+    // A graduate kept as owner may only make a current member owner (lib/graduation.ts).
+    if (actor.handOverOnly && !data.isOwner) throw new ActionError(ALUMNI_REFUSALS.manage, ALUMNI_REFUSED);
+    // Alumni hold no club access; they can only be removed (lib/graduation.ts). The target is
+    // therefore always a current member, so the last-owner count below (current owners only) includes it.
+    if (target.alumniSince) throw new ActionError("This member is an alumnus. Alumni can’t be given club access; remove them or ask them to rejoin.");
     if (
       !actor.isOwner &&
       (!canControlOrganizationAccess(actor, target) || target.isOwner ||
@@ -195,17 +213,17 @@ export async function updateClubAccess(input: {
           (p) => !hasPermission(actor, p as (typeof clubPermissions)[number]),
         ))
     )
-      throw new Error("Only an owner can change higher-authority access.");
+      throw new ActionError("Only an owner can change higher-authority access.");
     const targetAccount = await tx.user.findUnique({ where: { id: target.userId }, select: { disabledAt: true } });
-    if (data.isOwner && (!targetAccount || targetAccount.disabledAt)) throw new Error("Ownership requires an active account.");
+    if (data.isOwner && (!targetAccount || targetAccount.disabledAt)) throw new ActionError("Ownership requires an active account.");
     if (
       target.isOwner &&
       !data.isOwner &&
       (await tx.clubMember.count({
-        where: { clubId: data.clubId, isOwner: true, status: "ACTIVE", user: { disabledAt: null } },
+        where: { clubId: data.clubId, isOwner: true, ...activeMemberWhere, user: { disabledAt: null } },
       })) <= 1
     )
-      throw new Error("Assign another owner before removing the last owner.");
+      throw new ActionError("Assign another owner before removing the last owner.");
     const template = Object.entries(onboardingRolePermissions).find(([role, permissions]) => role !== "OWNER" && permissions.length === new Set(data.permissions).size && permissions.every(p => data.permissions.includes(p)))?.[0];
     const accessRole = data.isOwner ? "OWNER" : template || (target.isOwner ? "MEMBER" : target.accessRole || "MEMBER");
     await tx.clubMember.update({
@@ -240,7 +258,7 @@ export async function updateClubAccess(input: {
   });
 }
 
-export async function revokeClubInvitation(
+async function revokeClubInvitationCommand(
   clubId: string,
   invitationId: string,
 ) {
@@ -248,14 +266,14 @@ export async function revokeClubInvitation(
   const { user } = await requireAuth();
   return prisma.$transaction(async (tx) => {
     await lockOperationalClub(tx, clubId);
-    const actor = await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId } } });
-    if (!hasPermission(actor, "leaders.manage")) throw new Error("Access denied.");
+    const actor = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId } } }));
+    if (!hasPermission(actor, "leaders.manage")) throw new ActionError("Access denied.");
     const invitation = await tx.clubInvitation.findUnique({ where: { id: invitationId } });
-    if (!invitation || invitation.clubId !== clubId || !canManageOrganizationInvitation(actor, invitation)) {
-      throw new Error("Only an authorized owner can revoke higher-authority invitations.");
+    if (!invitation || invitation.clubId !== clubId || !canManageOrganizationInvitation(actor, invitation) || !canManageOfferInvitation(actor, invitation)) {
+      throw new ActionError("Only an authorized owner can revoke higher-authority invitations.");
     }
     const result = await revokeClubInvitations(tx, { id: invitationId, clubId, status: "PENDING", acceptedAt: null }, user.id, "club-access.revocation");
-    if (result.count !== 1) throw new Error("Invitation unavailable.");
+    if (result.count !== 1) throw new ActionError("Invitation unavailable.");
     await tx.auditLog.create({
       data: {
         actorId: user.id,
@@ -275,7 +293,7 @@ export async function getClubMembers(clubId: string) {
     orderBy: { id: "asc" },
   })).map(m => ({ ...m, user: { ...m.user, studentProfile: m.user.studentProfile ? memberAcademicProfile(m.user.studentProfile) : null } })));
 }
-export async function addClubMember(clubId: string, email: string) {
+async function addClubMemberCommand(clubId: string, email: string) {
   const parsed = z
     .object({
       clubId: z.string().uuid(),
@@ -287,11 +305,11 @@ export async function addClubMember(clubId: string, email: string) {
   ]);
   return prisma.$transaction(async (tx) => {
     await lockOperationalClub(tx, parsed.clubId);
-    const actor = await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId: parsed.clubId } } });
-    if (!hasPermission(actor, "members.manage")) throw new Error("Access denied.");
+    const actor = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId: parsed.clubId } } }));
+    if (!hasPermission(actor, "members.manage")) throw new ActionError("Access denied.");
     const person = await tx.user.findUnique({ where: { email: parsed.email } });
     if (!person || person.disabledAt)
-      throw new Error("An active OutClass account is required.");
+      throw new ActionError("An active OutClass account is required.");
     const member = await tx.clubMember.upsert({
       where: { userId_clubId: { userId: person.id, clubId: parsed.clubId } },
       create: { userId: person.id, clubId: parsed.clubId },
@@ -308,18 +326,18 @@ export async function addClubMember(clubId: string, email: string) {
     return { success: true };
   });
 }
-export async function removeClubMember(clubId: string, memberId: string) {
+async function removeClubMemberCommand(clubId: string, memberId: string) {
   const { user } = await requireAuth();
   return prisma.$transaction(async (tx) => {
     await lockOperationalClub(tx, clubId);
-    const actor = await tx.clubMember.findUnique({
+    const actor = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({
       where: { userId_clubId: { userId: user.id, clubId } },
-    });
+    }));
     const target = await tx.clubMember.findFirst({
       where: { id: memberId, clubId },
     });
     if (!hasPermission(actor, "members.manage") || !target)
-      throw new Error("Access denied.");
+      throw new ActionError("Access denied.");
     // Preserve reviewer references: revoke capabilities instead of deleting evaluation history.
     if (
       target.isOwner || target.interviewOffices?.length ||
@@ -327,7 +345,7 @@ export async function removeClubMember(clubId: string, memberId: string) {
       (await tx.evaluation.count({ where: { interviewerId: target.id } })) ||
       (await tx.interviewRecord.count({ where: { interviewerId: target.id } }))
     )
-      throw new Error(
+      throw new ActionError(
         "Revoke leadership access first. Memberships with evaluation or interview history must be retained.",
       );
     const person = await tx.user.findUnique({ where: { id: target.userId }, select: { email: true } });
@@ -344,15 +362,17 @@ export async function removeClubMember(clubId: string, memberId: string) {
   });
 }
 
-export async function declineClubInvitation(invitationId: string) {
+async function declineClubInvitationCommand(invitationId: string) {
   const id = z.string().uuid().parse(invitationId);
   const account = await requireAuth({ verifyEmail: true });
   const { user } = account;
-  if (!hasConfirmedUniversityEmail(account)) throw new Error("Verify your UVA email before responding to an invitation.");
+  if (!hasConfirmedUniversityEmail(account)) throw new ActionError("Verify your UVA email before responding to an invitation.");
   await prepareVerifiedSchoolAccount(account);
   return clubWriteTransaction(async (tx) => {
+    // Alumni accounts are read-only (lib/graduation.ts): no invitation of any kind can be declined.
+    await assertNotAlumni(tx, user.id, "respond");
     const hint = await tx.clubInvitation.findUnique({ where: { id } });
-    if (!hint) throw new Error("Invitation unavailable.");
+    if (!hint) throw new ActionError("Invitation unavailable.");
     if (hint.applicationId) { await respondToRecruitmentOffer(tx, hint.applicationId, user.id, "DECLINE"); return; }
     if (hint.schoolIdentityId) {
       const { recipientInvitation } = await import("@/utils/club-onboarding");
@@ -375,7 +395,7 @@ export async function declineClubInvitation(invitationId: string) {
       data: { status: "DECLINED", declinedAt: new Date() },
     });
     if (result.count !== 1)
-      throw new Error("Invitation unavailable or expired.");
+      throw new ActionError("Invitation unavailable or expired.");
     await tx.auditLog.create({
       data: {
         actorId: user.id,
@@ -385,4 +405,32 @@ export async function declineClubInvitation(invitationId: string) {
       },
     });
   });
+}
+
+export async function addClubMember(...args: Parameters<typeof addClubMemberCommand>) {
+  return actionResult(() => addClubMemberCommand(...args), "addClubMember")
+}
+
+export async function removeClubMember(...args: Parameters<typeof removeClubMemberCommand>) {
+  return actionResult(() => removeClubMemberCommand(...args), "removeClubMember")
+}
+
+export async function updateClubAccess(...args: Parameters<typeof updateClubAccessCommand>) {
+  return actionResult(() => updateClubAccessCommand(...args), "updateClubAccess")
+}
+
+export async function acceptClubInvitation(...args: Parameters<typeof acceptClubInvitationCommand>) {
+  return actionResult(() => acceptClubInvitationCommand(...args), "acceptClubInvitation")
+}
+
+export async function declineClubInvitation(...args: Parameters<typeof declineClubInvitationCommand>) {
+  return actionResult(() => declineClubInvitationCommand(...args), "declineClubInvitation")
+}
+
+export async function inviteClubManager(...args: Parameters<typeof inviteClubManagerCommand>) {
+  return actionResult(() => inviteClubManagerCommand(...args), "inviteClubManager")
+}
+
+export async function revokeClubInvitation(...args: Parameters<typeof revokeClubInvitationCommand>) {
+  return actionResult(() => revokeClubInvitationCommand(...args), "revokeClubInvitation")
 }

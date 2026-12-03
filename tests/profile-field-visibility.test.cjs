@@ -1,3 +1,4 @@
+const {unwrapActions}=require('./helpers/action-result.cjs');
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -72,6 +73,8 @@ function harness() {
     writes: [], audits: [], locks: [], user: 'leaderA',
   }
   const tx = {
+    // Leaders here are current students: no graduation date (lib/graduate-access.ts).
+    $queryRaw: async () => [],
     clubMember: { findUnique: async q => state.members[`${q.where.userId_clubId.userId}:${q.where.userId_clubId.clubId}`] ?? null },
     user: { findUnique: async () => ({ disabledAt: null }) },
     club: {
@@ -82,11 +85,11 @@ function harness() {
     auditLog: { create: async q => { state.audits.push(q.data) } },
   }
   const hasPermission = (m, p) => !!m && m.status === 'ACTIVE' && (m.isOwner || m.permissions.includes(p))
-  state.actions = load('actions/club-settings.ts', {
+  state.actions = unwrapActions(load('actions/club-settings.ts', {
     '@/lib/club-suspension': { lockOperationalClub: async (_tx, id) => { state.locks.push(id) } },
     '@/utils/auth': { requireClubPermission: async (id, caps) => { state.request = [id, caps]; const m = state.members[`${state.user}:${id}`]; if (!caps.every(c => hasPermission(m, c))) throw new Error('Forbidden'); return { user: { id: state.user }, membership: m } } },
     '@/utils/prisma': { prisma: { $transaction: fn => fn(tx), club: tx.club } },
-  })
+  }))
   return state
 }
 

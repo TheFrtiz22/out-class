@@ -1,3 +1,4 @@
+const {unwrapActions,refused}=require('./helpers/action-result.cjs');
 // Re-application after rejection and active-cycle assignment on isolated native
 // PostgreSQL: real Prisma, transactions, locks and the partial unique index.
 // Only request authentication is synthetic. Run: node scripts/run-contention-benchmark.cjs
@@ -36,13 +37,15 @@ test('students can re-apply after rejection in the club\'s next active cycle', {
     '@prisma/client': { ...require('@prisma/client'), PrismaClient: Client },
     'next/headers': { cookies: async () => ({ has: () => false, get: () => undefined }) },
     'next/cache': { revalidatePath() {}, revalidateTag() {}, unstable_cache: fn => fn },
+    // Fixture clubs carry the default school (school-uva), the viewer's school here.
+    '@/utils/school-scope': require('./helpers/school-scope.cjs').schoolScope(),
     '@/utils/auth': {
       requireAuth: async () => ({ user: request.getStore() }),
       requireClubPermission: async () => ({ user: request.getStore(), membership: {} }),
     },
   };
   const load = loader(mocks);
-  const applications = load('actions/applications.ts'), directory = load('actions/club-directory.ts'), recruitment = load('actions/recruitment-management.ts');
+  const applications = unwrapActions(load('actions/applications.ts')), directory = load('actions/club-directory.ts'), recruitment = load('actions/recruitment-management.ts');
 
   async function clubWith(cycles) {
     const club = await operator.club.create({ data: { slug: `reapply-${randomUUID()}`, name: 'Reapply Club', tagline: '', description: '', color: '#142d4e', category: 'Academic', applicationOpen: true } });
@@ -54,7 +57,7 @@ test('students can re-apply after rejection in the club\'s next active cycle', {
   }
   async function student() {
     const user = await operator.user.create({ data: { email: `${randomUUID()}@virginia.edu` } });
-    await operator.studentProfile.create({ data: { userId: user.id, firstName: 'Re', lastName: 'Applicant', computingId: randomUUID(), major: 'Economics', gradYear: 2028 } });
+    await operator.studentProfile.create({ data: { userId: user.id, firstName: 'Re', lastName: 'Applicant', computingId: randomUUID(), major: 'Economics', gradYear: 2028, phone: '+14345550123' } });
     return user;
   }
   const as = (user, fn) => request.run(user, fn);
@@ -65,7 +68,7 @@ test('students can re-apply after rejection in the club\'s next active cycle', {
     assert.equal((await operator.application.findUniqueOrThrow({ where: { id: applicationId } })).recruitmentCycleId, f.cycles[0].id);
     await operator.application.update({ where: { id: applicationId }, data: { status: 'REJECTED' } });
     assert.deepEqual(await as(user, () => directory.startClubApplication(f.club.id)), { applicationId: null, unavailable: "You can apply to this club again in its next recruitment cycle." });
-    await assert.rejects(as(user, () => applications.saveApplicationDraft(f.input('Too soon'))), /next recruitment cycle/);
+    await refused(as(user, () => applications.saveApplicationDraft(f.input('Too soon'))), /next recruitment cycle/);
     assert.equal(await operator.application.count({ where: { studentId: user.id, clubId: f.club.id } }), 1);
   });
 
@@ -82,7 +85,7 @@ test('students can re-apply after rejection in the club\'s next active cycle', {
     await as(user, () => applications.submitApplication(f.input('Spring answer')));
     const rows = await operator.application.findMany({ where: { studentId: user.id, clubId: f.club.id }, include: { answers: true }, orderBy: { submittedAt: 'asc' } });
     assert.deepEqual(rows.map(r => [r.status, r.recruitmentCycleId, r.answers[0].response]), [['REJECTED', f.cycles[0].id, 'Fall answer'], ['SUBMITTED', spring.id, 'Spring answer']]);
-    await assert.rejects(as(user, () => applications.saveApplicationDraft(f.input('Overwrite'))), /already been submitted/);
+    await refused(as(user, () => applications.saveApplicationDraft(f.input('Overwrite'))), /already been submitted/);
   });
 
   await t.test('legacy rejections without a cycle are judged by when they were submitted', async () => {
@@ -118,7 +121,7 @@ test('students can re-apply after rejection in the club\'s next active cycle', {
     await operator.clubMember.create({ data: { userId: leader.id, clubId: f.club.id, isOwner: true, accessRole: 'OWNER' } });
     const old = await operator.application.create({ data: { studentId: user.id, clubId: f.club.id, roundId: f.round.id, status: 'REJECTED', submittedAt: new Date(+f.cycles[0].createdAt - 86400000) } });
     await as(user, () => directory.startClubApplication(f.club.id));
-    await assert.rejects(as(leader, () => recruitment.reconsiderRejectedApplication({ clubId: f.club.id, applicationId: old.id, expectedGuard: guard(old), reason: 'Reconsidering after review.' })), /has re-applied/);
+    assert.equal((await refused(as(leader, () => recruitment.reconsiderRejectedApplication({ clubId: f.club.id, applicationId: old.id, expectedGuard: guard(old), reason: 'Reconsidering after review.' })), /has re-applied/)).code, 'REAPPLIED');
     assert.equal((await operator.application.findUniqueOrThrow({ where: { id: old.id } })).status, 'REJECTED');
   });
 });

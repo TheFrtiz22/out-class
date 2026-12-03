@@ -1,4 +1,6 @@
 "use client"
+import { UserFacingError } from "@/lib/action-result"
+import { userMessage } from "@/lib/user-message"
 import { useEditorDraft } from "@/hooks/use-editor-draft"
 import { ActionWorkflow } from "@/components/product/action-workflow";
 import { AutosaveStatus } from "@/components/ui/autosave-status"
@@ -13,6 +15,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { NativeSelect } from "@/components/ui/native-select"
+import { pluralize } from "@/lib/copy/terms"
+import { taskRequirementsLabel } from "@/lib/task-requirements"
 export function TaskAssignmentBuilder({workspace,source,editing=false,kind:initialKind="TASK",projectId,run,busy,onSaved,onDirty}:{workspace:TaskWorkspace;source?:ClubTask;editing?:boolean;kind?:"TASK"|"PROJECT";projectId?:string;run:TaskRun;busy:boolean;onSaved:()=>void;onDirty:(dirty:boolean)=>void}) {
   const fixed=!!source && editing && source.status!=="DRAFT"
   const [title,setTitle]=useState(source?.title??""),[description,setDescription]=useState(source?.description??""),[kind,setKind]=useState(source?.kind??initialKind),[project,setProject]=useState(source?.projectId??projectId??""),[due,setDue]=useState(editing?taskLocalDate(source?.dueAt??null):""),[status,setStatus]=useState(source?.status==="DRAFT"?"OPEN":editing?source?.status??"OPEN":"OPEN"),[requirements,setRequirements]=useState(source?.requirements??["TEXT"]),[resources,setResources]=useState(taskInputSchema.shape.resources.safeParse(source?.resources).data??[])
@@ -27,8 +31,8 @@ export function TaskAssignmentBuilder({workspace,source,editing=false,kind:initi
   useEffect(() => { onDirty(draftSave.dirty) }, [draftSave.dirty, onDirty])
   const projects=workspace.tasks.filter(task=>task.kind==="PROJECT" && task.status!=="DRAFT")
   function payload(saveStatus=status):TaskInput { return {clubId:workspace.clubId,id:editing?source?.id:undefined,revision:editing?source?.revision??0:0,title,description,kind:kind as "TASK"|"PROJECT",projectId:kind==="TASK"?project||null:null,dueAt:due?new Date(due).toISOString():null,status:saveStatus as "OPEN",requirements:kind==="TASK"?requirements as ("TEXT"|"LINK"|"FILE")[]:[],resources,audience,expectedRecipients:fixed?undefined:recipients.map(recipient=>recipient.member.id)} }
-  async function review(){if(busy||checking)return;setError("");try{taskInputSchema.parse(payload());if(!fixed && audienceMode==="random"&&!audience.random)throw new Error("Preview a random selection first.");setChecking(true);const selected=fixed?source!.assignments.map(assignment=>({member:assignment.member,groupLabel:assignment.groupLabel})):await previewTaskAudience({clubId:workspace.clubId,audience});if(!selected.length && !fixed)throw new Error("Choose at least one recipient.");setRecipients(selected);setStage("review")}catch(error){setError(error instanceof Error?error.message:"Could not preview recipients.")}finally{setChecking(false)}}
-  async function save(saveStatus=status){if(busy||checking)return;setError("");try{await draftSave.flush();const input=taskInputSchema.parse(payload(saveStatus));if(await run(()=>saveTask(input))){await draftSave.clear();onSaved()}}catch(error){setError(error instanceof Error?error.message:"Check the task details.")}}
+  async function review(){if(busy||checking)return;setError("");try{taskInputSchema.parse(payload());if(!fixed && audienceMode==="random"&&!audience.random)throw new UserFacingError("Preview a random selection first.");setChecking(true);const selected=fixed?source!.assignments.map(assignment=>({member:assignment.member,groupLabel:assignment.groupLabel})):await previewTaskAudience({clubId:workspace.clubId,audience});if(!selected.length && !fixed)throw new UserFacingError("Choose at least one recipient.");setRecipients(selected);setStage("review")}catch(error){setError(userMessage(error, "Could not preview recipients."))}finally{setChecking(false)}}
+  async function save(saveStatus=status){if(busy||checking)return;setError("");try{await draftSave.flush();const input=taskInputSchema.parse(payload(saveStatus));if(await run(()=>saveTask(input))){await draftSave.clear();onSaved()}}catch(error){setError(userMessage(error, "Check the task details."))}}
   return <form className="oc-assignment-builder space-y-5" data-saving={busy||checking} data-autosave-editor="true" onBlur={draftSave.onBlur} onSubmit={event=>{event.preventDefault();stage==="review"?void save():stage==="edit"?setStage("assign"):void review()}}>
     <div role="group" aria-label="Task setup progress" className="flex flex-wrap gap-2 text-sm">{[["edit", "1. Details"], ["assign", "2. Recipients"], ["review", "3. Review"]].map(([id, label]) => <span key={id} aria-current={stage === id ? "step" : undefined} className={stage === id ? "font-semibold text-foreground" : "text-muted-foreground"}>{label}</span>)}</div>
     <AutosaveStatus save={draftSave} />
@@ -36,10 +40,10 @@ export function TaskAssignmentBuilder({workspace,source,editing=false,kind:initi
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {stage==="review"?<>
       <Button type="button" variant="ghost" onClick={()=>setStage("edit")}><ArrowLeft size={16}/>Edit details</Button>
-      <section className="oc-builder-section"><p className="oc-eyebrow">Review & {fixed?"save":"assign"}</p><h3 className="oc-section-heading">{title}</h3><p className="whitespace-pre-wrap text-sm leading-6">{description || "No additional instructions."}</p><div className="oc-task-inline-meta"><span>{kind==="PROJECT"?"Project":"Task"}{project?` · ${projects.find(item=>item.id===project)?.title??"Related project"}`:""}</span><span>Due {due?taskDate(new Date(due)):"date not set"}</span><span>{requirements.map(value=>({TEXT:"Written response",LINK:"Link",FILE:"File"})[value as "TEXT"]).join(" + ") || (kind==="PROJECT"?"Progress tracked through related tasks":"Any submission format")}</span></div></section>
+      <section className="oc-builder-section"><p className="oc-eyebrow">Review & {fixed?"save":"assign"}</p><h3 className="oc-section-heading">{title}</h3><p className="whitespace-pre-wrap text-sm leading-6">{description || "No additional instructions."}</p><div className="oc-task-inline-meta"><span>{kind==="PROJECT"?"Project":"Task"}{project?` · ${projects.find(item=>item.id===project)?.title??"Related project"}`:""}</span><span>Due {due?taskDate(new Date(due)):"date not set"}</span><span>{taskRequirementsLabel(requirements) || (kind==="PROJECT"?"Progress tracked through related tasks":"Any submission format")}</span></div></section>
       <TaskRecipientPreview recipients={recipients}/>
       <p className="text-xs text-muted-foreground">{fixed?"Editing details preserves every recipient and all submitted work.":"These recipients will be saved when you assign. New roster changes will require you to review the list again."}</p>
-      <Button disabled={busy||checking} className="w-full sm:w-auto">{busy?"Saving…":fixed?"Save changes":`Assign to ${recipients.length} members`}<ArrowRight size={16}/></Button>
+      <Button disabled={busy||checking} className="w-full sm:w-auto">{busy?"Saving…":fixed?"Save changes":`Assign to ${pluralize(recipients.length, "member")}`}<ArrowRight size={16}/></Button>
     </>:<>
       <div hidden={stage !== "edit"} className="space-y-5"><section className="oc-builder-section"><h3>Task details</h3><label className="oc-task-field-label">Title<Input  required maxLength={200} placeholder={kind==="PROJECT"?"e.g. New member education":"e.g. Company research memo"} value={title} onChange={event=>setTitle(event.target.value)}/></label><label className="oc-task-field-label">Instructions<Textarea rows={3} maxLength={10000} placeholder="What should members do?" value={description} onChange={event=>setDescription(event.target.value)}/></label>
 

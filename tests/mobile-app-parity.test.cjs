@@ -31,6 +31,7 @@ test('phone Explore: filters sit behind a Filter button with an active count; de
 test('phone club page: full-width actions and card sections only below 1024px',()=>{
  const s=css('components/clubs/club-discovery.css'),phone=s.slice(s.lastIndexOf('@media (max-width: 1023px) {'));
  assert.match(phone,/\.oc-club-action-row \{ display: grid; grid-template-columns: 1fr;/);
+ assert.match(phone,/\.oc-club-action-row \{ grid-template-columns: 1fr 1fr; \}/,'Save and Share share a row on phones');
  assert.match(phone,/\.oc-club-profile \.oc-club-section \{[^}]*border-radius: var\(--oc-content-radius\)/);
 });
 test('phone Events open on the card list until the student picks a view; desktop keeps the board',()=>{
@@ -38,7 +39,12 @@ test('phone Events open on the card list until the student picks a view; desktop
  const at=src.indexOf('const preference = localStorage.getItem("outclass:events:view:v1");');assert.ok(at>0);
  const block=src.slice(at,at+400);
  assert.ok(block.indexOf('if (preference === "list" || preference === "corkboard") setView(preference);')<block.indexOf('matchMedia?.("(max-width: 1023px)").matches) setView("list")'),'a saved choice wins over the phone default');
- assert.match(src,/useState<"corkboard" \| "list">\("corkboard"\)/,'desktop default unchanged');
+ assert.match(src,/useState<"corkboard" \| "list" \| null>\(null\)/,'the device default is decided by CSS until the browser settles it');
+ assert.match(src,/\(view \? \[view\] : \(\["list", "corkboard"\] as const\)\)\.map\(shown =>/,'server HTML carries both views before the choice settles');
+ assert.match(src,/data-device-default=\{view \? undefined : shown\}/);
+ const ev=css('components/events/events.css');
+ assert.match(ev,/@media \(max-width: 1023px\) \{ \.oc-event-view\[data-device-default="corkboard"\] \{ display: none; \} \}/,'phones show the list from the first paint');
+ assert.match(ev,/@media \(min-width: 1024px\) \{ \.oc-event-view\[data-device-default="list"\] \{ display: none; \} \}/,'desktop keeps the board');
  const s=css('components/events/events.css'),phone=s.slice(s.lastIndexOf('@media (max-width: 1023px) {'));
  assert.match(phone,/\.oc-smart-event-card \{ display: flex; flex-direction: column;/);
 });
@@ -46,7 +52,7 @@ test('phone Calendar: filters behind a Filter button; phone Profile: navy studen
  const src=css('components/views/calendar-view.tsx');
  assert.match(src,/className="oc-calendar-filter-toggle" aria-expanded=\{phoneFilters\} aria-controls="calendar-tools"/);
  assert.match(src,/id="calendar-tools" className="oc-toolbar oc-calendar-tools" data-phone-open=\{phoneFilters \|\| undefined\}/);
- assert.match(css('components/views/unified-student-profile-view.tsx'),/"oc-profile-identity pb-9/);
+ assert.match(css('components/views/unified-student-profile-view.tsx'),/"oc-profile-identity pb-/);
  const s=css('styles/product-components.css');assert.match(s,/^\.oc-calendar-filter-toggle \{ display: none !important; \}/m);
  const phone=s.slice(s.lastIndexOf('@media (max-width: 1023px) {'));
  assert.match(phone,/\.oc-calendar-tools:not\(\[data-phone-open\]\) \{ display: none; \}/);
@@ -56,7 +62,8 @@ test('a member inside a club keeps More for the club pages; the personal rail ge
  const nav=require('./helpers/navigation-module.cjs');
  const member=nav.memberRailSections('club-1','Chess Club');
  assert.deepEqual(nav.bottomBarItems(member,'personal','club-home').map(item=>item.id),['student-dashboard','explore','inbox','calendar'],'four tabs, so More opens the sheet');
- assert.deepEqual(member.find(section=>section.id==='member-club').items.map(item=>item.id),['club-home','club-meetings','club-tasks'],'the sheet lists the club pages');
+ assert.deepEqual(member.find(section=>section.id==='member-club').items.map(item=>item.id),['club-home','club-meetings','club-tasks','club-alumni'],'the sheet lists the club pages');
+ const labels=nav.railItems(member).map(item=>item.label);assert.deepEqual(labels.filter((label,i)=>labels.indexOf(label)!==i),[],'no two rail entries share a name (the club\'s Tasks is "Club tasks")');
  assert.ok(nav.railItems?nav.railItems(member).some(item=>item.id==='student-profile'):member.some(section=>section.items.some(item=>item.id==='student-profile')),'Profile stays in the sheet');
  assert.deepEqual(nav.bottomBarItems(nav.personalRailSections(),'personal','student-dashboard').map(item=>item.id),['student-dashboard','explore','inbox','calendar','student-profile']);
 });

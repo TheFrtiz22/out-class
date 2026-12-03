@@ -1,5 +1,5 @@
 /* The rail reserves its own width: icons only from 1024px, icon + label from 1280px.
-   Nothing overlays the page. Settings is pinned to the bottom of the rail. */
+   Nothing overlays the page. Inbox and Settings are pinned to the bottom of the rail. */
 @media (min-width: 1024px) {
   [data-product-shell] { --oc-shell-rail-width: 108px; }
   [data-product-shell] > div > aside.oc-expanding-dock {
@@ -36,18 +36,19 @@
   .oc-dock-brand-art .oc-dock-letter-c { fill: #f26522; transform: translate(-153px,20px); transition: transform var(--oc-glass-move) var(--oc-floating-ease); }
   .oc-dock-letter-out, .oc-dock-letter-class { opacity: 0; transform: translateX(-12px); transition: opacity 120ms ease, transform 260ms var(--oc-floating-ease); }
   .oc-dock-brand-art .oc-dock-letter-class { fill: #f26522; }
+  .oc-dock-brand-lockup { display: none; }
   .oc-dock-navigation { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   .oc-dock-navigation::-webkit-scrollbar { display: none; }
   .oc-dock-navigation-content { position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 100%; padding-block: 2px; }
   .oc-dock-section[data-pinned] { margin-top: auto; }
   .oc-dock-section { border-top: 1px solid rgb(255 255 255 / 13%); margin-top: 8px; padding-top: 6px; }
-  .oc-dock-section-heading { display: flex; align-items: center; height: 25px; margin: 0; padding-left: 19px; color: var(--oc-rail-muted); font-size: 11px; font-weight: 400; white-space: nowrap; }
+  .oc-dock-section-heading { display: flex; align-items: center; height: 25px; margin: 0; padding-left: 19px; color: var(--oc-rail-muted); font-size: var(--oc-size-12); font-weight: 400; white-space: nowrap; }
   .oc-dock-section nav { display: flex; flex-direction: column; gap: 4px; }
   .oc-dock-rail nav :is(a,button) {
     display: flex; position: relative; align-items: center; gap: 0; flex-shrink: 0;
     width: 100%; min-width: 60px; height: 48px; min-height: 48px; padding: 0; margin: 0;
     border-radius: 13px; color: var(--oc-rail-muted); background: transparent;
-    text-align: left; font-size: 14px; font-weight: 500; white-space: nowrap;
+    text-align: left; font-size: var(--oc-size-14); font-weight: 500; white-space: nowrap;
     transition: color 160ms ease;
   }
   .oc-dock-rail nav :is(a,button):is(:hover,[aria-current="page"],[data-active="true"]) { color: var(--oc-rail-text); background: transparent; }
@@ -77,6 +78,10 @@
   .oc-dock-brand-art .oc-dock-letter-c { transform: translate(0,0); }
   .oc-dock-brand-art { width: 200px; height: 47px; flex-basis: 200px; }
   .oc-dock-brand-art svg { width: 200px; height: 47px; }
+  /* The full lockup with the sabre (premium-board 10_hero_transparent.svg, 1079x258) replaces the wordmark. */
+  .oc-dock-brand .oc-dock-brand-art { display: none; }
+  .oc-dock-brand .oc-dock-brand-lockup { display: block; padding-left: 10px; pointer-events: none; }
+  .oc-dock-brand .oc-dock-brand-lockup img { display: block; width: 196px; height: auto; max-width: none; }
   .oc-dock-section-heading { padding-left: 19px; }
 }
 @media (prefers-reduced-motion: reduce) {

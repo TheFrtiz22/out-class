@@ -1,3 +1,4 @@
+const {unwrapActions}=require('./helpers/action-result.cjs');
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -17,6 +18,20 @@ function loader(mocks = {}) {
 }
 const core=loader()('lib/interview-rooms.ts')
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`
+test('booking progress counts one cohort and only the times applicants can pick',async()=>{
+ const future=n=>new Date(Date.UTC(2099,0,1,15+n)),room={id:id(3),clubId:id(1),roundId:id(2),name:'A',location:'A',kind:'IN_PERSON',timezone:'UTC',duration:30,buffer:0,isOpen:true,panelMemberIds:[],approvedPanelMemberIds:[],externallyBookedAt:null,interviewersNeeded:1,staffingRevision:0}
+ const slot=(n,extra={})=>({id:id(40+n),roomId:room.id,startTime:future(n),endTime:new Date(+future(n)+1800000),capacity:1,location:'A',panelScheduleVersionId:id(9),publishedPanelMemberIds:[id(7)],_count:{bookings:0},...extra})
+ const staffed=slot(0),booked=slot(1,{_count:{bookings:1}}),unstaffed=slot(2,{publishedPanelMemberIds:[]}),unpublished=slot(3)
+ const published=[staffed,booked,unstaffed].map(s=>core.bookingSlotSnapshot(s,room))
+ const round={id:id(2),name:'Interviews',type:'INTERVIEW',configuration:null,bookingPublishedAt:new Date(),bookingPaused:false,bookingRevision:1,bookingCycleId:id(20),bookingAllowCancellation:true,bookingAllowRescheduling:true,bookingSlots:published}
+ // Two finalists invited in the published cycle (one booked); one retained booking from an earlier cycle.
+ const finalists=[{id:id(51),roundId:round.id,recruitmentCycleId:id(20)},{id:id(52),roundId:round.id,recruitmentCycleId:id(20)},{id:id(53),roundId:round.id,recruitmentCycleId:id(21)}]
+ const bookingRow=(app,s)=>({id:id(60+app),slotId:s.id,applicationId:id(app),roundId:round.id,round:{anonymousReview:false},application:{round:{anonymousReview:false},student:{studentProfile:null}},slot:{roomId:room.id,startTime:s.startTime,endTime:s.endTime,location:'A'}})
+ const load=loader({'@/utils/applicant-booking-notifications':{notifyApplicantBooking:async()=>{}},'@/utils/auth':{requireClubPermission:async()=>({membership:{status:'ACTIVE',permissions:['interviews.manage']}})},'@/utils/prisma':{prisma:{recruitmentCycle:{findMany:async()=>[]},application:{findMany:async()=>finalists},club:{findUniqueOrThrow:async()=>({name:'Club'})},pipelineRound:{findMany:async()=>[round]},clubMember:{findMany:async()=>[]},interviewRoom:{findMany:async()=>[{...room,slots:[staffed,booked,unstaffed,unpublished]}]},interviewBooking:{findMany:async()=>[bookingRow(51,booked),bookingRow(53,booked)]}}},'next/cache':{revalidatePath(){}}})
+ const view=await unwrapActions(load('actions/interview-rooms.ts')).getRoomWorkspace(id(1))
+ assert.deepEqual(view.rounds[0].progress,{invited:2,booked:1,open:1})
+ assert.equal('bookingSlots' in view.rounds[0].booking,false,'the published snapshot stays on the server')
+})
 const input=()=>({clubId:id(1),roundId:id(2),name:'Shannon 318C',location:'Shannon 318C',kind:'IN_PERSON',timezone:'America/New_York',dates:['2099-09-07'],start:'10:00',end:'12:00',duration:20,buffer:5,capacity:2,panelMemberIds:[]})
 test('slot generation respects time zones, buffers, repeated dates and unused trailing time',()=>{
  const slots=core.roomSlots(input())
@@ -45,20 +60,24 @@ function apiHarness() {
  const room={...input(),id:id(3),isOpen:true,panelMemberIds:[],approvedPanelMemberIds:[]}
  const slot={id:id(4),clubId:id(1),roomId:room.id,room,startTime:new Date('2099-09-07T14:00Z'),endTime:new Date('2099-09-07T14:20Z'),capacity:1,_count:{bookings:0}}
  const app={id:id(5),studentId:id(6),clubId:id(1),roundId:id(2),status:'INTERVIEWING',recruitmentCycleId:null}
- const state={room,slot,app,existing:null,others:[],created:[],deleted:[],audit:[],permission:true,retries:0,attempts:0,failCreate:false}
+ const state={room,slot,app,existing:null,others:[],created:[],deleted:[],audit:[],permission:true,retries:0,attempts:0,failCreate:false,
+  // The caller's live membership as the write transaction reads it; a test can revoke it after the pre-check.
+  manager:{id:id(60),userId:id(6),clubId:id(1),status:'ACTIVE',permissions:['interviews.manage']}}
  const tx={
   $queryRaw:async()=>[],
+  user:{findUnique:async()=>({disabledAt:null})},
+  studentProfile:{findUnique:async()=>({graduatedAt:null})},
   application:{findFirst:async({where})=>state.app && where.id===state.app.id && (!where.studentId||where.studentId===state.app.studentId)?state.app:null},
   interviewSlot:{findUnique:async()=>state.slot,findMany:async()=>state.others},
   pipelineRound:{findUnique:async()=>({bookingAllowCancellation:true}),findUniqueOrThrow:async()=>({id:id(2),type:"INTERVIEW",bookingPublishedAt:new Date(),bookingSlots:[core.bookingSlotSnapshot(state.slot,state.room)],bookingCycleId:null,bookingAllowRescheduling:true}),findFirst:async({where})=>where.id===id(2)&&where.clubId===id(1)?{id:id(2)}:null},
-  clubMember:{count:async()=>0,findMany:async()=>[]},
+  clubMember:{count:async()=>0,findMany:async()=>[],findUnique:async({where})=>where.userId_clubId.clubId===state.manager.clubId&&where.userId_clubId.userId===state.manager.userId?state.manager:null},
   interviewRoom:{create:async({data})=>{state.created.push(data);return {id:id(3)}},update:async()=>{}},
   interviewPanelAssignment:{findMany:async()=>[]},
   auditLog:{create:async({data})=>state.audit.push(data)},
   interviewBooking:{findUnique:async()=>state.existing,findMany:async()=>state.others,findFirst:async({where})=>state.existing?.id===where.id&&state.app.studentId===where.application.studentId?state.existing:null,delete:async({where})=>state.deleted.push(where.id),create:async({data})=>{if(state.failCreate)throw Error('Write failed');state.created.push(data);return{id:id(8),...data}}}
  }
  const load=loader({'@/utils/applicant-booking-notifications':{notifyApplicantBooking:async()=>{}},'@/utils/interview-booking':{interviewBookingCoverage:async()=>[{slotId:state.slot.id,bookable:true}]},'@/utils/auth':{requireAuth:async()=>({user:{id:id(6)}}),requireClubPermission:async()=>{if(!state.permission)throw Error('Denied');return{user:{id:id(6)},membership:{permissions:['interviews.manage']}}}},'@/utils/prisma':{prisma:{$transaction:async(fn,opts)=>{assert.ok(['Serializable','ReadCommitted'].includes(opts.isolationLevel));state.attempts++;if(state.retries-->0)throw{code:'P2034'};const before={created:[...state.created],deleted:[...state.deleted],audit:[...state.audit]};try{return await fn(tx)}catch(e){Object.assign(state,before);throw e}},interviewRoom:{findUnique:async()=>room}}},'next/cache':{revalidatePath(){}}})
- return {state,api:load('actions/interview-rooms.ts')}
+ return {state,api:unwrapActions(load('actions/interview-rooms.ts'))}
 }
 test('booking rejects ownership, invitation, club, round, capacity, past time and paused rooms',async()=>{
  for(const edit of [s=>s.app.studentId=id(7),s=>s.app.status='SUBMITTED',s=>s.slot.clubId=id(9),s=>s.room.roundId=id(9),s=>s.slot._count.bookings=1,s=>s.slot.startTime=new Date(0),s=>s.room.isOpen=false]){
@@ -83,6 +102,12 @@ test('rescheduling replaces only on success, and cancellation checks ownership a
  state.deleted=[];state.app.studentId=id(70);await assert.rejects(api.cancelRoomBooking(id(8)),/couldn.t find that interview/);assert.equal(state.deleted.length,0)
  state.app.studentId=id(6);state.existing.slot.startTime=new Date(0);await assert.rejects(api.cancelRoomBooking(id(8)),/already started/)
  state.existing.slot.startTime=new Date('2099-09-08T14:00Z');await api.cancelRoomBooking(id(8));assert.deepEqual(state.deleted,[id(8)])
+})
+test('room creation re-checks the caller\'s grant inside the write transaction',async()=>{
+ // Access revoked after the request's pre-check (another leader removed it) must stop the write.
+ const h=apiHarness();h.state.manager.permissions=[]
+ await assert.rejects(h.api.createInterviewRoom(input()),/permissions changed/)
+ assert.equal(h.state.created.length,0);assert.equal(h.state.audit.length,0)
 })
 test('room creation checks permission, round, panel membership, and overlapping location/panel windows',async()=>{
  const denied=apiHarness();denied.state.permission=false;await assert.rejects(denied.api.createInterviewRoom(input()),/Denied/)
@@ -131,6 +156,34 @@ test('SQL migration preserves legacy data and enforces capacity, round, overlap 
 for(const historical of [false,true])for(const current of [false,true])for(const identify of [false,true])test(`room names: historical anonymous=${historical}, current anonymous=${current}, identify=${identify}`,async()=>{
  const member={status:'ACTIVE',permissions:['interviews.manage',...(identify?['applicants.identify']:[])]};
  const booking={id:id(8),slotId:id(4),applicationId:id(5),roundId:id(2),round:{anonymousReview:historical},application:{round:{anonymousReview:current},student:{studentProfile:{firstName:'Private',lastName:'Student'}}},slot:{roomId:id(3),startTime:new Date(),endTime:new Date(),location:'Room'}};
- const load=loader({'@/utils/applicant-booking-notifications':{notifyApplicantBooking:async()=>{}},'@/utils/interview-booking':{interviewBookingCoverage:async()=>[{slotId:state.slot.id,bookable:true}]},'@/utils/auth':{requireClubPermission:async()=>({membership:member})},'@/utils/prisma':{prisma:{recruitmentCycle:{findMany:async()=>[]},club:{findUniqueOrThrow:async()=>({name:'Club'})},pipelineRound:{findMany:async()=>[]},clubMember:{findMany:async()=>[]},interviewRoom:{findMany:async()=>[]},interviewBooking:{findMany:async({include})=>{assert.equal(include.application.select.round.select.anonymousReview,true);return[booking]}}}},'next/cache':{revalidatePath(){}}});
- const view=await load('actions/interview-rooms.ts').getRoomWorkspace(id(1));assert.equal(view.bookings[0].candidate,identify&&!historical&&!current?'Private Student':`Applicant ${id(5).slice(-6)}`);
+ const load=loader({'@/utils/applicant-booking-notifications':{notifyApplicantBooking:async()=>{}},'@/utils/interview-booking':{interviewBookingCoverage:async()=>[{slotId:state.slot.id,bookable:true}]},'@/utils/auth':{requireClubPermission:async()=>({membership:member})},'@/utils/prisma':{prisma:{recruitmentCycle:{findMany:async()=>[]},application:{findMany:async()=>[]},club:{findUniqueOrThrow:async()=>({name:'Club'})},pipelineRound:{findMany:async()=>[]},clubMember:{findMany:async()=>[]},interviewRoom:{findMany:async()=>[]},interviewBooking:{findMany:async({include})=>{assert.equal(include.application.select.round.select.anonymousReview,true);return[booking]}}}},'next/cache':{revalidatePath(){}}});
+ const view=await unwrapActions(load('actions/interview-rooms.ts')).getRoomWorkspace(id(1));assert.equal(view.bookings[0].candidate,identify&&!historical&&!current?'Private Student':`Applicant ${id(5).slice(-6)}`);
 });
+
+test('applicant schedule waits longer for a connection under a booking burst, then asks to retry instead of failing',async()=>{
+ const seen=[];let fail={code:'P2028'}
+ const load=loader({'@/utils/applicant-booking-notifications':{notifyApplicantBooking:async()=>{}},'@/utils/interview-booking':{interviewBookingCoverage:async()=>[]},'@/utils/auth':{requireAuth:async()=>({user:{id:id(6)}})},'@/utils/prisma':{prisma:{$transaction:async(fn,opts)=>{seen.push(opts);throw fail}}},'next/cache':{revalidatePath(){}}})
+ const raw=load('actions/interview-rooms.ts'),api=unwrapActions(raw)
+ const warn=console.warn;console.warn=()=>{}
+ try{
+  await assert.rejects(api.getApplicantSchedule(id(5)),/Many people are booking right now/)
+  // Returned, not thrown, so the message reaches the applicant across the server action boundary.
+  const returned=await raw.getApplicantSchedule(id(5));assert.equal(returned.ok,false);assert.match(JSON.stringify(returned),/Many people are booking right now/)
+  assert.equal(seen[0].maxWait,10000)
+  fail=Error('Something else');await assert.rejects(api.getApplicantSchedule(id(5)),/Something else/)
+ }finally{console.warn=warn}
+})
+test('bookings list in time order and name the interviewers of the booked time',()=>{
+ const b=(n,start)=>({id:id(n),startTime:start})
+ assert.deepEqual(core.bookingsByTime([b(3,'2099-01-01T17:00:00Z'),b(1,'2099-01-01T15:00:00Z'),b(2,'2099-01-01T15:00:00Z')]).map(x=>x.id),[id(1),id(2),id(3)])
+ // A published session panel wins; a legacy room falls back to its approved panel; nothing assigned is empty.
+ assert.deepEqual(core.slotInterviewerIds({panelScheduleVersionId:id(9),publishedPanelMemberIds:[id(7)]},{approvedPanelMemberIds:[id(8)]}),[id(7)])
+ assert.deepEqual(core.slotInterviewerIds({panelScheduleVersionId:null},{approvedPanelMemberIds:[id(8)],panelMemberIds:[id(8)]}),[id(8)])
+ // Approved, then taken off the panel: no longer shown as an interviewer.
+ assert.deepEqual(core.slotInterviewerIds({panelScheduleVersionId:null},{approvedPanelMemberIds:[id(8),id(9)],panelMemberIds:[id(8)]}),[id(8)])
+ assert.deepEqual(core.slotInterviewerIds(undefined,undefined),[])
+ const source=fs.readFileSync('components/interviews/room-manager.tsx','utf8')
+ assert.match(source,/bookingsByTime\(data\?\.bookings/)
+ assert.match(source,/bookingInterviewers\(b, data\)/)
+ assert.doesNotMatch(fs.readFileSync('components/interviews/interview-rooms-list.tsx','utf8'),/title=\{row\.interviewers/,'interviewers are shown on the row, not only in a tooltip')
+})

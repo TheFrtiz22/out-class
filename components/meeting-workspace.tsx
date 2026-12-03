@@ -1,4 +1,7 @@
 "use client";
+import { TERMS } from "@/lib/copy/terms";
+import { UserFacingError } from "@/lib/action-result"
+import { userMessage } from "@/lib/user-message"
 import { MeetingGroupInvitation } from "@/components/meeting-group-invitation"
 import { useEditorDraft } from "@/hooks/use-editor-draft"
 import { AutosaveStatus } from "@/components/ui/autosave-status"
@@ -8,11 +11,12 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { NativeSelect } from "@/components/ui/native-select"
 import "@/components/shell/responsive-workspace.css"
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { ActionWorkflow } from "@/components/product/action-workflow";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { flushEditors } from "@/lib/autosave-navigation";
 import { meetingIsUpcoming, meetingDate } from "@/lib/meeting-presentation";
-import { CalendarDays, MapPin, ArrowRight, Plus } from "@/components/icons";
+import { CalendarClock, CalendarDays, MapPin, ArrowRight, Plus } from "@/components/icons";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRevalidate } from "@/hooks/use-revalidate";
 import { useDemoMode } from "@/contexts/demo-context";
@@ -32,16 +36,24 @@ import { QrPresentButton, QrPresenterDialog } from "@/components/qr/qr-presenter
 import { Button } from "@/components/ui/button";
 import { ClubExportLink } from "@/components/club-export-link";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { PillSelect } from "@/components/ui/pill-select";
+import { Toggle } from "@/components/ui/toggle";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/ui/page-header";
+// The planner (heatmap and its reads) loads only when a leader opens it.
+const MeetingTimePlanner = dynamic(() => import("@/components/availability/meeting-time-planner").then(module => module.MeetingTimePlanner), { loading: () => <LoadingState label="Loading member availability…" layout="calendar" calendarView="week" /> });
 type Meeting = Awaited<ReturnType<typeof getMeeting>>;
 const localDate = (date: Date) => {
   const copy = new Date(date);
   copy.setMinutes(copy.getMinutes() - copy.getTimezoneOffset());
   return copy.toISOString().slice(0, 16);
 };
-export function MeetingList({ clubId, embedded = false, initialAudience = "ALL", personalOnly = false, openCreate = false }: { clubId?: string; embedded?: boolean; initialAudience?: string; personalOnly?: boolean; openCreate?: boolean }) {
+/**
+ * `clubIds` keeps an all-clubs list (no `clubId`) to those clubs, e.g. only clubs the person belongs to.
+ * `filters` adds controls at the start of the filter row, so a page with its own club filter keeps one toolbar.
+ */
+export function MeetingList({ clubId, clubIds, filters, embedded = false, initialAudience = "ALL", personalOnly = false, openCreate = false }: { clubId?: string; clubIds?: string[]; filters?: ReactNode; embedded?: boolean; initialAudience?: string; personalOnly?: boolean; openCreate?: boolean }) {
   const [meetings, setMeetings] = useState<Meeting[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
@@ -70,23 +82,27 @@ export function MeetingList({ clubId, embedded = false, initialAudience = "ALL",
   }, [clubId, refresh]);
   const { user } = useAuth(),
     member = user?.memberships.find((m) => m.clubId === clubId);
-  const visible = meetings.filter(m => (audience === "ALL" || m.audience === audience) && meetingIsUpcoming(m) === (period === "upcoming")).sort((a, b) => (period === "upcoming" ? 1 : -1) * (+new Date(a.date) - +new Date(b.date)));
+  const visible = meetings.filter(m => (clubId || !clubIds || clubIds.includes(m.clubId)) && (audience === "ALL" || m.audience === audience) && meetingIsUpcoming(m) === (period === "upcoming")).sort((a, b) => (period === "upcoming" ? 1 : -1) * (+new Date(a.date) - +new Date(b.date)));
   return <section className="oc-workspace-stack max-w-[var(--oc-content-width)]">
-    {!embedded && <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="oc-section-heading ">Club meetings</h2><Link className="text-sm underline" href="/meetings">All available meetings</Link></div>}
-    <div className="flex flex-wrap items-start justify-between gap-4"><p className="max-w-xl text-sm leading-7 text-muted-foreground">Agendas, resources, and attendance for your club.</p>
-      {!personalOnly && clubId && hasPermission(member, "meetings.manage") && <MeetingCreateAction clubId={clubId} initialOpen={openCreate} onSaved={() => { setPeriod("upcoming"); setAudience("ALL"); setNotice("Meeting created."); setRefresh(v => v + 1) }} />}
-    </div>
+    {!embedded && <PageHeader title="Club meetings" action={clubId ? <Link className="text-sm underline" href="/meetings">All available meetings</Link> : undefined} />}
     {notice && <p role="status" className="text-sm">{notice}</p>}
-    <div role="toolbar" aria-label="Meeting filters" className="flex flex-wrap items-center gap-4 border-b pb-4">
-      <SegmentedControl label="Meeting time" size="compact" value={period} onChange={setPeriod} options={[{ value: "upcoming", label: "Upcoming" }, { value: "past", label: "Past" }]} />
-      <SegmentedControl label="Audience" size="compact" value={audience} onChange={setAudience} options={[{ value: "ALL", label: "All permitted meetings" }, { value: "RECRUITMENT", label: "Recruitment / Interest" }, { value: "MEMBERS", label: "Members" }]} />
+    <div className="oc-meeting-toolbar flex flex-wrap items-center gap-3 border-b pb-4">
+      <div role="toolbar" aria-label="Meeting filters" className="flex flex-wrap items-center gap-3">
+        {filters}
+        <Toggle label="Show past" checked={period === "past"} onCheckedChange={past => setPeriod(past ? "past" : "upcoming")} />
+        <PillSelect label="Audience" prefix="Audience" size="compact" active={audience !== "ALL"} value={audience} onChange={value => setAudience(value as typeof audience)} options={[{ value: "ALL", label: "All" }, { value: "RECRUITMENT", label: "Recruitment / Interest" }, { value: "MEMBERS", label: "Members" }]} />
+      </div>
+      {!personalOnly && clubId && hasPermission(member, "meetings.manage") && <div className="ms-auto flex flex-wrap items-center gap-2"><ActionWorkflow presentation="sheet" title="Find a meeting time" description="See when your active members are free, from the weekly availability they’ve saved." trigger={<><CalendarClock size={16} aria-hidden="true" />Find a meeting time</>}><MeetingTimePlanner clubId={clubId} /></ActionWorkflow><MeetingCreateAction clubId={clubId} initialOpen={openCreate} onSaved={() => { setPeriod("upcoming"); setAudience("ALL"); setNotice("Meeting created."); setRefresh(v => v + 1) }} /></div>}
     </div>
 
     {loading && <LoadingState label="Loading meetings…" layout="schedule" rows={3} />}
     {error && <div role="alert" className="oc-feedback"><p>{error}</p><Button variant="outline" onClick={() => setRefresh(v => v + 1)}>Retry</Button></div>}
-    {!loading && !error && !visible.length && <EmptyState density="compact" align="start" title={`No ${period} meetings for this audience`} description={period === "upcoming" ? "Nothing is scheduled for this audience yet." : "No meetings for this audience have happened yet."} />}
-    <ul className="oc-meeting-list grid gap-3">{visible.map(meeting => <li key={meeting.id} className="min-w-0">
-      <button type="button" onClick={() => setActiveId(meeting.id)} className="oc-content-panel group flex w-full text-left gap-4 hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:p-6"><CalendarDays aria-hidden="true" className="mt-1 size-5 shrink-0 text-primary" /><div className="min-w-0 flex-1"><p className="text-xs text-muted-foreground">{!clubId && `${meeting.club.name} · `}{meeting.audience === "MEMBERS" ? "Members" : "Recruitment / Interest"}</p><h3 className="oc-card-heading mt-2 break-words">{meeting.title}</h3><p className="mt-3 text-sm">{meetingDate(meeting.date)}{meeting.endDate && ` — ${meetingDate(meeting.endDate)}`}</p><p className="mt-2 flex items-start gap-2 break-words text-sm text-muted-foreground"><MapPin aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />{meeting.location}</p><p className="mt-4 text-xs text-muted-foreground">{meeting.recap?.trim() ? "Recap available · " : ""}Open agenda, resources & attendance</p></div><ArrowRight aria-hidden="true" className="mt-1 size-4 shrink-0" /></button>
+    {!loading && !error && !visible.length && (audience === "ALL"
+      // Unfiltered: no audience to blame, so the empty state doesn't name one.
+      ? <EmptyState tone="outlined" density="compact" align="start" title={`No ${period} meetings`} description={period === "upcoming" ? "Nothing is scheduled yet." : "No meetings have happened yet."} />
+      : <EmptyState tone="outlined" density="compact" align="start" title={`No ${period} meetings for this audience`} description={period === "upcoming" ? "Nothing is scheduled for this audience yet." : "No meetings for this audience have happened yet."} />)}
+    <ul className="oc-meeting-list grid gap-2">{visible.map(meeting => <li key={meeting.id} className="min-w-0">
+      <button type="button" onClick={() => setActiveId(meeting.id)} className="oc-content-panel group flex w-full text-left gap-3 hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:px-5 sm:py-4"><CalendarDays aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" /><div className="min-w-0 flex-1"><p className="text-xs text-muted-foreground">{!clubId && `${meeting.club.name} · `}{meeting.audience === "MEMBERS" ? "Members" : "Recruitment / Interest"}{meeting.recap?.trim() ? " · Recap available" : ""}</p><h3 className="oc-card-heading mt-1 break-words">{meeting.title}</h3><p className="mt-1.5 flex flex-wrap items-start gap-x-4 gap-y-1 text-sm"><span>{meetingDate(meeting.date)}{meeting.endDate && ` – ${meetingDate(meeting.endDate)}`}</span><span className="flex min-w-0 items-start gap-1.5 break-words text-muted-foreground"><MapPin aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />{meeting.location}</span></p><span className="sr-only">Open agenda, resources and attendance</span></div><ArrowRight aria-hidden="true" className="mt-1 size-4 shrink-0" /></button>
       {!personalOnly && hasPermission(user?.memberships.find(m => m.clubId === meeting.clubId), "meetings.attendance") && <MeetingAttendanceState key={`${meeting.id}:${refresh}`} meeting={meeting} polling={pollingId === meeting.id} onOpen={setPollingId} />}
     </li>)}</ul>
     <Sheet open={!!activeId} onOpenChange={open => { if (!open && !document.querySelector('[data-saving="true"]')) void flushEditors().then(() => setActiveId(null)).catch(() => {}) }}><SheetContent className="oc-workspace-drawer w-full overflow-y-auto sm:max-w-[var(--oc-reading-width)]"><SheetTitle className="sr-only">Meeting details</SheetTitle><SheetDescription className="sr-only">Agenda, resources, and attendance.</SheetDescription>{activeId && <MeetingDetail id={activeId} onUpdated={() => { setRefresh(value => value + 1); setNotice("Meeting updated.") }} />}</SheetContent></Sheet>
@@ -96,7 +112,7 @@ export function MeetingCreateAction({ clubId, onSaved, initialOpen = false }: { 
   const [notice, setNotice] = useState("");
   // `?new=1` (Club home "New meeting") opens the form directly.
   const [open, setOpen] = useState(initialOpen);
-  return <div className="space-y-2"><ActionWorkflow showCloseAction={false} title="New meeting" description="Choose a time, place, and audience. Add an agenda or resources when you’re ready." trigger={<><Plus size={16} aria-hidden="true" />New meeting</>} variant="default" open={open} onOpenChange={setOpen}>{done => <MeetingEditor clubId={clubId} onCancel={done} onSaved={() => { done(); setNotice("Meeting created."); onSaved?.() }} />}</ActionWorkflow>{!onSaved && notice && <p role="status" className="text-xs">{notice}</p>}</div>;
+  return <div className="space-y-2"><ActionWorkflow showCloseAction={false} title={TERMS.newMeeting} description="Choose a time, place, and audience. Add an agenda or resources when you’re ready." trigger={<><Plus size={16} aria-hidden="true" />{TERMS.newMeeting}</>} variant="default" open={open} onOpenChange={setOpen}>{done => <MeetingEditor clubId={clubId} onCancel={done} onSaved={() => { done(); setNotice("Meeting created."); onSaved?.() }} />}</ActionWorkflow>{!onSaved && notice && <p role="status" className="text-xs">{notice}</p>}</div>;
 }
 
 /** Fetch the existing permission-checked roster only on request; list browsing does not fan out roster queries.
@@ -125,7 +141,7 @@ function MeetingAttendanceState({ meeting, polling, onOpen }: { meeting: Meeting
   }, [opened, polling, load, start, end]);
   useRevalidate(load, { enabled: opened, scopes: ["meetings"] });
   const check = () => { onOpen(meeting.id); void load() };
-  return <div className="mt-2 flex flex-wrap items-center gap-3 px-1 text-xs text-muted-foreground"><span role="status">{count === null ? failed ? "Attendance unavailable." : opened ? "Loading attendance…" : "Attendance not loaded" : `${count} recorded check-in${count === 1 ? "" : "s"}${failed ? " · Couldn’t update" : polling && live() ? " · updating live" : ""}`}</span>{(!opened || failed && count === null) && <Button size="sm" variant="ghost" disabled={busy} onClick={check}>{busy ? "Loading…" : failed ? "Try again" : "Check attendance"}</Button>}</div>;
+  return <div className="mt-2 flex flex-wrap items-center gap-3 px-1 text-xs text-muted-foreground"><span role="status">{count === null ? failed ? "Attendance unavailable." : opened ? "Loading attendance…" : "" : `${count} recorded check-in${count === 1 ? "" : "s"}${failed ? " · Couldn’t update" : polling && live() ? " · updating live" : ""}`}</span>{(!opened || failed && count === null) && <Button size="sm" variant="ghost" disabled={busy} onClick={check}>{busy ? "Loading…" : failed ? "Try again" : "Check attendance"}</Button>}</div>;
 }
 
 function MeetingEditor({
@@ -148,10 +164,11 @@ function MeetingEditor({
   const [fields,setFields] = useState(() => ({ title: meeting?.title ?? "", description: meeting?.description ?? "", date: localDate(meeting ? new Date(meeting.date) : new Date()), endDate: meeting?.endDate ? localDate(new Date(meeting.endDate)) : "", location: meeting?.location ?? "", audience: meeting?.audience ?? "RECRUITMENT", agenda: meeting?.agenda ?? "", recap: meeting?.recap ?? "" }));
   const draftSave = useEditorDraft({ scope: { kind: "meeting", clubId, resourceId: meeting?.id ?? "new" }, value: { fields,resources }, restore: d=>{setFields(d.fields);setResources(d.resources)}, base: meeting ? String(meeting.revision) : "new" });
   const [tab, setTab] = useState("details");
-  const change = (key: keyof typeof fields, value: string) => setFields(current=>({...current,[key]:value}));
+  // An edit answers the last refusal ("End time must follow the start."), so the stale message goes with it.
+  const change = (key: keyof typeof fields, value: string) => { setFields(current=>({...current,[key]:value})); if (failed) { setFailed(false); setMessage("") } };
   return (
     <form data-saving={busy} data-autosave-editor="true" onBlur={draftSave.onBlur} data-unsaved={draftSave.dirty}
-      className="space-y-4 py-4"
+      className="space-y-4"
       onInvalidCapture={event => { const field = event.target as HTMLElement; if (field.closest('section[hidden]')) setTab("resources"); else if (field.closest('div[hidden]')) setTab("details") }}
       onSubmit={async (e) => {
         e.preventDefault();
@@ -159,7 +176,7 @@ function MeetingEditor({
         setMessage(""); setFailed(false);
         try {
           const input = meetingInputSchema.safeParse({ ...fields, id: meeting?.id, clubId, resources, revision: meeting?.revision ?? 0, endDate: fields.endDate || null });
-          if (!input.success) throw new Error(input.error.issues[0].message);
+          if (!input.success) throw new UserFacingError(input.error.issues[0].message);
           await draftSave.flush();
           await saveMeeting({
             id: meeting?.id,
@@ -187,7 +204,7 @@ function MeetingEditor({
         } catch (error) {
           setFailed(true);
           setMessage(
-            error instanceof Error ? error.message : "Could not save.",
+            userMessage(error, "Could not save."),
           );
         } finally {
           setBusy(false);
@@ -212,7 +229,7 @@ function MeetingEditor({
           <NativeSelect
             name="audience"
             value={fields.audience} onChange={e=>change("audience",e.target.value)}
-            className="ml-3 rounded border p-2"
+            className="mt-1 w-full"
           >
             <option value="RECRUITMENT">Recruitment / Interest</option>
             <option value="MEMBERS">Members</option>
@@ -263,8 +280,7 @@ function MeetingEditor({
         <section hidden={tab !== "resources"} className="space-y-3">
           <h3 className="oc-card-heading ">Slides, files, and links</h3>
           <p className="text-xs text-muted-foreground">
-            Attach links to resources. For member-only documents, also restrict
-            sharing with your file provider.
+            For member-only files, also restrict sharing with your file provider.
           </p>
           {resources.map((r, i) => (
             <div key={r.id} className="space-y-2 border-l pl-3">
@@ -297,10 +313,10 @@ function MeetingEditor({
                   }
                 />
               </label>
-              <label>
-                Type{" "}
+              <label className="block text-sm">
+                Type
                 <NativeSelect
-                  className="rounded border p-2"
+                  className="mt-1 w-full"
                   value={r.kind}
                   onChange={(e) =>
                     setResources(
@@ -364,7 +380,7 @@ export function MeetingDetail({ id, onUpdated, headerAction }: { id: string; onU
       })
       .catch((e) => {
         if (current)
-          setError(e instanceof Error ? e.message : "Meeting unavailable.");
+          setError(userMessage(e, "Meeting unavailable."));
       });
     return () => {
       current = false;
@@ -372,50 +388,52 @@ export function MeetingDetail({ id, onUpdated, headerAction }: { id: string; onU
   }, [id, refresh]);
   if (error)
     return (
-      <div role="alert">
-        {error}{" "}
-        <Button variant="outline" onClick={() => setRefresh((v) => v + 1)}>
+      <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+        {error}
+        <Button variant="outline" size="sm" onClick={() => setRefresh((v) => v + 1)}>
           Retry
         </Button>
       </div>
     );
   if (!meeting) return <LoadingState label="Loading meeting…" layout="form" rows={3} />;
   const member = user?.memberships.find((m) => m.clubId === meeting.clubId),
-    resources = resourceSchema.array().safeParse(meeting.resources);
+    resources = resourceSchema.array().safeParse(meeting.resources),
+    canManage = hasPermission(member, "meetings.manage");
   return (
-    <article className="max-w-[var(--oc-content-width)] space-y-8">
-      <header className="space-y-4 border-b pb-7">
+    <article className="max-w-[var(--oc-content-width)] space-y-6">
+      <header className="space-y-3 border-b pb-5">
         <p className="text-sm text-muted-foreground">
           {meeting.club.name} ·{" "}
           {meeting.audience === "MEMBERS"
             ? "Member meeting"
             : "Recruitment / Interest"}
         </p>
-        <PageHeader title={meeting.title} action={headerAction} />
-        <p>
+        {/* Managers edit from the title row, not from the bottom of a long page. */}
+        <PageHeader title={meeting.title} action={headerAction || canManage ? <div className="flex flex-wrap items-center gap-3">{headerAction}{canManage && <ActionWorkflow showCloseAction={false} title="Edit meeting" description="Update the meeting details, agenda, recap, or shared resources." trigger="Edit meeting">{done => <MeetingEditor key={meeting.revision} clubId={meeting.clubId} meeting={meeting} onCancel={done} onSaved={() => { done(); setRefresh(v => v + 1); onUpdated?.() }} />}</ActionWorkflow>}</div> : undefined} />
+        <p className="text-sm font-medium">
           {meetingDate(meeting.date)}
           {meeting.endDate &&
-            ` — ${meetingDate(meeting.endDate)}`}{" "}
+            ` – ${meetingDate(meeting.endDate)}`}{" "}
           · {meeting.location}
         </p>
-        <p className="whitespace-pre-wrap">{meeting.description}</p>
+        {meeting.description && <p className="whitespace-pre-wrap text-sm leading-6">{meeting.description}</p>}
       </header>
-      {hasPermission(member, "meetings.manage") && <MeetingGroupInvitation meeting={meeting} />}
+      {canManage && <MeetingGroupInvitation meeting={meeting} />}
       {(["agenda", "recap"] as const).map((key) => (
-        <section key={key} className="space-y-3 border-t pt-5">
+        <section key={key} className="space-y-2 border-t pt-4">
           <h2 className="oc-section-heading capitalize">{key}</h2>
           <p className="whitespace-pre-wrap text-sm leading-7">
             {meeting[key] || `No ${key} has been added yet.`}
           </p>
         </section>
       ))}
-      <section className="space-y-3 border-t pt-5">
-        <h2 className="oc-section-heading ">Resources</h2>
+      <section className="space-y-2 border-t pt-4">
+        <h2 className="oc-section-heading">Resources</h2>
         {resources.success && resources.data.length ? (
           resources.data.map((r) => (
             <a
               key={r.id}
-              className="block min-h-11 break-words rounded-md border bg-card p-4 text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+              className="flex min-h-11 items-center break-words text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
               href={r.url}
               target="_blank"
               rel="noreferrer"
@@ -431,9 +449,6 @@ export function MeetingDetail({ id, onUpdated, headerAction }: { id: string; onU
       </section>
       {hasPermission(member, "meetings.attendance") && (
         <MeetingAttendance meeting={meeting} member={member} />
-      )}
-      {hasPermission(member, "meetings.manage") && (
-        <ActionWorkflow showCloseAction={false} title="Edit meeting" description="Update the meeting details, agenda, recap, or shared resources." trigger="Edit meeting">{done => <MeetingEditor key={meeting.revision} clubId={meeting.clubId} meeting={meeting} onCancel={done} onSaved={() => { done(); setRefresh(v => v + 1); onUpdated?.() }} />}</ActionWorkflow>
       )}
     </article>
   );
@@ -483,7 +498,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
         }
       } catch (e) {
         if (current) {
-          const message = e instanceof Error ? e.message : "Could not refresh QR code.";
+          const message = userMessage(e, "Could not refresh QR code.");
           setError(message);
           setIssueError(message);
         }
@@ -507,14 +522,11 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
       <h2 className="oc-section-heading ">Attendance</h2>
       {demo.isDemoEnabled && (
         <p className="text-sm text-muted-foreground">
-          Demo QR check-in works in this browser only. It does not simulate a
-          shared cross-device database.
+          Demo check-in works in this browser only.
         </p>
       )}
       <p className="text-sm text-muted-foreground">
-        Codes refresh every minute and expire after 90 seconds. Attendees must
-        sign in. Closing revokes all current codes; leaving this page lets them
-        expire.
+        Attendees must sign in. Closing revokes all current codes.
       </p>
       <Button
         variant="outline"

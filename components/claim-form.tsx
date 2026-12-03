@@ -1,7 +1,9 @@
 "use client";
+import { userMessage } from "@/lib/user-message"
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { requestClubClaim } from "@/actions/club-workspace";
+import { unwrapAction } from "@/lib/action-result";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 export function ClaimForm({ clubId }: { clubId: string }) {
@@ -17,13 +19,11 @@ export function ClaimForm({ clubId }: { clubId: string }) {
         setBusy(true);
         setError("");
         try {
-          await requestClubClaim(clubId, String(data.get("evidence")));
+          unwrapAction(await requestClubClaim(clubId, String(data.get("evidence"))));
           router.refresh();
         } catch (error) {
           setError(
-            error instanceof Error
-              ? error.message
-              : "Could not submit. Please try again.",
+            userMessage(error, "Could not submit. Please try again."),
           );
         } finally {
           setBusy(false);

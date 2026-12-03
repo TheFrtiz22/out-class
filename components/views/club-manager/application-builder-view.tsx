@@ -1,4 +1,6 @@
 "use client";
+import { Toggle } from "@/components/ui/toggle"
+import { userMessage } from "@/lib/user-message"
 import { LoadingState } from "@/components/ui/loading-state"
 import { useEditorDraft } from "@/hooks/use-editor-draft"
 import { AutosaveStatus } from "@/components/ui/autosave-status"
@@ -8,7 +10,7 @@ import { getApplicationSettings } from "@/lib/workspace-read";
 import { useEffect, useRef, useState } from "react";
 import { Plus, ArrowUp, ArrowDown, Trash2, Eye } from "@/components/icons";
 import {
-  saveApplicationSettings,
+  saveApplicationSettings as saveApplicationSettingsAction,
 } from "@/actions/club-settings";
 import {
   applicationSettingsSchema,
@@ -17,7 +19,7 @@ import {
 import { QuestionField } from "@/components/applications/question-field";
 import { ConditionEditor } from "@/components/applications/condition-editor";
 import { withValidConditions } from "@/lib/club-settings";
-import { questionCondition, visibleQuestionIds } from "@/lib/student-applications";
+import { SHORT_ANSWER_DEFAULT_CHARACTERS, SHORT_ANSWER_MAX_CHARACTERS, questionCondition, shortAnswerLimit, visibleQuestionIds } from "@/lib/student-applications";
 import { useAuth } from "@/contexts/auth-context";
 import { useDemoMode } from "@/contexts/demo-context";
 import { Button } from "@/components/ui/button";
@@ -32,13 +34,12 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import "@/components/clubs/club-settings.css";
-const localDate = (date: Date | string | null) => {
-  if (!date) return "";
-  const d = new Date(date);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
-};
+import { unwrapped } from "@/lib/action-result"
+import { deadlineInputValue } from "@/lib/application-deadline"
+import { SCHEDULING_TIMEZONE_LABEL } from "@/lib/scheduling-config"
+const saveApplicationSettings = unwrapped(saveApplicationSettingsAction)
+/** The deadline is shown and entered in Eastern Time, like interview scheduling, whatever the browser's zone. */
+const localDate = (date: Date | string | null) => deadlineInputValue(date);
 export function ApplicationBuilderView({
   clubId: provided,
 }: {
@@ -123,11 +124,13 @@ export function ApplicationBuilderView({
   }
   async function save() {
     if (working.current) return;
+    // The Eastern wall time as shown; the schema refuses times a clock change skips or repeats, and the
+    // server resolves it with the same deadlineInstant.
     const input = {
       clubId,
       version,
       open,
-      deadline: deadline ? new Date(deadline).toISOString() : null,
+      deadline: deadline || null,
       questions,
     };
     const parsed = applicationSettingsSchema.safeParse(input);
@@ -150,9 +153,7 @@ export function ApplicationBuilderView({
       );
     } catch (e) {
       setError(
-        e instanceof Error
-          ? e.message
-          : "Could not save. Your edits are still here.",
+        userMessage(e, "Could not save. Your edits are still here."),
       );
     } finally {
       working.current = false;
@@ -183,7 +184,7 @@ export function ApplicationBuilderView({
         <h2 className="oc-section-heading">Application</h2>
         <p className="mt-2 text-sm text-muted-foreground">
           Your shared applicant profile already includes identity, academics,
-          experience, and résumé. Add questions specific to your club.
+          experience, and resumé. Add questions specific to your club.
         </p>
       </div>
       <AutosaveStatus save={draftSave} />
@@ -223,16 +224,9 @@ export function ApplicationBuilderView({
             disabled={busy || !draftSave.ready || draftSave.recovery != null}
             className="grid gap-4 border-b pb-6 sm:grid-cols-2"
           >
-            <label className="inline-flex min-h-11 items-center gap-3 text-sm">
-              <input
-                type="checkbox"
-                checked={open}
-                onChange={(e) => setOpen(e.target.checked)}
-              />
-              Applications open
-            </label>
+            <Toggle label="Applications open" checked={open} onCheckedChange={setOpen} className="self-start" />
             <label className="space-y-2 text-sm">
-              Deadline (optional, your local time)
+              Deadline (optional, {SCHEDULING_TIMEZONE_LABEL})
               <Input
                 type="datetime-local"
                 value={deadline}
@@ -313,10 +307,15 @@ export function ApplicationBuilderView({
                               !q.options.length
                                 ? ["Option 1", "Option 2"]
                                 : q.options,
+                            characterLimit:
+                              e.target.value === "SHORT_ANSWER"
+                                ? q.characterLimit ?? SHORT_ANSWER_DEFAULT_CHARACTERS
+                                : q.characterLimit,
                           })
                         }
                       >
                         <option value="ESSAY">Written response</option>
+                        <option value="SHORT_ANSWER">Short answer</option>
                         <option value="MULTIPLE_CHOICE">Multiple choice</option>
                         <option value="MULTI_SELECT">Select all that apply</option>
                         <option value="FILE_UPLOAD">PDF / document link</option>
@@ -344,6 +343,26 @@ export function ApplicationBuilderView({
                           onChange={(e) =>
                             edit(q.id, {
                               wordLimit: e.target.value
+                                ? Number(e.target.value)
+                                : null,
+                            })
+                          }
+                        />
+                      </label>
+                    )}
+                    {q.type === "SHORT_ANSWER" && (
+                      <label className="space-y-2 text-sm">
+                        Maximum characters
+                        <Input
+                          className="w-40"
+                          type="number"
+                          min={1}
+                          max={SHORT_ANSWER_MAX_CHARACTERS}
+                          required
+                          value={q.characterLimit ?? ""}
+                          onChange={(e) =>
+                            edit(q.id, {
+                              characterLimit: e.target.value
                                 ? Number(e.target.value)
                                 : null,
                             })
@@ -400,7 +419,7 @@ export function ApplicationBuilderView({
                   {q.type === "FILE_UPLOAD" && (
                     <p className="text-xs text-muted-foreground">
                       Students can upload a PDF up to 10 MB or provide a
-                      document link. Use their shared profile for a résumé.
+                      document link. Use their shared profile for a resumé.
                     </p>
                   )}
                   <ConditionEditor question={q} earlier={questions.slice(0, index)} onChange={(showIf) => edit(q.id, { showIf })} />
@@ -426,6 +445,7 @@ export function ApplicationBuilderView({
                     type: "ESSAY",
                     required: true,
                     wordLimit: null,
+                    characterLimit: null,
                     options: [],
                     showIf: null,
                   },
@@ -459,7 +479,7 @@ export function ApplicationBuilderView({
             </DialogDescription>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Identity, academics, experience, and résumé come from your shared
+            Identity, academics, experience, and resumé come from your shared
             profile.
           </p>
           <div className="space-y-6">
@@ -481,10 +501,12 @@ export function ApplicationBuilderView({
                 />
                 <p
                   id={`help-${q.id}`}
-                  className="text-xs text-muted-foreground"
+                  className="text-control text-muted-foreground"
                 >
                   {q.type === "ESSAY" && q.wordLimit
                     ? `Up to ${q.wordLimit} words`
+                    : q.type === "SHORT_ANSWER"
+                      ? `${(responses[q.id] || "").length} / ${shortAnswerLimit(q)} characters`
                     : q.type === "FILE_UPLOAD"
                       ? "PDF or document link. Preview does not upload files."
                       : ""}

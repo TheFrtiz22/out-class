@@ -1,8 +1,15 @@
 import type { Notification, TrackedApplication } from "@/lib/data"
 
 /** Exact destinations supplied by notifications take precedence over legacy UI actions. */
+/** Club invitations are answered in My Clubs, alongside any others pending. */
+export const INVITATIONS_HREF = "/clubs"
+// A link to one invitation (/invitations/<id>) still opens it; only the old list pages fall back to My Clubs.
+const legacyInvitationPath = (path: string) => path === "/settings/organizations" || /^\/invitations\/?$/.test(path)
+
 export function notificationDestination(item: Notification, applications: Pick<TrackedApplication, "clubId" | "status">[] = []) {
   const href = item.taskHref || item.href
+  // Voting session invitations share this type and keep their own room link.
+  if (item.type === "Club Invitation" && (!href || legacyInvitationPath(new URL(href, "https://outclass.local").pathname))) return { kind: "href", href: INVITATIONS_HREF } as const
   if (href) {
     // Announcements currently target the general inbox. Read them inline rather
     // than moving there; Expand and View all remain the explicit inbox actions.
@@ -14,6 +21,14 @@ export function notificationDestination(item: Notification, applications: Pick<T
   if (item.eventId || item.type === "Interview Invite" || item.locationChange) return { kind: "calendar", eventId: item.eventId } as const
   if (item.cta && item.clubId) return { kind: "application", clubId: item.clubId, view: applications.some(app => app.clubId === item.clubId && app.status === "Drafting") ? "tracker" : "status" } as const
   return { kind: "detail" } as const
+}
+
+/**
+ * The kind shown on an Inbox row. Every interview notice (a booking link, a confirmed time, an interviewer's panel
+ * schedule) shares one type, so it reads "Interview" rather than calling a confirmation or a schedule an invite.
+ */
+export function notificationTypeLabel(type: Notification["type"]) {
+  return type === "Interview Invite" ? "Interview" : type
 }
 
 export function notificationRelativeTime(createdAt: string | undefined, fallback: string, now = Date.now()) {

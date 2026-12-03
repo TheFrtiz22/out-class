@@ -1,9 +1,12 @@
 "use server";
 import { dashboardSummary, dashboardReviewQueue, type OverviewView } from "@/utils/dashboard-summary";
 import { z } from "zod";
+import type { AppStatus } from "@prisma/client";
 import { prisma } from "@/utils/prisma";
+import { offerTally } from "@/lib/offer-tally";
+import { activeRecruitmentCycle } from "@/lib/recruitment-cycle";
 import { requireClubMembership, requireClubPermission } from "@/utils/auth";
-import { hasPermission } from "@/lib/permissions";
+import { hasPermission, activeMemberWhere } from "@/lib/permissions";
 import { organizationCapabilities } from "@/lib/organization-authorization";
 /** `view` limits the read to one dashboard (see OverviewView); the default keeps the full projection. */
 export async function getClubWorkspaceOverview(clubId: string, view: OverviewView = "all") {
@@ -20,7 +23,8 @@ export async function getClubWorkspaceOverview(clubId: string, view: OverviewVie
   const [club, meeting, work, awaitingReview, recruitment, upcomingInterviews, votingSessions, operations, members] = await Promise.all([
     prisma.club.findUniqueOrThrow({
       where: { id: clubId },
-      select: { id: true, name: true, tagline: true },
+      // isDiscoverable: the Recruiting Overview says when students cannot find the club in Explore.
+      select: { id: true, name: true, tagline: true, isDiscoverable: true },
     }),
     !clubPart ? null : prisma.meeting.findFirst({
       where: { clubId, date: { gte: now } },
@@ -57,18 +61,21 @@ export async function getClubWorkspaceOverview(clubId: string, view: OverviewVie
           },
         })
       : Promise.resolve(null),
+    // One grouped read serves both the outcome counts and the offer tally (application status x current
+    // offer status). Same visibility as before: identity viewers see every round, review-only viewers anonymous
+    // rounds only. Scoped like Recruiting insights (getRecruitingInsights): the active cycle when there is exactly
+    // one, else every cycle, so "Accepted" in Pipeline, Decisions delivered and Conversion count the same applicants.
     canReview
-      ? prisma.application.groupBy({
-          by: ["status"],
-          where: {
-            clubId,
-            status: { not: "DRAFTING" },
-            ...(hasPermission(membership, "applicants.identify")
-              ? {}
-              : { round: { anonymousReview: true } }),
-          },
-          _count: { _all: true },
-        })
+      ? activeRecruitmentCycle(prisma, clubId).then(cycle => prisma.$queryRaw<{ status: AppStatus; offer: string | null; count: number }[]>`
+          SELECT a.status,
+            CASE WHEN i.status = 'PENDING' AND i."expiresAt" <= ${now} THEN 'EXPIRED' ELSE i.status::text END AS offer,
+            COUNT(*)::int AS count
+          FROM "Application" a JOIN "PipelineRound" r ON r.id = a."roundId"
+          LEFT JOIN "ClubInvitation" i ON i."applicationId" = a.id AND i."clubId" = a."clubId"
+          WHERE a."clubId" = ${clubId} AND a.status <> 'DRAFTING'
+            AND (${hasPermission(membership, "applicants.identify")} OR r."anonymousReview")
+            AND (${cycle?.id ?? null}::text IS NULL OR a."recruitmentCycleId" = ${cycle?.id ?? null})
+          GROUP BY 1, 2`)
       : Promise.resolve(null),
     recruitingPart && hasPermission(membership, "interviews.manage")
       ? prisma.interviewBooking.count({ where: { slot: { clubId, startTime: { gte: now, lte: new Date(now.getTime() + 7 * 86400000) } } } })
@@ -79,10 +86,10 @@ export async function getClubWorkspaceOverview(clubId: string, view: OverviewVie
     dashboardSummary(clubId, membership, view),
     clubPart && (directory.canManageMembers || directory.canChangeRoles)
       ? Promise.all([
-          prisma.clubMember.count({ where: { clubId, status: "ACTIVE", user: { disabledAt: null } } }),
+          prisma.clubMember.count({ where: { clubId, ...activeMemberWhere, user: { disabledAt: null } } }),
           prisma.clubInvitation.count({ where: { clubId, applicationId: null, requestedRole: "MEMBER", purpose: { in: ["MEMBERSHIP", "ACCESS_GRANT"] }, status: "PENDING", expiresAt: { gt: now }, revokedAt: null, acceptedAt: null, declinedAt: null } }),
           // New members: joined in the last 30 days (counts only, same gate as the directory).
-          prisma.clubMember.count({ where: { clubId, status: "ACTIVE", user: { disabledAt: null }, joinedAt: { gte: new Date(+now - 30 * 86400000) } } }),
+          prisma.clubMember.count({ where: { clubId, ...activeMemberWhere, user: { disabledAt: null }, joinedAt: { gte: new Date(+now - 30 * 86400000) } } }),
         ]).then(([active, pendingInvitations, recent]) => ({ active, pendingInvitations, recent }))
       : Promise.resolve(null),
   ]);
@@ -104,21 +111,30 @@ export async function getClubWorkspaceOverview(clubId: string, view: OverviewVie
     upcomingInterviews,
     votingSessions,
     members,
-    recruitment:
-      recruitment?.map((row) => ({
-        status: row.status,
-        count: row._count._all,
-      })) ?? null,
+    recruitment: recruitment ? recruitmentCounts(recruitment) : null,
+    offerTally: recruitment ? offerTally(recruitment) : null,
   };
 }
-export async function getWorkspaceRounds(clubId: string) {
+function recruitmentCounts(rows: { status: AppStatus; count: number }[]) {
+  const counts = new Map<AppStatus, number>();
+  for (const row of rows) counts.set(row.status, (counts.get(row.status) ?? 0) + Number(row.count));
+  return [...counts].map(([status, count]) => ({ status, count }));
+}
+export async function getWorkspaceRounds(clubId: string, scope: { cycleId?: string } = {}) {
   z.string().uuid().parse(clubId);
+  const { cycleId } = z.object({ cycleId: z.string().uuid().optional() }).strict().parse(scope);
   await requireClubPermission(clubId, ["recruitment.manage"]);
-  return prisma.pipelineRound.findMany({
-    where: { clubId, archivedAt: null },
-    orderBy: { order: "asc" },
-    select: { id: true, name: true, anonymousReview: true },
-  });
+  const [rounds, open] = await Promise.all([
+    prisma.pipelineRound.findMany({
+      where: { clubId, archivedAt: null },
+      orderBy: { order: "asc" },
+      select: { id: true, name: true, anonymousReview: true },
+    }),
+    // Applicants still waiting on a decision, so Decide can open on the round where they are.
+    // Scoped to the cycle Decide is showing, like its sessions and decision counts.
+    prisma.application.findMany({ where: { clubId, status: { in: ["SUBMITTED", "IN_REVIEW", "INTERVIEWING"] }, ...(cycleId ? { recruitmentCycleId: cycleId } : {}) }, select: { roundId: true } }),
+  ]);
+  return rounds.map(round => ({ ...round, active: open.filter(app => app.roundId === round.id).length }));
 }
 
 export async function getDashboardReviewQueue(clubId: string, roundId: string) {

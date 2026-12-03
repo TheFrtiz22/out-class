@@ -13,7 +13,7 @@ The baseline was rendered before application UI edits using real verified local 
 | Review records competed with explanatory copy | Stronger queue surface, compact numbered records, clear action alignment and shorter eligibility copy |
 | Club officer work and personal work appeared interchangeable | Personal assignments first; an explicitly labeled officer desk and separate aggregate team pulse |
 | Meetings appeared as ordinary stacked text far down mobile pages | Date objects, clear time/location, explicit event RSVP affordance and meetings immediately after personal work in DOM order |
-| The applicant evaluation was below the fold beside a mostly empty anonymous résumé column | Existing evidence and existing evaluation/decision controls share a desktop split; mobile keeps the same reading order |
+| The applicant evaluation was below the fold beside a mostly empty anonymous resumé column | Existing evidence and existing evaluation/decision controls share a desktop split; mobile keeps the same reading order |
 | Loading was a line of text | Shared accessible skeleton foundation with different Recruiting pipeline / Club calendar silhouettes |
 
 ## Two personalities, one identity
@@ -26,7 +26,7 @@ Both use the same Source Sans 3 / Libre Caslon Text fonts, semantic color tokens
 
 ## Real operational surfaces
 
-- Applicant review: existing profile, anonymous projection, résumé, evaluation autosave/finalization, next review and recruitment controls; only composition and styling changed.
+- Applicant review: existing profile, anonymous projection, resumé, evaluation autosave/finalization, next review and recruitment controls; only composition and styling changed.
 - Interview preparation: a compact context block and canonical panel-validation surface; existing approval, staffing, availability, assignment and entry checks remain unchanged.
 - Voting: the same exact-session navigation and voting board; session metrics use a definition list and the Recruiting console's navy edge. Projector fit, polling, ballots and publication behavior are unchanged.
 - Tasks: the existing task detail and submission-review components, resources, feedback and actions are reused inside the shared drawer. Success styling appears only after the existing server-confirmed response.

@@ -1,4 +1,6 @@
 "use client"
+import { UserFacingError } from "@/lib/action-result"
+import { userMessage } from "@/lib/user-message"
 import { schedulingDateTime } from "@/lib/scheduling-config"
 import { academicYear } from "@/lib/recruitment-profile"
 import { useState } from "react"
@@ -39,16 +41,14 @@ export function DemoRoundTarget() {
     </section>
   )
 }
-export function DemoInterviewGuide() {
+/** The sample interview guide's questions and rubric; the interview room shows it in its demo chip. */
+export function DemoInterviewGuideContent() {
   const { state, isDemoEnabled } = useDemoMode()
   if (!isDemoEnabled || !state) return null
   const club = state.clubs.find((c) => c.id === state.perspective.clubId)!
   return (
-    <details className="mx-5 my-4 rounded-md border border-border p-4 sm:mx-8">
-      <summary className="cursor-pointer text-sm font-medium">
-        Demo Mode · {club.name} interview guide
-      </summary>
-      <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm">
+    <>
+      <ol className="list-decimal space-y-2 pl-5 text-sm">
         {club.interviewQuestions.map((q) => (
           <li key={q}>{q}</li>
         ))}
@@ -58,6 +58,19 @@ export function DemoInterviewGuide() {
         1–10 score: 1–3 developing, 4–6 promising, 7–8 strong, 9–10 exceptional. This guide does not
         claim a real club’s rubric.
       </p>
+    </>
+  )
+}
+export function DemoInterviewGuide() {
+  const { state, isDemoEnabled } = useDemoMode()
+  if (!isDemoEnabled || !state) return null
+  const club = state.clubs.find((c) => c.id === state.perspective.clubId)!
+  return (
+    <details className="mx-5 my-4 rounded-md border border-border p-4 sm:mx-8">
+      <summary className="cursor-pointer text-sm font-medium">
+        Demo Mode · {club.name} interview guide
+      </summary>
+      <div className="mt-4"><DemoInterviewGuideContent /></div>
     </details>
   )
 }
@@ -82,7 +95,7 @@ export function DemoClubSettings() {
             <li key={q.id}>
               {q.prompt}
               <span className="ml-2 text-xs text-muted-foreground">
-                {q.wordLimit} words · {q.required ? "Required" : "Optional"}
+                {q.type === "SHORT_ANSWER" ? `${q.characterLimit} characters` : `${q.wordLimit} words`} · {q.required ? "Required" : "Optional"}
               </span>
             </li>
           ))}
@@ -136,25 +149,25 @@ export function DemoInterviewSchedule({ onNavigate }: { onNavigate: (view: ViewI
       loadedDemoStore().demoStore.mutate((s) => {
         const slot = s.slots.find((i) => i.id === slotId && i.clubId === clubId)!
         if (applicationId && !applications.some((a) => a.id === applicationId))
-          throw new Error("Applicant unavailable")
+          throw new UserFacingError("Applicant unavailable")
         if (
           applicationId &&
           s.slots.some((i) => i.id !== slotId && i.applicationId === applicationId)
         )
-          throw new Error(
+          throw new UserFacingError(
             "This applicant already has a scheduled interview. Release that slot first.",
           )
         slot.applicationId = applicationId || null
         if (applicationId) {
           const a = s.applications.find((a) => a.id === applicationId)!
-          if (["ACCEPTED", "REJECTED", "WAITLISTED"].includes(a.status)) throw new Error("Final decisions cannot be reopened.")
+          if (["ACCEPTED", "REJECTED", "WAITLISTED"].includes(a.status)) throw new UserFacingError("Final decisions cannot be reopened.")
           a.status = "INTERVIEWING"
           a.roundId = club.rounds.find((r) => r.name === "Interview")!.id
         }
       })
       setError("")
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save")
+      setError(userMessage(e, "Could not save"))
     }
   }
   return (
@@ -189,7 +202,7 @@ export function DemoInterviewSchedule({ onNavigate }: { onNavigate: (view: ViewI
                     Interviewer: {interviewer?.profile.firstName} {interviewer?.profile.lastName}
                   </p>
                 </div>
-                <label className="text-xs text-muted-foreground">
+                <label className="text-control text-muted-foreground">
                   {student ? "Scheduled candidate" : "Open slot"}
                   <NativeSelect
                     aria-label={`Candidate for ${slot.id}`}

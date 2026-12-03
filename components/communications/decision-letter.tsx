@@ -4,9 +4,11 @@ import { useCallback,useEffect,useId,useRef,useState } from 'react';
 import { useServerAnchoredNow } from '@/hooks/use-server-now';
 import Link from 'next/link';
 import { ClubLogo } from '@/components/club-logo';
+import { clubMonogram } from '@/lib/club-assets';
 import { useSearchParams } from 'next/navigation';
 import { getDecisionLetter,respondToOffer,setDecisionNotificationsRead } from '@/lib/workspace-api';
 import { useAuth } from '@/contexts/auth-context';
+import { ALUMNI_REFUSALS, isAlumniProfile } from '@/lib/graduation';
 import { Button } from '@/components/ui/button';
 import { letterCelebration,type CelebrationKind,type LetterContent } from '@/lib/decision-letters';
 import { ArrowRight,PartyPopper,RotateCcw } from '@/components/icons';
@@ -14,12 +16,10 @@ import { Celebration,prefersReducedMotion,useCelebration } from './decision-cele
 import './decision-letter.css';
 import { useFocusFrame } from '@/components/shell/focus-frame-context';
 import { PageHeader } from "@/components/ui/page-header";
-const MINOR_WORDS=new Set(['of','the','and','at','for','in','a','an','&']);
-/** Up to three initials for the seal, skipping minor words ("Club of Investing" -> "CI"). */
-export function clubMonogram(name:string){
- const words=name.split(/\s+/).filter(word=>word&&!MINOR_WORDS.has(word.toLowerCase()));
- return (words.length?words:[name]).slice(0,3).map(word=>Array.from(word.replace(/[^\p{L}\p{N}]/gu,''))[0]??'').join('').toUpperCase()||'OC';
-}
+/** Leaving a letter returns to the Decisions stage of Applications, where this letter lives
+ * (equal to applicantStatusHref(undefined, "decisions"); tests/nav-cleanup-redirects.test.cjs checks both). */
+const decisionsHref = '/applications?tab=decisions';
+export { clubMonogram };
 /** Embossed seal beside the signature: club initials inside a ring of the club name. Decorative. */
 function LetterSeal({clubName,accent}:{clubName:string;accent:string}){
  const id=useId().replace(/:/g,'');
@@ -38,7 +38,7 @@ export function LetterPaper({content,preview=false,logoSource,marketing,decision
  return <article className="decision-paper" data-decision={decision?.toLowerCase()} aria-label={preview?'Sample decision letter preview':'Formal decision letter'} style={accent?{['--letter-accent' as string]:accent}:undefined}>
   {preview&&<p className="decision-preview">PREVIEW · SAMPLE STUDENT · NOT A PUBLISHED DECISION</p>}
   <header className="decision-masthead">
-   {logoSource&&<ClubLogo logoUrl={logoSource} marketing={marketing} text={content.clubName.slice(0,2)} color={content.accent} alt={`${content.clubName} logo`} size="lg" className="!size-[72px]"/>}
+   {logoSource&&<ClubLogo logoUrl={logoSource} marketing={marketing} text={clubMonogram(content.clubName)} color={content.accent} alt={`${content.clubName} logo`} size="lg" className="!size-[72px]"/>}
    <p className="decision-eyebrow">{content.clubName}</p>
    <p className="decision-subtitle">Recruitment correspondence</p>
    <div className="decision-rule" aria-hidden="true"/>
@@ -71,7 +71,7 @@ export function DecisionLetterView({applicationId}:{applicationId:string}) {
  const letterId=useSearchParams().get('letterId')??undefined;
  const letter=data?.letter?.content;
  const celebration=useCelebration(),playCelebration=celebration.play,autoPlayed=useRef<string|null>(null);
- useFocusFrame({exitHref:'/applications/status',club:letter?{name:letter.clubName,color:letter.accent}:null});
+ useFocusFrame({exitHref:decisionsHref,club:letter?{name:letter.clubName,color:letter.accent}:null});
  const load=useCallback(async()=>{
   const version=++requestVersion.current;
   try{
@@ -112,18 +112,21 @@ export function DecisionLetterView({applicationId}:{applicationId:string}) {
   finally{setBusy(false);}
  }
  if(loading)return <div className="decision-layout"><LoadingState label="Opening your decision letter…" layout="document" rows={4} /></div>;
- if(!data)return <div className="decision-layout"><PageHeader title="Decision letter unavailable" /><p role="alert">{error||'A formal letter is unavailable for this historical decision.'}</p><Link href="/applications/status">Return to Status</Link></div>;
+ if(!data)return <div className="decision-layout"><PageHeader title="Decision letter unavailable" /><p role="alert">{error||'A formal letter is unavailable for this historical decision.'}</p><Link href={decisionsHref}>Return to Status</Link></div>;
  const active=data.isCurrent&&data.currentStatus==='ACCEPTED'&&(!data.letter||data.letter.decision==='ACCEPTED')&&!data.suspended&&data.offer?.status==='PENDING'&&new Date(data.offer.expiresAt)>new Date();
  const offer=data.offer;
+ const response=((!data.letter||data.letter.decision==='ACCEPTED')||!data.isCurrent||data.suspended||offer?.status==='ACCEPTED'||error)&&<section className={`decision-controls decision-response${active?" decision-response-first":""}`} aria-label="Decision next steps">
+   {!data.isCurrent&&<p>This is a historical letter. Your current decision is {data.currentStatus.toLowerCase()}. Offer controls reflect your current record.</p>}
+   {data.suspended&&<p>This club is suspended. Offer responses are currently unavailable.</p>}
+   {(!data.letter||data.letter.decision==='ACCEPTED')&&(active?<><h2>Your invitation</h2><p>Please respond by {new Date(offer!.expiresAt).toLocaleDateString()}.</p>{isAlumniProfile(user?.profile)?<p role="status">{ALUMNI_REFUSALS.respond}</p>:<div className="flex flex-wrap gap-3"><Button disabled={busy} onClick={()=>void respond('ACCEPT')}>Accept Offer</Button><Button disabled={busy} variant="outline" onClick={()=>void respond('DECLINE')}>Decline Offer</Button></div>}</>:<p>{offer?.status==='ACCEPTED'?'Your offer was accepted. Your membership is recorded. Current access is managed by the club.':offer?.status==='DECLINED'?'You declined this offer. Your letter remains available.':offer?.status==='REVOKED'?'This offer is no longer active. Contact the club with questions.':offer&&(offer.status==='EXPIRED'||new Date(offer.expiresAt)<=new Date())?'This offer has expired.':'There is no active offer associated with this decision.'}</p>)}
+   {offer?.status==='ACCEPTED'&&<Link href="/clubs" className="inline-flex items-center gap-1">Open My Clubs<ArrowRight size={16} aria-hidden="true"/></Link>}
+   {error&&<p role="alert">{error}</p>}
+  </section>;
  return <div className="decision-layout"><nav className="decision-controls" aria-label="Letter actions"><Button variant="outline" disabled={!data.letter} onClick={()=>window.print()}>Print letter</Button></nav>
   {celebratory&&data.letter&&<AcceptanceBanner firstName={data.letter.content.studentName.split(/\s+/)[0]||data.letter.content.studentName} clubName={data.letter.content.clubName} kind={kind} onCelebrate={celebration.play}/>}
   {celebratory&&data.letter&&<Celebration kind={kind} accent={data.letter.content.accent} run={celebration.run}/>}
+  {/* An offer waiting on the student comes before the letter, so Accept and Decline are on screen without scrolling. */}
+  {active&&response}
   {data.letter ? <LetterPaper decision={data.letter.decision} marketing={data.marketing} content={data.letter.content} logoSource={data.letter.content.logoReference?`/api/decision-letter-assets?applicationId=${encodeURIComponent(applicationId)}&letterId=${encodeURIComponent(data.letter.id)}`:undefined}/> : <article className="decision-paper"><h1>Your decision</h1><p>Your application is {data.currentStatus.toLowerCase()}. A formal letter was not issued for this decision.</p></article>}
-  {((!data.letter||data.letter.decision==='ACCEPTED')||!data.isCurrent||data.suspended||offer?.status==='ACCEPTED'||error)&&<section className="decision-controls decision-response" aria-label="Decision next steps">
-   {!data.isCurrent&&<p>This is a historical letter. Your current decision is {data.currentStatus.toLowerCase()}. Offer controls reflect your current record.</p>}
-   {data.suspended&&<p>This club is suspended. Offer responses are currently unavailable.</p>}
-   {(!data.letter||data.letter.decision==='ACCEPTED')&&(active?<><h2>Your invitation</h2><p>Please respond by {new Date(offer!.expiresAt).toLocaleDateString()}.</p><div className="flex flex-wrap gap-3"><Button disabled={busy} onClick={()=>void respond('ACCEPT')}>Accept Offer</Button><Button disabled={busy} variant="outline" onClick={()=>void respond('DECLINE')}>Decline Offer</Button></div></>:<p>{offer?.status==='ACCEPTED'?'Your offer was accepted. Your membership is recorded. Current access is managed by the club.':offer?.status==='DECLINED'?'You declined this offer. Your letter remains available.':offer?.status==='REVOKED'?'This offer is no longer active. Contact the club with questions.':offer&&(offer.status==='EXPIRED'||new Date(offer.expiresAt)<=new Date())?'This offer has expired.':'There is no active offer associated with this decision.'}</p>)}
-   {offer?.status==='ACCEPTED'&&<Link href="/clubs" className="inline-flex items-center gap-1">Open My Clubs<ArrowRight size={16} aria-hidden="true"/></Link>}
-   {error&&<p role="alert">{error}</p>}
-  </section>}</div>;
+  {!active&&response}</div>;
 }

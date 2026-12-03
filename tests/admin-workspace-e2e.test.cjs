@@ -1,3 +1,4 @@
+const {refused}=require('./helpers/action-result.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const{Actor,totp}=require('./helpers/onboarding-e2e.cjs'),{PrismaClient}=require('@prisma/client'),{createClient}=require('@supabase/supabase-js');
 const filename=process.env.OUTCLASS_ADMIN_E2E_CONFIG;
@@ -11,7 +12,7 @@ test('disposable real Auth/password/MFA elevation, Admin routes/actions, invitat
  await admin.signIn(c.identities.admin.email,c.identities.admin.password);await student.signIn(c.identities.student.email,c.identities.student.password);await leader.signIn(c.identities.leader.email,c.identities.leader.password);
  const existingAal=await admin.client.auth.mfa.challengeAndVerify({factorId:c.identities.admin.factorId,code:totp(c.identities.admin.totpSecret)});assert.equal(existingAal.error,null);
  const post=(actor,body)=>actor.request('/api/platform/elevation',{method:'POST',headers:{origin:c.appUrl,'Content-Type':'application/json'},body:JSON.stringify(body)});
- const denied = async actor => { const response = await actor.request('/platform'); if(response.status === 307) assert.equal(response.headers.get('location'),'/platform/login'); else { assert.equal(response.status,200); const html=await response.text(); assert.match(html,/NEXT_REDIRECT|http-equiv="refresh"/); assert.match(html,/platform\/login/); assert.ok(!html.includes('Needs Attention')); } };
+ const denied = async actor => { const response = await actor.request('/platform'); if(response.status === 307) assert.equal(response.headers.get('location'),'/platform/login'); else { assert.equal(response.status,200); const html=await response.text(); assert.match(html,/NEXT_REDIRECT|http-equiv="refresh"/); assert.match(html,/platform\/login/); assert.ok(!html.includes('Needs attention')); } };
  for(const actor of[student,leader,admin])await denied(actor);
  assert.equal((await(await student.request('/api/platform/eligibility')).json()).eligible,false);
  assert.equal((await(await admin.request('/api/platform/eligibility')).json()).eligible,true);
@@ -48,7 +49,7 @@ test('disposable real Auth/password/MFA elevation, Admin routes/actions, invitat
  try {
   await t.test('suspended leader cannot manage recruitment through direct server action',()=>assert.rejects(leader.action('actions/crm.ts','setClubTestRequirement',[c.clubId,requirement])));
   await t.test('suspended leader cannot manage club settings through direct server action',()=>assert.rejects(leader.action('actions/club-workspace.ts','updateClubSettings',[{clubId:c.clubId,name:'Suspension must reject this change',tagline:'Blocked',description:'Blocked mutation'}])));
-  await t.test('suspended club rejects new applications and leaves no new record',async()=>{const outsider=new Actor(c);await outsider.signIn(c.identities.outsider.email,c.identities.outsider.password);const count=await db.application.count({where:{clubId:c.clubId,studentId:c.identities.outsider.id}});await assert.rejects(outsider.action('actions/applications.ts','submitApplication',[{clubId:c.clubId,answers:[]}]));assert.equal(await db.application.count({where:{clubId:c.clubId,studentId:c.identities.outsider.id}}),count);});
+  await t.test('suspended club rejects new applications and leaves no new record',async()=>{const outsider=new Actor(c);await outsider.signIn(c.identities.outsider.email,c.identities.outsider.password);const count=await db.application.count({where:{clubId:c.clubId,studentId:c.identities.outsider.id}});await refused(outsider.action('actions/applications.ts','submitApplication',[{clubId:c.clubId,answers:[]}]));assert.equal(await db.application.count({where:{clubId:c.clubId,studentId:c.identities.outsider.id}}),count);});
   await t.test('existing application remains readable by its student',async()=>assert.ok((await student.action('actions/applications.ts','getStudentApplications',[])).some(a=>a.id===application.id)));
   await t.test('authorized historical pipeline read remains available',()=>leader.action('actions/crm.ts','getClubPipeline',[c.clubId]));
   await t.test('existing memberships, applications, answers, rounds, evaluations, bookings, events, flyers and RSVPs are unchanged',async()=>assert.equal(await snapshot(),before));
@@ -91,6 +92,9 @@ test('disposable real Auth/password/MFA elevation, Admin routes/actions, invitat
  const claimLog=await db.auditLog.findFirst({where:{targetId:invited.id,action:'student.invitation.claim'}});assert.equal(claimLog.actorId,invited.id);
  await assert.rejects(admin.action('actions/admin-workspace.ts','resendAdminStudentInvitation',[invited.id,'Do not resend a previously claimed invitation.']));
  const inspected=await admin.action('actions/admin-workspace.ts','inspectAdminStudent',[invited.id,'Verify account claim timestamp in the local regression.']);assert.equal(inspected.invitation.status,'CLAIMED');
+ // A profile with no Auth identity (seeded or orphaned) is still inspectable; Inspect must not fail outright.
+ const orphan=await db.user.create({data:{id:randomUUID(),email:'orphan'+randomUUID().replaceAll('-','').slice(0,10)+'@virginia.edu'}});t.after(()=>db.user.delete({where:{id:orphan.id}}).catch(()=>{}));
+ const orphanInspected=await admin.action('actions/admin-workspace.ts','inspectAdminStudent',[orphan.id,'Inspect a profile that has no sign-in identity.']);assert.equal(orphanInspected.invitation.status,'NO_SIGN_IN');assert.equal(orphanInspected.profile.id,orphan.id);
  const copy=new Actor(c);copy.cookies=new Map(admin.cookies);const providerSession=(await copy.client.auth.getSession()).data.session;assert.ok(providerSession);assert.equal((await service.auth.admin.signOut(providerSession.access_token,'local')).error,null);await denied(admin);
  const logout=await admin.request('/api/auth/logout',{method:'POST',headers:{origin:c.appUrl}});assert.equal(logout.status,200);
  assert.ok((await db.adminElevation.findUnique({where:{id:elevation.id}})).revokedAt);await denied(admin);

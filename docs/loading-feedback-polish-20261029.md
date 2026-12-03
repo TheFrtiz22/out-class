@@ -5,7 +5,7 @@ Branch: `fix/loading-state-polish-and-coverage-20261029`. Builds on the loading 
 ## What changed
 - Gave form editors and decision letters page-appropriate skeletons instead of generic lists.
 - Moved list skeleton headings outside the bordered row container, removed duplicate CSS, improved mobile stacking and reduced repeated shimmer loops on long lists.
-- Converted remaining plain loading text in application settings, interview pipeline editing, event approvals, decision letters, live voting setup/workspaces/presentation, recipient groups, member management, interview review and résumé panels, question banks, saved documents, meeting attendance, notification preferences and scheduled communication lists.
+- Converted remaining plain loading text in application settings, interview pipeline editing, event approvals, decision letters, live voting setup/workspaces/presentation, recipient groups, member management, interview review and resumé panels, question banks, saved documents, meeting attendance, notification preferences and scheduled communication lists.
 - Fixed the notification-preferences failure state: when the read fails, it now shows the real error with retry rather than simultaneously looking indefinitely busy.
 - Fixed the interview-session error view to use `role="alert"`, with the skeleton used **only** while a request is pending.
 - Expanded shared skeleton tests to exercise `form` and `document` layouts, single accessible loading statuses, decorative placeholders and motion limits.

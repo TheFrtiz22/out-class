@@ -4,6 +4,8 @@ import { hasPermission, isActiveMembership, type ClubAccess } from "@/lib/permis
 import { clubCalendarHref } from "@/lib/club-calendar"
 import { decisionsHref } from "@/lib/voting-navigation"
 import { applicantInterviewHref } from "@/lib/applicant-interview-navigation"
+import { TERMS } from "@/lib/copy/terms"
+import { recruitmentTools } from "@/lib/club-workspace"
 export type PersonalSection = "explore" | "categories" | "corkboard" | "calendar" | "applications" | "status" | "clubs" | "meetings" | "tasks"
 export type PersonalMode = "explore" | "apply" | "clubs"
 export type ProductNavItem = { id: string; label: string; href?: string; preview?: boolean; mode?: "recruiting" | "club"
@@ -34,27 +36,40 @@ export function personalDestination(id: string): { view: import("@/lib/views").V
  * Anonymous Review and Auto-Reject Rules are no longer destinations: they are sections of the Recruiting settings
  * drawer (lib/recruiting-settings), opened from Applicants and from club Settings.
  */
+/** Every page id a club workspace can open, for anyone. An id outside these is a broken or stale link, not missing access. */
+export const workspacePageIds = {
+  recruiting: ["overview", "applicants", "resumes", "reviews", "interviews", "decisions", "application", "settings"],
+  club: ["overview", "calendar", "tasks", "members", "alumni", "settings"],
+} as const
 export function managerNavigation(member: ClubAccess, clubId: string, mode: string, search = ""): ProductNavItem[] {
   const href = (section: string, tool?: string) => `/club/${encodeURIComponent(clubId)}/workspace?section=${section}${tool ? `&tool=${tool}` : ""}`
   const item = (id: string, label: string, section = id, extra = {}) => ({ id, label, href: href(section, section === "recruitment" ? id : undefined), ...extra })
   if (mode === "recruiting") {
     const read = hasPermission(member, "applications.review") || hasPermission(member, "applicants.identify")
     const { canVote, canSend } = decideAccess(member)
-    return [item("overview", "Overview", "recruitment"),
+    // The Recruiting Overview opens only with a recruiting tool (ClubWorkspace checks recruitmentTools). A member who
+    // can only edit the application form gets Application as their one Recruiting entry instead (least privilege).
+    const application = hasPermission(member, "application.manage"), overview = recruitmentTools(member).length > 0
+    return [...(overview ? [item("overview", TERMS.recruitingOverview, "recruitment", application ? { matches: ["application"] } : {})] : []),
       ...(read ? [item("applicants", "Applicants", "recruitment", { matches: ["resumes", "reviews"] })] : []),
       // Interview records are Applicants pages: linked from its toolbar and from each dossier, not from the rail.
-      ...(interviewCapabilities(member).moderateResume ? [item("resumes", "Résumé moderation", "recruitment", { hidden: true, href: applicantInterviewHref(clubId, "resumes", search) })] : []),
+      ...(interviewCapabilities(member).moderateResume ? [item("resumes", "Resumé moderation", "recruitment", { hidden: true, href: applicantInterviewHref(clubId, "resumes", search) })] : []),
       ...(interviewCapabilities(member).readClosing ? [item("reviews", "Submitted reviews", "recruitment", { hidden: true, href: applicantInterviewHref(clubId, "reviews", search) })] : []),
       // Interview participants reach kits here (Settings no longer repeats the Interviews tool).
       ...(hasPermission(member, "applications.review") || hasPermission(member, "interviews.manage") || hasPermission(member, "recruitment.manage") || interviewCapabilities(member).editKit || interviewCapabilities(member).participate ? [item("interviews", "Interviews", "recruitment")] : []),
-      // Decide keeps the internal `tool=decisions` value; its tabs are Vote (decisionTab=voting) and Send (decisionTab=letters).
-      ...(canVote || canSend ? [item("decisions", "Decide", "recruitment", { href: decisionsHref(clubId, canVote ? "voting" : "letters", search) })] : []),
+      // Decide keeps the internal `tool=decisions` value; it opens on Overview, then Vote (decisionTab=voting) and Send (decisionTab=letters).
+      ...(canVote || canSend ? [item("decisions", "Decide", "recruitment", { href: decisionsHref(clubId, "overview", search) })] : []),
+      // The application form and deadline (moved from Settings › Recruitment & applications, which redirects here).
+      // Not a rail entry when the Overview opens (it links here, and Recruiting overview lights while it is open).
+      ...(application ? [item("application", "Application", "recruitment", overview ? { hidden: true } : {})] : []),
       ...(availableSettings(member).length ? [item("settings", "Settings")] : [])]
   }
   return [item("overview", "Home"),
     item("calendar", "Calendar"),
     item("tasks", "Tasks"),
     ...(hasPermission(member, "members.manage") || hasPermission(member, "leaders.manage") ? [item("members", "Members")] : []),
+    // Every current member sees the club's alumni (actions/club-alumni.ts checks membership again).
+    item("alumni", "Alumni"),
     ...(availableSettings(member).length ? [item("settings", "Settings")] : [])]
 }
 
@@ -77,7 +92,9 @@ export function decideAccess(member: ClubAccess | null | undefined) {
   const canVote = hasPermission(member, "applications.review") && (["decisions.start", "decisions.vote", "decisions.view"] as const).some(p => hasPermission(member, p))
   const canLetters = hasPermission(member, "recruitment.manage") || hasPermission(member, "decisions.manage")
   const canScheduled = (hasPermission(member, "decisions.manage") || hasPermission(member, "decisions.publish")) && hasPermission(member, "applicants.identify")
-  return { canVote, canLetters, canScheduled, canSend: canLetters || canScheduled }
+  // Review and saved decisions: the same capability as an individual decision.
+  const canDecide = hasPermission(member, "decisions.manage") && hasPermission(member, "applicants.identify")
+  return { canVote, canLetters, canScheduled, canDecide, canSend: canLetters || canScheduled || canDecide }
 }
 
 /** Shared by links, buttons and workspace selects; domain forms retain their own guards. */

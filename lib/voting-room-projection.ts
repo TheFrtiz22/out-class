@@ -1,17 +1,46 @@
 import {meetingDetails} from "@/lib/voting-session-setup";
 import type { Prisma } from "@prisma/client";
 import { hasPermission, type ClubPermission } from "@/lib/permissions";
-import { roomOutcomes, roomTally, publicChoice } from "@/lib/voting-room";
+import { roomOutcomes, roomTally, publicChoice, roomCommandResultSchema, isOpenElectorate } from "@/lib/voting-room";
+import type { z } from "zod";
+
+export type UndoableDecision=NonNullable<z.infer<typeof roomCommandResultSchema>["decision"]>;
+type UndoRoom={revision:number;state:string;currentPass:number;activeApplicationId:string|null;finalizedAt:Date|string|null;passes:{number:number;candidates:{applicationId:string;ballotState:string;ballots:unknown[]}[]}[]};
+/**
+ * The one Undo rule, shared by UNDO_DECISION and the leader's room snapshot so Undo shows exactly when the
+ * server will accept it. `receipt` is a stored command result. Its decision is undoable only while it is the
+ * latest room activity (its revision is the room's), in the current pass, with the room OPEN or PAUSED, the
+ * applicant still confirmed, and the next applicant current and untouched (no ballot, voting not opened).
+ */
+export function undoableDecision(s:UndoRoom,receipt:unknown):UndoableDecision|null{
+  const saved=roomCommandResultSchema.safeParse(receipt),decision=saved.success?saved.data.decision:undefined;
+  if(!saved.success||!decision||s.finalizedAt||saved.data.revision!==s.revision||decision.passNumber!==s.currentPass||!["OPEN","PAUSED"].includes(s.state)||s.activeApplicationId!==decision.nextApplicationId)return null;
+  const pass=s.passes.find(p=>p.number===s.currentPass),old=pass?.candidates.find(c=>c.applicationId===decision.applicationId),current=pass?.candidates.find(c=>c.applicationId===s.activeApplicationId);
+  if(old?.ballotState!=="CONFIRMED"||current&&(current.ballots.length>0||current.ballotState!=="PENDING"))return null;
+  return decision;
+}
 import { roundTargetSummary, sessionTargetSummary } from "@/lib/voting-target-summary";
 export type LiveRoom=Prisma.VotingSessionGetPayload<{include:typeof import("@/utils/voting-room").roomInclude}>;
+type RoomOutcomes=Prisma.VotingSessionGetPayload<{include:typeof import("@/utils/voting-room").roomOutcomeInclude}>;
+type RoomAccess=Pick<LiveRoom,"leaderMemberIds"|"participants"|"presentationOptions">;
 type Member={id:string}&NonNullable<Parameters<typeof hasPermission>[0]>;
-export function roomAuthority(s: LiveRoom, m: Member, anonymous: boolean) {
+export function roomAuthority(s: RoomAccess, m: Member, anonymous: boolean) {
   if (!hasPermission(m, "applications.review") || (!anonymous && !hasPermission(m, "applicants.identify"))) throw Error("Voting presentation access denied.");
   const leader = s.leaderMemberIds.includes(m.id) && hasPermission(m, "decisions.start");
-  const voter = s.participants.some(p => p.memberId === m.id) && hasPermission(m, "decisions.vote");
+  // Open-electorate sessions: any member who may vote can join. Legacy sessions: only their saved voter list.
+  const voter = (s.participants.some(p => p.memberId === m.id) || isOpenElectorate(s.presentationOptions)) && hasPermission(m, "decisions.vote");
   const observer = hasPermission(m, "decisions.view");
   if (!leader && !voter && !observer) throw Error("Voting room access denied.");
   return { leader, voter, observer };
+}
+/** This session's voter roster: members who joined (open electorate) or the saved list (legacy). */
+export function roomRosterIds(s: { presentationOptions: unknown; participants: { memberId: string; joinedAt: Date | string | null }[] }) {
+  const open = isOpenElectorate(s.presentationOptions);
+  return s.participants.filter(p => !open || p.joinedAt).map(p => p.memberId);
+}
+/** Ballots and discussion requests need a place on the roster, not only the permission to join. */
+export function onRoomRoster(s: Parameters<typeof roomRosterIds>[0], memberId: string) {
+  return roomRosterIds(s).includes(memberId);
 }
 export function requireRoomLeader(s: LiveRoom, m: Member, capability: ClubPermission) {
   if (!s.leaderMemberIds.includes(m.id) || !hasPermission(m, capability) || !hasPermission(m,"decisions.start")) throw Error("Current session leadership permission required.");
@@ -50,7 +79,7 @@ export function projectVotingRoom(s: LiveRoom, m: Member, anonymous: boolean, ro
  * only. Cancelled rooms are excluded; `partial` says some rooms were not
  * counted. No applicant IDs, ballots or tallies are returned.
  */
-export function projectRoundTargetSummary(rooms: LiveRoom[], m: Member, round: { name: string; final: boolean; anonymousReview: boolean }, truncated = false) {
+export function projectRoundTargetSummary(rooms: RoomOutcomes[], m: Member, round: { name: string; final: boolean; anonymousReview: boolean }, truncated = false) {
   if (!hasPermission(m, "applications.review") || (!round.anonymousReview && !hasPermission(m, "applicants.identify"))) throw Error("Applicant access denied.");
   const live = rooms.filter(s => meetingDetails((s.presentationOptions as { meeting?: unknown })?.meeting)?.status !== "CANCELLED");
   const visible = live.filter(s => { try { roomAuthority(s, m, round.anonymousReview); return true; } catch { return false; } });

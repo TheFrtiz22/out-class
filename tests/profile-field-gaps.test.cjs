@@ -1,3 +1,4 @@
+const {unwrapActions}=require('./helpers/action-result.cjs');
 // The club profile field setting also governs the member roster, applicant CSV export and voting setup.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
@@ -26,10 +27,10 @@ test('roster reads clear hidden academic fields on the server and keep identity,
 test('getClubMembers and getClubAccess read the setting with the members and return filtered profiles', async () => {
   let query
   const rows = [{ id: 'm1', clubId, club: { profileFieldVisibility: { major: false } }, user: { email: 'ada@virginia.edu', studentProfile: { firstName: 'Ada', lastName: 'Lee', major: 'Math', gradYear: 2028, transferStudent: false } } }]
-  const actions = load('actions/club-access.ts', {
+  const actions = unwrapActions(load('actions/club-access.ts', {
     '@/utils/auth': { requireClubPermission: async () => ({ user: { id: 'u' } }), requireAuth: async () => ({ user: { id: 'u' } }) },
     '@/utils/prisma': { prisma: { clubMember: { findMany: async q => { query = q; return structuredClone(rows) } }, clubInvitation: { findMany: async () => [] } } },
-  })
+  }))
   const [member] = await actions.getClubMembers(clubId)
   assert.deepEqual(query.include.club, { select: { profileFieldVisibility: true } })
   assert.equal(member.user.studentProfile.major, '')
@@ -57,7 +58,9 @@ function exportRoute(profileFieldVisibility) {
   }
   const mod = load('app/api/club-exports/route.ts', {
     '@/utils/support-audit': { auditSupportAction: async () => {} },
-    '@/utils/prisma': { prisma: { $transaction: async fn => fn(tx) } },
+    // csvExport pilot switch on; its gate is covered in club-exports.test.
+    '@/utils/club-features': { clubHasFeature: async (_db, id, key) => id === clubId && key === 'csvExport' },
+    '@/utils/prisma': { prisma: { $transaction: async fn => fn(tx), auditLog: { findMany: async () => [] } } },
     '@/utils/auth': { requireClubPermission: async () => ({ user: { id: 'u1' }, membership: member }) },
     '@/lib/club-transaction-authorization': { authorizeClubTransaction: async () => member },
   })
@@ -73,7 +76,7 @@ test('applicant CSV leaves out the columns for fields the club hides, on the ser
   // The applicant export never carries a Major column; class year is dropped when hidden.
   for (const csv of [shown, hidden]) assert.doesNotMatch(csv, /Mathematics|Major/)
   assert.doesNotMatch(hidden, /Grad year|2028/)
-  for (const csv of [shown, hidden]) assert.doesNotMatch(csv, /GPA|3\.9|1500|SAT|ACT|LinkedIn|linkedin|resume/i, 'no GPA, test score, LinkedIn or résumé columns at all')
+  for (const csv of [shown, hidden]) assert.doesNotMatch(csv, /GPA|3\.9|1500|SAT|ACT|LinkedIn|linkedin|resume/i, 'no GPA, test score, LinkedIn or resumé columns at all')
 })
 
 test('roster CSV leaves out graduation year when the club hides class year', async () => {
@@ -102,8 +105,8 @@ test('new and edited voting setups refuse a field the club hides; starting a sto
   await assert.rejects(validateVotingSetup(setupTx({ major: false }), input(['name', 'major']), { id: 'u' }, { rejectHiddenProfileFields: true }), /hidden by the club/)
   await assert.rejects(validateVotingSetup(setupTx({ gpa: true }), input(['name', 'gpa']), { id: 'u' }, { rejectHiddenProfileFields: true }), /past field validation/, 'allowed when the club shows GPA')
   await assert.rejects(validateVotingSetup(setupTx(null), input(['name', 'gpa', 'interviewScore']), { id: 'u' }), /past field validation/, 'start-time revalidation keeps the stored config')
-  assert.match(fs.readFileSync('actions/voting-room.ts', 'utf8'), /validateVotingSetup\(tx,d,user,\{rejectHiddenProfileFields:true\}\)/)
-  assert.match(fs.readFileSync('actions/voting-session-setup.ts', 'utf8'), /validateVotingSetup\(tx,d,user,\{rejectHiddenProfileFields:true\}\)/)
+  assert.match(fs.readFileSync('actions/voting-room.ts', 'utf8'), /validateVotingSetup\(tx,\{\.\.\.d,participantIds:\[\]\},user,\{rejectHiddenProfileFields:true\}\)/)
+  assert.match(fs.readFileSync('actions/voting-session-setup.ts', 'utf8'), /validateVotingSetup\(tx,\{\.\.\.d,participantIds:\[\]\},user,\{rejectHiddenProfileFields:true\}\)/)
 })
 
 test('the setup read offers only allowed fields and names the hidden ones; preview refuses hidden fields', () => {
@@ -119,7 +122,9 @@ test('the setup read offers only allowed fields and names the hidden ones; previ
 
 test('setup step 3 does not offer hidden fields, explains them and links leaders to the setting', () => {
   const src = fs.readFileSync('components/live-voting/room-setup.tsx', 'utf8')
-  assert.match(src, /\{data\.allowedFields\.map\(f=><label key=\{f\}><input type="checkbox"/)
+  // Only allowed fields become switches; every switch is one of them.
+  assert.match(src, /const offered=list\.filter\(f=>data\.allowedFields\.includes\(f\)\)/)
+  assert.match(src, /offered\.map\(f=><label key=\{f\} className="vr-setup-switch"><span>\{label\(f\)\}<\/span><Switch aria-label=\{label\(f\)\}/)
   assert.match(src, /: hidden by club profile settings\./)
   assert.match(src, /data\.canEditProfileFields&&<> <Link className="underline underline-offset-4" href=\{`\/club\/\$\{encodeURIComponent\(clubId\)\}\/workspace\?section=settings&setting=profiles`\}>/)
   assert.match(src, /setFields\(old=>old\.some\(f=>hidden\.includes\(f\)\)\?old\.filter\(f=>!hidden\.includes\(f\)\):old\)/)

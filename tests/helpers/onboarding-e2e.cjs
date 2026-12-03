@@ -1,3 +1,4 @@
+const {unwrap}=require('./action-result.cjs');
 const fs=require('node:fs');
 const path=require('node:path');
 const {createHmac,randomUUID}=require('node:crypto');
@@ -92,12 +93,17 @@ class Actor {
   }
   return response;
  }
- async action(file,name,args){
+ async action(file,name,args,{params={}}={}){
   const manifest=JSON.parse(fs.readFileSync(path.join(this.config.buildDir,'server/server-reference-manifest.json')));
   const entry=Object.entries(manifest.node).find(([,value])=>actionSourceMatches(value.filename,file)&&value.exportedName===name);assert.ok(entry,`Action ${file}:${name} is in the production manifest`);
-  const [actionId,definition]=entry;const worker=Object.keys(definition.workers).find(w=>w==='app/page')||Object.keys(definition.workers)[0];
-  // Next forwards the action to its owning worker. No handler or Auth/DB mock is used.
-  const route=worker==='app/(workspace)/platform/page'?'/platform':worker==='app/page'?'/':worker==='app/(workspace)/settings/organizations/page'?'/settings/organizations':'/';
+  const [actionId,definition]=entry;const workers=Object.keys(definition.workers);
+  // Post to a page that owns the action: app/page if it does, else a static owning page, else one whose
+  // dynamic segments the caller filled (params). No handler or Auth/DB mock is used.
+  const toRoute=worker=>'/'+worker.replace(/^app\/?/,'').replace(/\/?page$/,'').split('/').filter(part=>part&&!/^\(.*\)$/.test(part)).map(part=>{const m=part.match(/^\[(.+)\]$/);return m?params[m[1]]:part}).join('/');
+  const legacy=w=>w==='app/(workspace)/platform/page'?'/platform':w==='app/(workspace)/settings/organizations/page'?'/settings/organizations':'/';
+  let route;
+  if(!Object.keys(params).length){const w=workers.find(w=>w==='app/page')||workers[0];route=legacy(w);}
+  else{const w=workers.find(w=>w==='app/page')||workers.find(w=>w.endsWith('/page')&&[...w.matchAll(/\[([^\]]+)\]/g)].every(m=>params[m[1]]));assert.ok(w,`Action ${name} has an owning page for params ${Object.keys(params)}: ${workers.join(', ')}`);route=w==='app/page'?'/':toRoute(w);}
   const body=args.some(value=>value instanceof FormData)?await encodeReply(args):JSON.stringify(args);
   const response=await this.request(route,{method:'POST',headers:{origin:this.config.appUrl,...(typeof body==='string'?{'content-type':'text/plain;charset=UTF-8'}:{}),'next-action':actionId,accept:'text/x-component'},body});
   const text=await response.text();
@@ -107,7 +113,8 @@ class Actor {
   const row=rows.get(resultId);if(!row)throw Error(`Server action ${name} result missing`);
   if(row.startsWith('E'))throw Error(`Server action ${name} rejected (HTTP ${response.status})`);
   if(row.startsWith('"$undefined"'))return undefined;
-  return JSON.parse(row,(_key,value)=>typeof value==='string'&&value.startsWith('$D')?new Date(value.slice(2)):value==='$undefined'?undefined:value);
+  // Converted actions return { ok, data | error, code }; a refusal becomes a `refused` error (tests/helpers/action-result.cjs).
+  return unwrap(JSON.parse(row,(_key,value)=>typeof value==='string'&&value.startsWith('$D')?new Date(value.slice(2)):value==='$undefined'?undefined:value));
  }
  async signIn(email,password){const result=await this.client.auth.signInWithPassword({email,password});if(result.error)throw result.error;this.user=result.data.user;return this.user;}
  async signUp(name,identifier,year){
@@ -119,6 +126,9 @@ class Actor {
   this.user=verified.data.user;assert.ok(this.user.confirmation_sent_at&&this.user.email_confirmed_at);
   this.credentials={email,password};this.year=year;return this.user;
  }
- async profile(name,year){const [firstName,...last]=name.split(' ');return this.action('actions/profile.ts','upsertStudentProfile',[{firstName,lastName:last.join(' '),computingId:'browser-spoof',major:'Economics',gradYear:year,experiences:[]}]);}
+ async profile(name,year,{availability=true}={}){const [firstName,...last]=name.split(' ');const profile=await this.action('actions/profile.ts','upsertStudentProfile',[{firstName,lastName:last.join(' '),computingId:'browser-spoof',major:'Economics',gradYear:year,phone:'434-555-0123',experiences:[]}]);if(availability)await this.availability();return profile;}
+ // Weekly availability is required before the signed-in workspace (components/availability/availability-gate.tsx);
+ // signed-up fixtures complete that step through the real action with "no regular free time", so no schedule is invented.
+ async availability(){return this.action('actions/availability.ts','completeAvailabilityRequirement',[{noRegularTime:true}]);}
 }
 module.exports={Actor,totp,readConfig,readStagingImportConfig,confirmationMessage,randomUUID,assertProfileCompletionRedirect,redirectDestination,actionSourceMatches};

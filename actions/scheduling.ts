@@ -1,10 +1,12 @@
 "use server";
 
 import { lockSchedulingPeople } from "@/utils/panel-publication";
+import { logContentionExhausted, retryTransactionConflict, TransactionConflictError } from "@/utils/club-write-transaction";
 import { assertOfficialPanelConflicts } from "@/utils/official-panel-conflicts";
 import { Prisma } from "@prisma/client";
 import { assertClubOperational } from "@/lib/club-suspension";
 import { prisma } from "@/utils/prisma";
+import { assertNotAlumni } from "@/utils/graduation";
 import { requireAuth, requireClubPermission } from "@/utils/auth";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
@@ -56,49 +58,47 @@ const bookSlotSchema = z.object({
 export async function bookInterviewSlot(data: z.infer<typeof bookSlotSchema>) {
   const { user } = await requireAuth();
   const parsed = bookSlotSchema.parse(data);
+  // Alumni cannot book interviews (lib/graduation.ts).
+  await assertNotAlumni(prisma, user.id, "book");
 
   // Row locks (club, student, session) prevent concurrent requests from overbooking a slot.
   let booking;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      booking = await prisma.$transaction(async (tx) => {
-        const application = await tx.application.findUnique({ where: { id: parsed.applicationId } });
-        if (!application || application.studentId !== user.id) {
-          throw new Error("Unauthorized to book for this application.");
-        }
-        // Same order as room reservations: club (shared), the student, then the session row,
-        // so capacity is read after concurrent reservations of this slot commit.
-        await tx.$queryRaw`SELECT id FROM "Club" WHERE id=${application.clubId} FOR SHARE`;
-        await assertClubOperational(tx, application.clubId);
-        await lockSchedulingPeople(tx, { exclusive: [user.id] });
-        await tx.$queryRaw`SELECT id FROM "InterviewSlot" WHERE id=${parsed.slotId} AND "clubId"=${application.clubId} FOR UPDATE`;
-        const slot = await tx.interviewSlot.findUnique({
-          where: { id: parsed.slotId }, include: { bookings: true },
-        });
-        if (!slot || slot.clubId !== application.clubId) throw new Error("Slot not available for this application.");
-        if (slot.roomId) throw new Error("Use the booking page to pick a time in this room.");
-        const existing = slot.bookings.find(item => item.applicationId === application.id);
-        if (existing) return existing;
-        if (application.status !== "INTERVIEWING") throw new Error("You need an interview invitation before you can book.");
-        if (slot.startTime <= new Date()) throw new Error("This interview slot has already started.");
-        if (slot.bookings.length >= slot.capacity) throw new Error("This interview slot is already full.");
-        const otherBookings = await tx.interviewBooking.findMany({
-          where: { application: { studentId: user.id }, slot: { endTime: { gt: new Date() } } }, include: { slot: true },
-        });
-        if (otherBookings.some(b => b.applicationId === application.id || b.slot.startTime < slot.endTime && b.slot.endTime > slot.startTime)) {
-          throw new Error("You already have an interview for this application or time.");
-        }
-        await assertOfficialPanelConflicts(tx,[user.id],[{id:slot.id,startTime:slot.startTime.toISOString(),endTime:slot.endTime.toISOString(),buffer:0}]);
-        return tx.interviewBooking.create({ data: parsed });
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
-      break;
-    } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "P2034") {
-        if (attempt < 2) continue;
-        throw new Error("That time changed. Reload the page and try again.");
+  try {
+    // Deadlock (40P01) or serialization failure (40001) rolls the transaction back whole; it is re-run.
+    booking = await retryTransactionConflict(() => prisma.$transaction(async (tx) => {
+      const application = await tx.application.findUnique({ where: { id: parsed.applicationId } });
+      if (!application || application.studentId !== user.id) {
+        throw new Error("Unauthorized to book for this application.");
       }
-      throw error;
-    }
+      // Same order as room reservations: club (shared), the student, then the session row,
+      // so capacity is read after concurrent reservations of this slot commit.
+      await tx.$queryRaw`SELECT id FROM "Club" WHERE id=${application.clubId} FOR SHARE`;
+      await assertClubOperational(tx, application.clubId);
+      await lockSchedulingPeople(tx, { exclusive: [user.id] });
+      await tx.$queryRaw`SELECT id FROM "InterviewSlot" WHERE id=${parsed.slotId} AND "clubId"=${application.clubId} FOR UPDATE`;
+      const slot = await tx.interviewSlot.findUnique({
+        where: { id: parsed.slotId }, include: { bookings: true },
+      });
+      if (!slot || slot.clubId !== application.clubId) throw new Error("Slot not available for this application.");
+      if (slot.roomId) throw new Error("Use the booking page to pick a time in this room.");
+      const existing = slot.bookings.find(item => item.applicationId === application.id);
+      if (existing) return existing;
+      if (application.status !== "INTERVIEWING") throw new Error("You need an interview invitation before you can book.");
+      if (slot.startTime <= new Date()) throw new Error("This interview slot has already started.");
+      if (slot.bookings.length >= slot.capacity) throw new Error("This interview slot is already full.");
+      const otherBookings = await tx.interviewBooking.findMany({
+        where: { application: { studentId: user.id }, slot: { endTime: { gt: new Date() } } }, include: { slot: true },
+      });
+      if (otherBookings.some(b => b.applicationId === application.id || b.slot.startTime < slot.endTime && b.slot.endTime > slot.startTime)) {
+        throw new Error("You already have an interview for this application or time.");
+      }
+      await assertOfficialPanelConflicts(tx,[user.id],[{id:slot.id,startTime:slot.startTime.toISOString(),endTime:slot.endTime.toISOString(),buffer:0}]);
+      return tx.interviewBooking.create({ data: parsed });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }));
+  } catch (error) {
+    if (!(error instanceof TransactionConflictError)) throw error;
+    logContentionExhausted("interview.booking.legacy", error);
+    throw new Error("That time changed. Reload the page and try again.");
   }
 
   revalidatePath("/", "layout");

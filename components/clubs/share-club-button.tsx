@@ -1,43 +1,33 @@
 "use client"
-import { useEffect, useState } from "react"
-import { Share } from "@/components/icons"
-import { Button } from "@/components/ui/button"
+import { ShareSheet } from "@/components/share/share-sheet"
 import type { DirectoryClub } from "@/lib/club-directory"
+import { clubSharePath } from "@/lib/share-links"
+import { useAuth } from "@/contexts/auth-context"
+import { createShortLink } from "@/actions/short-links"
+import { clubQrFilename } from "@/lib/club-qr"
 
 /**
- * Shares the club's public profile link. Phones open the system share sheet (Messages, Mail,
- * Instagram…); desktops copy the link. Either way the link unfurls as the club's profile card
- * (app/(workspace)/club/[clubId]/opengraph-image.tsx).
+ * Opens the share sheet for a club's public profile (Messages, Instagram, WhatsApp, Email,
+ * LinkedIn, X, copy link, QR code). The link unfurls as the club's profile card
+ * (app/(workspace)/club/[clubId]/opengraph-image.tsx). The QR code is the one to print or show
+ * at a club fair: it opens the public page, where a student can follow the club or apply.
+ * Preview clubs have no public page.
  */
-export function ShareClubButton({ club, className }: { club: Pick<DirectoryClub, "id" | "name" | "source">; className?: string }) {
-  const [status, setStatus] = useState("")
-  useEffect(() => {
-    if (!status) return
-    const timer = window.setTimeout(() => setStatus(""), 2500)
-    return () => window.clearTimeout(timer)
-  }, [status])
+export function ShareClubButton({ club, className, iconOnly }: { club: Pick<DirectoryClub, "id" | "name" | "source">; className?: string; iconOnly?: boolean }) {
+  const { user } = useAuth()
   if (club.source === "preview") return null
-  async function share() {
-    const url = new URL(`/club/${encodeURIComponent(club.id)}`, window.location.origin).toString()
-    if (typeof navigator.share === "function") {
-      try {
-        await navigator.share({ title: `${club.name} on OutClass`, url })
-        return
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(url)
-      setStatus("Link copied")
-    } catch {
-      setStatus("Couldn’t copy the link. Copy it from the address bar.")
-    }
-  }
-  return <>
-    <Button type="button" variant="outline" className={className} aria-label={status === "Link copied" ? undefined : `Share ${club.name}`} onClick={() => void share()}>
-      <Share className="size-4" aria-hidden="true" />{status === "Link copied" ? "Link copied" : "Share"}
-    </Button>
-    <span role="status" className={status && status !== "Link copied" ? "text-sm text-destructive" : "sr-only"}>{status}</span>
-  </>
+  const path = clubSharePath(club.id)
+  // createShortLink needs a session: for a signed-out caller it redirects the whole page away
+  // from the club instead of failing, so visitors get a code for the page's own address.
+  const shortLink = user ? () => createShortLink({ target: path }).then(result => result.shortUrl) : undefined
+  return <ShareSheet
+    path={path}
+    title={club.name}
+    text={`Check out ${club.name} on OutClass`}
+    subtitle="Anyone with the link can see the club’s public profile."
+    className={className}
+    iconOnly={iconOnly}
+    qr={{ filename: clubQrFilename(club.name), description: "Scan to see the club, save it and apply on OutClass.", shortLink }}
+  />
 }
+

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { inspectPlatformRecord } from "@/actions/platform-admin";
 import { prisma } from "@/utils/prisma";
 import { requirePlatformAdmin } from "@/utils/platform-admin";
+import { adminActionResult } from "@/lib/admin-failure";
 import { requireAuth } from "@/utils/auth";
 import { isUvaEmail } from "@/lib/auth";
 import { createClient as providerClient } from "@supabase/supabase-js";
@@ -18,6 +19,9 @@ import { scheduleInvitationDelivery } from "@/utils/invitation-background";
 import { PLATFORM_SETTINGS_KEY, SITE_SETTINGS_TAG, platformSettingsSchema } from "@/lib/site-settings";
 import { createIdentityInvitationInTransaction } from "@/utils/club-onboarding";
 import { boundedParse } from "@/lib/bounded-input";
+import { reportTargetContext } from "@/lib/content-reports";
+import { ADMIN_REPORT_KIND_FILTERS, FEEDBACK_KINDS, adminReportContext } from "@/lib/feedback-reports";
+import { signalAdminReportsChanged } from "@/lib/admin-reports-signal";
 const reasonSchema = z.string().trim().min(10).max(1000);
 const uuid = z.string().uuid();
 const statuses = z.enum(["OPEN", "INVESTIGATING", "RESOLVED", "DISMISSED"]);
@@ -40,18 +44,44 @@ export async function getAdminOverview() {
 }
 export async function listAdminReports(input: unknown) {
   const actor = await requirePlatformAdmin();
-  const f = z.object({ query: z.string().trim().max(200).default(""), status: z.union([statuses, z.literal("")]).default(""), support: z.boolean().default(false) }).strict().parse(input);
-  const rows = await prisma.platformReport.findMany({ where: { kind: f.support ? "SUPPORT" : { not: "SUPPORT" }, ...(f.status ? { status: f.status } : {}), ...(f.query ? { OR: [{ summary: { contains: f.query, mode: "insensitive" } }, { targetId: { contains: f.query, mode: "insensitive" } }] } : {}) }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 100 });
-  await prisma.auditLog.create({ data: { actorId: actor.id, action: "platform.reports.read", targetId: "reports", details: { support: f.support, result: "success" } } });
-  return rows;
+  const f = z.object({ query: z.string().trim().max(200).default(""), status: z.union([statuses, z.literal("")]).default(""), support: z.boolean().default(false), kind: z.enum(ADMIN_REPORT_KIND_FILTERS).default("") }).strict().parse(input);
+  const rows = await prisma.platformReport.findMany({ where: { kind: f.support ? "SUPPORT" : f.kind ? f.kind : { notIn: ["SUPPORT", "ACCOUNT_DELETION"] }, ...(f.status ? { status: f.status } : {}), ...(f.query ? { OR: [{ summary: { contains: f.query, mode: "insensitive" } }, { targetId: { contains: f.query, mode: "insensitive" } }] } : {}) }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 100, include: { reporter: { select: { id: true, email: true, studentProfile: { select: { firstName: true, lastName: true } } } } } });
+  await prisma.auditLog.create({ data: { actorId: actor.id, action: "platform.reports.read", targetId: "reports", details: { support: f.support, kind: f.kind || null, result: "success" } } });
+  // Reported announcements are only readable here: carry the title so the admin sees what was reported.
+  const announcementIds = rows.flatMap(r => r.kind === "CONTENT" && r.targetId.startsWith("announcement:") ? [r.targetId.split(":")[2]] : []).filter(id => uuid.safeParse(id).success);
+  const announcements = announcementIds.length ? new Map((await prisma.clubAnnouncement.findMany({ where: { id: { in: announcementIds } }, select: { id: true, title: true, club: { select: { name: true } } } })).map(a => [a.id, `${a.club.name}: ${a.title}`])) : new Map<string, string>();
+  return rows.map(({ reporter, context, ...row }) => {
+    const target = reportTargetContext(row.kind, row.targetId), title = announcements.get(row.targetId.split(":")[2] ?? "");
+    const name = [reporter.studentProfile?.firstName, reporter.studentProfile?.lastName].filter(Boolean).join(" ");
+    // Captured page/device/build details for issues and feedback; the screenshot's storage path never leaves the server.
+    return { ...row, context: (FEEDBACK_KINDS as readonly string[]).includes(row.kind) ? adminReportContext(context) : null, target: title ? { ...target, label: `${target.label} · ${title}` } : target, reporter: { id: reporter.id, email: reporter.email, name } };
+  });
 }
+/**
+ * Cheap change check for the live Reports queue and the nav badge: open issue/feedback count and a
+ * fingerprint of the visible queue. No report content; not audited (it runs every 20 s while an admin
+ * page is visible), and the page reads content only through the audited listAdminReports.
+ * The check runs in the background, including while the console moves to /platform/login, so an
+ * Admin check that only asks to verify again is returned as a refusal rather than thrown as a 500.
+ */
+export async function getAdminReportsPulse() {
+  return adminActionResult(adminReportsPulseCommand, "getAdminReportsPulse");
+}
+async function adminReportsPulseCommand() {
+  await requirePlatformAdmin();
+  const visible = { kind: { notIn: ["SUPPORT", "ACCOUNT_DELETION"] } };
+  const [openFeedback, latest] = await Promise.all([
+    prisma.platformReport.count({ where: { kind: { in: [...FEEDBACK_KINDS] }, status: "OPEN" } }),
+    prisma.platformReport.aggregate({ where: visible, _max: { updatedAt: true }, _count: { _all: true } }),
+  ]);
+  return { openFeedback, fingerprint: `${latest._count._all}:${latest._max.updatedAt?.getTime() ?? 0}` };
+}
+// Support requests only. Reports about users, clubs, events and content go through
+// reportContent (actions/content-reports.ts), which checks the reporter can see the target.
 export async function submitPlatformReport(input: unknown) {
-  const { user } = await requireAuth();
-  const d = z.object({ kind: z.enum(["USER", "CLUB", "EVENT", "CONTENT", "SUPPORT"]), targetId: z.string().trim().min(1).max(200), summary: z.string().trim().min(10).max(2000) }).strict().parse(input);
-  if (d.kind !== "SUPPORT") {
-    const exists = d.kind === "USER" ? await prisma.user.findUnique({ where: { id: d.targetId }, select: { id: true } }) : d.kind === "CLUB" ? await prisma.club.findUnique({ where: { id: d.targetId }, select: { id: true } }) : d.kind === "EVENT" ? await prisma.meeting.findUnique({ where: { id: d.targetId }, select: { id: true } }) : await prisma.platformContent.findUnique({ where: { key: d.targetId }, select: { id: true } });
-    if (!exists) throw Error("Report target unavailable.");
-  }
+  const { user, impersonation } = await requireAuth();
+  if (impersonation) throw Error("Support sessions cannot file reports.");
+  const d = z.object({ kind: z.literal("SUPPORT"), targetId: z.string().trim().min(1).max(200), summary: z.string().trim().min(10).max(2000) }).strict().parse(input);
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id=${user.id} FOR UPDATE`;
     if (await tx.platformReport.count({ where: { reporterId: user.id, createdAt: { gte: new Date(Date.now() - 3600000) } } }) >= 10) throw Error("Too many reports. Try again later.");
@@ -67,11 +97,12 @@ export async function resolveAdminReport(input: unknown) {
     await tx.$queryRaw`SELECT id FROM "PlatformReport" WHERE id=${d.id} FOR UPDATE`;
     const row = await tx.platformReport.findUnique({ where: { id: d.id } });
     if (!row || row.revision !== d.revision) throw Error("Report changed. Reload it before resolving.");
+    if (row.kind === "ACCOUNT_DELETION") throw Error("Complete or review account deletions from the deletion queue.");
     const closed = ["RESOLVED", "DISMISSED"].includes(d.status);
     await tx.platformReport.update({ where: { id: d.id }, data: { status: d.status, resolution: d.reason, revision: { increment: 1 }, resolvedAt: closed ? new Date() : null, resolvedBy: closed ? actor.id : null } });
     await tx.auditLog.create({ data: { actorId: actor.id, action: "platform.report.resolve", targetId: d.id, reason: d.reason, details: { from: row.status, to: d.status, result: "success" } } });
     return { success: true };
-  });
+  }).then(async result => { await signalAdminReportsChanged(); return result; });
 }
 export async function inspectAdminClub(clubId: string, reason: string) {
   const actor = await requirePlatformAdmin({ fresh: true }); uuid.parse(clubId); reasonSchema.parse(reason);
@@ -138,6 +169,9 @@ export async function createAdminStudent(input: unknown) {
   return { id: userId, email: d.email, status: "INVITED" };
 }
 export async function resendAdminStudentInvitation(userId: string, reason: string) {
+  return adminActionResult(() => resendAdminStudentInvitationCommand(userId, reason), "resendAdminStudentInvitation");
+}
+async function resendAdminStudentInvitationCommand(userId: string, reason: string) {
   const actor = await requirePlatformAdmin({ fresh: true }); uuid.parse(userId); reasonSchema.parse(reason);
   const config = invitationEmailConfig(), client = adminAuth();
   const { data, error } = await client.auth.admin.getUserById(userId);
@@ -204,12 +238,31 @@ export async function changeAdminDesignatedLeader(input: unknown) {
   await resendAdminClubInvitation(d.clubId, next.id, d.reason);
   return next;
 }
+/** Picker read for "Change designated leader": only the invitations that action can replace,
+ * with the fields Inspect club already shows. Same fresh check as the write it feeds. */
+export async function listAdminPendingOwnerInvitations(clubId: string) {
+  const actor = await requirePlatformAdmin({ fresh: true }); uuid.parse(clubId);
+  // Matches the picker's active-only club list: suspended clubs offer nothing to replace.
+  const club = await prisma.club.findUnique({ where: { id: clubId }, select: { suspendedAt: true } });
+  if (!club || club.suspendedAt) return [];
+  const invitations = await prisma.clubInvitation.findMany({ where: { clubId, status: "PENDING", requestedRole: "OWNER", authoritySource: "PLATFORM_ADMIN" }, select: { id: true, email: true, invitedName: true, expiresAt: true }, orderBy: { createdAt: "desc" }, take: 20 });
+  await prisma.auditLog.create({ data: { actorId: actor.id, action: "platform.club.owner-invitations.read", targetId: clubId, clubId, details: { result: "success" } } });
+  return invitations;
+}
 
 export async function inspectAdminStudent(userId: string, reason: string) {
+  return adminActionResult(() => inspectAdminStudentCommand(userId, reason), "inspectAdminStudent");
+}
+async function inspectAdminStudentCommand(userId: string, reason: string) {
   await requirePlatformAdmin({ fresh: true }); uuid.parse(userId); reasonSchema.parse(reason);
   const profile = await inspectPlatformRecord("users", userId, reason);
   const { data, error } = await adminAuth().auth.admin.getUserById(userId);
-  if (error || !data.user) throw Error("Authentication identity unavailable. Retry before changing the account.");
   const lastInvitation = await prisma.auditLog.findFirst({ where: { targetId: userId, action: { in: ["platform.student.invitation.sent", "platform.student.invitation.resend"] } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+  // A profile with no Auth identity (seeded, or its sign-in was removed) is still inspectable; only a
+  // provider failure is retried. Auth answers 404 / user_not_found for an identity that does not exist.
+  const providerError = error as { status?: number; code?: string } | null;
+  if (profile && providerError && (providerError.status === 404 || providerError.code === "user_not_found"))
+    return { profile, invitation: { status: "NO_SIGN_IN" as const, invitedAt: null, claimedAt: null, lastSentAt: lastInvitation?.createdAt || null } };
+  if (error || !data.user) throw Error("Authentication identity unavailable. Retry before changing the account.");
   return { profile, invitation: { status: data.user.invited_at ? data.user.email_confirmed_at ? "CLAIMED" : "INVITED" : data.user.email_confirmed_at ? "REGISTERED" : "UNCONFIRMED", invitedAt: data.user.invited_at || null, claimedAt: data.user.invited_at ? data.user.email_confirmed_at || null : null, lastSentAt: lastInvitation?.createdAt || null } };
 }

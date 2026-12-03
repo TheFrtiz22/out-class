@@ -3,18 +3,21 @@ import { useServerAnchoredNow } from "@/hooks/use-server-now"
 import Link from "next/link"
 import { eventScheduleLabel, eventDateLabel, eventTimeLabel } from "@/lib/campus-events"
 import { UnclaimedProfileNotice } from "@/components/clubs/unclaimed-profile-notice"
-import { useEffect, useRef, useState } from "react"
-import { ArrowLeft, ArrowRight, CalendarDays, MapPin, Check, ArrowUpRight } from "@/components/icons"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { ArrowLeft, ArrowRight, CalendarDays, MapPin, ArrowUpRight } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { LoadingState } from "@/components/ui/loading-state"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { CorkboardButton } from "@/components/clubs/corkboard-button"
 import { ShareClubButton } from "@/components/clubs/share-club-button"
+import { JoinPromptDialog } from "@/components/clubs/join-prompt-dialog"
+import { ReportContentButton } from "@/components/reports/report-content-button"
 import { RecruitmentTimeline } from "@/components/clubs/recruitment-timeline"
 import { useClubCustomization } from "@/lib/club-customization"
 import { useApplicationState } from "@/lib/application-state"
 import { useDemoMode } from "@/contexts/demo-context"
 import { useAuth } from "@/contexts/auth-context"
+import { isAlumniProfile } from "@/lib/graduation"
 import { clubRecruitment, recruitmentDate } from "@/lib/recruitment-presentation"
 import { StatusPill } from "@/components/ui/status-pill"
 import { startClubApplication } from "@/lib/workspace-api"
@@ -22,6 +25,7 @@ import { AboutSection, FaqSection, LifeSection, MarketingProfile, MembersSection
 import { profileDraft, readMarketing } from "@/lib/club-marketing"
 import { clubs } from "@/lib/data"
 import { eventStart } from "@/lib/calendar"
+import { testRequirementLabels } from "@/lib/test-scores"
 import type { DirectoryClub } from "@/lib/club-directory"
 import type { ViewId } from "@/lib/views"
 import "@/components/clubs/club-discovery.css"
@@ -32,6 +36,7 @@ export function ClubProfileView({
   onNavigate,
   preview = false,
   backLabel = "Back to Explore",
+  breadcrumbs,
   serverNow,
 }: {
   club: DirectoryClub
@@ -39,6 +44,8 @@ export function ClubProfileView({
   onNavigate: (view: ViewId) => void
   preview?: boolean
   backLabel?: string
+  /** On the club's own page, breadcrumbs take the place of the back button. */
+  breadcrumbs?: ReactNode
   /** The server's render time, when this view is server-rendered: deadline state follows the server. */
   serverNow?: number
 }) {
@@ -50,6 +57,7 @@ export function ClubProfileView({
   const { user, refreshUser } = useAuth()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const [joinPrompt, setJoinPrompt] = useState<string | null>(null)
   const heading = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (ready && !preview) heading.current?.focus({ preventScroll: true })
@@ -109,12 +117,15 @@ export function ClubProfileView({
   const draft = !!application && /draft/i.test(application.status)
   // A rejected student may start a new application in the club's next cycle.
   const reapply = real && actualApplication?.status === "REJECTED" && recruitment.available
-  const applyLabel = busy ? "Opening…" : reapply ? "Apply again" : application ? draft ? "Continue draft" : "View status" : real && !user ? "Sign in to apply" : "Start application"
-  const applyDisabled = preview || busy || (real && !application && !recruitment.available)
+  // Alumni see their own applications but cannot start one (the server refuses too).
+  const alumni = real && (!application || reapply) && isAlumniProfile(user?.profile)
+  const applyLabel = busy ? "Opening…" : alumni && user ? "Alumni can’t apply" : reapply ? "Apply again" : application ? draft ? "Continue draft" : "View status" : "Start application"
+  const applyDisabled = preview || busy || alumni || (real && !application && !recruitment.available)
   async function apply() {
     if (preview) return
     if (real && !user) {
-      onNavigate("auth")
+      // Signed out (often straight from the club's QR code): offer sign-up first, then come back here.
+      setJoinPrompt(`${window.location.pathname}${window.location.search}`)
       return
     }
     setError("")
@@ -166,7 +177,9 @@ export function ClubProfileView({
   // Real clubs render from server data; only sample clubs wait for device customization.
   if (!ready && !real) return <LoadingState label="Loading club profile…" layout="workspace" rows={3} />
   const closed = real && !application && !recruitment.available
-  const deadlineText = recruitment.deadline
+  // Beside "Applications aren’t open yet" a future deadline reads as an open window, so a real club shows it only
+  // while applications are open, once it has passed, or to someone who already has an application there.
+  const deadlineText = recruitment.deadline && (!real || recruitment.showDeadline || !!application)
     ? `${demo.isDemoEnabled ? "Sample application deadline" : "Application deadline"}: ${recruitmentDate(recruitment.deadline)}`
     : deadline ? `Application deadline: ${deadline.date} · ${deadline.time}` : ""
   const primaryAction = <div className="oc-club-action-row">
@@ -174,7 +187,7 @@ export function ClubProfileView({
       ? <>
           {!preview && <CorkboardButton club={club} onNavigate={onNavigate} mode="follow" variant="default" className="oc-club-apply" />}
           {real && !preview && <ShareClubButton club={club} className="oc-club-share" />}
-          <p className="oc-club-action-note">Applications aren’t open yet · Follow to keep this club in your saved clubs</p>
+          <p className="oc-club-action-note">{!club.claimed ? "Not recruiting on OutClass" : recruitment.expired ? "Applications have closed" : "Applications aren’t open yet"} · Save it to find it again in Saved clubs</p>
         </>
       : <>
           <Button style={customized ? { backgroundColor: accent, color: contrast } : undefined} className="oc-club-apply" disabled={applyDisabled} onClick={() => void apply()}>
@@ -186,16 +199,23 @@ export function ClubProfileView({
           {(recruitment.deadline || deadline) && <p className="oc-club-action-note">{recruitment.closingSoon ? "Closing soon · " : ""}{deadlineText}</p>}
         </>}
     {application && <StatusPill status={application.status} />}
+    {real && !preview && <ReportContentButton target={{ type: "club", id: club.id }} label={`Report ${name}`} ownerClubId={club.id} className="oc-club-report" />}
     {error && <p role="alert" className="w-full text-destructive">{error}</p>}
+    {joinPrompt && <JoinPromptDialog open onOpenChange={open => { if (!open) setJoinPrompt(null) }}
+      title={`Apply to ${name}`}
+      description="Create a free OutClass account to start your application. One profile covers the basics for every club you apply to, and you’ll come right back here."
+      returnPath={joinPrompt} />}
   </div>
-  const showRequirements = real && (!!club.testRequirement || !!club.timeCommitment || !!club.requirements?.length)
+  // Test scores matter only when a club requires them; "optional" (the default) says nothing to a college applicant.
+  const testsRequired = !!club.testRequirement && club.testRequirement !== "OPTIONAL" && club.testRequirement in testRequirementLabels
+  const showRequirements = real && (testsRequired || !!club.timeCommitment || !!club.requirements?.length)
   const recruitmentSection = !!deadlineText || recruitment.expired || !!application || showRequirements || readMarketing(publicProfile.marketing).sections.some(section => section.visible && section.kind === "recruitment")
   return (
     <article className="oc-club-profile">
-      <Button variant="ghost" className="oc-club-back" onClick={onBack} disabled={preview}>
+      {breadcrumbs ?? <Button variant="ghost" className="oc-club-back" onClick={onBack} disabled={preview}>
         <ArrowLeft size={16} aria-hidden="true" />
         {backLabel}
-      </Button>
+      </Button>}
       {!real && (
         <p className="oc-club-preview-note">
           {preview ? "Club profile preview" : "Sample club profile"} ·{" "}
@@ -206,13 +226,20 @@ export function ClubProfileView({
         <MarketingProfile profile={publicProfile} action={primaryAction} />
       </div>
       {real && !demo.isDemoEnabled && !club.claimed && <UnclaimedProfileNotice club={club} />}
+      {/* Wide screens: story (About, What members do) on the left; recruiting facts, life, FAQ, events and leaders beside it.
+          Narrower screens stack the two columns in the same visitor order. */}
+      <div className="oc-club-body">
+      <div className="oc-club-main">
+      {/* Members get their club's pages; everyone else sees its public events below. Without them, About shows only the club's own content. */}
       <AboutSection profile={publicProfile}>
-        {(real || user?.memberships.some(m => m.clubId === club.id)) && <nav aria-label="Club pages" className="oc-club-links">
-          {real && <Link className="oc-tap-link" href={`/meetings?clubId=${club.id}`}>Meetings, agendas and recaps <ArrowUpRight size={14} aria-hidden="true" /></Link>}
-          {user?.memberships.some(m => m.clubId === club.id) && <Link className="oc-tap-link" href={`/club/${club.id}/workspace`}>Open club workspace <ArrowUpRight size={14} aria-hidden="true" /></Link>}
+        {user?.memberships.some(m => m.clubId === club.id) && <nav aria-label="Club pages" className="oc-club-links">
+          {real && <Link className="oc-tap-link" href={`/meetings?clubId=${club.id}`}>Meetings <ArrowUpRight size={14} aria-hidden="true" /></Link>}
+          <Link className="oc-tap-link" href={`/club/${club.id}/workspace`}>Open club workspace <ArrowUpRight size={14} aria-hidden="true" /></Link>
         </nav>}
       </AboutSection>
-      <MembersSection profile={publicProfile} />
+      <MembersSection profile={publicProfile} reportClubId={real && !preview ? club.id : undefined} />
+      </div>
+      <div className="oc-club-aside">
       {recruitmentSection && <section className="oc-club-section oc-club-recruitment-section" aria-labelledby="club-recruitment">
         <h2 id="club-recruitment">Recruitment and requirements</h2>
         {deadlineText && <p className="oc-club-prose">{deadlineText}{recruitment.expired && " The deadline has passed. Existing drafts remain available."}</p>}
@@ -221,12 +248,12 @@ export function ClubProfileView({
         {showRequirements && <div className="oc-club-subsection">
           <h3>Before you apply</h3>
           <p className="oc-club-prose">Your OutClass profile is the starting point for your application.</p>
-          {club.testRequirement && <p className="oc-club-prose">Standardized tests: {club.testRequirement === "OPTIONAL" ? "SAT and ACT optional" : club.testRequirement.replaceAll("_", " ") + " required"}. Scores come from your student profile.</p>}
+          {testsRequired && <p className="oc-club-prose">Standardized tests: {testRequirementLabels[club.testRequirement as keyof typeof testRequirementLabels]}. Scores come from your student profile.</p>}
           {club.timeCommitment && <p className="oc-club-prose">Time commitment: {club.timeCommitment} hours per week.</p>}
           {!!club.requirements?.length && <>
             <h4 className="oc-club-minor-heading">Required club questions</h4>
-            <ul className="oc-club-check-list">
-              {club.requirements.map((requirement, index) => <li key={index}><Check size={16} aria-hidden="true" />{requirement}</li>)}
+            <ul className="oc-club-list">
+              {club.requirements.map((requirement, index) => <li key={index}>{requirement}</li>)}
             </ul>
           </>}
         </div>}
@@ -297,6 +324,8 @@ export function ClubProfileView({
           </ul>
         </section>
       )}
+      </div>
+      </div>
     </article>
   )
 }

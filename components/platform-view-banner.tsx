@@ -1,4 +1,6 @@
 "use client";
+import { UserFacingError } from "@/lib/action-result"
+import { userMessage } from "@/lib/user-message"
 import Link from "next/link";
 import { notifySupportSessionChanged } from "@/components/support-session-sync";
 import { useEffect, useRef, useState } from "react";
@@ -24,7 +26,7 @@ export function PlatformViewBanner({
   return (
     <aside ref={banner}
       aria-label="Administrator view-as session"
-      className="pointer-events-auto fixed inset-x-0 top-0 z-[2147483000] border-b border-amber-300 bg-amber-50 px-4 py-3 text-foreground"
+      className="pointer-events-auto fixed inset-x-0 top-0 z-[2147483000] border-b border-warning/40 bg-warning-subtle px-4 py-3 text-foreground"
     >
       <div className="mx-auto flex max-w-[var(--oc-content-width)] flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 basis-full sm:basis-auto sm:flex-1">
@@ -54,11 +56,11 @@ export function PlatformViewBanner({
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ action: "end" }),
                 });
-                if (!response.ok) throw Error("Could not exit. Please retry.");
+                if (!response.ok) throw new UserFacingError("Could not exit. Please retry.");
                 notifySupportSessionChanged();
                 window.location.assign("/platform");
               } catch (e) {
-                setError(e instanceof Error ? e.message : "Could not exit.");
+                setError(userMessage(e, "Could not exit."));
                 setBusy(false);
               }
             }}

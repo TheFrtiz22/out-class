@@ -97,6 +97,8 @@ export type ClubEvent = {
   managedEventId?: string
   bookingSlotId?: string
   response?: "going" | "confirmed" | "declined"
+  /** A members-only meeting of a club this person helps run (set by the server). Calendar only, not student Home. */
+  forLeaders?: boolean
 
   id: string
   day: number
@@ -277,6 +279,9 @@ export type NotificationType = "Announcement" | "Interview Invite" | "Applicatio
 
 export type Notification = {
   applicationId?: string
+  /** Durable club announcement this inbox item delivers; recipients may report it. */
+  announcementId?: string
+  ownAnnouncement?: boolean
   durableId?: string
   href?: string
   taskHref?: string
@@ -474,10 +479,10 @@ export type AgendaDocument = {
 
 /** Downloadable meeting agendas, visible to members inside their Member Portal. */
 export const agendaDocuments: AgendaDocument[] = [
-  { id: "ag-1", clubId: "vvf", title: "Portfolio Review — Sep 16 Agenda", date: "Sep 16", fileName: "VVF_Agenda_Sep16.pdf" },
-  { id: "ag-2", clubId: "vvf", title: "Portfolio Review — Sep 9 Agenda", date: "Sep 9", fileName: "VVF_Agenda_Sep9.pdf" },
-  { id: "ag-3", clubId: "meridian", title: "Fund Meeting — Sep 17 Agenda", date: "Sep 17", fileName: "Meridian_Agenda_Sep17.pdf" },
-  { id: "ag-4", clubId: "helix", title: "Sprint Kickoff — Sep 15 Agenda", date: "Sep 15", fileName: "Helix_Agenda_Sep15.pdf" },
+  { id: "ag-1", clubId: "vvf", title: "Portfolio Review · Sep 16 Agenda", date: "Sep 16", fileName: "VVF_Agenda_Sep16.pdf" },
+  { id: "ag-2", clubId: "vvf", title: "Portfolio Review · Sep 9 Agenda", date: "Sep 9", fileName: "VVF_Agenda_Sep9.pdf" },
+  { id: "ag-3", clubId: "meridian", title: "Fund Meeting · Sep 17 Agenda", date: "Sep 17", fileName: "Meridian_Agenda_Sep17.pdf" },
+  { id: "ag-4", clubId: "helix", title: "Sprint Kickoff · Sep 15 Agenda", date: "Sep 15", fileName: "Helix_Agenda_Sep15.pdf" },
 ]
 
 export type MemberAnnouncement = {
@@ -494,7 +499,7 @@ export const memberAnnouncements: MemberAnnouncement[] = [
     id: "ma-1",
     clubId: "vvf",
     title: "New due-diligence template live",
-    body: "Use the updated diligence memo template for all Q4 deal reviews — linked in the shared drive.",
+    body: "Use the updated diligence memo template for all Q4 deal reviews. It is linked in the shared drive.",
     date: "Sep 14",
   },
   {

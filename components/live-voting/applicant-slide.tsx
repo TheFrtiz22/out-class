@@ -2,6 +2,7 @@
 import {useRef,useState,useSyncExternalStore} from "react";
 import {ApplicantIdentity} from "@/components/applicant-identity";
 import type {getLiveVotingPresentation,StalePresentation} from "@/actions/voting-room";
+import type {OwnApplicationPresentation} from "@/lib/voting-room";
 import {fieldLabels} from "@/lib/applicant-display";
 import {anonymousApplicantLabel} from "@/lib/anonymous-review";
 import {liveRoomFields} from "@/lib/voting-room";
@@ -11,9 +12,12 @@ import {highlightAttribution} from "@/lib/voting-slide-preparation";
 import {Dialog,DialogContent,DialogTitle} from "@/components/ui/dialog";
 import {SLIDE_FACT_MAX,SLIDE_NOTE_CHARS,SLIDE_SHORT_QUERY,slideExcerpt,evidenceExcerpt,feedbackExcerpt} from "@/lib/voting-slide-excerpt";
 import {Button} from "@/components/ui/button";
+import type {RoomResult} from "@/lib/voting-room";
 import {InterviewFeedbackSection,EarlierFeedbackRounds} from "@/components/interview-feedback-section";
+import {AudienceApplicant,LeaderApplicant,OutcomeMark} from "./audience-slide";
+import {SlideText} from "./slide-text";
 
-export type VotingSlideData=Exclude<Awaited<ReturnType<typeof getLiveVotingPresentation>>,StalePresentation>;
+export type VotingSlideData=Exclude<Awaited<ReturnType<typeof getLiveVotingPresentation>>,StalePresentation|OwnApplicationPresentation>;
 // Highlights share the header row on projectors; full text stays in Applicant details.
 const highlightPreview=(text:string)=>text.length>110?`${text.slice(0,107)}…`:text;
 
@@ -23,18 +27,6 @@ const highlightPreview=(text:string)=>text.length>110?`${text.slice(0,107)}…`:
 const isFact=(text:string)=>text.length<=SLIDE_FACT_MAX&&!/\n/.test(text);
 /** Visual weight of an excerpt: its characters, where each line (a bullet, a break) costs at least half a line. */
 const weigh=(text:string)=>text.split("\n").reduce((n,line)=>n+Math.max(line.length,30),0);
-const bullet=/^\s*(?:[-*•‣◦–]|\d{1,2}[.)])\s+/;
-type Block={kind:"p"|"ul"|"ol";lines:string[];start?:number};
-/** Preserves line breaks and renders "-", "*", "•" or "1." lines as real lists. */
-function SlideText({text}:{text:string}){
-  const blocks:Block[]=[];let gap=true;
-  for(const line of text.split(/\r?\n/)){
-    if(!line.trim()){gap=true;continue;}
-    const m=line.match(bullet),kind:Block["kind"]=m?(/\d/.test(m[0])?"ol":"ul"):"p",body=m?line.slice(m[0].length):line,last=blocks[blocks.length-1];
-    if(!gap&&last?.kind===kind)last.lines.push(body);else blocks.push({kind,lines:[body],start:kind==="ol"?Number(m![0].match(/\d+/)![0]):undefined});gap=false;
-  }
-  return <div className="vr-text">{blocks.map((b,i)=>b.kind==="p"?<p key={i}>{b.lines.join("\n")}</p>:b.kind==="ul"?<ul key={i}>{b.lines.map((l,j)=><li key={j}>{l}</li>)}</ul>:<ol key={i} start={b.start}>{b.lines.map((l,j)=><li key={j}>{l}</li>)}</ol>)}</div>;
-}
 const renderSlideText=(text:string)=><SlideText text={text}/>;
 /** Short projectors (1280×720 up to 767px tall) get smaller excerpt budgets, matching room.css. The server
  *  snapshot is the normal budget; the viewport decides after hydration. Cut text always keeps "Read full …". */
@@ -43,15 +35,24 @@ const useShortProjector=()=>useSyncExternalStore(subscribeShort,()=>window.match
 
 /** One renderer for setup, leader, audience and member views. Only the
  * server-projected fields enter this component, including its details dialog. */
-export function ApplicantSlide({data}:{data:VotingSlideData}){
+/** A confirmed outcome beside the name, shown briefly before the room moves on: colour always paired with text. */
+/** `audience`: the projector slide, every field in full and fitted to one screen; `leader`: the condensed leader
+ * column; `default`: member phones and preparation, with the details dialog. `aside` replaces the notes with the
+ * closed vote's result on the projector. */
+export function ApplicantSlide(props:{data:VotingSlideData;outcome?:RoomResult|null;variant?:"default"|"audience"|"leader";aside?:(outcome:RoomResult|null)=>React.ReactNode;position?:string}){
+  if(props.variant==="audience")return <AudienceApplicant data={props.data} outcome={props.outcome??null} aside={props.aside}/>;
+  if(props.variant==="leader")return <LeaderApplicant data={props.data} position={props.position} outcome={props.outcome??null}/>;
+  return <DetailedSlide data={props.data} outcome={props.outcome??null}/>;
+}
+function DetailedSlide({data,outcome}:{data:VotingSlideData;outcome:RoomResult|null}){
   const [details,setDetails]=useState(false),origin=useRef<HTMLButtonElement|null>(null),short=useShortProjector();
   const clipFeedback=(text:string,entries:number)=>feedbackExcerpt(text,entries,short);
   const open=(e:React.MouseEvent<HTMLButtonElement>)=>{origin.current=e.currentTarget;setDetails(true);};
   const name=data.sections.find(s=>s.field==="name")?.items[0]??(data.anonymous?anonymousApplicantLabel(data.applicationId):"Applicant");
   const fields=data.sections.filter(s=>s.field!=="name").map(s=>({field:s.field as string,label:fieldLabels[s.field],full:s.items.join(" · ")||"Not provided",preview:s.items.join(" · ")||"Not provided",note:""}));
   if(data.requestedFields?.includes("resumeHighlight")&&"resumeHighlight"in data){
-    const text=data.resumeHighlight?`Page ${data.resumeHighlight.page} · ${data.resumeHighlight.quote}`:"No selected résumé excerpt.";
-    fields.push({field:"resumeHighlight",label:"Leader-selected résumé excerpt",full:text,preview:text,note:""});
+    const text=data.resumeHighlight?`Page ${data.resumeHighlight.page} · ${data.resumeHighlight.quote}`:"No selected resumé excerpt.";
+    fields.push({field:"resumeHighlight",label:"Leader-selected resumé excerpt",full:text,preview:text,note:""});
   }
   const earlier=data.earlierInterviewRounds??[];
   const current=data.requestedFields?.includes("interviewScore")?data.interviewScore?.current:undefined;
@@ -102,7 +103,7 @@ export function ApplicantSlide({data}:{data:VotingSlideData}){
   evidence.sort((a,b)=>b.weight-a.weight||order(a.key==="interviewFeedback"?"finalInterviewThoughts":a.key)-order(b.key==="interviewFeedback"?"finalInterviewThoughts":b.key));
   const balanced=evidence.length>1&&evidence[1].weight>=evidence[0].weight*.85;
   return <section aria-label="Current applicant presentation" className="vr-applicant" data-evidence-count={evidence.length} data-evidence-balance={balanced?"even":"lead"}>
-    <header className="vr-person"><ApplicantIdentity size="lg" announcePhoto name={name} photo={data.visible.includes("photo")?data.photo:null} anonymous={data.anonymous} heading={<h2 tabIndex={-1} data-applicant-heading>{name}</h2>}/>
+    <header className="vr-person"><ApplicantIdentity size="lg" announcePhoto name={name} photo={data.visible.includes("photo")?data.photo:null} anonymous={data.anonymous} heading={<h2 tabIndex={-1} data-applicant-heading>{name}</h2>}>{outcome&&<OutcomeMark result={outcome}/>}</ApplicantIdentity>
     {prepared.length>0&&<section className="vr-highlights" aria-label="Leader-selected highlights"><ul>{prepared.map(h=><li key={h.id} className="vr-highlight" data-highlight-mode={h.mode}>
       <p>{h.mode==="QUOTE"?<q>{highlightPreview(h.text)}</q>:<><span className="vr-highlight-kind">Leader summary:</span> {highlightPreview(h.text)}</>}</p>
       <p className="vr-field-meta">{highlightAttribution(h)}</p></li>)}</ul></section>}</header>

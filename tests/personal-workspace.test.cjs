@@ -56,17 +56,36 @@ function trackerHarness(records,scope='status',params='') {
  const h=hooks(),calls=[],navigation=[];const auth={user:{id:'student'},loading:false,refreshUser:async()=>{}};
  const shared={focusApplicationClubId:null,clearApplicationFocus(){shared.focusApplicationClubId=null},focusApplication:id=>calls.push(['focus',id]),syncApplications:items=>calls.push(['applications',items]),syncApplicationBookings:items=>calls.push(['bookings',items])};
  let server=records,fail=false,query=params;const revalidation={};
- const C=load('components/views/application-tracker-view.tsx',{react:h.react,'@/hooks/use-server-now':{useServerAnchoredNow:()=>Date.now()},'@/hooks/use-revalidate':{useRevalidate:(fn,options)=>Object.assign(revalidation,{fn,options})},'next/navigation':{useSearchParams:()=>new URLSearchParams(query)},'@/lib/workspace-api':{getStudentApplications:async()=>{calls.push(['read']);if(fail)throw Error('Unavailable');return structuredClone(server)}},'@/contexts/auth-context':{useAuth:()=>auth},'@/contexts/demo-context':{useDemoMode:()=>({isDemoEnabled:false})},'@/lib/application-state':{useApplicationState:()=>shared},window:{confirm:()=>false}}).ApplicationTrackerView;
- return {...h,calls,auth,navigation,revalidation,render:()=>h.render(()=>C({scope,onNavigate:view=>navigation.push(view)})),setRecords:records=>server=records,fail:()=>fail=true,query:value=>query=value,shared};
+ const C=load('components/views/application-tracker-view.tsx',{react:h.react,'@/hooks/use-server-now':{useServerAnchoredNow:()=>Date.now()},'@/hooks/use-revalidate':{useRevalidate:(fn,options)=>Object.assign(revalidation,{fn,options})},'next/navigation':{useSearchParams:()=>new URLSearchParams(query)},'@/lib/workspace-api':{getStudentApplications:async()=>{calls.push(['read']);if(fail)throw Error('Unavailable');return structuredClone(server)}},'@/contexts/auth-context':{useAuth:()=>auth},'@/contexts/demo-context':{useDemoMode:()=>({isDemoEnabled:false})},'@/lib/application-state':{useApplicationState:()=>shared},window:global.window||{confirm:()=>false}}).ApplicationTrackerView;
+ return {...h,calls,auth,navigation,revalidation,setScope:value=>scope=value,render:()=>h.render(()=>C({scope,onNavigate:view=>navigation.push(view)})),setRecords:records=>server=records,fail:()=>fail=true,query:value=>query=value,shared};
 }
 const cards=tree=>nodes(tree).filter(node=>node.type==='ApplicationStatusCard');
 const management=tree=>nodes(tree).filter(node=>node.type==='ApplicationManagementCard');
 
+test('a stage card opens that application\'s status (booking and offer live there); responses and back stay in place',async()=>{
+ const h=trackerHarness([app('Review'),app('Interview','INTERVIEWING')],'all');h.render();await h.flush();
+ nodes(h.render()).find(node=>node.type==='UnderlineTabs'&&node.props.label==='Application stage').props.onChange('interviews');
+ cards(h.render())[0].props.onOpen();
+ const detail=()=>nodes(h.render()).find(node=>node.type==='ApplicationStatusDetail');
+ assert.equal(detail()?.props.application.id,'Interview','"Review interview" opens the status detail, not the submitted answers');
+ detail().props.onResponses();
+ assert.equal(detail(),undefined,'View submitted responses switches to the answers in place');assert.deepEqual(h.navigation,[],'without leaving the page');
+ assert.equal(cards(h.render()).length,0,'the answers view replaces the list');
+ const again=trackerHarness([app('Interview','INTERVIEWING')],'all');again.render();await again.flush();
+ nodes(again.render()).find(node=>node.type==='UnderlineTabs'&&node.props.label==='Application stage').props.onChange('interviews');
+ cards(again.render())[0].props.onOpen();nodes(again.render()).find(node=>node.type==='ApplicationStatusDetail').props.onBack();
+ assert.deepEqual(cards(again.render()).map(node=>node.props.application.id),['Interview'],'Back returns to the stage list');
+ // "Review offer" on a Decisions card lands on the status too (accept/decline lives there).
+ const offer=trackerHarness([app('Offer','ACCEPTED')],'all');offer.render();await offer.flush();
+ nodes(offer.render()).find(node=>node.type==='UnderlineTabs'&&node.props.label==='Application stage').props.onChange('decisions');
+ cards(offer.render())[0].props.onOpen();
+ assert.equal(nodes(offer.render()).find(node=>node.type==='ApplicationStatusDetail')?.props.application.id,'Offer');
+});
 test('Applications and Status are one page: four stage tabs with counts, status cards for submitted stages',async()=>{
  const h=trackerHarness([app('Draft','DRAFTING'),app('Review'),app('Decision','ACCEPTED'),app('Interview','INTERVIEWING')]);h.render();await h.flush();let tree=h.render();
  assert.equal(nodes(tree).find(node=>node.type==='PageHeader').props.title,'Applications');assert.equal(nodes(tree).some(node=>node.type==='MetricStrip'),false,'no stat boxes repeating the tabs');
- const stages=()=>nodes(h.render()).find(node=>node.type==='SegmentedControl'&&node.props.label==='Application stage');
- assert.deepEqual(stages().props.options.map(item=>item.label),['Drafts (1)','In review (1)','Interviews (1)','Decisions (1)']);
+ const stages=()=>nodes(h.render()).find(node=>node.type==='UnderlineTabs'&&node.props.label==='Application stage');
+ assert.deepEqual(stages().props.items.map(item=>`${item.label} (${item.count})`),['Drafts (1)','In review (1)','Interviews (1)','Decisions (1)']);
  assert.deepEqual(cards(tree).map(node=>node.props.application.id),['Review']);assert.equal(management(tree).length,0);
  stages().props.onChange('interviews');assert.deepEqual(cards(h.render()).map(node=>node.props.application.id),['Interview']);
  stages().props.onChange('decisions');assert.deepEqual(cards(h.render()).map(node=>node.props.application.id),['Decision']);
@@ -74,7 +93,7 @@ test('Applications and Status are one page: four stage tabs with counts, status 
 });
 test('Applications opens on Drafts when there are drafts and uses the same stages as the Home card',async()=>{
  const h=trackerHarness([app('Draft','DRAFTING'),app('Decision','ACCEPTED'),app('Review')],'all');h.render();await h.flush();let tree=h.render();assert.equal(cards(tree).length,0);assert.equal(management(tree).length,1);
- nodes(tree).find(node=>node.type==='SegmentedControl').props.onChange('in-review');assert.equal(cards(h.render()).length,1);
+ nodes(tree).find(node=>node.type==='UnderlineTabs').props.onChange('in-review');assert.equal(cards(h.render()).length,1);
  const {stageCounts}=load('lib/application-stages.ts');assert.deepEqual(stageCounts(['Drafting','Submitted','In Review','Interviewing','Accepted','Rejected','Waitlisted']),{drafts:1,'in-review':2,interviews:1,decisions:3});
  assert.match(require('node:fs').readFileSync('components/views/student-dashboard-view.tsx','utf8'),/stageCounts\(apps\.map/);
 });
@@ -114,9 +133,10 @@ test('old applicant URLs retain focus and unrelated parameters, while manager ro
  assert.equal(resolveStudentView('interview-scheduler'),null);assert.equal(resolveStudentView('leader-dashboard'),null);
 });
 test('legacy applicant path redirects preserve repeated parameters and leave the booking route intact',async()=>{
- for(const file of ['app/interviews/page.tsx','app/decisions/page.tsx']){
+ // Each shortcut opens its own Applications stage (it used to land on In review).
+ for(const [file,tab] of [['app/interviews/page.tsx','interviews'],['app/decisions/page.tsx','decisions']]){
   const C=load(file,{'next/navigation':{redirect:value=>{throw Error(value)}}}).default;
-  await assert.rejects(C({searchParams:Promise.resolve({applicationId:'application',tag:['a','b']})}),error=>{const url=new URL(error.message,'http://outclass.test'),params=url.searchParams;assert.equal(url.pathname,'/applications');assert.equal(params.get('tab'),'in-review');assert.equal(params.get('view'),null);assert.equal(params.get('applicationId'),'application');assert.deepEqual(params.getAll('tag'),['a','b']);return true});
+  await assert.rejects(C({searchParams:Promise.resolve({applicationId:'application',tag:['a','b']})}),error=>{const url=new URL(error.message,'http://outclass.test'),params=url.searchParams;assert.equal(url.pathname,'/applications');assert.equal(params.get('tab'),tab);assert.equal(params.get('view'),null);assert.equal(params.get('applicationId'),'application');assert.deepEqual(params.getAll('tag'),['a','b']);return true});
  }
  const bookingPage=load('app/(focus)/interviews/book/page.tsx').default();assert.equal(bookingPage.props.children.type,'AuthSessionBoundary');assert.equal(bookingPage.props.children.props.children.type,'BookingLinkPage');
 });
@@ -133,8 +153,9 @@ test('personal shell keeps page headings in content once, with universal and con
   assert.equal(nodes(shell).some(node=>node.props?.className==='oc-header-context'),false,view);
   // Sections live in the rail and phone sheet only; the pill is a workspace switcher.
   assert.equal(nodes(shell).some(node=>node.props?.['aria-label']==='Product modes'),false,view);
-  assert.deepEqual(nodes(shell).filter(node=>node.type==='nav').map(node=>node.props['aria-label']),['Home','Explore','Applications','Clubs','Account'],view);
-  assert.equal(nodes(shell).some(node=>node.props?.['data-tour']==='nav-inbox'),false,'Notifications live in the header bell');
+  assert.deepEqual(nodes(shell).filter(node=>node.type==='nav').map(node=>node.props['aria-label']),['Home','Explore','Applications','Clubs','Account','Inbox and settings'],view);
+  const foot=sheetLinks(shell).filter(node=>['nav-inbox','nav-account-settings'].includes(node.props?.['data-tour']));
+  assert.deepEqual(foot.map(node=>node.props.href),['/inbox'],'Inbox closes every rail; Settings needs a live session');
  }
  const manager=h.render(()=>ProductShell({mode:'recruiting',manager:true,clubName:'Club name',active:'overview',title:'Overview',sections:[],onSelect(){},onNavigate(){}}));
  assert.equal(nodes(manager).some(node=>node.props?.className==='oc-header-context'),false);assert.equal(nodes(manager).some(node=>node.props?.['aria-label']==='Home'),false);
@@ -152,9 +173,9 @@ test('Demo menu respects allowed access and existing saving/unsaved guards when 
  const mod={exports:{}},code=ts.transpileModule(fs.readFileSync('components/demo-controls.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
  new Function('require','module','exports','document','window',code)(name=>name==='react'?h.react:name==='@/contexts/demo-context'?{useDemoMode:()=>demo}:name==='@/components/ui/dropdown-menu'?{DropdownMenuItem:'Item',DropdownMenuSeparator:'Separator'}:name==='@/components/ui/confirm-dialog'?{useConfirm:()=>async()=>confirm}:require(name),mod,mod.exports,{querySelector:selector=>selector.includes('data-saving')?saving:unsaved},{confirm:()=>confirm});
  const render=()=>h.render(()=>mod.exports.DemoMenuItems());assert.equal(render(),null);demo.allowed=true;
- let item=nodes(render()).find(n=>n.type==='Item');assert.match(text(item),/Off/);await item.props.onSelect();assert.equal(calls,1);
+ let item=nodes(render()).find(n=>n.type==='Item');assert.match(text(item),/Turn on demo mode/);await item.props.onSelect();assert.equal(calls,1);
  saving=true;await item.props.onSelect();assert.equal(calls,1);saving=false;unsaved=true;await item.props.onSelect();assert.equal(calls,1);confirm=true;await item.props.onSelect();assert.equal(calls,2);
- demo.isDemoEnabled=true;item=nodes(render()).find(n=>n.type==='Item');assert.match(text(item),/exit demo/);await item.props.onSelect();assert.equal(calls,3);
+ demo.isDemoEnabled=true;item=nodes(render()).find(n=>n.type==='Item');assert.match(text(item),/Exit demo mode/);await item.props.onSelect();assert.equal(calls,3);
 });
 
 test('authoritative booking synchronization replaces cancelled/rescheduled bookings while preserving other calendar events',()=>{
@@ -174,7 +195,7 @@ test('a member club shell keeps personal sections as real paths beside the club 
  const shell=h.render(()=>ProductShell({mode:'clubs',clubId:'member-club',title:'Overview',sections:memberRailSections('member-club','Member club'),active:'club-home',onSelect:id=>context.push(id),onNavigate:view=>navigation.push(view)}));
  const links=sheetLinks(shell),href=id=>links.find(node=>node.props?.['data-tour']==='nav-'+id)?.props.href;
  assert.deepEqual(['student-dashboard','calendar','student-profile'].map(href),['/home','/calendar','/profile']);
- assert.equal(href('club-home'),'/club/member-club/workspace?section=overview');assert.equal(href('inbox'),undefined);
+ assert.equal(href('club-home'),'/club/member-club/workspace?section=overview');assert.equal(href('inbox'),'/inbox');
  assert.equal(links.find(node=>node.props?.['data-tour']==='nav-club-home').props['aria-current'],'page');
  assert.deepEqual(navigation,[]);assert.deepEqual(context,[]);
 });
@@ -221,4 +242,37 @@ test('background and explicit application refresh failures are surfaced quietly 
  assert.ok(nodes(tree).some(node=>node.props?.role==='status'&&/Couldn’t update your applications/.test(text(node))));
  cards(tree)[0].props.onOpen();tree=h.render();await nodes(tree).find(node=>node.type==='ApplicationStatusDetail').props.onRefresh();await h.flush();
  assert.match(nodes(h.render()).find(node=>node.type==='ApplicationStatusDetail').props.notice,/Couldn’t refresh/);
+});
+
+test('View submitted responses from the status page opens the answers, and a later in-app link still opens', async()=>{
+ const h=trackerHarness([app('Interview','INTERVIEWING')],'status');h.render();await h.flush();
+ h.shared.focusApplicationClubId='club-Interview';h.render();await h.flush();
+ const detail=()=>nodes(h.render()).find(node=>node.type==='ApplicationStatusDetail');
+ assert.equal(detail()?.props.application.id,'Interview');
+ detail().props.onResponses();await h.flush();
+ assert.deepEqual(h.calls.filter(c=>c[0]==='focus'),[['focus','club-Interview']]);
+ // The app shell answers the focus request by showing the tracker with the club focused.
+ h.setScope('all');h.render();await h.flush();h.shared.focusApplicationClubId='club-Interview';h.render();await h.flush();
+ assert.equal(detail(),undefined,'the submitted answers show, not the status again');
+ assert.ok(JSON.stringify(nodes(h.render()).filter(n=>typeof n.props?.children==='string').map(n=>n.props.children)).includes('read-only after submission'),'the answers view is open, not the list');
+})
+
+test('an opened application lives in the URL: the list pushes ?applicationId, Back closes it, and a link reopens it',async()=>{
+ const previous=global.window,entries=[];let href='https://outclass.test/applications?tab=decisions',backs=0;
+ global.window={confirm:()=>false,get location(){return{href}},history:{state:null,pushState:(_s,_t,url)=>{entries.push(['push',String(url)]);href=String(url)},replaceState:(_s,_t,url)=>{entries.push(['replace',String(url)]);href=String(url)},back:()=>{backs++}}};
+ try{
+  const h=trackerHarness([app('Offer','ACCEPTED')],'all','tab=decisions');h.render();await h.flush();h.render();await h.flush();
+  cards(h.render())[0].props.onOpen();
+  assert.deepEqual(entries,[['push','https://outclass.test/applications?tab=decisions&applicationId=Offer']]);
+  h.query('tab=decisions&applicationId=Offer');h.render();await h.flush();
+  const detail=()=>nodes(h.render()).find(node=>node.type==='ApplicationStatusDetail');
+  assert.equal(detail()?.props.application.id,'Offer','the pushed URL keeps the open application');
+  detail().props.onBack();assert.equal(backs,1,'closing an application opened from the list steps back through history');
+  // The browser's Back removes the parameter: the list returns.
+  h.query('tab=decisions');h.render();await h.flush();assert.equal(detail(),undefined);assert.equal(cards(h.render()).length,1);
+  // Forward (or a shared link) opens the same application again, and its close drops the parameter instead of leaving the page.
+  href='https://outclass.test/applications?tab=decisions&applicationId=Offer';h.query('tab=decisions&applicationId=Offer');h.render();await h.flush();h.render();await h.flush();
+  assert.equal(detail()?.props.application.id,'Offer');
+  detail().props.onBack();assert.equal(backs,1,'a linked application is closed in place');assert.equal(entries.at(-1)[1],'https://outclass.test/applications?tab=decisions');
+ }finally{global.window=previous}
 });

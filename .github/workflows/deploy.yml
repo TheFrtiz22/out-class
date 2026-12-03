@@ -4,6 +4,8 @@ on:
   push:
     branches: ["main"]
   pull_request:
+  # The merge queue tests each PR on top of everything queued ahead of it.
+  merge_group:
   workflow_dispatch:
 
 permissions:
@@ -29,7 +31,38 @@ jobs:
       - run: pnpm validate
       # Vercel's Git integration deploys the authenticated App Router application.
       # Never publish the obsolete static out/ directory to GitHub Pages.
+  mobile:
+    # The native app (mobile/): type checks for the app and its tests, then the render test suite.
+    # Fast and offline: no simulator, no network, no credentials.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir mobile run typecheck
+      - run: pnpm --dir mobile run typecheck:tests
+      - run: pnpm --dir mobile exec jest --ci --maxWorkers=2
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # Runs `pnpm audit --audit-level=high --prod` against the lockfile (no install needed).
+      # Fails on any high or critical advisory not documented in .github/audit-allowlist.json,
+      # and on an expired exception. Moderate advisories are listed but do not fail.
+      - run: node scripts/check-dependency-audit.cjs
   accessibility:
+    # Not a required check: merge queue, main, or full-ci.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -49,6 +82,9 @@ jobs:
           path: test-results/accessibility
           retention-days: 14
   authenticated-accessibility:
+    # Not a required check. Runs in the merge queue and on main; on a PR only with the
+    # full-ci label, to keep the shared runner queue moving.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -70,6 +106,8 @@ jobs:
           path: test-results/accessibility-authenticated
           retention-days: 14
   native-application-transactions:
+    # Not a required check: merge queue, main, or full-ci.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

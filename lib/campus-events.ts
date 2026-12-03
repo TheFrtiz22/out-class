@@ -157,6 +157,11 @@ export const publicMeetingVisibility = {
     { publication: { is: { status: "PUBLISHED" } } },
   ],
 } satisfies Prisma.MeetingWhereInput;
+/** publicMeetingVisibility limited to one school's clubs (utils/school-scope.ts resolves the viewer's school). */
+export const schoolPublicMeetingVisibility = (schoolId: string) => ({
+  ...publicMeetingVisibility,
+  club: { is: { suspendedAt: null, schoolId } },
+}) satisfies Prisma.MeetingWhereInput;
 export function eventIsPublished(event: {
   club?: { suspendedAt?: Date | string | null };
   isPublic: boolean;
@@ -174,7 +179,7 @@ export function eventIsPublished(event: {
 }
 
 export function managedEventStatus(event: ManagedCampusEvent) {
-  return ({ DRAFT: event.submittedAt ? "Changes require approval" : "Draft", PENDING: "Pending Approval", PUBLISHED: "Published", REJECTED: "Rejected", CANCELLED: "Cancelled", ARCHIVED: "Archived" } as Record<string, string>)[event.status] || "Unavailable";
+  return ({ DRAFT: event.submittedAt ? "Changes require approval" : "Draft", PENDING: "Pending approval", PUBLISHED: "Published", REJECTED: "Rejected", CANCELLED: "Cancelled", ARCHIVED: "Archived" } as Record<string, string>)[event.status] || "Unavailable";
 }
 export function eventRsvpSummary(count: number, capacity: number | null) {
   return capacity === null ? `${count} RSVPs · Unlimited capacity` : `${count} / ${capacity} RSVPs · ${count >= capacity ? "Event Full" : `${capacity - count} ${capacity - count === 1 ? "spot" : "spots"} remaining`}`;
@@ -194,6 +199,6 @@ export function eventSchedule(start: string, customEnd: string, duration: string
   const date = !allDay && existing && !existing.allDay && newYorkInput(existing.date) === start ? new Date(existing.date) : newYorkInstant(allDay ? `${start.slice(0, 10)}T00:00` : start);
   const endDate = allDay ? newYorkInstant(`${eventDay(lastDay || start.slice(0, 10), 1)}T00:00`)
     : duration === "custom" ? (existing && !existing.allDay && newYorkInput(existing.endDate) === customEnd ? new Date(existing.endDate) : newYorkInstant(customEnd)) : new Date(+date + Number(duration) * 60000);
-  if (!Number.isFinite(+endDate) || endDate <= date) throw Error(allDay ? "End Date must be on or after Start Date." : "End Time must be after Start Time.");
+  if (!Number.isFinite(+endDate) || endDate <= date) throw Error(allDay ? "End date must be on or after the start date." : "End time must be after the start time.");
   return { date, endDate };
 }

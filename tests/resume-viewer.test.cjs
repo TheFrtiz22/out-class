@@ -9,7 +9,7 @@ function load(file) {
 }
 const { resumePreviewKind, resumeDownloadName, isSameOriginResumePath } = load('lib/resume-preview-kind.ts')
 
-test('uploaded résumés (PDF-only, served by the authorized route) preview as PDFs; other types are classified', () => {
+test('uploaded resumés (PDF-only, served by the authorized route) preview as PDFs; other types are classified', () => {
   assert.equal(resumePreviewKind('/api/recruiting-resumes?clubId=a&applicationId=b'), 'pdf')
   assert.equal(resumePreviewKind('/demo/sample-resume.pdf'), 'pdf')
   assert.equal(resumePreviewKind('https://x.edu/r.png'), 'external', 'external images are links, not fetched')
@@ -40,15 +40,19 @@ test('the dialog uses the shared primitives, Phosphor icons, pdf.js lazily, and 
   assert.match(src, /<a href=\{href\} download=\{resumeDownloadName\(name\)\}/)
   assert.match(src, /useEffect\(\(\) => \(\) => resource\?\.invalidate\(\), \[resource\]\)/, 'object URL and pdf.js document released on close')
   assert.match(src, /Preview isn’t available for this file type\./)
+  // One panel: the section summary (default) and these PDF pages; only PDFs from the authorized route have a summary.
+  assert.match(src, /<ResumeSummaryPanel name=\{name\} request=\{summaryRequest\} document=\{<ResumePdfPages /)
+  assert.match(src, /kind: "recruiting" as const, clubId, applicationId/)
+  assert.match(src, /if \(kind !== "pdf"\) return;[\s\S]*loadResumeSummary\(summaryRequest, isDemoEnabled\)\.catch/, 'review prefetch is best-effort')
   const css = fs.readFileSync('components/resume-viewer.css', 'utf8')
   assert.match(css, /prefers-reduced-motion: reduce/)
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|box-shadow/i)
 })
 
-test('the leader dossier opens résumés in the viewer instead of a new tab', () => {
-  const src = fs.readFileSync('components/views/leader-dashboard/live-leader-workspace.tsx', 'utf8')
-  assert.doesNotMatch(src, /Open résumé in a new tab/)
-  // Header icon, Full profile link and the Full profile résumé pane.
-  assert.equal((src.match(/<ResumeViewerDialog href=/g) || []).length, 3)
-  assert.match(src, /resolveRecruitingResumeUrl\(url, membership\.clubId, active\.id\)/)
+test('the leader dossier opens resumés in the viewer instead of a new tab', () => {
+  const src = fs.readFileSync('components/applicant-review/applicant-review-flow.tsx', 'utf8')
+  assert.doesNotMatch(src, /Open resumé in a new tab/)
+  // The review header's Resumé button; the inline preview is a collapsed section.
+  assert.equal((src.match(/<ResumeViewerDialog href=/g) || []).length, 1)
+  assert.match(src, /resolveRecruitingResumeUrl\(profile\?\.resumeUrl, clubId, app\.id\)/)
 })

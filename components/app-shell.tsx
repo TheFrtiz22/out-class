@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { clubWorkspaceHref } from "@/lib/club-workspace"
 import type { PersonalSection } from "@/lib/product-navigation"
 import { useDemoMode } from "@/contexts/demo-context"
-import { signInReturnPath, authEntryHref } from "@/lib/auth"
+import { signInReturnPath, authEntryHref, EMAIL_CODE_REQUIRED_MESSAGE, TWO_STEP_REQUIRED_MESSAGE } from "@/lib/auth"
 import { useAuth } from "@/contexts/auth-context"
 import { loadedDemoStore } from "@/lib/demo/loader"
 import { useState, useEffect, useMemo, useRef } from "react"
@@ -17,25 +17,27 @@ import type { ReactNode } from "react"
 import { AuthSessionBoundary } from "@/components/auth-session-boundary"
 import { OutClassLoadingScreen } from "@/components/outclass-loading-screen"
 import { WorkspaceLoading } from "@/components/workspace-loading"
-import { LandingPageView } from "@/components/views/landing-page-view"
 import { resolveStudentView, sectionForStudentView, canonicalStudentParams } from "@/lib/student-navigation"
 import { STUDENT_HOME, studentPath, studentRouteForPath } from "@/lib/navigation"
-import { FocusFrame } from "@/components/shell/focus-frame"
 import { Button } from "@/components/ui/button"
 import type { ExploreDirectory } from "@/components/views/explore-view"
 
 const renderDestinationLoading = () => <OutClassLoadingScreen />
 
+// Never on a student route's first paint (reached only through setView("landing") or the legacy interview
+// view), so they stay out of those routes' first-load JS. DashboardLayout wraps every student view: static.
+const LandingPageView = dynamic(() => import("@/components/views/landing-page-view").then(module => module.LandingPageView), { loading: renderDestinationLoading })
+const FocusFrame = dynamic(() => import("@/components/shell/focus-frame").then(module => module.FocusFrame), { loading: () => <WorkspaceLoading label="Preparing interview workspace…" layout="interview" /> })
 const OrganizationOwnershipRequests = dynamic(() => import("@/components/organization-ownership-requests").then(module => module.OrganizationOwnershipRequests), { loading: () => <WorkspaceLoading label="Checking organization invitations…" layout="feed" rows={2} /> })
 const PersonalClubs = dynamic(() => import("@/components/personal-clubs").then(module => module.PersonalClubs), { loading: () => <WorkspaceLoading label="Loading your clubs…" layout="cards" /> })
 const DemoClubSettings = dynamic(() => import("@/components/demo-workspace").then(module => module.DemoClubSettings), { loading: () => <WorkspaceLoading label="Loading club settings…" layout="form" /> })
 const DemoInterviewSchedule = dynamic(() => import("@/components/demo-workspace").then(module => module.DemoInterviewSchedule), { loading: () => <WorkspaceLoading label="Loading interview schedule…" layout="calendar" /> })
 const ClubWorkspaceSettings = dynamic(() => import("@/components/club-workspace-settings").then(module => module.ClubWorkspaceSettings), { loading: () => <WorkspaceLoading label="Loading club settings…" layout="form" /> })
 const AuthView = dynamic(() => import("@/components/views/auth-view").then(module => module.AuthView), { loading: renderDestinationLoading })
-const StudentDashboardView = dynamic(() => import("@/components/views/student-dashboard-view").then(module => module.StudentDashboardView), { loading: () => <WorkspaceLoading label="Loading your dashboard…" layout="workspace" /> })
+const StudentDashboardView = dynamic(() => import("@/components/views/student-dashboard-view").then(module => module.StudentDashboardView), { loading: () => <WorkspaceLoading label="Loading your dashboard…" layout="home" /> })
 const UnifiedStudentProfileView = dynamic(() => import("@/components/views/unified-student-profile-view").then(module => module.UnifiedStudentProfileView), { loading: () => <WorkspaceLoading label="Loading your profile…" layout="form" /> })
 const InboxView = dynamic(() => import("@/components/views/inbox-view").then(module => module.InboxView), { loading: () => <WorkspaceLoading label="Loading your inbox…" layout="feed" /> })
-const ExploreView = dynamic(() => import("@/components/views/explore-view").then(module => module.ExploreView), { loading: () => <WorkspaceLoading label="Loading clubs…" layout="cards" /> })
+const ExploreView = dynamic(() => import("@/components/views/explore-view").then(module => module.ExploreView), { loading: () => <WorkspaceLoading label="Loading clubs…" layout="explore" /> })
 const CorkboardView = dynamic(() => import("@/components/views/corkboard-view").then(module => module.CorkboardView), { loading: () => <WorkspaceLoading label="Loading events…" layout="cards" /> })
 const ApplicationTrackerView = dynamic(() => import("@/components/views/application-tracker-view").then(module => module.ApplicationTrackerView), { loading: () => <WorkspaceLoading label="Preparing your applications…" layout="applications" /> })
 const CalendarView = dynamic(() => import("@/components/views/calendar-view").then(module => module.CalendarView), { loading: () => <WorkspaceLoading label="Loading your schedule…" layout="schedule" /> })
@@ -44,6 +46,27 @@ const ScreeningDashboardView = dynamic(() => import("@/components/views/screenin
 const InterviewSchedulerView = dynamic(() => import("@/components/views/interview-scheduler-view").then(module => module.InterviewSchedulerView), { loading: () => <WorkspaceLoading label="Loading interview schedule…" layout="calendar" /> })
 const InterviewWorkspaceView = dynamic(() => import("@/components/views/interview-workspace-view").then(module => module.InterviewWorkspaceView), { loading: () => <WorkspaceLoading label="Preparing interview workspace…" layout="interview" /> })
 const StudentOnboardingWizard = dynamic(() => import("@/components/views/student-onboarding-wizard").then(module => module.StudentOnboardingWizard), { loading: renderDestinationLoading })
+
+/** The lazy student views. A student route replaces its own first view with a static import (`views`). */
+const lazyStudentViews = { OrganizationOwnershipRequests, PersonalClubs, StudentDashboardView, UnifiedStudentProfileView, InboxView, ExploreView, CorkboardView, ApplicationTrackerView, CalendarView }
+
+/**
+ * Student views a route imports statically (app/(workspace)/<path>/page.tsx). The view its server HTML
+ * shows then hydrates in place: a next/dynamic view sits behind its own Suspense boundary, and any update
+ * that reaches that boundary before its chunk arrives (auth refresh, notification sync) makes React 19
+ * discard the server HTML for the loading fallback. Views opened later in the session stay lazy.
+ */
+export type StudentViews = Partial<{
+  OrganizationOwnershipRequests: typeof import("@/components/organization-ownership-requests").OrganizationOwnershipRequests
+  PersonalClubs: typeof import("@/components/personal-clubs").PersonalClubs
+  StudentDashboardView: typeof import("@/components/views/student-dashboard-view").StudentDashboardView
+  UnifiedStudentProfileView: typeof import("@/components/views/unified-student-profile-view").UnifiedStudentProfileView
+  InboxView: typeof import("@/components/views/inbox-view").InboxView
+  ExploreView: typeof import("@/components/views/explore-view").ExploreView
+  CorkboardView: typeof import("@/components/views/corkboard-view").CorkboardView
+  ApplicationTrackerView: typeof import("@/components/views/application-tracker-view").ApplicationTrackerView
+  CalendarView: typeof import("@/components/views/calendar-view").CalendarView
+}>
 
 const adminViewIds: ViewId[] = [
   "leader-dashboard",
@@ -58,12 +81,15 @@ const adminViewIds: ViewId[] = [
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
   "uva_only": "Please sign in using your UVA email (@virginia.edu).",
   "auth-code-expired": "Your sign-in link has expired. Please try again.",
+  "email-code-required": EMAIL_CODE_REQUIRED_MESSAGE,
+  "two-step-required": TWO_STEP_REQUIRED_MESSAGE,
 }
 
-export type AppShellProps = { launchClubs?: import("@/lib/launch-clubs").LaunchClub[]; initialView?: ViewId; embedded?: boolean; initialSession?: any; initialData?: any; hasProfile?: boolean; initialAuthRole?: "student" | "leader"; initialDirectory?: ExploreDirectory; serverNow?: number }
+export type AppShellProps = { launchClubs?: import("@/lib/launch-clubs").LaunchClub[]; initialView?: ViewId; embedded?: boolean; initialSession?: any; initialData?: any; hasProfile?: boolean; initialAuthRole?: "student" | "leader"; initialDirectory?: ExploreDirectory; serverNow?: number; views?: StudentViews }
 
-export function AppShell({ launchClubs = [], initialView = "landing", embedded = false, initialSession = null, initialData: realInitialData = null, hasProfile = false, initialAuthRole, initialDirectory, serverNow }: AppShellProps) {
+export function AppShell({ launchClubs = [], initialView = "landing", embedded = false, initialSession = null, initialData: realInitialData = null, hasProfile = false, initialAuthRole, initialDirectory, serverNow, views }: AppShellProps) {
   const demo = useDemoMode()
+  const View = { ...lazyStudentViews, ...views }
   // The server-read directory seeds only the first Explore mount; later visits read it fresh.
   const [directorySeed, setDirectorySeed] = useState(initialDirectory)
   const router = useRouter()
@@ -100,15 +126,15 @@ export function AppShell({ launchClubs = [], initialView = "landing", embedded =
       : initialView
   )
   const [appMode, setAppMode] = useState<AppMode>(initialAuthRole ? initialAuthRole === "leader" ? "admin" : "student" : demo.isDemoEnabled ? (!wantsStudent && demo.state?.perspective.role === "leader" ? "admin" : "student") : adminViewIds.includes(initialView) ? "admin" : "student")
-  function navigate(next: ViewId, section?: PersonalSection) {
+  function navigate(next: ViewId, section?: PersonalSection, carry?: Record<string, string>) {
     if (isImpersonating && next === "auth") return
     if (demo.isDemoEnabled && ["auth", "student-onboarding"].includes(next)) { demo.viewAs("student"); return }
     if (resolveStudentView(next)) {
       const nextSection = sectionForStudentView(next, section ?? (next === "calendar" ? personalSection : null))
       setPersonalSection(nextSection)
-      const params = new URLSearchParams({ workspace: "student", view: next })
+      const params = new URLSearchParams({ ...carry, workspace: "student", view: next })
       if (!["explore", "corkboard"].includes(nextSection)) params.set("section", nextSection)
-      const href = embedded ? `/preview?${params}` : studentPath(next, nextSection)
+      const href = embedded ? `/preview?${params}` : studentPath(next, nextSection, carry)
       // Already-open student workspaces share a persistent client shell. Native
       // history keeps URL/back navigation in sync without reloading homepage data.
       if (user && resolveStudentView(view)) window.history.pushState(null, "", href)
@@ -207,15 +233,15 @@ export function AppShell({ launchClubs = [], initialView = "landing", embedded =
   return (
     <StudentState serverData={initialData} initialData={initialData ?? (initialSession ? { applications: [], attendances: [] } : null)} persistLocalState={!demo.isDemoEnabled && !initialSession && initialData == null}>
       {view === "interview-workspace" ? <FocusFrame task="Interview" width="full"><AuthSessionBoundary><InterviewWorkspaceView onExit={() => navigate("leader-dashboard")} /></AuthSessionBoundary></FocusFrame> : <DashboardLayout view={view} appMode={appMode} onNavigate={navigate} onModeChange={switchMode} personalSection={personalSection} onPersonalSection={setPersonalSection}>
-            {view === "student-dashboard" && <><OrganizationOwnershipRequests enabled={!!initialSession && !demo.isDemoEnabled} /><StudentDashboardView onNavigate={navigate} initialData={initialData} authenticated={!!initialSession} /></>}
-            {view === "student-profile" && <UnifiedStudentProfileView />}
-            {view === "inbox" && <InboxView onNavigate={navigate} />}
-            {view === "my-clubs" && <PersonalClubs section={personalSection} />}
-            {view === "explore" && <ExploreView onNavigate={navigate} section={personalSection === "categories" ? "categories" : "explore"} initialDirectory={demo.isDemoEnabled ? undefined : directorySeed} serverNow={serverNow} onInitialDirectoryUsed={() => setDirectorySeed(undefined)} />}
-            {view === "corkboard" && <CorkboardView onNavigate={navigate} />}
+            {view === "student-dashboard" && <><View.OrganizationOwnershipRequests enabled={!!initialSession && !demo.isDemoEnabled} /><View.StudentDashboardView onNavigate={navigate} initialData={initialData} authenticated={!!initialSession} serverNow={serverNow} /></>}
+            {view === "student-profile" && <View.UnifiedStudentProfileView />}
+            {view === "inbox" && <View.InboxView onNavigate={navigate} />}
+            {view === "my-clubs" && <View.PersonalClubs section={personalSection} />}
+            {view === "explore" && <View.ExploreView onNavigate={navigate} section={personalSection === "categories" ? "categories" : "explore"} initialDirectory={demo.isDemoEnabled ? undefined : directorySeed} serverNow={serverNow} onInitialDirectoryUsed={() => setDirectorySeed(undefined)} />}
+            {view === "corkboard" && <View.CorkboardView onNavigate={navigate} />}
             {/* One instance for both scopes: its stage control slides instead of remounting. */}
-            {(view === "tracker" || view === "status") && <ApplicationTrackerView onNavigate={navigate} scope={view === "status" ? "status" : "all"} serverNow={serverNow} />}
-            {view === "calendar" && <CalendarView onNavigate={navigate} serverNow={serverNow} />}
+            {(view === "tracker" || view === "status") && <View.ApplicationTrackerView onNavigate={navigate} scope={view === "status" ? "status" : "all"} serverNow={serverNow} />}
+            {view === "calendar" && <View.CalendarView onNavigate={navigate} serverNow={serverNow} />}
             {view === "leader-dashboard" && <LeaderDashboardView />}
             {view === "screening-dashboard" && <ScreeningDashboardView />}
             {view === "interview-scheduler" && (demo.isDemoEnabled ? <DemoInterviewSchedule onNavigate={navigate} /> : <InterviewSchedulerView onNavigate={navigate} />)}

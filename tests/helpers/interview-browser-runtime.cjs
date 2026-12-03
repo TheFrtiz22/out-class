@@ -1,4 +1,5 @@
 module.exports.mock=String.raw`
+import{applyTimerCommand,freshTimerState}from'@/lib/interview-shared-timer';
 import React from 'react';
 const params=new URLSearchParams(location.search),latency=Math.max(0,Math.min(3000,Number(params.get('latency')||300)));
 export const fixture={fail:false,selection:null,revision:0,records:new Map(),annotations:[],now:0,saves:[],saveGate:null};
@@ -13,11 +14,13 @@ export const useAuth=()=>({user:{id:'00000000-0000-4000-8000-000000000201'}}),us
 export async function getInterviewKit(){await delay();return {questions,version:1}}
 export async function openInterviewSession(s){await delay();return structuredClone(record(s.applicationId))}
 export async function saveInterviewSession(s){fixture.saves.push(structuredClone(s));const gate=fixture.saveGate;if(gate)await gate;await delay();if(fixture.fail)throw Error('Synthetic save failure');const r=record(s.applicationId);if(r.completedAt)throw Error('Read only');if(r.revision!==s.revision)throw Error('Stale revision');r.draft=structuredClone(s.draft);r.revision++;if(s.complete)r.completedAt=new Date().toISOString();return {session:structuredClone(r),evaluation:s.complete?{id:r.id}:null}}
-export async function getInterviewCollaboration(s){await delay();return {sessionId:s.applicationId,revision:fixture.revision,selection:fixture.selection,participants:[{id:'fixture',name:'Fictional reviewer'}],invitation:null,timing:record(s.applicationId).timing}}
+export async function getInterviewCollaboration(s){await delay();return {sessionId:s.applicationId,revision:fixture.revision,selection:fixture.selection,participants:[{id:'fixture',name:'Fictional reviewer'}],invitation:null,timing:record(s.applicationId).timing,timer:{...(fixture.timer||{...freshTimerState(record(s.applicationId).timing),revision:0}),serverNow:Date.now()}}}
 export async function selectSharedInterviewQuestion(s){await delay();if(fixture.fail)throw Error('Synthetic sharing failure');const question=questions.find(q=>q.id===s.questionId);fixture.revision++;fixture.selection={question,by:'Fictional reviewer',memberId:'fixture'};return {question,revision:fixture.revision}}
+export async function controlInterviewTimer(s){await delay();const t=record(s.applicationId).timing,now=Date.now(),cur=fixture.timer||{...freshTimerState(t),revision:0};if(cur.revision!==s.revision)return {status:'conflict',timer:{...cur,serverNow:now}};const next=applyTimerCommand(cur,s.command,now,t);if(!next)return {status:'conflict',timer:{...cur,serverNow:now}};fixture.timer={...next,revision:cur.revision+1};return {status:'ok',timer:{...fixture.timer,serverNow:now}}}
 export async function leaveInterviewCollaboration(){} export async function dismissInterviewInvitation(){} export function simulateDemoInterviewSelection(){} export function simulateDemoInterviewAdvance(){}
 export async function getPreviousInterviewScores(){return []} export async function getEarlierInterviewReviews(){return []} export async function getInterviewRoundScore(){return {average:8,submitted:1,required:2,provisional:true}}
 export function panel(s){return {profile:{firstName:'Fictional',lastName:s.applicationId===scope.applicationId?'Applicant one':'Applicant two',headshotUrl:null,scholarStatus:{selections:['JEFFERSON'],other:''}},document:{id:s.applicationId,source:'/demo/sample-resume.pdf'}}}
+export async function getResumeSummary(){await delay();return {status:'unreadable'}}
 export async function getInterviewApplicantPanel(s){await delay();return panel(s)} export async function pinInterviewResume(s){return panel(s).document}
 export async function getInterviewResumeAnnotations(s){await delay();return {document:{id:s.documentId,source:params.has('scanned')?'/demo/sample-scanned-resume.pdf':'/demo/sample-resume.pdf'},annotations:structuredClone(fixture.annotations)}}
 export async function saveInterviewResumeAnnotation(s){await delay();if(fixture.fail)throw Error('Synthetic failure');const old=fixture.annotations.find(a=>a.id===s.id);if(old&&s.revision!==old.revision)throw Error('Conflict');fixture.annotations=fixture.annotations.filter(a=>a.id!==s.id);fixture.annotations.push({...s.content,id:s.id,revision:(old?.revision||0)+1,authorName:'Fictional reviewer',canEdit:true})}
@@ -37,8 +40,8 @@ function measure(){if(!pending)return;const p=pending,editor=document.querySelec
 if(p.name.startsWith('Fictional question'))ready=heading===p.name&&editor&&!editor.disabled;
 else if(p.name==='Save & close')ready=!!document.querySelector('.oc-question-agenda')&&![...document.querySelectorAll('.oc-question-agenda button')].some(b=>b.disabled);
 else if(p.name==='End current interview')ready=!!document.querySelector('[aria-label="Post-interview"]');
-else if(p.name==='End post-interview')ready=!!document.querySelector('[aria-label="Submitted review"]');
-else if(p.name==='Expand résumé')ready=!!document.querySelector('[role="dialog"]');
+else if(p.name==='Submit review')ready=!!document.querySelector('[aria-label="Submitted review"]');
+else if(p.name==='Expand resumé')ready=!!document.querySelector('[role="dialog"]');
 else if(p.name==='Start'||p.name==='Resume')ready=[...document.querySelectorAll('button')].some(b=>b.textContent==='Pause');
 else if(p.name==='Pause')ready=[...document.querySelectorAll('button')].some(b=>b.textContent==='Resume');
 if(ready&&!p.done){p.done=true;entries.push({action:p.name,ms:Math.round((performance.now()-p.at)*10)/10,editorFocused:document.activeElement===editor});document.getElementById('fixture-metrics').textContent=JSON.stringify(entries.slice(-12));}}

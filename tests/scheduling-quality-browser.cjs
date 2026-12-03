@@ -1,5 +1,6 @@
 // Real local Supabase Auth, production Next server actions and PostgreSQL. No real recipients.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { randomUUID } = require('node:crypto')
+const { satisfyAvailabilityRequirement } = require('./helpers/availability-requirement-fixture.cjs')
 const { PrismaClient, Prisma } = require('@prisma/client'), { createServerClient } = require('@supabase/ssr'), { chromium, devices } = require('playwright')
 const { Actor, actionSourceMatches } = require('./helpers/onboarding-e2e.cjs')
 const { pickDate, pickedDate, long } = require('./helpers/date-picker-browser.cjs')
@@ -21,7 +22,7 @@ async function prepare(db, auth, config) {
       const email = `quality-audit.${key}.${randomUUID().slice(0, 8)}@virginia.edu`, password = 'Disposable-quality!' + randomUUID()
       const { data, error } = await auth.auth.admin.createUser({ email, password, email_confirm: true }); if (error) throw error
       config.actors[key] = { id: data.user.id, email, password }
-      await db.user.create({ data: { id: data.user.id, email, studentProfile: { create: { firstName: 'Audit', lastName: key, computingId: key + randomUUID().slice(0, 8), major: 'Economics', gradYear: 2028 } } } })
+      await db.user.create({ data: { id: data.user.id, email, studentProfile: { create: { firstName: 'Audit', lastName: key, computingId: key + randomUUID().slice(0, 8), major: 'Economics', gradYear: 2028 } } } }); await satisfyAvailabilityRequirement(db,data.user.id);
     }
     const member = await db.clubMember.upsert({ where: { userId_clubId: { userId: config.actors[key].id, clubId: club.id } }, create: { userId: config.actors[key].id, clubId: club.id, accessRole: role, isOwner: role === 'OWNER', interviewerEligible: eligible, permissions: role === 'OWNER' ? [] : ['applications.review', 'applicants.identify'] }, update: { accessRole: role, interviewerEligible: eligible } })
     await db.userAvailability.create({ data: { userId: config.actors[key].id, schedule: schedule(ranges) } })
@@ -83,9 +84,9 @@ async function verify(config, root) {
       if (url.pathname !== '/api/workspace' || url.searchParams.get('kind') !== 'staffingCoverage') return false;
       return JSON.parse(url.searchParams.get('args') || '[]')[0]?.roundId === roundId;
     });
-    await page.getByRole('group', { name: 'Recruitment round', exact: true }).locator(`button[data-value="${roundId}"]`).click();
+    await page.getByRole('combobox', { name: 'Recruitment round', exact: true }).click(); await page.locator(`[role=option][data-value="${roundId}"]`).click();
     assert.equal((await coverage).status(), 200);
-    await page.waitForFunction(id => document.querySelector('[aria-label="Recruitment round"] [aria-pressed="true"]')?.dataset.value === id && new URL(location.href).searchParams.get('roundId') === id, roundId);
+    await page.waitForFunction(id => document.querySelector('[aria-label="Recruitment round"]')?.dataset.value === id && new URL(location.href).searchParams.get('roundId') === id, roundId);
   }
   async function saved(page) { await page.getByText('All changes saved', { exact: true }).waitFor(); await page.waitForFunction(() => !document.querySelector('[data-unsaved="true"], [data-saving="true"]')) }
   const snapshot = async () => Object.fromEntries(await Promise.all(['interviewSlot', 'interviewPanelAssignment', 'interviewPanelScheduleVersion', 'userNotification', 'notificationEmailOutbox'].map(async model => [model, await db[model].findMany({ orderBy: model === 'notificationEmailOutbox' ? { notificationId: 'asc' } : { id: 'asc' } })])))
@@ -124,7 +125,7 @@ async function verify(config, root) {
     await dismissTutorial(user.page)
     await user.page.getByRole('region', { name: 'Availability requests' }).waitFor()
     await user.page.getByRole('region', { name: 'Availability requests' }).getByRole('link', { name: 'Respond to request' }).click(); await user.page.getByRole('button', { name: 'Submit round availability', exact: true }).waitFor()
-    await user.page.getByRole('combobox', { name: 'Choose an interview round' }).click(); await user.page.locator('[role="option"][data-value=""]').click(); await user.page.getByRole('button', { name: 'Clear Mon', exact: true }).click(); await saved(user.page)
+    await user.page.getByRole('combobox', { name: 'Choose an interview round' }).click(); await user.page.locator('[role="option"][data-value=""]').click(); await user.page.getByLabel('Day to clear').selectOption('0'); await user.page.getByRole('button', { name: 'Clear day', exact: true }).click(); await saved(user.page)
     await drag(user.page, 0, 36, 51); await saved(user.page); await drag(user.page, 0, 40, 41); await saved(user.page)
     let global = await db.userAvailability.findUniqueOrThrow({ where: { userId: config.actors.interviewer.id } }); assert.deepEqual(global.schedule.weekly[0], [[540, 600], [630, 780]])
     // Offline saving retains painted state and does not change the database.
@@ -137,7 +138,7 @@ async function verify(config, root) {
     await user.page.locator('[data-av-cell="0:41"]').click(); await saved(user.page); assert.equal(intercepted, true); await user.page.unroute('**/*')
     global = await db.userAvailability.findUniqueOrThrow({ where: { userId: global.userId } }); assert.deepEqual(global.schedule.weekly[0], [[540, 780]])
     const keyCell = user.page.locator('[data-av-cell="0:37"]:visible'); await keyCell.scrollIntoViewIfNeeded(); await keyCell.focus(); await keyCell.press('Space'); await keyCell.press('ArrowDown'); await user.page.keyboard.press('Shift+ArrowUp'); await saved(user.page); assert.deepEqual((await db.userAvailability.findUniqueOrThrow({ where: { userId: global.userId } })).schedule.weekly[0], [[540, 780]])
-    await user.page.getByRole('button', { name: 'Specific dates', exact: true }).click(); await pickDate(user.page, 'Week of', a.week); await user.page.getByRole('button', { name: 'Clear Tue', exact: true }).click(); await saved(user.page)
+    await user.page.getByRole('button', { name: 'Specific dates', exact: true }).click(); await pickDate(user.page, 'Week of', a.week); await user.page.getByLabel('Day to clear').selectOption('1'); await user.page.getByRole('button', { name: 'Clear day', exact: true }).click(); await saved(user.page)
     await user.page.getByLabel('Copy to day').selectOption('3'); await user.page.getByRole('button', { name: 'Copy day', exact: true }).click(); await saved(user.page); const nextWeek = new Date(+new Date(a.week + 'T12:00:00Z') + 7 * 86400000).toISOString().slice(0,10); await pickDate(user.page, 'Week of', nextWeek); await user.page.getByRole('button', { name: 'Copy previous week', exact: true }).click(); await saved(user.page); const copiedDate = new Date(+new Date(nextWeek + 'T12:00:00Z') + 3 * 86400000).toISOString().slice(0,10); assert.deepEqual((await db.userAvailability.findUniqueOrThrow({ where: { userId: global.userId } })).schedule.exceptions[copiedDate], [[540,780]]);
     const expected = (await db.userAvailability.findUniqueOrThrow({ where: { userId: global.userId } })).schedule
     await user.page.reload(); await user.page.getByRole('button', { name: 'Specific dates', exact: true }).click(); await pickDate(user.page, 'Week of', a.week); assert.equal(await user.page.locator('[data-av-cell="1:36"]:visible').getAttribute('aria-selected'), 'false')
@@ -153,7 +154,7 @@ async function verify(config, root) {
     assert.match(await admin.page.locator('[data-av-cell="0:36"]').getAttribute('aria-label'), /4 available interviewers/)
     overview = await action('getAvailabilityOverview', { ...scope, week: a.week, timezone: 'America/New_York' }, 'owner', 'actions/availability.ts'); assert.equal(overview.members.length, 8); assert.equal(overview.members.filter(m => m.confirmed).length, 6); assert.equal(overview.members.find(m => m.id === a.eligible[6].id).available[0][36], false); assert.equal(overview.members.find(m => m.id === a.eligible[7].id).available[0][36], false)
     assert.ok(overview.slots.filter(s => easternClock(s.startTime) === '09:00').every(s => !s.availableMemberIds.includes(a.eligible[5].id)))
-    await admin.page.getByText('Only 4/5 positions can be covered simultaneously with these candidates.', { exact: true }).waitFor(); assert.equal(await admin.page.getByRole('row').filter({ hasText: 'Shared staffing shortage' }).count(), 2);
+    await admin.page.getByText('Only 4/5 positions can be covered simultaneously with these candidates.', { exact: true }).waitFor(); assert.equal(await admin.page.getByRole('row').filter({ hasText: 'Not enough free' }).count(), 2);
     record('Admin response tracking, exact heatmap/list/capacity counts, excluded ineligible/missing/declined participants and official commitments')
     // Creation through the actual existing form in a second round.
     await chooseRound(admin.page, a.secondRoundId); await nav(admin.page).getByRole('button', { name: /Set interview times$/ }).click(); await admin.page.getByRole('button', { name: 'Add interview times', exact: true }).first().click()
@@ -222,7 +223,7 @@ async function verify(config, root) {
     await mobile.page.getByRole('region', { name: 'Availability requests' }).getByRole('link', { name: 'View response', exact: true }).tap(); await mobile.page.getByRole('combobox', { name: 'Choose an interview round' }).waitFor(); await mobile.page.getByRole('combobox', { name: 'Choose an interview round' }).click(); await mobile.page.locator('[role="option"][data-value=""]').click()
     assert.equal(await mobile.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); assert.equal(await mobile.page.evaluate(() => innerWidth), 390); await mobile.page.getByRole('button', { name: 'Tue', exact: true }).tap(); const touchCell = mobile.page.locator('[data-av-cell="1:40"]:visible'); await touchCell.scrollIntoViewIfNeeded(); await touchCell.tap(); await saved(mobile.page); assert.equal(await touchCell.getAttribute('aria-selected'), 'false')
     await mobile.page.getByLabel('Enable touch dragging').check(); const touchEnd = mobile.page.locator('[data-av-cell="1:42"]:visible'); await touchCell.scrollIntoViewIfNeeded(); await touchEnd.scrollIntoViewIfNeeded(); const touchFromBox = await touchCell.boundingBox(), touchToBox = await touchEnd.boundingBox(), cdp = await mobile.ctx.newCDPSession(mobile.page); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: touchFromBox.x + touchFromBox.width / 2, y: touchFromBox.y + touchFromBox.height / 2 }] }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: touchToBox.x + touchToBox.width / 2, y: touchToBox.y + touchToBox.height / 2 }] }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await saved(mobile.page); assert.deepEqual((await db.userAvailability.findUniqueOrThrow({ where: { userId: config.actors.interviewer.id } })).schedule.weekly[1], [[540,780]])
-    await mobile.page.getByRole('link', { name: 'View my published interviews' }).tap(); await mobile.page.getByRole('heading', { name: 'My Interview Schedule', exact: true }).waitFor(); assert.equal(await mobile.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+    await mobile.page.getByRole('link', { name: 'View my published interviews' }).tap(); await mobile.page.getByRole('heading', { name: 'My interview schedule', exact: true }).waitFor(); assert.equal(await mobile.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     const mobileAdmin = await context('owner', true); await open(mobileAdmin.page, a.emptyRoundId, 'fill'); await mobileAdmin.page.getByText('No upcoming interview sessions', { exact: false }).waitFor(); await mobileAdmin.page.getByRole('button', { name: 'Go to Rooms', exact: true }).tap(); await mobileAdmin.page.getByRole('button', { name: 'Add interview times', exact: true }).first().waitFor(); assert.equal(await mobileAdmin.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     await mobileAdmin.page.screenshot({ path: path.join(root, 'quality-mobile.png'), fullPage: false }); await admin.page.screenshot({ path: path.join(root, 'quality-desktop.png'), fullPage: false }); assert.deepEqual(errors, [])
     record('Mobile discovery, editing and published schedule; no-room next-step recovery without overflow')

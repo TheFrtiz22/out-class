@@ -7,7 +7,7 @@ export const liveVotingFields = applicantFields
 export const defaultVotingDisplay: ApplicantDisplayConfig = { version: 1, fields: ["photo", "name", "major", "academicYear", "gpa", "resume", "linkedin"] }
 export function votingDisplayWarning(config: ApplicantDisplayConfig) {
   if (config.fields.some(f => !(liveVotingFields as readonly string[]).includes(f))) return "Choose fields supported by Applicant Display."
-  if(config.fields.includes("resume")&&config.fields.includes("experiences"))return "Select résumé or structured experience, rather than duplicating résumé content on the live display."
+  if(config.fields.includes("resume")&&config.fields.includes("experiences"))return "Select resumé or structured experience, rather than duplicating resumé content on the live display."
   if (config.fields.filter(f => f !== "name" && f !== "photo").length > 8) return "Too many fields selected for the live display. Remove one or more fields to keep the candidate view on one screen."
   return null
 }

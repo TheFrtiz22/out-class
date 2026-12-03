@@ -36,12 +36,14 @@ test("workspace navigation follows explicit capabilities and never changes ident
     "overview",
     "calendar",
     "tasks",
+    "alumni",
   ]);
   assert.deepEqual(clubWorkspaceSections({ isOwner: true }), [
     "overview",
     "members",
     "calendar",
     "tasks",
+    "alumni",
     "recruitment",
     "settings",
   ]);
@@ -50,12 +52,14 @@ test("workspace navigation follows explicit capabilities and never changes ident
     "members",
     "calendar",
     "tasks",
+    "alumni",
     "settings",
   ]);
   assert.deepEqual(clubWorkspaceSections({ permissions: ["club.settings"] }), [
     "overview",
     "calendar",
     "tasks",
+    "alumni",
     "settings",
   ]);
   assert.deepEqual(
@@ -99,11 +103,17 @@ function setup(permissions = [], isOwner = false) {
         return 2;
       },
     },
-    application: {
-      groupBy: async (args) => {
-        queries.recruitment = args;
-        return [{ status: "SUBMITTED", _count: { _all: 3 } }];
-      },
+    // Outcome counts and the offer tally share one grouped read: (application status, current offer status).
+    $queryRaw: async (strings, ...values) => {
+      queries.recruitment = { sql: strings.join("?"), values };
+      return [
+        { status: "SUBMITTED", offer: null, count: 3 },
+        { status: "ACCEPTED", offer: "ACCEPTED", count: 2 },
+        { status: "ACCEPTED", offer: "PENDING", count: 1 },
+        { status: "ACCEPTED", offer: "EXPIRED", count: 1 },
+        { status: "ACCEPTED", offer: "REVOKED", count: 1 },
+        { status: "REJECTED", offer: "DECLINED", count: 1 },
+      ];
     },
     interviewBooking: { count: async (args) => { queries.interviews = args; return 2; } },
     votingSession: { findMany: async (args) => { queries.voting = args; return [{ id: "session", state: "OPEN" }]; } },
@@ -115,6 +125,9 @@ function setup(permissions = [], isOwner = false) {
         return [];
       },
     },
+    application: { findMany: async (args) => { (queries.waiting ??= []).push(args); return []; } },
+    // Outcome counts are scoped like Recruiting insights: the single active cycle.
+    recruitmentCycle: { findMany: async (args) => { queries.cycles = args; return [{ id: "cycle-1", createdAt: new Date() }]; } },
   };
   const auth = {
     requireClubMembership: async (id) => {
@@ -148,6 +161,7 @@ test("member overview reads personal outstanding work and sends no recruitment o
     result = await h.api.getClubWorkspaceOverview(clubId);
   assert.equal(result.awaitingReview, null);
   assert.equal(result.recruitment, null);
+  assert.equal(result.offerTally, null);
   assert.equal(result.upcomingInterviews, null);
   assert.equal(result.votingSessions, null);
   assert.equal(h.queries.interviews, undefined);
@@ -166,15 +180,27 @@ test("member overview reads personal outstanding work and sends no recruitment o
 test("review-only overview restricts recruitment counts to anonymous rounds and round settings require their own capability", async () => {
   const h = setup(["applications.review"]),
     result = await h.api.getClubWorkspaceOverview(clubId);
-  assert.deepEqual(h.queries.recruitment.where.round, {
-    anonymousReview: true,
-  });
-  assert.deepEqual(result.recruitment, [{ status: "SUBMITTED", count: 3 }]);
-  assert.equal(h.queries.recruitment.include, undefined);
+  // Review-only viewers count anonymous rounds only; the identity flag is a bound parameter, never spliced SQL.
+  assert.match(h.queries.recruitment.sql, /a\."clubId" = \? AND a\.status <> 'DRAFTING'/);
+  assert.match(h.queries.recruitment.sql, /\(\? OR r\."anonymousReview"\)/);
+  assert.match(h.queries.recruitment.sql, /LEFT JOIN "ClubInvitation" i ON i\."applicationId" = a\.id AND i\."clubId" = a\."clubId"/);
+  assert.equal(h.queries.recruitment.values[1], clubId);
+  assert.equal(h.queries.recruitment.values[2], false);
+  assert.doesNotMatch(h.queries.recruitment.sql, /firstName|lastName|email|"StudentProfile"/);
+  // Same population as Recruiting insights: the single active cycle's applications.
+  assert.match(h.queries.recruitment.sql, /AND \(\?::text IS NULL OR a\."recruitmentCycleId" = \?\)/);
+  assert.deepEqual(h.queries.recruitment.values.slice(-2), ["cycle-1", "cycle-1"]);
+  assert.deepEqual(result.recruitment, [
+    { status: "SUBMITTED", count: 3 },
+    { status: "ACCEPTED", count: 5 },
+    { status: "REJECTED", count: 1 },
+  ]);
+  // Sent = pending + accepted + declined + expired; revoked offers were never delivered as live offers.
+  assert.deepEqual(result.offerTally, { sent: 5, accepted: 2, awaiting: 1, declined: 1, expired: 1 });
   await assert.rejects(h.api.getWorkspaceRounds(clubId), /Denied/);
   const owner = setup([], true);
   await owner.api.getClubWorkspaceOverview(clubId);
-  assert.equal(owner.queries.recruitment.where.round, undefined);
+  assert.equal(owner.queries.recruitment.values[2], true);
   assert.equal(owner.queries.review.where.task.clubId, clubId);
   assert.equal(owner.queries.interviews.where.slot.clubId, clubId);
   assert.equal(owner.queries.voting.where.clubId, clubId);
@@ -188,12 +214,18 @@ test("review-only overview restricts recruitment counts to anonymous rounds and 
     name: true,
     anonymousReview: true,
   });
+  // Waiting applicants are counted for the cycle Decide is showing, or across cycles when none is chosen.
+  assert.equal(owner.queries.waiting.at(-1).where.recruitmentCycleId, undefined);
+  const cycleId = "00000000-0000-4000-8000-000000000099";
+  await owner.api.getWorkspaceRounds(clubId, { cycleId });
+  assert.equal(owner.queries.waiting.at(-1).where.recruitmentCycleId, cycleId);
+  await assert.rejects(owner.api.getWorkspaceRounds(clubId, { cycleId: "not-a-cycle" }));
 });
 
 test("product modes preserve scoped URLs and limit manager destinations by capability", () => {
   const { managerNavigation, personalMode } = load("lib/product-navigation.ts");
   const ids = (permissions, mode) => managerNavigation({ permissions }, clubId, mode).map(item => item.id);
-  assert.deepEqual(ids(["members.manage"], "club"), ["overview", "calendar", "tasks", "members", "settings"]);
+  assert.deepEqual(ids(["members.manage"], "club"), ["overview", "calendar", "tasks", "members", "alumni", "settings"]);
   assert.deepEqual(ids(["applications.review"], "recruiting"), ["overview", "applicants", "interviews"]);
   assert.deepEqual(ids(["applications.review", "decisions.vote"], "recruiting"), ["overview", "applicants", "interviews", "decisions"]);
   assert.deepEqual(ids(["interviews.manage"], "recruiting"), ["overview", "interviews"]);

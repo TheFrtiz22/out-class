@@ -1,4 +1,5 @@
 "use client"
+import { isAccessRevoked, UserFacingError } from "@/lib/action-result"
 import { PillSelect } from "@/components/ui/pill-select"
 import { PillGroup } from "@/components/ui/segmented-control"
 import { InterviewApplicantPanel } from "@/components/interview-applicant-panel"
@@ -16,14 +17,16 @@ import { getInterviewWorkspace, resolveInterviewRoomEntry, openInterviewSession,
 import { captureInterviewCandidate, animateInterviewCandidate } from "@/lib/interview-candidate-motion"
 import { interviewQueue } from "@/lib/interview-queue"
 import { useAuth, type ExtendedMembership } from "@/contexts/auth-context"
-import { DemoInterviewGuide } from "@/components/demo-workspace"
+import { interviewCapabilities } from "@/lib/interview-access"
+import { DemoInterviewGuide, DemoInterviewGuideContent } from "@/components/demo-workspace"
 import { Button } from "@/components/ui/button"
 import { useConfirm } from "@/components/ui/confirm-dialog"
 import { Label } from "@/components/ui/label"
 import "./interview/interview-mode.css"
 
 type Pipeline = Awaited<ReturnType<typeof getInterviewWorkspace>>
-export function InterviewWorkspaceView({ onExit, scoped = false }: { onExit?: () => void; scoped?: boolean }) {
+/** `badge` and `demo` come from the route: the room header's club badge and whether to show the demo guide. */
+export function InterviewWorkspaceView({ onExit, scoped = false, badge, demo = false }: { onExit?: () => void; scoped?: boolean; badge?: string; demo?: boolean }) {
   const { user, loading, activeClubId, selectClub } = useAuth()
   const confirm = useConfirm()
   const { leaderFocus } = useApplicationState()
@@ -66,7 +69,7 @@ export function InterviewWorkspaceView({ onExit, scoped = false }: { onExit?: ()
             </Button>
           </div>
         ) : (
-          <InterviewSession key={`${membership.clubId}-${membership.id}-${user?.id}`} membership={membership} onLock={handleLock} onExit={exit} clubSelector={!scoped && <PillSelect label="Interview club" disabled={locked} active={false} value={membership.clubId} onChange={value => setClubId(value)} options={memberships.map(item => ({ value: item.clubId, label: item.club.name }))} />} />
+          <InterviewSession key={`${membership.clubId}-${membership.id}-${user?.id}`} membership={membership} badge={badge} demo={demo} onLock={handleLock} onExit={exit} clubSelector={!scoped && <PillSelect label="Interview club" disabled={locked} active={false} value={membership.clubId} onChange={value => setClubId(value)} options={memberships.map(item => ({ value: item.clubId, label: item.club.name }))} />} />
         )}
       </div>
     </div>
@@ -75,20 +78,34 @@ export function InterviewWorkspaceView({ onExit, scoped = false }: { onExit?: ()
 
 function InterviewSession({
   membership,
+  badge,
+  demo = false,
   onLock,
   onExit,
   clubSelector,
 }: {
   onExit: () => void
   membership: ExtendedMembership
+  /** The club badge in the room header (short name or abbreviation). */
+  badge?: string
+  /** Demo mode: the room header shows the sample interview guide. */
+  demo?: boolean
   onLock: (locked: boolean, saving?: boolean) => void
   clubSelector?: ReactNode
 }) {
   const { leaderFocus, clearLeaderFocus } = useApplicationState()
   const confirm = useConfirm()
+  // The toolbar spot where the applicant panel shows the candidate's photo and name.
+  const [candidateSlot, setCandidateSlot] = useState<HTMLDivElement | null>(null)
   const [data, setData] = useState<Pipeline | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
+  const [revokedNotes, setRevokedNotes] = useState(false)
+  // A resumé comment the server refused with ACCESS_REVOKED. It cannot be kept, so it is shown once.
+  const [revokedComment, setRevokedComment] = useState<string | null>(null)
+  // The resumé comment open in the viewer, so a refusal reported by any room part can still show it.
+  const openComment = useRef<string | undefined>(undefined)
+  const trackComment = useCallback((comment: string | undefined) => { openComment.current = comment }, [])
   const [retry, setRetry] = useState(0)
   const [roundId, setRoundId] = useState("")
   const [activeId, setActiveId] = useState("")
@@ -107,6 +124,10 @@ function InterviewSession({
   const [arrivalRetry, setArrivalRetry] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const form = useRef<HTMLFormElement>(null)
+  // The server refused a room call with ACCESS_REVOKED (e.g. removed from the panel mid-interview).
+  // Unmounting the room stops its polling and autosave; unsaved notes stay on this device.
+  // Several room parts can report it; what each knows about unsaved work is combined until Try again.
+  const accessRevoked = useCallback((unsavedNotes: boolean, unsavedComment?: string) => { setData(null); setActiveId(""); setPrepared(null); setArrival(null); setRevokedNotes(value => value || unsavedNotes); const comment = unsavedComment ?? openComment.current; if (comment !== undefined) setRevokedComment(comment); setLoadError(true) }, [])
   const recoveryKey = `outclass-interview:${membership.clubId}:${membership.id}`
   const recoveredApplicant = useCallback(() => {
     try { return JSON.parse(sessionStorage.getItem(recoveryKey) || "null") as { roundId: string; applicationId: string; moveId?: string; clientId?: string } | null }
@@ -119,16 +140,24 @@ function InterviewSession({
   useEffect(() => {
     if (!arrival || arrival.applicationId !== activeId) return
     let current = true
-    confirmInterviewAdvance({ moveId: arrival.moveId, clientId: arrival.clientId }).then(() => { if (current) { setArrival(null); rememberApplicant(activeId); setMessage("") } }).catch(() => { if (current) { setFailed(true); setMessage("Your destination is open, but the panel invitation could not be confirmed. Retry confirmation.") } })
+    confirmInterviewAdvance({ moveId: arrival.moveId, clientId: arrival.clientId }).then(() => { if (current) { setArrival(null); rememberApplicant(activeId); setMessage("") } }).catch((error) => {
+      if (!current) return
+      // Refused: the receipt is dropped (Try again reopens this applicant without re-confirming) and no arrival is reported.
+      if (isAccessRevoked(error)) { rememberApplicant(activeId); accessRevoked(dirtyRef.current); return }
+      setFailed(true); setMessage("Your destination is open, but the panel invitation could not be confirmed. Retry confirmation.")
+    })
     return () => { current = false }
-  }, [arrival, activeId, arrivalRetry, rememberApplicant])
+  }, [arrival, activeId, arrivalRetry, rememberApplicant, accessRevoked])
   const round = data?.rounds.find((item) => item.id === roundId)
-  useFocusFrame({ task: round ? `Interview · ${round.name}` : undefined })
+  useFocusFrame({ task: round ? `${round.review ? "Review" : "Interview"} · ${round.name}` : undefined })
   const queue = interviewQueue(data?.applications || [], roundId)
   const active = queue.find((app) => app.id === activeId)
   const [kitDirty, setKitDirty] = useState(false)
   const handleKitState = useCallback((changed: boolean, pending: boolean) => { setKitDirty(changed); setBusy(pending) }, [])
   const dirty = kitDirty
+  const dirtyRef = useRef(dirty); dirtyRef.current = dirty
+  // The applicant panel and resumé viewer do not see the notes; this view does.
+  const panelAccessRevoked = useCallback((unsavedComment?: string) => accessRevoked(dirtyRef.current, unsavedComment), [accessRevoked])
   const progress = { total: queue.length, completed: queue.filter(app => app.completedRoundIds.includes(roundId)).length }
   useEffect(() => () => { navigation.current++ }, [])
   useEffect(() => { navigation.current++ }, [roundId])
@@ -166,7 +195,7 @@ function InterviewSession({
           setData(result)
           const recovery = recoveredApplicant()
           const linked = result.applications.find(a => a.id === query.get("applicationId") && a.assignedRoundIds.includes(query.get("roundId") || "") && (a.roundId === query.get("roundId") || a.completedRoundIds.includes(query.get("roundId") || "")));
-          if (query.has("applicationId") && !linked) throw Error("Requested interview unavailable.");
+          if (query.has("applicationId") && !linked) throw new UserFacingError("Requested interview unavailable.");
           if (linked) setActiveId(linked.id);
           if (linked) try { sessionStorage.setItem(recoveryKey, JSON.stringify({ roundId: query.get("roundId"), applicationId: linked.id })); } catch { /* Authorized queue still opens if browser storage is unavailable. */ }
           const focused = linked || result.applications.find(a => a.id === leaderFocus?.applicantId)
@@ -200,6 +229,8 @@ function InterviewSession({
     setMessage("")
   }, [roundId, data, recoveredApplicant])
   useEffect(() => {
+    // Nothing to keep validating while the access-removed state shows; Try again restarts it.
+    if (loadError) return;
     let current = true, pending = false;
     const validate = async () => {
       const q = new URLSearchParams(window.location.search);
@@ -211,7 +242,7 @@ function InterviewSession({
     };
     const timer = setInterval(validate, 15000); window.addEventListener("focus", validate);
     return () => { current = false; clearInterval(timer); window.removeEventListener("focus", validate); };
-  }, [membership.clubId]);
+  }, [membership.clubId, loadError]);
   useEffect(() => {
     if (!dirty && !busy) return
     const warn = (event: BeforeUnloadEvent) => {
@@ -261,13 +292,13 @@ function InterviewSession({
       const fresh = await getInterviewWorkspace(membership.clubId)
       if (epoch !== navigation.current) return false
       const next = fresh.applications.find(app => app.id === destination.scope.applicationId && app.roundId === roundId && app.assignedRoundIds.includes(roundId) && !app.completedRoundIds.includes(roundId))
-      if (!next || !fresh.rounds.some(r => r.id === roundId && !r.archived)) throw Error("That round is no longer available.")
+      if (!next || !fresh.rounds.some(r => r.id === roundId && !r.archived)) throw new UserFacingError("That round is no longer available.")
       const scope = destination.scope
       // Both actions enforce current access. Keep the submitted candidate visible
       // until the destination's own draft, snapshot and identity are all ready.
       const [session, panel] = await Promise.all([openInterviewSession(scope), getInterviewApplicantPanel(scope)])
       if (epoch !== navigation.current) return false
-      if (session.completedAt) throw new Error("That interview was completed elsewhere. Retry the queue.")
+      if (session.completedAt) throw new UserFacingError("That interview was completed elsewhere. Retry the queue.")
       const stage = candidateRoom.current?.querySelector<HTMLElement>(".oc-interview-columns")
       if (stage) outgoing.current = captureInterviewCandidate(stage)
       setPrepared({ applicationId: next.id, session, panel })
@@ -292,7 +323,9 @@ function InterviewSession({
     return (
       <div role="alert" className="space-y-4 py-12">
         <p>We couldn’t open this interview. It may have changed, or you may no longer have access. Use Exit to return to your interviews.</p>
-        <Button variant="outline" onClick={() => setRetry((value) => value + 1)}>
+        {revokedNotes && <p className="text-sm text-muted-foreground">Notes you hadn’t saved stay in this browser and return if you reopen this interview. Re-enter any unsaved score.</p>}
+        {revokedComment !== null && <div className="space-y-2"><p className="text-sm text-muted-foreground">{revokedComment.trim() ? "Your resumé comment wasn’t saved. Copy it if you need it:" : "Your resumé highlight wasn’t saved."}</p>{revokedComment.trim() && <blockquote className="whitespace-pre-wrap break-words rounded-md border p-3 text-sm">{revokedComment}</blockquote>}</div>}
+        <Button variant="outline" onClick={() => { setRevokedNotes(false); setRevokedComment(null); setRetry((value) => value + 1) }}>
           Try again
         </Button>
       </div>
@@ -336,7 +369,9 @@ function InterviewSession({
           <p className="text-sm leading-7 text-muted-foreground">
             {queue.length
               ? "Choose an assigned candidate to open their interview and your private question notes."
-              : "No current panel assignments are available in this round. Ask your club owner to confirm your assignment."}
+              : interviewCapabilities(membership).manageGrants
+                ? "You aren’t on a panel in this round. Assign interviewers, yourself included, on Schedule."
+                : "No current panel assignments are available in this round. Ask your club owner to confirm your assignment."}
           </p>
           {queue.length > 0 && (
             <Button onClick={() => void choose(queue[0].id)}>
@@ -347,10 +382,11 @@ function InterviewSession({
         </div>
       ) : (
         <div key={active.id} ref={candidateRoom} className="oc-interview-candidate">
-          {round && <InterviewKitSession key={`${active.id}-${round.id}`} clubId={membership.clubId} applicationId={active.id} roundId={round.id} initialSession={prepared?.applicationId === active.id ? prepared.session : undefined} advancing={advancing} formRef={form} onState={handleKitState} onNextApplicant={nextApplicant} onReturnToList={returnToList}
+          {round && <InterviewKitSession key={`${active.id}-${round.id}`} review={!!round.review} clubId={membership.clubId} applicationId={active.id} roundId={round.id} initialSession={prepared?.applicationId === active.id ? prepared.session : undefined} advancing={advancing} formRef={form} onState={handleKitState} onNextApplicant={nextApplicant} onReturnToList={returnToList} onAccessRevoked={accessRevoked}
 
-toolbar={() => <><Button type="button" variant="ghost" disabled={busy} onClick={() => void returnToList()}><ArrowLeft className="size-4" />Interviews</Button></>}
-context={<InterviewApplicantPanel clubId={membership.clubId} applicationId={active.id} roundId={round.id} initialPanel={prepared?.applicationId === active.id ? prepared.panel : undefined} />}
+room={{ club: membership.club.name, badge: badge || Array.from(membership.club.name.trim())[0]?.toUpperCase() || "", round: round.name }} onExitRoom={onExit} demoGuide={demo ? <DemoInterviewGuideContent /> : undefined}
+toolbar={() => <><Button type="button" variant="outline" disabled={busy} onClick={() => void returnToList()}><ArrowLeft className="size-4" />Interviews</Button><span className="oc-room-divider" aria-hidden="true" /><div ref={setCandidateSlot} className="oc-room-candidate" /></>}
+context={<InterviewApplicantPanel clubId={membership.clubId} applicationId={active.id} roundId={round.id} initialPanel={prepared?.applicationId === active.id ? prepared.panel : undefined} onAccessRevoked={panelAccessRevoked} onDraftComment={trackComment} identitySlot={candidateSlot} />}
             onComplete={() => {
               setData(previous => previous ? { ...previous, applications: previous.applications.map(app => app.id === active.id ? { ...app, completedRoundIds: [...new Set([...app.completedRoundIds, round.id])] } : app) } : previous)
               setKitDirty(false)

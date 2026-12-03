@@ -23,7 +23,7 @@ test('Applicants submenu and mobile grouping retain explicit office permissions,
   assert.deepEqual(items.find(i=>i.id==='applicants').matches,['resumes','reviews']);
   assert.ok(!nav.mobileDestinations(items).some(i=>['resumes','reviews'].includes(i.id)));
  }
- const tabs=fs.readFileSync('components/interview-management-tabs.tsx','utf8');assert.doesNotMatch(tabs,/Résumé moderation|Submitted reviews|InterviewResumeModeration|InterviewSubmittedReviews/);
+ const tabs=fs.readFileSync('components/interview-management-tabs.tsx','utf8');assert.doesNotMatch(tabs,/Resumé moderation|Submitted reviews|InterviewResumeModeration|InterviewSubmittedReviews/);
  assert.match(fs.readFileSync('components/club-workspace.tsx','utf8'),/legacyApplicantInterviewHref/);assert.match(fs.readFileSync('app/(workspace)/club/[clubId]/workspace/page.tsx','utf8'),/if \(moved\) redirect\(moved\)/);
 });
 test('Demo existing review/document discovery filters applicant and historical round before limits, retaining privacy and no live calls',()=>{
@@ -37,7 +37,7 @@ test('live discovery scopes filters inside existing authorized queries; applican
  h.tx.interviewRecord.findMany=async q=>{queries.push(q);return[]};h.tx.interviewResumeDocument.findMany=async q=>{queries.push(q);return[]};
  for(const read of [reviews.getSubmittedInterviewReviews,resumes.getInterviewResumeModerationQueue]){
   await read(h.scope.clubId,{applicationId:h.scope.applicationId,roundId:h.scope.roundId,cycleId:id(7)});
-  const q=queries.at(-1);assert.equal(q.where.applicationId,h.scope.applicationId);assert.equal(q.where.roundId,h.scope.roundId);assert.equal(q.where.application.clubId,h.scope.clubId);assert.equal(q.where.application.recruitmentCycleId,id(7));assert.equal(q.take,100);
+  const q=queries.at(-1);assert.equal(q.where.applicationId,h.scope.applicationId);assert.equal(q.where.roundId,h.scope.roundId);assert.equal(q.where.application.clubId,h.scope.clubId);assert.equal(q.where.application.recruitmentCycleId,id(7));assert.equal(q.take,51);
  }
  h.as(11);for(const read of [reviews.getSubmittedInterviewReviews,resumes.getInterviewResumeModerationQueue])await assert.rejects(read(h.scope.clubId,{applicationId:h.scope.applicationId}),/leadership|moderation/i);
 });

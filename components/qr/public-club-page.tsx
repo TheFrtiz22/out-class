@@ -1,4 +1,5 @@
 "use client"
+import { useShellBindings } from "@/components/shell/workspace-shell-context"
 import { ApplicationStateProvider } from "@/lib/application-state"
 import { ClubProfileView } from "@/components/views/club-profile-view"
 import { useState, useEffect, useRef } from "react"
@@ -10,6 +11,8 @@ import type { DirectoryClub } from "@/lib/club-directory"
 import type { ViewId } from "@/lib/views"
 import { getStudentDashboardData } from "@/lib/workspace-api"
 import { studentPath } from "@/lib/navigation"
+import { Breadcrumbs } from "@/components/ui/breadcrumbs"
+import { clubBreadcrumbs } from "@/lib/seo"
 const emptyPrivateDashboard = { applications: [], attendances: [], meetings: [] }
 export function PublicClubPage({
   club,
@@ -25,6 +28,8 @@ export function PublicClubPage({
   embedded?: boolean
 }) {
   const [view, setView] = useState<ViewId | "profile">("profile")
+  // The browser tab and history name the club, not "Club profile", once the workspace shell is around it.
+  useShellBindings({ title: club.name })
   const { user } = useAuth()
   const identity = authenticated ? user?.id ?? "" : "public"
   const initialOwner = useRef(identity)
@@ -69,6 +74,7 @@ export function PublicClubPage({
             onBack={() => {
               window.location.href = embedded ? "/explore" : "/"
             }}
+            breadcrumbs={<Breadcrumbs className="oc-club-breadcrumbs" items={clubBreadcrumbs(club.name, { signedIn: embedded })} />}
             onNavigate={navigate}
             serverNow={serverNow}
           />

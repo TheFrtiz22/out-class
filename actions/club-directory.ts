@@ -9,6 +9,8 @@ import { unstable_cache } from "next/cache";
 import { applicationAvailability } from "@/lib/club-settings";
 import { prisma } from "@/utils/prisma";
 import type { DirectoryClub } from "@/lib/club-directory";
+import { resolveViewerSchool } from "@/utils/school-scope";
+import { clubMonogram } from "@/lib/club-assets";
 
 // Explicit public fields only: no applicants, emails, memberships, or evaluations.
 const publicFields = {
@@ -70,11 +72,7 @@ function present(club: PublicClubRecord): DirectoryClub {
     directorySource: club.directorySource,
     id: club.id,
     name: club.name,
-    logoText: club.name
-      .split(/\s+/)
-      .map((word) => word[0])
-      .slice(0, 3)
-      .join(""),
+    logoText: clubMonogram(club.name),
     logoUrl: club.logoUrl,
     bannerUrl: club.bannerUrl,
     color: club.color,
@@ -105,10 +103,11 @@ function present(club: PublicClubRecord): DirectoryClub {
     })),
   };
 }
+// The school id is an argument, so it is part of the cache key: one school's list is never served to another.
 const readClubs = unstable_cache(
-  async () =>
+  async (schoolId: string) =>
     prisma.club.findMany({
-      where: { isDiscoverable: true, suspendedAt: null },
+      where: { schoolId, isDiscoverable: true, suspendedAt: null },
       select: { ...publicFields, events: false },
       orderBy: { name: "asc" },
     }),
@@ -120,7 +119,8 @@ export async function getClubDirectory(): Promise<{
   error?: string;
 }> {
   try {
-    const clubs = await readClubs();
+    const school = await resolveViewerSchool();
+    const clubs = await readClubs(school.id);
     // Publication withdrawal must not wait for the directory's metadata cache.
     const events = await prisma.meeting.findMany({
       where: {
@@ -156,8 +156,10 @@ export async function getPublicClub(
   id: string,
 ): Promise<{ club: DirectoryClub | null; error?: string }> {
   try {
+    // Another school's club is not found here (its page 404s), even by direct id or slug.
+    const school = await resolveViewerSchool();
     const club = await prisma.club.findFirst({
-      where: { OR: [{ id }, { slug: id }], suspendedAt: null },
+      where: { OR: [{ id }, { slug: id }], schoolId: school.id, suspendedAt: null },
       select: { ...publicFields, events: false },
     });
     if (!club) return { club: null };
@@ -182,18 +184,25 @@ export async function startClubApplication(clubId: string): Promise<{ applicatio
   const { requireAuth } = await import("@/utils/auth");
   const { currentApplication, reapplicationUnavailable } = await import("@/lib/recruitment-cycle");
   const { user } = await requireAuth();
+  // Public clubs are the viewer's school only, as in getPublicClub: another school's club id opens nothing.
+  const school = await resolveViewerSchool();
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Club" WHERE id = ${clubId} FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`;
     const existing = await currentApplication(tx, user.id, clubId);
     if (existing) return { applicationId: existing.id };
+    // Alumni keep their application history but cannot start a new one (lib/graduation.ts).
+    const { alumniRefusal } = await import("@/utils/graduation");
+    const alumni = await alumniRefusal(tx, user.id, "apply");
+    if (alumni) return { applicationId: null, unavailable: alumni };
     await assertClubOperational(tx, clubId);
     const club = await tx.club.findUnique({
       where: { id: clubId },
-      select: { applicationOpen: true, applicationDeadline: true },
+      select: { applicationOpen: true, applicationDeadline: true, schoolId: true },
     });
-    if (!club || !applicationAvailability(club))
-      throw new Error("Applications are closed for this club.");
+    if (!club || club.schoolId !== school.id) return { applicationId: null, unavailable: "Applications are not available for this club." };
+    if (!applicationAvailability(club))
+      return { applicationId: null, unavailable: "Applications are closed for this club." };
     const unavailable = await reapplicationUnavailable(tx, user.id, clubId);
     if (unavailable) return { applicationId: null, unavailable };
     const round = await tx.pipelineRound.findFirst({
@@ -201,7 +210,7 @@ export async function startClubApplication(clubId: string): Promise<{ applicatio
       orderBy: { order: "asc" },
     });
     if (!round)
-      throw new Error("Applications are not available for this club.");
+      return { applicationId: null, unavailable: "Applications are not available for this club." };
     const application = await tx.application.create({
       data: {
         studentId: user.id,
@@ -219,16 +228,19 @@ export async function startClubApplication(clubId: string): Promise<{ applicatio
 export async function getCorkboard() {
   const { requireAuth } = await import("@/utils/auth");
   const { user } = await requireAuth();
+  const school = await resolveViewerSchool();
   const records = await prisma.corkboardClub.findMany({
-    where: { userId: user.id },
+    where: { userId: user.id, club: { schoolId: school.id } },
     include: { club: { select: publicClubSelection() } },
     orderBy: [{ savedAt: "desc" }, { clubId: "asc" }],
   });
   return {
-    items: records.map((record) => ({
-      club: present(record.club),
-      savedAt: record.savedAt.toISOString(),
-    })),
+    items: records.map((record) => {
+      // The same trimmed marketing as the Explore list: saved cards show directory fields only.
+      const club = present(record.club);
+      return { club: { ...club, marketing: directoryMarketing(club.marketing) },
+      savedAt: record.savedAt.toISOString() };
+    }),
   };
 }
 
@@ -238,14 +250,19 @@ export async function setCorkboardClub(input: unknown) {
   const data = corkboardInput.parse(input);
   const { requireAuth } = await import("@/utils/auth");
   const { user } = await requireAuth();
+  // Alumni accounts are read-only (lib/graduation.ts): saved clubs are neither added nor removed.
+  // ActionError ALUMNI_ACCOUNT, so the app shows the read-only message rather than a generic refusal.
+  const { assertNotAlumni } = await import("@/utils/graduation");
+  await assertNotAlumni(prisma, user.id, "save");
   if (!data.saved) {
     await prisma.corkboardClub.deleteMany({
       where: { userId: user.id, clubId: data.clubId },
     });
     return { saved: false, savedAt: null };
   }
-  const club = await prisma.club.findUnique({
-    where: { id: data.clubId },
+  const school = await resolveViewerSchool();
+  const club = await prisma.club.findFirst({
+    where: { id: data.clubId, schoolId: school.id },
     select: { id: true },
   });
   if (!club) throw new Error("This club is no longer available.");
