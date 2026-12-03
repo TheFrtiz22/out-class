@@ -11,8 +11,8 @@ test('seeded Explore HTML is identical across time zones and locales', () => {
   const base = render({ TZ: 'UTC', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' })
   assert.equal(base.tz, 'UTC')
   const html = text(base.html)
-  assert.match(html, /<time dateTime="2026-12-01T04:30:00.000Z">Deadline · Nov 30, 2026, 11:30 PM · Eastern Time<\/time>/, 'Eastern date even when UTC is already Dec 1')
-  assert.match(html, /Closed · Nov 1, 2026, 7:00 AM · Eastern Time/, 'deadline state uses serverNow')
+  assert.match(html, /<time dateTime="2026-12-01T04:30:00.000Z">Deadline · Nov 30, 2026, 11:30 PM EST<\/time>/, 'Eastern date even when UTC is already Dec 1')
+  assert.match(html, /Closed · Nov 1, 2026, 7:00 AM EST/, 'deadline state uses serverNow')
   assert.ok(html.indexOf('Ångström Physics') < html.indexOf('Zeta Consulting'), 'name order is pinned, not the runtime collation')
   for (const env of [
     { TZ: 'America/Los_Angeles', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' },
