@@ -12,7 +12,8 @@ import { assertClubImageAssignment, releaseReplacedClubImages } from "@/utils/cl
 import { adminClubInput, adminClubFilters } from "@/lib/admin-clubs";
 import { profileDraft } from "@/lib/club-marketing";
 import { normalizeClubFeatures, setClubFeatureInput } from "@/lib/club-features";
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
+import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { z } from "zod";
 import { boundedSafeParse } from "@/lib/bounded-input";
 import { newClubProfileFieldVisibility } from "@/lib/profile-field-visibility";
@@ -61,9 +62,11 @@ export async function saveAdminClub(input: unknown): Promise<{ id?: string; erro
       if (previous) images = { clubId: previous.id, previous };
       return { id: club.id };
     }, { timeout: 20000 });
-    // After commit: delete images this save replaced (best effort, logged on failure).
+    // After commit, before the best-effort image cleanup. A save can create a club or change its slug.
+    if (result.id) revalidatePublicClub(result.id, { directory: true, slugs: true });
+    revalidatePath('/platform/clubs'); if (result.id) revalidatePath(`/club/${result.id}`);
+    // Delete images this save replaced (best effort, logged on failure).
     if (images) await releaseReplacedClubImages(images.clubId, images.previous, d.profile);
-    revalidateTag('club-directory'); revalidatePath('/platform/clubs'); if (result.id) revalidatePath(`/club/${result.id}`);
     return result;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code==='P2002') return { error: 'That slug is already in use. Choose another slug.' };
