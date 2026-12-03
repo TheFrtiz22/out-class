@@ -59,9 +59,9 @@ export async function sendTwoStepNoticeEmail(input: { recipient: string; enabled
 }
 
 /** Same SMTP account as invitations and Supabase Auth. Cancel happens signed in, so the email carries no bearer token. */
-export async function sendAccountDeletionEmail(input: { recipient: string; scheduledFor: Date; requestId: string }) {
+export async function sendAccountDeletionEmail(input: { recipient: string; scheduledFor: Date; requestId: string; timeZone?: string | null }) {
   const config = invitationEmailConfig();
-  const message = accountDeletionEmail({ scheduledFor: input.scheduledFor, siteUrl: config.siteUrl });
+  const message = accountDeletionEmail({ scheduledFor: input.scheduledFor, siteUrl: config.siteUrl, timeZone: input.timeZone });
   const transport = nodemailer.createTransport({ host: config.host, port: config.port, secure: config.port === 465, requireTLS: config.port !== 465, auth: { user: config.user, pass: config.password }, connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 10000, disableFileAccess: true, disableUrlAccess: true });
   try {
     const info = await transport.sendMail({ from: { name: 'OutClass', address: config.from }, to: z.string().email().parse(input.recipient), ...message, messageId: `<account-deletion-${input.requestId}@${new URL(config.siteUrl).hostname}>` });
