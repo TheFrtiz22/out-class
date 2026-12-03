@@ -36,8 +36,19 @@ NEW_REF="${BASH_REMATCH[3]}"; NEW_HOST="${BASH_REMATCH[4]}"
 [[ $NEW_HOST == *us-east-1* ]] || { echo "New project host ($NEW_HOST) is not us-east-1." >&2; exit 1; }
 
 echo "Checking connections..."
-psql "$OLD_DB_URL" -Atqc "select 1" >/dev/null
-existing=$(psql "$NEW_DB_URL" -Atqc "select count(*) from pg_tables where schemaname='public'")
+# The shared pooler sometimes drops a first connection ("SSL error: unexpected eof"). Retry briefly.
+check() { # label url sql
+  local i
+  for i in 1 2 3 4; do
+    if out=$(psql "$2" -Atqc "$3" 2>&1); then printf '%s' "$out"; return 0; fi
+    echo "  $1: connection failed (try $i of 4), retrying in 5s..." >&2; sleep 5
+  done
+  echo "$1: could not connect. Last error: $out" >&2
+  echo "Check the string (user must be postgres.<ref>, password filled in) and run the script again." >&2
+  exit 1
+}
+check "OLD project" "$OLD_DB_URL" "select 1" >/dev/null
+existing=$(check "NEW project" "$NEW_DB_URL" "select count(*) from pg_tables where schemaname='public'")
 if [ "$existing" != "0" ]; then
   echo "The new project already has $existing tables in public. Stopping so nothing is overwritten." >&2
   exit 1
