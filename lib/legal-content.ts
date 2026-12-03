@@ -1,20 +1,27 @@
 import { LEGAL_ORGANIZATION_NAME } from "@/lib/seo"
+import { ACCOUNT_DELETION_GRACE_DAYS } from "@/lib/account-deletion"
 
 /**
  * Privacy Policy, Terms of Service, Cookie Policy and the Legal (business details) page, for
  * /privacy, /terms, /cookies and /legal (one source; no dialogs).
  *
- * NOT PUBLIC YET (owner decision 2026-11-07). While LEGAL_PAGES_PUBLIC is false, all four routes
- * return 404, are absent from the sitemap and the footer shows no Legal column. Before turning it
- * on: have counsel review this text (docs/legal-review-checklist.md lists every placeholder and
- * open question), set OUTCLASS_POSTAL_ADDRESS, fill every LEGAL_PLACEHOLDERS value and set
- * LEGAL_EFFECTIVE_DATE to the publication date.
+ * PUBLIC since 2026-12-03 (owner decision; published before counsel review, whose open questions
+ * stay in docs/legal-review-checklist.md). Turning LEGAL_PAGES_PUBLIC off again would return /cookies
+ * and /legal to 404, show placeholders on /terms and /privacy and stop the clickwrap.
+ * When the text changes materially, set LEGAL_EFFECTIVE_DATE and TERMS_VERSION/PRIVACY_VERSION
+ * (lib/legal-versions.ts) to the new publication date: users are then asked to accept again.
  *
  * The text describes what the product does today. Update it whenever those facts change: a new
  * processor, a new profile field, or a new cookie (tests/public-seo-legal.test.cjs scans the source
  * for cookies and fails when one is missing from SITE_COOKIES).
  */
-export const LEGAL_PAGES_PUBLIC = false
+export const LEGAL_PAGES_PUBLIC = true
+/**
+ * The pages are public, but the sign-up clickwrap and the one-time Terms gate wait until the
+ * end-to-end harness records acceptance for the accounts it creates (follow-up to PR #729).
+ * Set to false to turn acceptance on; lib/legal-versions.ts reads it.
+ */
+export const TERMS_ACCEPTANCE_DEFERRED = true
 export const CONTACT_EMAIL = "hello@out-class.net"
 export const CONTACT_HREF = `mailto:${CONTACT_EMAIL}`
 /**
@@ -33,13 +40,13 @@ const SERVICE = "OutClass"
 
 /** Every value counsel or the owner must supply. Bracketed so an unfilled one is obvious on the page. */
 export const LEGAL_PLACEHOLDERS = {
-  effectiveDate: "[effective date]",
   mailingAddress: "[mailing address: set OUTCLASS_POSTAL_ADDRESS]",
-  minorsClause: "[counsel: terms for users under 18, e.g. first-year students aged 17]",
-  retentionPeriod: "[counsel/owner: retention period after account closure]",
-  formationState: "[confirm state of organization: Virginia]",
 } as const
-export const LEGAL_EFFECTIVE_DATE = LEGAL_PLACEHOLDERS.effectiveDate
+/** How the company is described everywhere (About, FAQ, /universities and the policies say the same). */
+const ENTITY_DESCRIPTION = "a Virginia limited liability company"
+export const LEGAL_EFFECTIVE_DATE = "December 3, 2026"
+/** Promise in Privacy §8 and §12: deletion and other privacy requests are finished within this many days of the request. */
+export const DELETION_COMPLETION_DAYS = 45
 
 /**
  * The DMCA designated agent, as filed with the U.S. Copyright Office (registration DMCA-1087353, owner 2026-11-24).
@@ -101,7 +108,7 @@ export const privacyPolicy: LegalDocument = {
   summary: `This Privacy Policy explains how ${COMPANY} collects, uses, discloses and protects personal information in connection with ${SERVICE}.`,
   sections: [
     { heading: "1. Who we are and scope", paragraphs: [
-      `${SERVICE} is operated by ${COMPANY}, a limited liability company organized in ${LEGAL_PLACEHOLDERS.formationState} ("${SERVICE}", "we", "us" or "our"). Our contact details and mailing address are on our Legal page (/legal). This Privacy Policy applies to personal information we process when you visit our websites, create an account, receive our emails, or use the ${SERVICE} platform and related services (together, the "Services").`,
+      `${SERVICE} is operated by ${COMPANY}, ${ENTITY_DESCRIPTION} ("${SERVICE}", "we", "us" or "our"). Our contact details and mailing address are on our Legal page (/legal). This Privacy Policy applies to personal information we process when you visit our websites, create an account, receive our emails, or use the ${SERVICE} platform and related services (together, the "Services").`,
       `${SERVICE} is independent. It is not an official service of the University of Virginia or any other institution and is not owned, sponsored or endorsed by any university. Student organizations ("Clubs") that use ${SERVICE} are responsible for their own recruiting decisions and for how their authorized members use information made available to them through the Services.`,
     ] },
     { heading: "2. Information we collect", paragraphs: ["We collect the following categories of personal information. Fields marked optional in the product are optional: you can leave them blank, and a blank field is never shared."], list: [
@@ -129,7 +136,7 @@ export const privacyPolicy: LegalDocument = {
     { heading: "4. What Clubs see", paragraphs: [
       "When you apply to or join a Club, that Club's authorized members can see the information needed to run its recruiting and membership, and nothing about your applications to other Clubs. Specifically:",
     ], list: [
-      "Profile fields: your name, photo, major, academic year, GPA, SAT and ACT scores, experience, resumé and LinkedIn link, but only the fields the Club has chosen to show its reviewers and only fields you filled in. Reviewers see your profile as it is now, so a resumé you replace after applying is the one they see. A Club may also apply minimum GPA or test-score rules it sets to applications submitted to it.",
+      `Profile fields: your name, photo, major, academic year, GPA, SAT and ACT scores, experience, resumé and LinkedIn link, but only the fields the Club has chosen to show its reviewers and only fields you filled in. Reviewers see your profile as it is now, so a resumé you replace after applying is the one they see. A Club may set minimum GPA or test-score requirements, or require attendance at one of its recruiting events, and use them to flag applications submitted to it. A member of the Club, not ${SERVICE}, decides what happens to a flagged application.`,
       "Your phone number is required to submit an application. It is shown only to a Club that accepts you, and only to the members of that Club who manage its decisions, so they can call you about the offer. Reviewers and interviewers do not see it. We do not use it to send text messages.",
       "Gender is shown only in rounds where the Club has explicitly turned it on. In anonymous review rounds, your name and photo are hidden from reviewers.",
       "Your application answers and files for that Club, your interview bookings, and your attendance at that Club's events and meetings.",
@@ -151,35 +158,49 @@ export const privacyPolicy: LegalDocument = {
       "We use cookies that are strictly necessary to sign you in, secure your session and operate the Services, and two preference cookies (the homepage view you chose and a dismissed campus notice). We also use browser storage for interface preferences and unsaved drafts. We do not use advertising or cross-site tracking cookies, and our analytics do not use cookies. Our Cookie Policy (/cookies) lists every cookie.",
       "Do Not Track: some browsers send a \"Do Not Track\" signal. There is no common standard for responding to it, so the Services do not change their behavior when they receive one. Because we do not track you across other websites or allow third parties to do so through the Services, there is no cross-site tracking for the signal to stop.",
     ] },
-    { heading: "8. Retention", paragraphs: [
-      `We retain personal information for as long as your account is active and as needed to provide the Services. After you close your account we delete or de-identify your personal information within ${LEGAL_PLACEHOLDERS.retentionPeriod}, except as described here. Recruiting records about applications you submitted (such as evaluations and decisions) may be retained in the relevant Club's workspace for that Club's records, and audit logs are retained to protect the security of the Services. Service providers keep logs and error reports for limited periods under their own retention schedules. We also retain information as necessary to comply with legal obligations, resolve disputes and enforce our agreements.`,
+    { heading: "8. Retention and account deletion", paragraphs: [
+      "We keep personal information while your account is active and as long as needed to provide the Services. You can turn off optional features, remove optional profile fields and replace your resumé or photo at any time.",
+      `When you ask to delete your account, you have ${ACCOUNT_DELETION_GRACE_DAYS} days to cancel. After that we delete your profile, resumé, photo, files, applications still in progress, private messages with Clubs, saved clubs and events, availability, notification settings and push tokens, and we replace your name and email address on the records we keep with an anonymized placeholder. We complete deletion within ${DELETION_COMPLETION_DAYS} days of your request.`,
+      "We keep the following records, linked only to that anonymized placeholder: for applications a Club has already decided, the Club's own review notes and its decision (your answers are removed); decision letters and interview copies of your resumé that the Club already holds; content you created for a Club as one of its members, such as announcements, messages sent on the Club's behalf and reviewer notes; event attendance; audit and security logs; content reports; and a record of which versions of our Terms and this Privacy Policy you accepted and when. We also keep your university identifier (such as your computing ID) linked to that placeholder, so the same university account cannot be used to take over those records. An employer name you added to a Club's \"Where members go\" list stays on that list because it does not identify you.",
+      "Copies in our service providers' backups are deleted as those backups expire on the providers' regular schedules, and providers keep logs and error reports for limited periods under their own retention schedules. We may also keep information where the law requires it, or as needed to resolve disputes and enforce our agreements.",
     ] },
     { heading: "9. Security", paragraphs: [
       "We use administrative, technical and physical safeguards designed to protect personal information, including access controls that limit Club data to that Club's authorized members, encryption in transit, and verified, logged staff access. No method of transmission or storage is completely secure, and we cannot guarantee absolute security.",
+      "If a security incident affects your personal information, we will notify you and the relevant authorities as required by applicable law.",
     ] },
-    { heading: "10. Your choices and rights", paragraphs: [
+    { heading: "10. Where we process information", paragraphs: [
+      `${COMPANY} is based in the United States, and we and our service providers process personal information in the United States. Some service providers may also process it in other countries where they operate. If you use the Services from outside the United States, you understand that your information will be transferred to and processed in the United States, where data protection laws may differ from those in your country.`,
+    ] },
+    { heading: "11. Your choices and rights", paragraphs: [
       "You have the following rights, which we honor for every user regardless of where you live:",
     ], list: [
       `Access: you can see your profile in the Services at any time, and you can ask us for a copy of the personal information we hold about you by emailing ${CONTACT_EMAIL}.`,
       "Correction: you can edit your profile in the Services, or ask us to correct information you cannot edit yourself.",
-      `Deletion: you can delete your account in Settings, under Account & Security, on the website or in the OutClass app, or ask us by emailing ${CONTACT_EMAIL}. Deleting your account does not remove copies of application materials that a Club has exported into its own records outside the Services.`,
+      `Deletion: you can delete your account in Settings, under Account & Security, on the website or in the OutClass app, or ask us by emailing ${CONTACT_EMAIL}. Deletion follows the steps and exceptions in section 8, including the ${ACCOUNT_DELETION_GRACE_DAYS}-day period in which you can cancel. It does not remove copies of application materials that a Club has exported into its own records outside the Services.`,
       `Export: you can ask for a copy of your profile and application information in a commonly used, machine-readable format by emailing ${CONTACT_EMAIL}.`,
       "Email choices: you can turn off optional email, such as Club announcements, task reminders and daily digests, in your email preferences or with the unsubscribe link in those emails. Unsubscribing does not stop email about your applications, decisions and interviews, which you can manage separately in your preferences, or emails needed to operate your account, such as sign-in codes and security notices.",
     ] },
-    { heading: "11. How we handle requests", paragraphs: [
-      "We may need to verify your identity before acting on a request, usually by confirming control of your university email address. We respond within the time required by applicable law, and in any case within 45 days. We will not discriminate against you for exercising your rights.",
+    { heading: "12. How we handle requests and appeals", paragraphs: [
+      `We may need to verify your identity before acting on a request, usually by confirming control of your university email address. We respond within the time required by applicable law, and in any case within ${DELETION_COMPLETION_DAYS} days. We will not discriminate against you for exercising your rights.`,
+      `If we decline your request, in whole or in part, we will tell you why. You can appeal by replying to our decision or by emailing ${CONTACT_EMAIL} with "Privacy appeal" in the subject line. We will answer your appeal within 60 days and explain the outcome. If we deny your appeal, you may contact your state attorney general (for Virginia residents, the Office of the Attorney General of Virginia).`,
     ] },
-    { heading: "12. Your California privacy rights", paragraphs: [
+    { heading: "13. Your California privacy rights", paragraphs: [
       "California residents may have additional rights under California law. If the California Consumer Privacy Act (CCPA) applies to us, you have the right to know what personal information we collect, use and disclose; to delete it; to correct it; to opt out of its sale or sharing for cross-context behavioral advertising; and to limit our use of sensitive personal information. We do not sell or share personal information, and we use sensitive personal information (such as your account credentials) only to provide the Services. You will not be treated differently for exercising these rights.",
-      `To make a request, email ${CONTACT_EMAIL}. You may use an authorized agent; we will ask the agent for proof of your permission and may ask you to verify your identity directly. In the past 12 months we collected the categories of personal information described in section 2 (identifiers; education and professional information you provide; characteristics you choose to provide, such as gender; internet and network activity; and account log-in credentials) from you, from Clubs and from your devices, for the purposes in section 3, and disclosed them for business purposes to the recipients in sections 4 to 6.`,
+      `To make a request, email ${CONTACT_EMAIL}. You may use an authorized agent; we will ask the agent for proof of your permission and may ask you to verify your identity directly. In the past 12 months we collected the categories of personal information described in section 2 (identifiers; education and professional information you provide; characteristics you choose to provide, such as gender; internet and network activity; and account log-in credentials) from you, from Clubs and from your devices, for the purposes in section 3, and disclosed them for business purposes to the recipients in sections 4 to 6. We keep them as described in section 8.`,
       "Under California's \"Shine the Light\" law, we do not disclose personal information to third parties for their own direct marketing purposes.",
     ] },
-    { heading: "13. Students and education records", paragraphs: [
+    { heading: "14. Other U.S. state privacy laws", paragraphs: [
+      "Residents of Virginia, Colorado, Connecticut and other states with comprehensive privacy laws may have rights similar to those in sections 11 and 13, including the right to appeal described in section 12. Whether or not those laws apply to us, we offer the rights in section 11 to every user. We do not sell personal information, use it for targeted advertising, or use it for profiling that produces legal or similarly significant effects.",
+    ] },
+    { heading: "15. Students and education records", paragraphs: [
       `${SERVICE} is offered directly to students and student organizations and is not operated on behalf of a university. We do not receive records from university systems. Information you provide to ${SERVICE} is governed by this Privacy Policy and is not an education record maintained by your institution.`,
     ] },
-    { heading: "14. Children", paragraphs: [`The Services are intended for college and university students and are not directed to children under 13. We do not knowingly collect personal information from children under 13. If you believe a child under 13 has given us personal information, contact us and we will delete it.`] },
-    { heading: "15. Changes and effective date", paragraphs: [`This Privacy Policy is effective as of ${LEGAL_EFFECTIVE_DATE}. We may update it from time to time. We will post the updated version with a new effective date and, where the changes are material, notify you through the Services or by email.`] },
-    { heading: "16. Contact", paragraphs: [`Questions and requests about this Privacy Policy: ${CONTACT_EMAIL}, or by mail to ${COMPANY} at the address on our Legal page (/legal).`] },
+    { heading: "16. Children and students under 18", paragraphs: [
+      "The Services are intended for college and university students and are not directed to children under 13. We do not knowingly collect personal information from children under 13. If you believe a child under 13 has given us personal information, contact us and we will delete it.",
+      "Some students are under 18 when they start college. They may use the Services only as described in section 2 of our Terms of Service, and a parent or legal guardian may contact us to exercise the rights in section 11 on their behalf.",
+    ] },
+    { heading: "17. Changes and effective date", paragraphs: [`This Privacy Policy is effective as of ${LEGAL_EFFECTIVE_DATE}. We may update it from time to time and will post the updated version with a new effective date. If a change is material, we will notify you through the Services or by email and ask you to review the updated policy before you continue using the Services. We will not use personal information we already hold in a materially different way without your consent.`] },
+    { heading: "18. Contact", paragraphs: [`Questions and requests about this Privacy Policy: ${CONTACT_EMAIL}, or by mail to ${COMPANY} at the address on our Legal page (/legal).`] },
   ],
 }
 
@@ -188,15 +209,18 @@ export const termsOfService: LegalDocument = {
   summary: `These Terms of Service govern your access to and use of ${SERVICE}, operated by ${COMPANY}.`,
   sections: [
     { heading: "1. Agreement", paragraphs: [
-      `These Terms of Service (the "Terms") are a binding agreement between you and ${COMPANY} ("${SERVICE}", "we", "us" or "our") governing your use of our websites, platform and related services (the "Services"). By creating an account or using the Services, you agree to these Terms and acknowledge our Privacy Policy. If you use the Services on behalf of a student organization, you represent that you are authorized to accept these Terms for it.`,
+      `These Terms of Service (the "Terms") are a binding agreement between you and ${COMPANY} ("${SERVICE}", "we", "us" or "our") governing your use of our websites, platform and related services (the "Services"). By creating an account, accepting these Terms when asked, or using the Services, you agree to these Terms and acknowledge our Privacy Policy. If you do not agree, do not use the Services. If you use the Services on behalf of a student organization, you represent that you are authorized to accept these Terms for it.`,
+      "IMPORTANT: SECTION 21 CONTAINS A CLASS ACTION WAIVER AND A JURY TRIAL WAIVER. TO THE EXTENT THE LAW ALLOWS, YOU AND WE MAY BRING CLAIMS AGAINST EACH OTHER ONLY INDIVIDUALLY, AND NOT AS PART OF A CLASS ACTION.",
     ] },
     { heading: "2. Eligibility and accounts", paragraphs: [
-      "The Services are currently available only to current students of the University of Virginia with a valid @virginia.edu email address, and to people a participating Club or OutClass invites. You must be at least 13 years old. If you are under 18 (for example, a first-year student aged 17), you may use the Services only with the involvement of a parent or legal guardian who agrees to these Terms on your behalf, " + LEGAL_PLACEHOLDERS.minorsClause + ".",
-      "You must provide accurate information and keep it current. You are responsible for safeguarding your sign-in credentials and for all activity under your account. Notify us promptly of any unauthorized use.",
+      "The Services are available to current students of participating colleges and universities who sign up with an email address issued by their institution (at launch, the University of Virginia and @virginia.edu addresses), and to people a participating Club or OutClass invites. You may not use the Services if we have previously terminated your account.",
+      "You must be at least 13 years old. If you are under 18 (for example, a first-year student aged 17), you may use the Services only if you are enrolled at a participating institution and your parent or legal guardian has reviewed these Terms and agrees to them on your behalf. By using the Services while under 18, you confirm that this is the case. A parent or legal guardian who agrees on your behalf is responsible for your use of the Services.",
+      "You must provide accurate information and keep it current, and you may have only one account. You are responsible for safeguarding your sign-in credentials and for all activity under your account. Notify us promptly of any unauthorized use.",
     ] },
     { heading: "3. Clubs and recruiting", paragraphs: [
       "Student organizations (\"Clubs\") use the Services to publish profiles, accept applications, schedule interviews, evaluate applicants and manage members. Each Club independently determines its own recruiting criteria, process and decisions. We do not guarantee admission to any Club, the accuracy of any Club's content, or any outcome of a recruiting process. Statistics marked \"Club-reported\" are provided by the Club.",
       "Club leaders and members who access applicant information may use it only for their Club's recruiting and membership purposes, must keep it confidential, and must comply with these Terms, applicable law and their institution's policies.",
+      "If you lead or manage a Club, you are responsible for whom you give access to the Club's workspace and for removing access when someone leaves the Club or no longer needs it. You must run recruiting in line with your institution's policies, including its non-discrimination and anti-hazing policies, and keep the information your Club publishes, including statistics marked \"Club-reported\", accurate. Applicant information you export from the Services stays subject to these Terms, and you must delete it when your Club no longer needs it for recruiting or membership.",
     ] },
     { heading: "4. Your content", paragraphs: [
       "You retain ownership of the content you submit to the Services, such as your profile, applications, resumé, photos, flyers and Club content (\"Your Content\"). You grant us a worldwide, non-exclusive, royalty-free license to host, store, reproduce, display and transmit Your Content solely to operate, secure and improve the Services, including sharing your applications with the Clubs you choose and displaying Club content to the audiences the Club selects.",
@@ -224,14 +248,38 @@ export const termsOfService: LegalDocument = {
       "We will terminate, in appropriate circumstances, the accounts of users who are repeat infringers. Sending a knowingly false notice or counter-notice may make you liable for damages.",
     ] },
     { heading: "9. Our intellectual property", paragraphs: [`The Services, including software, design, text and graphics (excluding Your Content and Club content), are owned by ${COMPANY} or its licensors and are protected by intellectual property laws. We grant you a limited, revocable, non-transferable license to use the Services in accordance with these Terms. ${SERVICE} names and logos may not be used without our prior written permission.`] },
-    { heading: "10. Independence", paragraphs: [`${SERVICE} is not an official service of the University of Virginia or any other institution and is not owned, sponsored or endorsed by any university. University names are used only to identify the campus communities the Services support.`] },
-    { heading: "11. Suspension and termination", paragraphs: ["You may stop using the Services at any time and may ask us to delete your account. We may suspend or terminate your access, or a Club's workspace, if we reasonably believe you have violated these Terms, to protect users or the Services, or as required by law. Sections that by their nature should survive termination will survive."] },
-    { heading: "12. Disclaimers", paragraphs: [`THE SERVICES ARE PROVIDED "AS IS" AND "AS AVAILABLE." TO THE FULLEST EXTENT PERMITTED BY LAW, ${COMPANY.toUpperCase()} DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT, AND ANY WARRANTY THAT THE SERVICES WILL BE UNINTERRUPTED, SECURE OR ERROR-FREE.`] },
-    { heading: "13. Limitation of liability", paragraphs: [`TO THE FULLEST EXTENT PERMITTED BY LAW, ${COMPANY.toUpperCase()} WILL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL OR PUNITIVE DAMAGES, OR ANY LOSS OF DATA, OPPORTUNITY OR GOODWILL, ARISING FROM OR RELATED TO THE SERVICES OR ANY CLUB'S DECISIONS. OUR TOTAL LIABILITY FOR ANY CLAIM RELATING TO THE SERVICES WILL NOT EXCEED ONE HUNDRED U.S. DOLLARS (US $100).`] },
-    { heading: "14. Indemnification", paragraphs: [`You agree to indemnify and hold harmless ${COMPANY} from claims, losses and expenses (including reasonable attorneys' fees) arising from Your Content, your misuse of the Services or your violation of these Terms.`] },
-    { heading: "15. Governing law", paragraphs: ["These Terms are governed by the laws of the Commonwealth of Virginia, without regard to its conflict-of-laws rules. Any dispute arising from these Terms or the Services will be brought exclusively in the state or federal courts located in Virginia, and you consent to their jurisdiction."] },
-    { heading: "16. Changes to these Terms", paragraphs: [`These Terms are effective as of ${LEGAL_EFFECTIVE_DATE}. We may modify them. We will post the updated Terms with a new effective date and, where changes are material, notify you through the Services or by email. Continued use after the effective date constitutes acceptance.`] },
-    { heading: "17. General", paragraphs: ["These Terms and the Privacy Policy are the entire agreement between you and us regarding the Services. If any provision is unenforceable, the remaining provisions remain in effect. Our failure to enforce a provision is not a waiver. You may not assign these Terms without our consent; we may assign them in connection with a merger, acquisition or sale of assets."] },
+    { heading: "10. Feedback", paragraphs: ["If you send us ideas, suggestions or issue reports, we may use them to improve the Services without restriction or payment to you. We are not required to use them or to keep them confidential, except that personal information in them is handled under our Privacy Policy."] },
+    { heading: "11. Communications", paragraphs: [
+      "By creating an account, you agree that we may send you email about your account and the Services, including sign-in codes, security notices, application and interview updates, decisions, invitations and messages from Clubs you apply to or join. You can turn off optional email, such as Club announcements and daily digests, in your email preferences; email needed to operate your account and your applications continues while your account is open.",
+      "Push notifications on your phone or in your browser are optional and you can turn them off at any time. We do not send text messages. A Club that accepts you may phone you about its offer using the number on your profile.",
+    ] },
+    { heading: "12. Third-party services", paragraphs: [`Some features connect to services we do not control, such as Microsoft sign-in and Outlook calendar import, and app stores and push notification services. Your use of those services is governed by their own terms and privacy policies, and ${COMPANY} is not responsible for them. Links to other websites are provided for convenience only.`] },
+    { heading: "13. Mobile apps", paragraphs: [
+      `If you download the ${SERVICE} app from the Apple App Store or Google Play, these Terms apply to it, together with the store's own terms of use. You may use the app only on devices you own or control.`,
+      `For the iOS app: these Terms are between you and ${COMPANY}, not Apple Inc. ("Apple"). We, not Apple, are solely responsible for the app and its content, maintenance, support, any product warranties that cannot be disclaimed under law, and any claims about it, including product liability claims, claims that it fails to meet legal or regulatory requirements, consumer protection or privacy claims, and claims that it infringes a third party's intellectual property. Apple has no obligation to provide maintenance or support for the app. To the extent permitted by law, Apple has no other warranty obligation for the app. You represent that you are not located in a country subject to a U.S. Government embargo or designated as a \"terrorist supporting\" country, and that you are not on any U.S. Government list of prohibited or restricted parties. Apple and its subsidiaries are third-party beneficiaries of these Terms and may enforce them against you as they relate to the iOS app.`,
+    ] },
+    { heading: "14. Fees", paragraphs: ["The Services are currently free for students and Clubs. If we introduce fees for any part of the Services, we will tell you in advance, and you will not be charged unless you agree to pay them."] },
+    { heading: "15. Independence", paragraphs: [`${SERVICE} is not an official service of the University of Virginia or any other institution and is not owned, sponsored or endorsed by any university. University names are used only to identify the campus communities the Services support.`] },
+    { heading: "16. Changes to the Services", paragraphs: ["We may add, change, suspend or discontinue features of the Services, temporarily or permanently. If we discontinue a feature in a way that materially affects you, we will try to give you reasonable notice and a chance to request a copy of your information. The Services may sometimes be unavailable for maintenance or for reasons outside our control."] },
+    { heading: "17. Suspension and termination", paragraphs: ["You may stop using the Services at any time and may delete your account as described in our Privacy Policy. We may suspend or terminate your access, or a Club's workspace, if we reasonably believe you have violated these Terms, to protect users or the Services, or as required by law. Where reasonable we will tell you why and give you a chance to respond. Sections that by their nature should survive termination will survive, including sections 4, 9, 10 and 18 to 23."] },
+    { heading: "18. Disclaimers", paragraphs: [`THE SERVICES ARE PROVIDED "AS IS" AND "AS AVAILABLE." TO THE FULLEST EXTENT PERMITTED BY LAW, ${COMPANY.toUpperCase()} DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT, AND ANY WARRANTY THAT THE SERVICES WILL BE UNINTERRUPTED, SECURE OR ERROR-FREE. WE ARE NOT RESPONSIBLE FOR ANY CLUB'S RECRUITING DECISIONS OR CONDUCT.`] },
+    { heading: "19. Limitation of liability", paragraphs: [
+      `TO THE FULLEST EXTENT PERMITTED BY LAW, ${COMPANY.toUpperCase()} WILL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL OR PUNITIVE DAMAGES, OR ANY LOSS OF DATA, OPPORTUNITY OR GOODWILL, ARISING FROM OR RELATED TO THE SERVICES OR ANY CLUB'S DECISIONS. OUR TOTAL LIABILITY FOR ANY CLAIM RELATING TO THE SERVICES WILL NOT EXCEED ONE HUNDRED U.S. DOLLARS (US $100).`,
+      "SOME JURISDICTIONS DO NOT ALLOW THE EXCLUSION OR LIMITATION OF CERTAIN DAMAGES, SO SOME OF THESE LIMITATIONS MAY NOT APPLY TO YOU. NOTHING IN THESE TERMS LIMITS LIABILITY THAT CANNOT BE LIMITED UNDER APPLICABLE LAW, SUCH AS LIABILITY FOR FRAUD OR FOR GROSS NEGLIGENCE OR WILLFUL MISCONDUCT.",
+    ] },
+    { heading: "20. Indemnification", paragraphs: [`To the extent permitted by law, you agree to indemnify and hold harmless ${COMPANY} from claims, losses and expenses (including reasonable attorneys' fees) arising from Your Content, your misuse of the Services, your violation of these Terms or, if you manage a Club, your Club's use of applicant or member information in violation of these Terms.`] },
+    { heading: "21. Disputes and class action waiver", paragraphs: [
+      `Informal resolution. Before starting a court case against the other, you and ${COMPANY} each agree to try to resolve the dispute informally. Send a written notice by email (to ${CONTACT_EMAIL} if you are writing to us, or to your account email address if we are writing to you) with your name, a description of the dispute and the outcome you want. If the dispute is not resolved within 30 days after the notice is received, either of us may bring a claim as described below. Any deadline for bringing a claim is paused during those 30 days.`,
+      "Governing law and courts. These Terms are governed by the laws of the Commonwealth of Virginia, without regard to its conflict-of-laws rules. Any dispute arising from these Terms or the Services will be brought exclusively in the state or federal courts located in Virginia, and you and we consent to their jurisdiction. Either of us may instead bring an individual claim in a small claims court that has jurisdiction.",
+      "CLASS ACTION WAIVER. TO THE EXTENT PERMITTED BY LAW, YOU AND WE EACH AGREE TO BRING CLAIMS AGAINST THE OTHER ONLY IN AN INDIVIDUAL CAPACITY, AND NOT AS A PLAINTIFF OR CLASS MEMBER IN ANY CLASS, COLLECTIVE, CONSOLIDATED OR REPRESENTATIVE PROCEEDING. If a court decides that this waiver cannot be enforced for a particular claim, only that part of this section is set aside for that claim.",
+      "JURY TRIAL WAIVER. TO THE EXTENT PERMITTED BY LAW, YOU AND WE WAIVE ANY RIGHT TO A JURY TRIAL FOR ANY DISPUTE ARISING FROM THESE TERMS OR THE SERVICES.",
+      "This section survives the end of your account and these Terms.",
+    ] },
+    { heading: "22. Changes to these Terms", paragraphs: [`These Terms are effective as of ${LEGAL_EFFECTIVE_DATE}. We may modify them and will post the updated Terms with a new effective date. If a change is material, we will notify you through the Services or by email and ask you to accept the updated Terms before you continue using the Services. Until you accept, you can still open your account settings to request a copy of your information or delete your account. Changes that are not material take effect when posted.`] },
+    { heading: "23. General", paragraphs: [
+      `These Terms and the Privacy Policy are the entire agreement between you and us regarding the Services. If any provision is unenforceable, the remaining provisions remain in effect. Our failure to enforce a provision is not a waiver. You may not assign these Terms without our consent; we may assign them in connection with a merger, acquisition or sale of assets. We are not liable for delays or failures caused by events beyond our reasonable control.`,
+      `We may send you notices by email to your account address or through the Services. You can send notices to ${CONTACT_EMAIL} or by mail to ${COMPANY} at the address on our Legal page (/legal).`,
+    ] },
   ],
 }
 
@@ -258,7 +306,7 @@ export function legalDetails(postalAddress: string | null | undefined): LegalDoc
     summary: `Business details for ${SERVICE} and links to our policies.`,
     sections: [
       { heading: "Operator", list: [
-        `${SERVICE} is operated by ${COMPANY}, a limited liability company organized in ${LEGAL_PLACEHOLDERS.formationState}.`,
+        `${SERVICE} is operated by ${COMPANY}, ${ENTITY_DESCRIPTION}.`,
         `Mailing address: ${address}`,
         `Email: ${CONTACT_EMAIL}`,
       ] },

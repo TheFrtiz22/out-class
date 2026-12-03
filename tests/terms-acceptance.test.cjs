@@ -73,9 +73,10 @@ test('clickwrap answer: off while the pages are drafts; when required, only an e
 })
 
 test('published versions are dates once the legal pages are public', () => {
-  const { LEGAL_PAGES_PUBLIC } = loader({ '@/lib/seo': { LEGAL_ORGANIZATION_NAME: 'OutClassPlatforms LLC' } })('lib/legal-content.ts')
+  const { LEGAL_PAGES_PUBLIC, TERMS_ACCEPTANCE_DEFERRED } = loader({ '@/lib/seo': { LEGAL_ORGANIZATION_NAME: 'OutClassPlatforms LLC' } })('lib/legal-content.ts')
   const v = loader({})('lib/legal-versions.ts')
-  assert.equal(v.TERMS_ACCEPTANCE_REQUIRED, LEGAL_PAGES_PUBLIC, 'one switch: pages and acceptance go live together')
+  assert.equal(v.TERMS_ACCEPTANCE_REQUIRED, LEGAL_PAGES_PUBLIC && TERMS_ACCEPTANCE_DEFERRED !== true, 'acceptance follows the pages, unless deliberately deferred')
+  assert.equal(loader({ '@/lib/legal-content': { LEGAL_PAGES_PUBLIC: false, TERMS_ACCEPTANCE_DEFERRED: false } })('lib/legal-versions.ts').TERMS_ACCEPTANCE_REQUIRED, false, 'never required while the pages are drafts')
   if (LEGAL_PAGES_PUBLIC) for (const version of [v.TERMS_VERSION, v.PRIVACY_VERSION]) assert.match(version, /^\d{4}-\d{2}-\d{2}$/, 'set TERMS_VERSION/PRIVACY_VERSION to the publication date')
 })
 

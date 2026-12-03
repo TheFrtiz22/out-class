@@ -85,9 +85,10 @@ test('every page inherits a social image; public pages carry their own with the 
   assert.ok(fs.existsSync('app/og/outclass.png/route.tsx'))
 })
 
-test('Privacy, Terms, Cookies and Legal: formal text from one source, rendered by one component, and only placeholders public until the switch is on', async () => {
+test('Privacy, Terms, Cookies and Legal: formal text from one source, rendered by one component, and published (switch on since 2026-12-03)', async () => {
   const legal = load('lib/legal-content.ts')
-  assert.equal(legal.LEGAL_PAGES_PUBLIC, false)
+  assert.equal(legal.LEGAL_PAGES_PUBLIC, true)
+  assert.doesNotMatch(legal.LEGAL_EFFECTIVE_DATE, /\[|\]/, 'effective date is filled in')
   const { LegalPage } = load('components/landing/legal-page.tsx', { './public-page-frame': { PublicPageFrame: ({ children }) => React.createElement('main', null, children) } })
   for (const content of [legal.privacyPolicy, legal.termsOfService, legal.cookiePolicy, legal.legalDetails(null)]) {
     const html = renderToStaticMarkup(React.createElement(LegalPage, content))
@@ -98,32 +99,27 @@ test('Privacy, Terms, Cookies and Legal: formal text from one source, rendered b
   for (const content of [legal.privacyPolicy, legal.termsOfService]) assert.ok(content.sections.length >= 10, content.title)
   assert.match(JSON.stringify(legal.termsOfService), /Commonwealth of Virginia/)
   assert.match(JSON.stringify(legal.privacyPolicy), /do not sell personal information/)
-  // While the switch is off: middleware serves the real 404 page for Cookies and Legal (no streamed 200,
-  // no titles); Privacy and Terms render a marked placeholder with none of the draft text, not indexed.
+  // The switch still guards the routes (turning it off restores 404s and placeholders), but it is on:
+  // all four pages render the real text, are indexable, linked from the footer and in the sitemap.
   const middleware = fs.readFileSync('middleware.ts', 'utf8')
   assert.match(middleware, /if \(!LEGAL_PAGES_PUBLIC && \(path === "\/cookies" \|\| path === "\/legal"\)\) \{\n\s*return NextResponse\.rewrite\(new URL\("\/__not-public"/)
-  assert.doesNotMatch(middleware, /path === "\/privacy"|path === "\/terms"/)
-  for (const file of ['app/cookies/page.tsx', 'app/legal/page.tsx']) {
-    const source = fs.readFileSync(file, 'utf8')
-    assert.match(source, /if \(!LEGAL_PAGES_PUBLIC\) notFound\(\)/, file)
-    const page = load(file, { 'next/navigation': { notFound: () => { throw Error('NEXT_NOT_FOUND') } }, '@/components/landing/legal-page': { LegalPage: () => null } }).default
-    assert.throws(() => page(), /NEXT_NOT_FOUND/, file)
-  }
+  const rendered = []
   const frame = { './public-page-frame': { PublicPageFrame: ({ children }) => React.createElement('main', null, children) } }
-  for (const [file, content] of [['app/privacy/page.tsx', legal.privacyPolicy], ['app/terms/page.tsx', legal.termsOfService]]) {
-    const mod = load(file, { '@/components/landing/legal-page': { LegalPage: () => { throw Error('draft rendered') } }, ...frame })
-    assert.deepEqual(mod.metadata.robots, { index: false, follow: false }, file)
-    const html = renderToStaticMarkup(mod.default())
-    assert.match(html, /Placeholder/); assert.match(html, new RegExp(`<h1[^>]*>${content.title}</h1>`)); assert.match(html, /href="mailto:hello@out-class\.net"/)
-    for (const section of content.sections) assert.ok(!html.includes(section.heading.replace(/&/g, '&amp;')), `${file} shows no draft section: ${section.heading}`)
+  for (const [file, content] of [['app/cookies/page.tsx', legal.cookiePolicy], ['app/legal/page.tsx', null], ['app/privacy/page.tsx', legal.privacyPolicy], ['app/terms/page.tsx', legal.termsOfService]]) {
+    assert.match(fs.readFileSync(file, 'utf8'), /LEGAL_PAGES_PUBLIC/, file)
+    const mod = load(file, { 'next/navigation': { notFound: () => { throw Error('NEXT_NOT_FOUND') } }, '@/components/landing/legal-page': { LegalPage: props => { rendered.push(props.title); return null } }, ...frame })
+    assert.notDeepEqual(mod.metadata.robots, { index: false, follow: false }, file)
+    renderToStaticMarkup(mod.default())
+    if (content) assert.equal(rendered.at(-1), content.title, file)
   }
+  assert.deepEqual(rendered, ['Cookie Policy', 'Legal', 'Privacy Policy', 'Terms of Service'])
+  for (const content of [legal.privacyPolicy, legal.termsOfService, legal.cookiePolicy]) assert.doesNotMatch(JSON.stringify(content), /\[[a-z][^\]]*\]/i, `${content.title} has no bracketed placeholder`)
   const { PublicFooter } = load('components/landing/public-footer.tsx', { '@/components/landing/interactive-footer-wordmark': { InteractiveFooterWordmark: () => null } })
   const footer = renderToStaticMarkup(React.createElement(PublicFooter))
-  assert.match(footer, /<h2>Legal<\/h2>/); assert.match(footer, /href="\/privacy"/); assert.match(footer, /href="\/terms"/); assert.match(footer, /href="mailto:hello@out-class\.net"/)
-  assert.doesNotMatch(footer, /href="\/cookies"|href="\/legal"/)
+  assert.match(footer, /<h2>Legal<\/h2>/); for (const href of ['/privacy', '/terms', '/cookies', '/legal']) assert.match(footer, new RegExp(`href="${href}"`)); assert.match(footer, /href="mailto:hello@out-class\.net"/)
   const sitemap = load('app/sitemap.ts', { '@/lib/public-club-seo': { getIndexableClubs: async () => [] } }).default
   const urls = (await sitemap()).map(entry => entry.url)
-  assert.equal(urls.some(url => /\/(privacy|terms|cookies|legal)$/.test(url)), false)
+  for (const page of ['privacy', 'terms', 'cookies', 'legal']) assert.ok(urls.some(url => url.endsWith(`/${page}`)), page)
   // One footer component, used by the homepage, information pages and the public frame; no legal dialogs remain.
   for (const file of ['components/views/landing-page-view.tsx', 'components/landing/public-information-page.tsx', 'components/landing/public-page-frame.tsx']) assert.match(fs.readFileSync(file, 'utf8'), /<PublicFooter/, file)
   assert.doesNotMatch(fs.readFileSync('components/views/landing-page-view.tsx', 'utf8'), /Dialog|has not yet been published/)
@@ -144,13 +140,13 @@ test('Privacy Policy names every processor in use, every profile data category, 
     assert.ok(disclosed[field], `StudentProfile.${field} has no policy wording`)
     assert.ok(text.includes(disclosed[field]), `${field}: ${disclosed[field]}`)
   }
-  for (const phrase of ['What Clubs see', 'anonymous review', 'Access', 'Correction', 'Deletion', 'Export', 'California', 'CCPA', 'authorized agent', 'Do Not Track', 'Retention', 'effective as of', 'hello@out-class.net', '/legal']) assert.ok(text.includes(phrase), phrase)
+  for (const phrase of ['What Clubs see', 'anonymous review', 'Privacy appeal', 'Where we process information', '14 days', 'within 45 days', 'Access', 'Correction', 'Deletion', 'Export', 'California', 'CCPA', 'authorized agent', 'Do Not Track', 'Retention', 'effective as of', 'hello@out-class.net', '/legal']) assert.ok(text.includes(phrase), phrase)
   assert.ok(!/one preference cookie/.test(text))
 })
 
 test('Terms cover eligibility (UVA, 13+, minors), acceptable use, reporting, removal and DMCA notice-and-takedown', () => {
   const legal = load('lib/legal-content.ts'), text = JSON.stringify(legal.termsOfService)
-  for (const phrase of ['@virginia.edu', 'at least 13', 'under 18', legal.LEGAL_PLACEHOLDERS.minorsClause, 'Acceptable use', 'Reporting content', 'Content removal', 'DMCA', '17 U.S.C. § 512', 'counter-notice', 'repeat infringers', legal.DMCA_AGENT.name, legal.DMCA_AGENT_ADDRESS, legal.DMCA_AGENT.phone, legal.DMCA_AGENT.email, '/copyright']) assert.ok(text.includes(phrase), phrase)
+  for (const phrase of ['@virginia.edu', 'at least 13', 'under 18', 'parent or legal guardian', 'Acceptable use', 'Reporting content', 'Content removal', 'DMCA', '17 U.S.C. § 512', 'counter-notice', 'repeat infringers', 'CLASS ACTION WAIVER', 'JURY TRIAL WAIVER', 'small claims court', legal.DMCA_AGENT.name, legal.DMCA_AGENT_ADDRESS, legal.DMCA_AGENT.phone, legal.DMCA_AGENT.email, '/copyright']) assert.ok(text.includes(phrase), phrase)
   const details = JSON.stringify(legal.legalDetails('1 Rotunda Way, Charlottesville, VA'))
   assert.match(details, /OutClassPlatforms LLC/); assert.match(details, /1 Rotunda Way/)
   assert.ok(JSON.stringify(legal.legalDetails('')).includes(legal.LEGAL_PLACEHOLDERS.mailingAddress))

@@ -56,6 +56,7 @@ test('crawls a loopback fixture and reports broken and hidden-legal links', asyn
     '/': '<a href="/about">a</a><a href="/missing">m</a><a href="/old">o</a><a href="mailto:x@y.z">x</a><a href="/api/auth/logout">l</a>',
     '/about': '<link rel="canonical" href="https://www.out-class.net/about"><a href="/cookies">c</a><a href="/privacy">p</a>',
     '/explore': '<a href="/">home</a>', '/login': 'ok', '/uva': 'ok', '/request-school': 'ok', '/privacy': 'placeholder',
+    ...(links.readLegalPagesPublic(require('node:fs').readFileSync('lib/legal-content.ts', 'utf8')) ? { '/cookies': 'cookie policy' } : {}),
   }
   let apiRequested = false
   const server = http.createServer((req, res) => {
