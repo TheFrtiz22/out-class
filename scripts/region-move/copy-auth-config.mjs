@@ -23,9 +23,9 @@ const featureInUse = (key) => {
     && v !== null && v !== false && v !== '' && !/_(exp|interval|length|max|min)/.test(k));
 };
 for (const [key, value] of Object.entries(config)) {
-  if ((value === null || value === undefined) && secretLike.test(key) && featureInUse(key)) { reenter.push(key); continue; }
+  if ((value === null || value === undefined) && secretLike.test(key) && !/_(enabled|require\w*)$/.test(key) && featureInUse(key)) { reenter.push(key); continue; }
   if (value === null || value === undefined) continue;
-  if (secretLike.test(key)) {
+  if (secretLike.test(key) && typeof value === 'string') {
     if (typeof value === 'string' && value && !/\*{3,}/.test(value)) body[key] = value;
     else if (value !== '') reenter.push(key);
     continue;
