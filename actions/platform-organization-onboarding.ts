@@ -10,6 +10,7 @@ import {
   normalizePresidentIdentifier, type OrganizationOnboardingSchool, type OrganizationOnboardingResult,
 } from "@/lib/platform-organization-onboarding";
 import { newClubProfileFieldVisibility } from "@/lib/profile-field-visibility";
+import { revalidatePublicClub } from "@/lib/public-club-cache";
 
 class OnboardingConflict extends Error {}
 
@@ -39,7 +40,7 @@ export async function createOrganizationAndInvitePresident(input: unknown): Prom
   const data = parsed.data;
 
   try {
-    return await prisma.$transaction(async tx => {
+    const result = await prisma.$transaction(async tx => {
       let config = await tx.schoolIdentifierType.findUnique({ where: { id: data.identifierTypeId }, include: { school: true } });
       if (!config || !config.school.active || config.verification !== "EMAIL_LOCAL_PART" || !config.emailDomain) {
         throw new OnboardingConflict("This school can’t receive president invitations yet. Choose another school.");
@@ -132,6 +133,13 @@ export async function createOrganizationAndInvitePresident(input: unknown): Prom
         reused: false, emailDelivery: "NOT_SENT" as const,
       };
     }, { timeout: 10000 });
+    // After commit: a new club (and its slug) for its page, Explore and the sitemap. Replays created nothing.
+    // A cache refresh failure must not report the committed organization as failed.
+    if (result.ok && !result.reused) {
+      try { revalidatePublicClub(result.organization.id, { directory: true, slugs: true }); }
+      catch (error) { console.warn("organization created; public club cache refresh failed", error instanceof Error ? error.name : "unknown"); }
+    }
+    return result;
   } catch (error) {
     if (error instanceof OnboardingConflict) return { ok: false, error: error.message };
     if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
