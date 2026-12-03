@@ -20,7 +20,7 @@ Session APIs require `applications.review` and recheck the current membership, c
 
 Each session snapshots its privacy mode. If the round privacy mode changes, that session becomes inaccessible until its original privacy mode is restored. This prevents an identified interview’s saved notes from becoming an anonymous-review backdoor. No destructive automatic redaction/reset occurs. Original candidate content continues through the existing anonymous projection and audited reveal flow. Managers should configure privacy before interviews begin.
 
-`InterviewRecord` has RLS enabled and no browser API grants. Membership deletion is blocked when interview history exists; revoke capabilities instead. The résumé-download route was also tightened to require identified-applicant access and a non-anonymous round. Password hashes are omitted from live pipeline/attendance payloads.
+`InterviewRecord` has RLS enabled and no browser API grants. Membership deletion is blocked when interview history exists; revoke capabilities instead. The resumé-download route was also tightened to require identified-applicant access and a non-anonymous round. Password hashes are omitted from live pipeline/attendance payloads.
 
 ## Migration and deployment
 

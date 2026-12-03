@@ -33,7 +33,7 @@ test('only normalized stored values are shown or dialled', () => {
   }
 })
 
-test('the profile has a contact section; earlier sections keep their positions for résumé import', () => {
+test('the profile has a contact section; earlier sections keep their positions for resumé import', () => {
   const profile = load('lib/student-profile.ts', { '@/lib/scholar-status': { scholarStatusSchema: require('zod').z.any() }, '@/lib/test-scores': { actShape: {} } })
   const sections = profile.profileSectionSchema.options.map(option => option.shape.section.value)
   assert.deepEqual(sections, ['identity', 'education', 'experience', 'links', 'contact'])

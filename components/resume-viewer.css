@@ -1,4 +1,4 @@
-/* In-page résumé viewer (components/resume-viewer-dialog.tsx). Tokens only. */
+/* In-page resumé viewer (components/resume-viewer-dialog.tsx). Tokens only. */
 .oc-resume-viewer[data-slot="dialog-content"] {
   display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden;
   width: min(64rem, calc(100vw - 2rem)); max-width: none; height: calc(100dvh - 2rem); max-height: none;

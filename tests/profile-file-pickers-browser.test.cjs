@@ -1,4 +1,4 @@
-// Edit profile's photo and résumé fields use OutClass buttons, not the browser's "Choose File · No file chosen"
+// Edit profile's photo and resumé fields use OutClass buttons, not the browser's "Choose File · No file chosen"
 // control (seen live at 375px). Each button opens the same labelled file input. Isolated student-screens fixture.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const { chromium } = require('playwright')
@@ -15,8 +15,8 @@ test('browser: Edit profile file fields are buttons that open the file picker', 
   assert.equal(await dialog.getByLabel(/Profile photo/).count(), 1, 'the file input keeps its label')
   const [photo] = await Promise.all([page.waitForEvent('filechooser'), dialog.getByRole('button', { name: /^(Choose|Replace) photo$/ }).click()])
   assert.equal(photo.isMultiple(), false)
-  await dialog.getByRole('radio', { name: 'Links & résumé' }).or(dialog.getByRole('tab', { name: 'Links & résumé' })).or(dialog.getByRole('button', { name: 'Links & résumé' })).first().click()
-  assert.equal(await visibleNativeFile(), 0, 'no native file control on Links & résumé')
-  const [resume] = await Promise.all([page.waitForEvent('filechooser'), dialog.getByRole('button', { name: 'Upload résumé' }).click()])
+  await dialog.getByRole('radio', { name: 'Links & resumé' }).or(dialog.getByRole('tab', { name: 'Links & resumé' })).or(dialog.getByRole('button', { name: 'Links & resumé' })).first().click()
+  assert.equal(await visibleNativeFile(), 0, 'no native file control on Links & resumé')
+  const [resume] = await Promise.all([page.waitForEvent('filechooser'), dialog.getByRole('button', { name: 'Upload resumé' }).click()])
   assert.equal(resume.isMultiple(), false)
 })

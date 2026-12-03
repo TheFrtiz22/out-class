@@ -18,7 +18,7 @@ const sectionTitles: Record<string, string> = {
 }
 const toolTitles: Record<string, string> = {
   overview: TERMS.recruiting, applicants: TERMS.applicants, rejected: TERMS.applicants, interviews: "Interviews", decisions: "Decide",
-  "scheduled-decisions": "Decide", resumes: "Résumé moderation", reviews: "Submitted reviews",
+  "scheduled-decisions": "Decide", resumes: "Resumé moderation", reviews: "Submitted reviews",
   rounds: TERMS.applicants, rules: TERMS.applicants, application: "Application",
 }
 

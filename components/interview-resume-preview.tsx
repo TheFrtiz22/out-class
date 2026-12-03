@@ -5,7 +5,7 @@ import type { InterviewResumeResource } from "@/lib/interview-resume-resource";
 import { resumePreviewGesture } from "@/lib/resume-preview-gesture";
 
 /** Shares the current authorized document's PDF; never obtains a caller-supplied URL. */
-export default function InterviewResumePreview({ resource, name, onExpand, focusRef, unavailableText = "Preview unavailable. Use Expand résumé to view or download the document." }: { resource: InterviewResumeResource; name: string; onExpand?: (page: number) => void; focusRef?: React.RefObject<HTMLDivElement | null>; unavailableText?: string }) {
+export default function InterviewResumePreview({ resource, name, onExpand, focusRef, unavailableText = "Preview unavailable. Use Expand resumé to view or download the document." }: { resource: InterviewResumeResource; name: string; onExpand?: (page: number) => void; focusRef?: React.RefObject<HTMLDivElement | null>; unavailableText?: string }) {
   const host = useRef<HTMLDivElement>(null), gesture = useMemo(resumePreviewGesture, []);
   const [error, setError] = useState(false), [ready, setReady] = useState(false), [revision, setRevision] = useState(0);
   useEffect(() => resource.subscribe(event => { if (event === "invalidated") { setReady(false); setRevision(v => v + 1); } }), [resource]);
@@ -24,7 +24,7 @@ export default function InterviewResumePreview({ resource, name, onExpand, focus
         const sheet = document.createElement("div"), canvas = document.createElement("canvas");
         sheet.className = "oc-resume-sheet"; sheet.dataset.page = String(index + 1);
         sheet.style.aspectRatio = `${firstViewport.width} / ${firstViewport.height}`;
-        canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", `Résumé page ${index + 1} of ${pdf.numPages}`);
+        canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", `Resumé page ${index + 1} of ${pdf.numPages}`);
         const cached = resource.thumbnail(index + 1);
         if (cached) { canvas.width = cached.width; canvas.height = cached.height; canvas.getContext("2d")?.drawImage(cached, 0, 0); }
         sheet.append(canvas); return sheet;
@@ -67,10 +67,10 @@ export default function InterviewResumePreview({ resource, name, onExpand, focus
     return () => { current = false; resize?.disconnect(); observer?.disconnect(); rendering.forEach(render => render.cancel()); element.replaceChildren(); };
   }, [resource, revision]);
   return <div className="oc-resume-mini">
-    {!ready && !error && <LoadingState label="Loading résumé…" layout="inline" rows={3} />}
+    {!ready && !error && <LoadingState label="Loading resumé…" layout="inline" rows={3} />}
     {error && <p role="status">{unavailableText}</p>}
     {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The read-only region scrolls; the button variant handles Enter/Space. */}
-    <div ref={element => { host.current = element; if (focusRef) focusRef.current = element; }} className="oc-resume-preview" role={onExpand ? "button" : "region"} aria-label={`${name} résumé preview. Scroll to read all pages.${onExpand ? " Press Enter to expand." : ""}`} tabIndex={0}
+    <div ref={element => { host.current = element; if (focusRef) focusRef.current = element; }} className="oc-resume-preview" role={onExpand ? "button" : "region"} aria-label={`${name} resumé preview. Scroll to read all pages.${onExpand ? " Press Enter to expand." : ""}`} tabIndex={0}
       onKeyDown={event => { if (onExpand && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onExpand(1) } }}
       onPointerDown={e => gesture.down(e, e.currentTarget)} onPointerMove={gesture.move} onPointerCancel={gesture.cancel} onWheel={gesture.cancel} onScroll={gesture.cancel}
       onPointerUp={e => gesture.up(e, e.currentTarget, !!window.getSelection()?.toString())}

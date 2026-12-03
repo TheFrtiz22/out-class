@@ -36,7 +36,7 @@ Do **not** run concurrent local suites that share the 58453 port. CI gives each 
 
 | Case | Checks |
 | --- | --- |
-| IDOR | B against A's workspace reads, decision letter, résumé, headshot, attachment and interview-résumé routes; M against X's workspace reads, notes, \`/api/club-exports\`, voting reads and cross-club id binding; random calendar-feed tokens return 404. Every response is scanned for seeded A/X names, emails, ids, paths, notes and tokens (\`tests/helpers/attacker-pass.cjs\`, unit-tested in \`tests/attacker-pass-helpers.test.cjs\`). |
+| IDOR | B against A's workspace reads, decision letter, resumé, headshot, attachment and interview-resumé routes; M against X's workspace reads, notes, \`/api/club-exports\`, voting reads and cross-club id binding; random calendar-feed tokens return 404. Every response is scanned for seeded A/X names, emails, ids, paths, notes and tokens (\`tests/helpers/attacker-pass.cjs\`, unit-tested in \`tests/attacker-pass-helpers.test.cjs\`). |
 | Logout | A's captured cookies, replayed after \`/api/auth/logout\`, get a redirect to \`/login\` or 401. |
 | Public key | Publishable (and legacy anon) key against PostgREST for every Prisma table, and Storage list/download/sign for every private bucket. |
 | Headers | frame-ancestors / X-Frame-Options on HTML; \`/.git/*\` and \`/.env*\` 404; no \`.map\` files; middleware CSP (skipped while middleware sets none). |

@@ -303,9 +303,11 @@ model ApplicationQuestion {
   clubId    String
   club      Club         @relation(fields: [clubId], references: [id], onDelete: Cascade)
   prompt    String
-  type      QuestionType // ESSAY, FILE, MULTIPLE_CHOICE
+  type      QuestionType // ESSAY, SHORT_ANSWER, FILE_UPLOAD, MULTIPLE_CHOICE, MULTI_SELECT
   required  Boolean      @default(true)
   wordLimit Int?
+  /// SHORT_ANSWER only; 1-500 (CHECK ApplicationQuestion_characterLimit_range).
+  characterLimit Int?
 
   answers ApplicationAnswer[]
 
@@ -318,6 +320,7 @@ enum QuestionType {
   FILE_UPLOAD
   MULTIPLE_CHOICE
   MULTI_SELECT
+  SHORT_ANSWER
 }
 
 model Application {
@@ -2001,8 +2004,8 @@ model TermsAcceptance {
   @@unique([userId, termsVersion, privacyVersion])
 }
 
-/// Cached deterministic section summary of a student's résumé PDF (lib/resume-summary.ts).
-/// Server-only; keyed by the PDF's SHA-256 and the parser version, owned by the résumé's student.
+/// Cached deterministic section summary of a student's resumé PDF (lib/resume-summary.ts).
+/// Server-only; keyed by the PDF's SHA-256 and the parser version, owned by the resumé's student.
 model ResumeSummary {
   id            String   @id @default(uuid())
   userId        String

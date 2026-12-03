@@ -4,7 +4,7 @@ Tests: 2026-10-20; evidence reviewed: 2026-10-21. [Official specification](https
 
 | Criterion | Level | Name | Platform status | Evidence / required verification |
 |---|---|---|---|---|
-| 1.1.1 | A | Non-text Content | **Not yet tested** | Event equivalent-description guidance and résumé text layer reviewed; actual uploaded media/PDFs and alternative quality pending (M02/M07). |
+| 1.1.1 | A | Non-text Content | **Not yet tested** | Event equivalent-description guidance and resumé text layer reviewed; actual uploaded media/PDFs and alternative quality pending (M02/M07). |
 | 1.2.1 | A | Audio-only and Video-only (Prerecorded) | **Not applicable** | No application-owned audio/video playback or embedded time-based media found in app/components/lib source inventory. Reassess if media is added; animated UI remains covered by 2.2.2. |
 | 1.2.2 | A | Captions (Prerecorded) | **Not applicable** | No application-owned audio/video playback or embedded time-based media found in app/components/lib source inventory. Reassess if media is added; animated UI remains covered by 2.2.2. |
 | 1.2.3 | A | Audio Description or Media Alternative (Prerecorded) | **Not applicable** | No application-owned audio/video playback or embedded time-based media found in app/components/lib source inventory. Reassess if media is added; animated UI remains covered by 2.2.2. |
