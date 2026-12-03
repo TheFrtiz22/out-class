@@ -37,7 +37,7 @@ Times are UTC. "Ran" means executed here or in CI; "read" means verified by read
 | H2 | A recused reviewer still sees evaluations, answers and attachments through identity reveal and the attachment route; a reviewer sees their own application's review data | Review | PR #546 |
 | H3 | Leaders of a suspended club can still search its applicants (web search, app `explore.search`) | Review | PR #547 |
 | M4 | Member reads in suspended clubs | Review | Checked, by design: `requireClubPermission` refuses suspended clubs and the workspace shows a suspended state (docs/club-suspension-review.md). The other user-scoped membership lists (account deletion, alumni) are fine. Search was the one side door (H3). |
-| R6 | Résumé access for recused or self interviewers | Review | Checked, fine: every résumé read and the `/api/interview-resumes` route go through `authorizeInterview`, which refuses the applicant themselves and recused members. The president/VP moderation list shows names only. |
+| R6 | Resumé access for recused or self interviewers | Review | Checked, fine: every resumé read and the `/api/interview-resumes` route go through `authorizeInterview`, which refuses the applicant themselves and recused members. The president/VP moderation list shows names only. |
 | L1 | QR check-in: every member's check-in took the meeting row `FOR UPDATE`, so a room checked in one at a time | Load review | PR #548 (meeting `FOR SHARE` + member's own row `FOR UPDATE`). Burst numbers below. |
 
 ## Findings, merges, migrations and deploys
@@ -512,7 +512,7 @@ Owner brief (18:51 ET): finish the overnight run's open PRs, then live voting an
 ## 2026-11-26 ~04:30 to ~07:00 UTC: unattended overnight run (owner asleep; merges and own-fix migrations pre-approved)
 
 ### Merged and checked
-- #683 run log; #685 tab rows on phones (live: Applications at 375px shows `data-overflow="end"` and the right-edge fade); #686 profile photo and résumé are real buttons (live: "Replace photo", "Upload résumé" in Edit profile; closed without changes).
+- #683 run log; #685 tab rows on phones (live: Applications at 375px shows `data-overflow="end"` and the right-edge fade); #686 profile photo and resumé are real buttons (live: "Replace photo", "Upload resumé" in Edit profile; closed without changes).
 - #687 landscape phones: slim, centred dock. #689 recused reviewer gets the recusal message, not a generic error (Sentry OUT-CLASS-M / Vercel runtime error on `/club/[clubId]/workspace`): `RecusedError` is now an `ActionError` (`RECUSED`); test red on main, green after.
 - #690 mobile CI: `leader-retest` and `stress-leader` interview-day tests failed every night from ~23:00 ET into the next day, because fixtures put interviews hours from the real clock. A shared `pinEasternMorning()` fakes only `Date`. Proved by running main at 23:54 ET (fails) and the branch (64/64).
 - #691 e2e: `operational-dashboards-e2e` read React's hidden streamed copy of the club home (`[id="S:0"]`); it now reads the one in `main`.

@@ -38,7 +38,7 @@ export function searchDestinations({ memberships = [], admin = false, settings =
     const root = `/club/${encodeURIComponent(member.clubId)}/workspace`
     const add = (id: string, title: string, href: string, keywords?: string) => pages.push({ id: `club-${member.clubId}-${id}`, title, href, scope, workspace: `club:${member.clubId}`, keywords: [scope, keywords].filter(Boolean).join(" ") })
     if (hasWorkspace(member)) {
-      // Recruiting first (Overview is named Recruiting there), then Club; hidden pages such as Résumé moderation too.
+      // Recruiting first (Overview is named Recruiting there), then Club; hidden pages such as Resumé moderation too.
       for (const item of managerNavigation(member, member.clubId, "recruiting")) add(`recruiting-${item.id}`, item.id === "overview" ? TERMS.recruiting : item.label, item.href!, "recruiting")
       for (const item of managerNavigation(member, member.clubId, "club")) add(`club-${item.id}`, item.id === "overview" ? "Club home" : item.label, item.href!, "club")
     } else {

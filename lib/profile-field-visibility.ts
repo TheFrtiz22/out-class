@@ -13,7 +13,7 @@ export type ProfileFieldVisibility = Record<ProfileFieldKey, boolean>;
 
 export const profileFieldLabels: Record<ProfileFieldKey, string> = {
   name: "Name", photo: "Photo", email: "Email", major: "Major", academicYear: "Class year",
-  gpa: "GPA", sat: "SAT", act: "ACT", experiences: "Experience", resume: "Résumé", linkedin: "LinkedIn", scholarStatus: "Scholar status",
+  gpa: "GPA", sat: "SAT", act: "ACT", experiences: "Experience", resume: "Resumé", linkedin: "LinkedIn", scholarStatus: "Scholar status",
 };
 
 /** Off unless a club turns them on. Every other field defaults to on, matching earlier behaviour. */
@@ -129,7 +129,7 @@ export function withoutHiddenProfileFilters<Q extends ProfileQuery>(query: Q, vi
 /** Applicant Display and voting-slide fields that the club setting caps. Other fields are unaffected. */
 const cappedDisplayFields = new Set<string>(["name", "photo", "major", "academicYear", "gpa", "sat", "act", "experiences", "resume", "linkedin", "scholarStatus"]);
 export function allowedByProfileCeiling(field: string, visibility: ProfileFieldVisibility) {
-  // A leader-selected résumé excerpt is résumé content: it follows the résumé setting.
+  // A leader-selected resumé excerpt is resumé content: it follows the resumé setting.
   if (field === "resumeHighlight") return visibility.resume !== false;
   return !cappedDisplayFields.has(field) || visibility[field as ProfileFieldKey] !== false;
 }

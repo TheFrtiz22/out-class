@@ -13,7 +13,7 @@ import "@/components/resume-summary-panel.css";
 type Tab = "summary" | "document";
 const TTL = 5 * 60_000;
 const recent = new Map<string, { at: number; value: Promise<ResumeSummaryResult> }>();
-/** One request per résumé for a few minutes (opening, tab switches, the review prefetch); failures are not kept. */
+/** One request per resumé for a few minutes (opening, tab switches, the review prefetch); failures are not kept. */
 export function loadResumeSummary(request: ResumeSummaryRequest, demo: boolean) {
   const key = JSON.stringify([demo, request]), hit = recent.get(key);
   if (hit && Date.now() - hit.at < TTL) return hit.value;
@@ -25,7 +25,7 @@ export function loadResumeSummary(request: ResumeSummaryRequest, demo: boolean) 
 }
 
 /**
- * The one résumé panel: a deterministic section summary (Summary, the default) and the document
+ * The one resumé panel: a deterministic section summary (Summary, the default) and the document
  * itself (Document). When the sections can't be read, it says so and shows the document only.
  * `document` is rendered on first visit to the Document tab and kept mounted afterwards.
  */
@@ -42,7 +42,7 @@ export function ResumeSummaryPanel({ request, name, document, className }: { req
     setState({ status: "loading" });
     loadResumeSummary(request, isDemoEnabled).then(value => { if (current) setState(value); }, () => { if (current) setState({ status: "error" }); });
     return () => { current = false; };
-    // `key` stands for `request`'s contents; a new object with the same scope is the same résumé.
+    // `key` stands for `request`'s contents; a new object with the same scope is the same resumé.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, isDemoEnabled, attempt]);
   const select = useCallback((next: Tab, focus = false) => {
@@ -50,14 +50,14 @@ export function ResumeSummaryPanel({ request, name, document, className }: { req
     if (focus) requestAnimationFrame(() => globalThis.document.getElementById(`${id}-${next}-tab`)?.focus());
   }, [id]);
   if (state.status === "unreadable") return <div className={["oc-resume-summary-panel", className].filter(Boolean).join(" ")} data-state="document-only">
-    <p role="status" className="oc-resume-summary-note">Couldn’t read this résumé’s sections.</p>
+    <p role="status" className="oc-resume-summary-note">Couldn’t read this resumé’s sections.</p>
     <div className="oc-resume-summary-document">{document}</div>
   </div>;
   return <div className={["oc-resume-summary-panel", className].filter(Boolean).join(" ")} data-state={state.status}>
-    <UnderlineTabs label={`${name} résumé`} className="oc-resume-summary-tabs" value={tab} onChange={value => select(value)} panelId={value => `${id}-${value}`}
+    <UnderlineTabs label={`${name} resumé`} className="oc-resume-summary-tabs" value={tab} onChange={value => select(value)} panelId={value => `${id}-${value}`}
       items={[{ id: "summary", label: <><ListChecks size={16} aria-hidden="true" />Summary</> }, { id: "document", label: <><FileText size={16} aria-hidden="true" />Document</> }]} />
     <div role="tabpanel" id={`${id}-summary`} aria-labelledby={`${id}-summary-tab`} hidden={tab !== "summary"} tabIndex={0} className="oc-resume-summary-body">
-      {state.status === "loading" ? <LoadingState label="Reading résumé sections…" layout="rows" rows={3} />
+      {state.status === "loading" ? <LoadingState label="Reading resumé sections…" layout="rows" rows={3} />
         : state.status === "error" ? <div role="status" className="oc-resume-summary-error">
           <p>The summary isn’t available right now.</p>
           <div className="flex gap-2"><Button type="button" variant="outline" size="sm" onClick={() => setAttempt(v => v + 1)}>Try again</Button><Button type="button" variant="ghost" size="sm" onClick={() => select("document", true)}>View document</Button></div>
@@ -73,7 +73,7 @@ export function ResumeSummaryPanel({ request, name, document, className }: { req
 export function ResumeSummaryView({ summary }: { summary: ResumeSummary }) {
   const id = useId();
   return <div className="oc-resume-summary">
-    <p className="oc-resume-summary-provenance"><FileText size={14} aria-hidden="true" />From the résumé file · check the document for detail</p>
+    <p className="oc-resume-summary-provenance"><FileText size={14} aria-hidden="true" />From the resumé file · check the document for detail</p>
     {summary.sections.map((section, s) => <section key={`${section.kind}-${s}`} aria-labelledby={`${id}-${s}`} className="oc-resume-summary-section">
       <h3 id={`${id}-${s}`}>{section.kind === "Other" ? section.heading : resumeSectionLabel[section.kind]}</h3>
       <ul>

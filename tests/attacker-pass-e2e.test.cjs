@@ -126,13 +126,13 @@ test("attacker pass: IDOR, logout replay, public-key access, headers, enumeratio
   }
 
   // ---------- 1. IDOR ----------
-  await t.test("IDOR: student B cannot read student A's applications, résumé, headshot or attachments", async () => {
+  await t.test("IDOR: student B cannot read student A's applications, resumé, headshot or attachments", async () => {
     await summary.run("idor-student-b-vs-a", async notes => {
       // Positive controls: A's own reads work, so the denials below are authorization, not breakage.
       const own = await probe([], A.actor, "A own student dashboard", q("studentDashboard", []));
       assert.equal(own.status, 200, "A can read A's own dashboard");
-      const ownResume = await probe([], A.actor, "A own résumé", `/api/resumes?path=${encodeURIComponent(seed.resume)}`);
-      notes.push(`Control: A's own résumé route answered ${ownResume.status} (${ownResume.verdict}).`);
+      const ownResume = await probe([], A.actor, "A own resumé", `/api/resumes?path=${encodeURIComponent(seed.resume)}`);
+      notes.push(`Control: A's own resumé route answered ${ownResume.status} (${ownResume.verdict}).`);
       const rows = [];
       for (const [kind, args] of [["applicantDisplay", [{ clubId: X.id, applicationId: appId }]], ["attendance", [X.id, appId]], ["pipelinePage", [X.id]], ["pipeline", [X.id, { applicationId: appId }]], ["members", [X.id]], ["overview", [X.id]]])
         await probe(rows, B.actor, `B workspace ${kind} on X/A`, q(kind, args));

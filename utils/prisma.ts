@@ -1,6 +1,7 @@
 import { traceDatabaseQuery, tracePrismaTransactions } from "@/lib/server-phase-trace"
 import { randomUUID } from "node:crypto"
 import { PrismaClient } from '@prisma/client'
+import { boundedPoolUrl } from '@/lib/prisma-pool'
 import { supportContext, supportInternal } from '@/utils/support-audit'
 
 const globalForPrisma = globalThis as unknown as {
@@ -8,13 +9,16 @@ const globalForPrisma = globalThis as unknown as {
 }
 
 function createPrisma() {
+  // Prefer the configured Prisma pooler URL on Vercel.
+  // Keep DATABASE_URL as the fallback for local and standalone deployments.
+  // A transaction-pooler URL gets a bounded per-instance pool (lib/prisma-pool.ts).
+  const configuredUrl = process.env.POSTGRES_PRISMA_URL || process.env.DATABASE_URL
+  const datasourceUrl = boundedPoolUrl(configuredUrl)
   const client =
     globalForPrisma.outclassPrismaBase ??
     new PrismaClient({
-      // Prefer the configured Prisma pooler URL on Vercel.
-      // Keep DATABASE_URL as the fallback for local and standalone deployments.
-      ...(process.env.POSTGRES_PRISMA_URL
-        ? { datasourceUrl: process.env.POSTGRES_PRISMA_URL }
+      ...(process.env.POSTGRES_PRISMA_URL || datasourceUrl !== configuredUrl
+        ? { datasourceUrl }
         : {}),
       log:
         process.env.NODE_ENV === 'development'

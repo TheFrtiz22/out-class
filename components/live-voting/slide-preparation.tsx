@@ -139,7 +139,7 @@ function ApplicantPreparation({clubId,sessionId,applicationId,name,onSaved}:{clu
     </section>
     <section aria-labelledby="prep-sources" className="space-y-3">
       <h3 id="prep-sources" className="font-medium">Sources</h3>
-      <p className="text-sm text-muted-foreground">Only material you’re allowed to see: submitted interview scores and final thoughts, shared observations, saved résumé highlights and application details. Private interview drafts are never included.</p>
+      <p className="text-sm text-muted-foreground">Only material you’re allowed to see: submitted interview scores and final thoughts, shared observations, saved resumé highlights and application details. Private interview drafts are never included.</p>
       {!data.sources.length&&<p className="text-sm">No source material is available yet for this applicant.</p>}
       {full&&editable&&<p className="text-sm font-medium" role="note">Three highlights selected. Remove one to add another.</p>}
       {slideSourceTypes.map(type=>{const group=data.sources.filter(s=>s.type===type);if(!group.length)return null;
@@ -175,7 +175,7 @@ function SourceCard({source,disabled,onAdd}:{source:SlideSource;disabled:boolean
     short?<p className="whitespace-pre-wrap break-words">{source.text}</p>:
       <><label className="sr-only" htmlFor={`source-${source.id}`}>{meta}. Select text to use as an excerpt.</label>
       <textarea id={`source-${source.id}`} ref={area} readOnly className="vr-prep-textarea" rows={4} value={source.text} onSelect={readSelection} onKeyUp={readSelection} onMouseUp={readSelection}/></>}
-    {!quotable&&<p className="text-xs text-muted-foreground">Marks a region of a résumé page, so there is no résumé text to quote. Write a summary instead.</p>}
+    {!quotable&&<p className="text-xs text-muted-foreground">Marks a region of a resumé page, so there is no resumé text to quote. Write a summary instead.</p>}
     <div className="flex flex-wrap gap-2">
       {!quotable?null:short?<Button type="button" size="sm" variant="outline" disabled={disabled} onClick={()=>onAdd(source,"QUOTE",source.text.trim())}>Use as excerpt</Button>
         :<Button type="button" size="sm" variant="outline" disabled={disabled||!selection||selection.length>maxQuoteLength} onClick={()=>{onAdd(source,"QUOTE",selection);setSelection("");}}>{selection.length>maxQuoteLength?`Select under ${maxQuoteLength} characters`:"Use selected text"}</Button>}

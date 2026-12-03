@@ -1,4 +1,4 @@
-// Résumé summary action (actions/resume-summary.ts): authorized exactly like the PDF routes, cached per
+// Resumé summary action (actions/resume-summary.ts): authorized exactly like the PDF routes, cached per
 // file and parser version, and never revealing content in errors. Synthetic data only.
 const { test } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs')
 const { harness, id } = require('./helpers/interview-harness.cjs')
@@ -14,7 +14,7 @@ function setup(extract = async () => TEXT) {
   return { h, action, get calls() { return calls }, interview: (scope = h.scope) => action.getResumeSummary({ kind: 'interview', ...scope, documentId: id(300) }), recruiting: (clubId = h.scope.clubId) => action.getResumeSummary({ kind: 'recruiting', clubId, applicationId: h.scope.applicationId }) }
 }
 
-test('permitted interviewer and reviewer get the summary; the cache row belongs to the résumé owner', async () => {
+test('permitted interviewer and reviewer get the summary; the cache row belongs to the resumé owner', async () => {
   const t = setup()
   const result = await t.interview()
   assert.equal(result.status, 'ready')
@@ -51,8 +51,8 @@ test('anonymous review, other clubs, outsiders and missing access are denied bef
   ]
   for (const [label, mutate] of cases) {
     const t = setup(); mutate(t)
-    await assert.rejects(t.interview(), /Résumé summary unavailable\./, `${label}: interview`)
-    await assert.rejects(t.recruiting(), /Résumé summary unavailable\./, `${label}: review`)
+    await assert.rejects(t.interview(), /Resumé summary unavailable\./, `${label}: interview`)
+    await assert.rejects(t.recruiting(), /Resumé summary unavailable\./, `${label}: review`)
     assert.equal(t.calls, 0, label); assert.equal(t.h.state.summaries.length, 0, label)
   }
   const t = setup()
@@ -64,7 +64,7 @@ test('anonymous review, other clubs, outsiders and missing access are denied bef
   assert.equal(t.calls, 0)
 })
 
-test('busy extraction is not cached; unreadable files are; errors never carry résumé text', async () => {
+test('busy extraction is not cached; unreadable files are; errors never carry resumé text', async () => {
   const busy = setup(async () => { throw Error('PDF processing is busy. Please try again shortly.') })
   await assert.rejects(busy.interview(), e => /busy/.test(e.message) && !/Avery|Economics/.test(e.message))
   assert.equal(busy.h.state.summaries.length, 0)

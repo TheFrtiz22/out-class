@@ -6,11 +6,11 @@ import {z} from "zod";
  * labelled leader writing. Nothing here ranks applicants or generates text. */
 export const slideSourceTypes=["PROFILE","INTERVIEW_SCORE","INTERVIEW_THOUGHT","OBSERVATION","RESUME","RESUME_AREA"] as const;
 export type SlideSourceType=typeof slideSourceTypes[number];
-export const slideSourceTypeLabels:Record<SlideSourceType,string>={PROFILE:"Application / profile",INTERVIEW_SCORE:"Interview score",INTERVIEW_THOUGHT:"Final interview thoughts",OBSERVATION:"Additional observation",RESUME:"Résumé highlight",RESUME_AREA:"Résumé area highlight"};
-/** A résumé area highlight marks a page region; its text is the panel's note, not résumé
+export const slideSourceTypeLabels:Record<SlideSourceType,string>={PROFILE:"Application / profile",INTERVIEW_SCORE:"Interview score",INTERVIEW_THOUGHT:"Final interview thoughts",OBSERVATION:"Additional observation",RESUME:"Resumé highlight",RESUME_AREA:"Resumé area highlight"};
+/** A resumé area highlight marks a page region; its text is the panel's note, not resumé
  * words. It can only back a leader SUMMARY, never an "Original quotation". */
 export const quotableSource=(type:SlideSourceType)=>type!=="RESUME_AREA";
-export const areaQuoteError="Area highlights have no résumé text to quote. Write a leader summary instead.";
+export const areaQuoteError="Area highlights have no resumé text to quote. Write a leader summary instead.";
 export const maxSlideHighlights=3;
 export const maxQuoteLength=400;
 export const maxSummaryLength=280;

@@ -1,10 +1,10 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
--- Résumé area highlights: an interviewer marks a region of a scanned (image-only) page.
+-- Resumé area highlights: an interviewer marks a region of a scanned (image-only) page.
 -- Reuses InterviewResumeAnnotation (same revisions, audit, moderation, triggers, RLS and
 -- grants) with kind AREA_HIGHLIGHT and anchor {"page": n, "rect": {x, y, width, height}},
 -- page-relative 0-1 values. An area anchor carries no quote/offset keys, so it can never
--- pass as quoted résumé text. Widens the two anonymous foundation checks; existing
+-- pass as quoted resumé text. Widens the two anonymous foundation checks; existing
 -- TEXT_HIGHLIGHT/GENERAL_NOTE rows satisfy the replacements unchanged. No new table,
 -- column, grant, policy, trigger or backfill.
 DO $$

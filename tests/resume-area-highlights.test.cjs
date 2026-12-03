@@ -1,6 +1,6 @@
-// Area highlights on scanned (image-only) résumé pages: shared schema, geometry, server
+// Area highlights on scanned (image-only) resumé pages: shared schema, geometry, server
 // create/edit/delete with the same authorization and moderation as text highlights, the
-// club résumé setting, Demo Mode with the scanned fixture, and Prepare slides never
+// club resumé setting, Demo Mode with the scanned fixture, and Prepare slides never
 // treating an area highlight as a quotation.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -108,7 +108,7 @@ test('server: area highlights refuse applicants, outsiders, unassigned or revoke
   h.round.anonymousReview = true; await assert.rejects(api.getInterviewResumeAnnotations(base));
 });
 
-test('voting: area highlights are offered to Prepare slides only, separately from excerpts, and vanish when résumés are hidden or access is denied', async () => {
+test('voting: area highlights are offered to Prepare slides only, separately from excerpts, and vanish when resumés are hidden or access is denied', async () => {
   let visibility = null, deny = false;
   const helper = loadVoting('utils/voting-room-presentation.ts', { '@/utils/interview-access': { authorizeInterview: async (_tx, s) => { if (deny || s.roundId === 'denied') throw Error('Current panel assignment or explicit leadership permission required.'); } }, '@/utils/additional-observations': {} });
   const club = () => ({ club: { profileFieldVisibility: visibility } });
@@ -123,7 +123,7 @@ test('voting: area highlights are offered to Prepare slides only, separately fro
   const both = await helper.resumeAnnotationChoices(tx, 'club', 'app', 'u');
   assert.deepEqual(both.text, [{ id: 'quote', documentId: 'doc', page: 1, quote: 'Treasurer' }]);
   assert.deepEqual(both.areas, [{ id: 'region', documentId: 'doc', page: 2, note: 'Award seal', author: 'Avery Panel' }]);
-  // The single "Leader-selected résumé excerpt" field stays text-only: an area is not an excerpt.
+  // The single "Leader-selected resumé excerpt" field stays text-only: an area is not an excerpt.
   assert.deepEqual((await helper.votingHighlightChoices(tx, 'club', 'app', 'u')).map(h => h.id), ['quote']);
   visibility = { resume: false };
   assert.deepEqual(await helper.resumeAnnotationChoices(tx, 'club', 'app', 'u'), { text: [], areas: [] });
@@ -144,14 +144,14 @@ test('Prepare slides: an area highlight is a labelled summary-only source and ca
   assert.equal(sources.length, 1);
   const [source] = sources;
   assert.deepEqual({ type: source.type, id: source.id, label: source.label, author: source.author, text: source.text }, { type: 'RESUME_AREA', id: 'resume-area:region', label: 'Area highlight · Page 2', author: 'Avery Panel', text: note });
-  assert.equal(lib.slideSourceTypeLabels.RESUME_AREA, 'Résumé area highlight');
+  assert.equal(lib.slideSourceTypeLabels.RESUME_AREA, 'Resumé area highlight');
   const ref = { type: source.type, id: source.id, version: hash(note) };
   // Even text copied exactly from the note is refused as a quotation.
   for (const text of [note, 'Award seal'])
-    assert.throws(() => lib.buildSlideHighlights([{ id: '00000000-0000-4000-8000-000000000010', mode: 'QUOTE', text, source: ref }], sources, 'Lee Leader'), /no résumé text to quote/);
+    assert.throws(() => lib.buildSlideHighlights([{ id: '00000000-0000-4000-8000-000000000010', mode: 'QUOTE', text, source: ref }], sources, 'Lee Leader'), /no resumé text to quote/);
   const [summary] = lib.buildSlideHighlights([{ id: '00000000-0000-4000-8000-000000000011', mode: 'SUMMARY', text: 'Scholarship recipient.', source: ref }], sources, 'Lee Leader');
   assert.equal(summary.mode, 'SUMMARY'); assert.equal(summary.writtenBy, 'Lee Leader');
-  assert.equal(lib.highlightAttribution(summary), 'Résumé area highlight · Avery Panel');
+  assert.equal(lib.highlightAttribution(summary), 'Resumé area highlight · Avery Panel');
   // A tampered stored QUOTE with an area source is dropped on read, never shown as a quotation.
   const forged = { ...summary, id: '00000000-0000-4000-8000-000000000012', mode: 'QUOTE', text: note, writtenBy: null };
   assert.deepEqual(lib.storedHighlights([summary, forged]).map(h => h.id), [summary.id]);
@@ -175,7 +175,7 @@ test('Demo Mode: a scanned fixture applicant pins the image-only PDF and saves, 
   const d = require('./helpers/demo-harness.cjs').harness(), { demoStore } = d.load('lib/demo/store.ts'), api = d.load('lib/workspace-api.ts');
   demoStore.start(); demoStore.mutate(s => s.perspective = { role: 'leader', clubId: s.clubs[0].id });
   const s = demoStore.get(), club = s.clubs[0], round = club.rounds.find(r => r.name === 'Interview'), member = s.memberships.find(m => m.clubId === club.id && m.isOwner);
-  assert.ok(s.students.some(p => p.profile.resumeUrl === '/demo/sample-scanned-resume.pdf'), 'seed includes fictional scanned résumés');
+  assert.ok(s.students.some(p => p.profile.resumeUrl === '/demo/sample-scanned-resume.pdf'), 'seed includes fictional scanned resumés');
   const app = s.applications.find(a => a.clubId === club.id && a.roundId === round.id && a.studentId !== member.userId);
   demoStore.mutate(x => { x.students.find(p => p.id === app.studentId).profile.resumeUrl = '/demo/sample-scanned-resume.pdf'; });
   const scope = { clubId: club.id, applicationId: app.id, roundId: round.id };

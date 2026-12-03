@@ -4,7 +4,7 @@
 
 Implemented locally on October 4, 2026 against the contract in `interview-room-redesign.md`. This extends the existing InterviewRecord, InterviewKit and Evaluation system. No production deployment or database mutation was performed. The earlier planning document describes its original baseline, not the implementation status below.
 
-The subsequent profile/question UI stage is described in `interview-room-ui.md`; it implements Education scholar controls, workspace questions/completion, the master-kit editor and scoped résumé entry. The rollout list below records the backend stage's original prerequisites; remaining UI and rollout work is clarified in that later handoff.
+The subsequent profile/question UI stage is described in `interview-room-ui.md`; it implements Education scholar controls, workspace questions/completion, the master-kit editor and scoped resumé entry. The rollout list below records the backend stage's original prerequisites; remaining UI and rollout work is clarified in that later handoff.
 
 ## Changed files and behavior
 
@@ -34,7 +34,7 @@ The existing `package.json` and `pnpm-lock.yaml` changes from the preceding depe
 
 Documents are immutable private PostgreSQL bytea snapshots, capped at 10 MB, with source path, MIME, size and SHA-256. This avoids a mutable object reference and storage-retention races but increases database storage/backup costs. External resume URLs fail closed; the applicant must upload a private PDF before capture. Anchors persist page, offsets, quote/context and normalized rectangles with structural validation. PDF text-layer rendering and verification of offsets against extracted document text are not implemented by this backend foundation.
 
-The subsequent [résumé UI stage](interview-resume-ui.md) implements PDF text-layer rendering, pinned-document text-anchor verification and the explicit president/VP moderation entry point. Its handoff supersedes those foundation-stage gaps; it introduces no additional migration.
+The subsequent [resumé UI stage](interview-resume-ui.md) implements PDF text-layer rendering, pinned-document text-anchor verification and the explicit president/VP moderation entry point. Its handoff supersedes those foundation-stage gaps; it introduces no additional migration.
 
 ## Forward-only migration
 
