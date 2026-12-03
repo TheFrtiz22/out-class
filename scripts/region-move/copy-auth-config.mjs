@@ -1,7 +1,7 @@
 // OutClass region move, step 4: copy Auth settings (site URL, redirect URLs, email templates,
 // SMTP host/sender, rate limits, MFA, password rules, CAPTCHA provider) to the new project.
 // Run through copy-auth-config.sh. Uses the Supabase Management API with your personal access token.
-// Read-only against the old project. Secrets the API doesn't return in full are listed for re-entry.
+// Read-only against the old project. Secrets are never copied (the API doesn't return them); they're listed for re-entry.
 const { OLD_REF, NEW_REF, SUPABASE_ACCESS_TOKEN: token } = process.env;
 const api = (ref, init = {}) =>
   fetch(`https://api.supabase.com/v1/projects/${ref}/config/auth`, {
@@ -26,8 +26,8 @@ for (const [key, value] of Object.entries(config)) {
   if ((value === null || value === undefined) && secretLike.test(key) && !/_(enabled|require\w*)$/.test(key) && featureInUse(key)) { reenter.push(key); continue; }
   if (value === null || value === undefined) continue;
   if (secretLike.test(key) && typeof value === 'string') {
-    if (typeof value === 'string' && value && !/\*{3,}/.test(value)) body[key] = value;
-    else if (value !== '') reenter.push(key);
+    // The API returns secrets in a scrambled form, never the real value, so they are never copied.
+    if (value !== '') reenter.push(key);
     continue;
   }
   body[key] = value;
