@@ -20,7 +20,7 @@ import {
   type getStudentApplications,
 } from "@/lib/workspace-api"
 import { uploadProfileFile } from "@/lib/workspace-api"
-import { answerErrors, wordCount, applicationResponseProgress, visibleQuestionIds } from "@/lib/student-applications"
+import { answerErrors, wordCount, characterCount, shortAnswerLimit, applicationResponseProgress, visibleQuestionIds } from "@/lib/student-applications"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -283,6 +283,8 @@ export function ApplicationForm({
               >
                 {question.type === "ESSAY"
                   ? <EssayWordCount words={wordCount(responses[question.id] || "")} limit={question.wordLimit} />
+                  : question.type === "SHORT_ANSWER"
+                    ? `${characterCount(responses[question.id] || "")} / ${shortAnswerLimit(question)} characters`
                   : question.type === "FILE_UPLOAD"
                     ? "Use a document link the club can access. Attachments save automatically; uploading never submits your application."
                     : question.type === "MULTIPLE_CHOICE" ? question.options?.length ? "Select one option." : "This question has no choices yet. Ask the club, then come back to answer it." : "Enter your response."}

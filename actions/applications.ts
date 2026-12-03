@@ -115,7 +115,7 @@ async function saveInOneStatement(userId: string, schoolId: string, parsed: Appl
     studentId: userId, clubId: parsed.clubId, schoolId, submit, now,
     testRequirement: submit ? configuration.testRequirement : null,
     profile: graduation ? { alumni: false, phone: submit ? profile?.phone ?? null : null, sat: submit ? profile?.satScore ?? null : null, act: submit ? profile?.actScore ?? null : null } : null,
-    questions: plan.questions.map(q => ({ id: q.id, type: q.type, required: q.required, options: q.options, wordLimit: q.wordLimit, showIf: q.showIf ?? null })),
+    questions: plan.questions.map(q => ({ id: q.id, type: q.type, required: q.required, options: q.options, wordLimit: q.wordLimit, characterLimit: q.characterLimit ?? null, showIf: q.showIf ?? null })),
     roundId: plan.firstRound.id,
     applicationId: existing?.id ?? null,
     checkCycle: submit || !existing,
@@ -244,7 +244,7 @@ export async function getStudentApplications() {
           color: true,
           pipelineRounds: { where: { archivedAt: null }, select: { id: true, name: true, order: true }, orderBy: { order: "asc" } },
           questions: {
-            select: { id: true, prompt: true, type: true, required: true, wordLimit: true, options: true, showIf: true, archivedAt: true },
+            select: { id: true, prompt: true, type: true, required: true, wordLimit: true, characterLimit: true, options: true, showIf: true, archivedAt: true },
             orderBy: [{ order: "asc" }, { id: "asc" }],
           },
         },
