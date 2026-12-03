@@ -25,6 +25,8 @@ test("the guard accepts only the load-test branch and preview, and refuses produ
   refuse({ LOADTEST_SUPABASE_URL: "https://otherref.supabase.co" }, /not the load-test branch/);
   refuse({ LOADTEST_SUPABASE_URL: "https://rwotkyakwecibdpzvcms.supabase.co.evil.example" }, /not the load-test branch/);
   refuse({ LOADTEST_DATABASE_URL: "postgresql://postgres:pw@db.otherref.supabase.co/postgres" }, /does not name/);
+  refuse({ LOADTEST_DATABASE_URL: "psql -h aws-1-us-west-2.pooler.supabase.com -U postgres.rwotkyakwecibdpzvcms" }, /must start with postgresql/);
+  refuse({ LOADTEST_DATABASE_URL: ' "postgresql://postgres.rwotkyakwecibdpzvcms:pw@host/postgres"' }, /must start with postgresql/);
   refuse({ LOADTEST_BASE_URL: "https://out-class-git-main-team.vercel.app" }, /not a Vercel preview of the loadtest branch/);
   refuse({ LOADTEST_BASE_URL: "http://out-class-git-loadtest-apply-10k-team.vercel.app" }, /https/);
   assert.throws(() => assertLoadtestTarget({}, ["LOADTEST_DATABASE_URL"]), /is not set/);

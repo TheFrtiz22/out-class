@@ -126,7 +126,7 @@ BEGIN
   -- 5. The questions the answers were validated against, in form order.
   IF (SELECT COALESCE(jsonb_agg(jsonb_build_object(
           'id', q.id, 'type', q.type, 'required', q.required, 'options', to_jsonb(q.options),
-          'wordLimit', q."wordLimit", 'showIf', q."showIf") ORDER BY q."order", q.id), '[]'::JSONB)
+          'wordLimit', q."wordLimit", 'characterLimit', q."characterLimit", 'showIf', q."showIf") ORDER BY q."order", q.id), '[]'::JSONB)
       FROM "ApplicationQuestion" q WHERE q."clubId" = p_club_id AND q."archivedAt" IS NULL) IS DISTINCT FROM v_questions THEN
     RETURN QUERY SELECT 'STALE_QUESTIONS'::TEXT, NULL::TEXT; RETURN;
   END IF;

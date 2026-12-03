@@ -1,5 +1,5 @@
 import { prisma, type AppTransactionClient } from "@/utils/prisma";
-import { supportContext, supportTransactionScope } from "@/utils/support-audit";
+import { supportContext, supportRequested, supportTransactionScope } from "@/utils/support-audit";
 import { requireAdminElevation } from "@/utils/admin-elevation";
 import { TRANSACTION_CONFLICT_MESSAGE, WRITE_TIMEOUT_MESSAGE, type ContentionFailure } from "@/lib/write-contention";
 
@@ -57,9 +57,11 @@ export async function clubWriteTransaction<T>(
 /** True when a write may run as one autocommit statement instead of clubWriteTransaction. Support
  * impersonation keeps the interactive transaction: there every ORM write is preceded by its audit
  * record (utils/prisma.ts) and live support authority is re-checked inside the transaction, and a
- * raw statement passes through neither. */
+ * raw statement passes through neither. The check reads only the support cookie (no Auth call):
+ * requireAuth has already resolved the session once, and an expired or invalid support session
+ * still takes the interactive path, where supportContext() refuses it. */
 export async function singleStatementWriteAllowed() {
-  return !(await supportContext());
+  return !(await supportRequested());
 }
 
 /** True for lock waits, transaction timeouts and serialization conflicts: the
