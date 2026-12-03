@@ -58,10 +58,14 @@ echo "Restoring into $NEW_REF (one transaction; any error rolls everything back)
 psql "$NEW_DB_URL" --single-transaction -v ON_ERROR_STOP=1 -q \
   -c "do \$\$ begin if not exists (select 1 from pg_roles where rolname = '$APP_ROLE') then create role $APP_ROLE login; end if; end \$\$;" \
   -c "grant $APP_ROLE to postgres with inherit true, set true;" \
+  -c "grant create on schema public to $APP_ROLE;" \
   -f "$WORK/schema.sql" \
   -c "set session_replication_role = replica" \
   -f "$WORK/data_public.sql" \
-  -f "$WORK/data_auth.sql"
+  -f "$WORK/data_auth.sql" \
+  -c "revoke create on schema public from $APP_ROLE;"
+# (Tables can only be handed to an owner that may create in their schema. In production the app
+#  role has USAGE only on public, so CREATE is granted for the restore and taken away again.)
 
 echo "Comparing row counts..."
 gen="select string_agg(format('select %L, count(*) from %I.%I', schemaname||'.'||tablename, schemaname, tablename), ' union all ' order by tablename)
