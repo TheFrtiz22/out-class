@@ -135,6 +135,7 @@ export function ApplicationBuilderView({
       version,
       open,
       deadline: due?.at ? due.at.toISOString() : null,
+      deadlineTimezone: due?.at ? zone : undefined,
       questions,
     };
     const parsed = applicationSettingsSchema.safeParse(input);

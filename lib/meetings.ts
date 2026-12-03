@@ -15,6 +15,7 @@ export const resourceSchema = z.object({
       "Use an HTTP or HTTPS link.",
     ),
 });
+import { timeZoneInput } from "@/lib/time-zone-input"
 export const meetingInputSchema = z
   .object({
     id: z.string().uuid().optional(),
@@ -29,6 +30,7 @@ export const meetingInputSchema = z
     recap: z.string().max(20000).default(""),
     resources: z.array(resourceSchema).max(30).default([]),
     revision: z.number().int().min(0).default(0),
+    timezone: timeZoneInput,
   })
   .refine(
     (m) => !m.endDate || m.endDate > m.date,

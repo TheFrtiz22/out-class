@@ -3,6 +3,7 @@ import { eventCategories, flyerTemplates, newYorkInstant, nyDate } from "@/lib/c
 
 // Campus event input validation, used by server actions (actions/campus-events.ts). Kept apart from
 // "@/lib/campus-events" so that client components importing its labels and helpers do not ship zod.
+import { timeZoneInput } from "@/lib/time-zone-input";
 export const eventEditorSchema = z
   .object({
     id: z.string().uuid().optional(),
@@ -22,6 +23,7 @@ export const eventEditorSchema = z
     rsvpDeadline: z.coerce.date().nullable(),
     template: z.enum(flyerTemplates),
     useTemplate: z.boolean().default(false),
+    timezone: timeZoneInput,
   })
   .strict()
   .superRefine((e, ctx) => {

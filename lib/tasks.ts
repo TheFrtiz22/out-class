@@ -41,6 +41,7 @@ export function projectTaskAudience(value: unknown): z.infer<typeof taskAudience
   const audience = taskAudienceSchema.parse(value);
   return { ...audience, years: [], academicYears: [...new Set([...audience.academicYears, ...audience.years.map(gradYear => academicYear({ gradYear }))])] };
 }
+import { timeZoneInput } from "@/lib/time-zone-input"
 export const taskInputSchema = z.object({
   clubId: uuid,
   id: uuid.optional(),
@@ -50,6 +51,7 @@ export const taskInputSchema = z.object({
   kind: z.enum(["TASK", "PROJECT"]).default("TASK"),
   projectId: uuid.nullable().default(null),
   dueAt: z.string().datetime().nullable().default(null),
+  timezone: timeZoneInput,
   status: z.enum(["DRAFT", "OPEN", "IN_PROGRESS", "DONE"]).default("OPEN"),
   resources: z
     .array(

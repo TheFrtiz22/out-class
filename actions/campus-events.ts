@@ -297,6 +297,8 @@ async function saveCampusEventCommand(input: unknown) {
       date: d.date,
       endDate: d.endDate,
       allDay: d.allDay,
+      // The zone the times were typed in; an older client that sends none leaves the stored zone as it is.
+      ...(d.timezone ? { timezone: d.timezone } : {}),
       location: d.location,
       audience: "RECRUITMENT",
       isPublic: true,

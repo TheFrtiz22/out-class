@@ -194,6 +194,7 @@ function MeetingEditor({
             recap: fields.recap,
             resources,
             revision: meeting?.revision || 0,
+            timezone: zone,
           });
           await draftSave.clear();
           setMessage("Meeting published.");

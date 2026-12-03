@@ -154,6 +154,7 @@ async function saveApplicationSettingsCommand(input: unknown) {
           applicationOpen: data.open,
           // Eastern Time, resolved the same way the editor shows it (never the server's zone).
           applicationDeadline: data.deadline ? deadlineInstant(data.deadline) : null,
+          ...(data.deadline && data.deadlineTimezone ? { applicationDeadlineTimezone: data.deadlineTimezone } : {}),
           applicationVersion: { increment: 1 },
         },
       });
