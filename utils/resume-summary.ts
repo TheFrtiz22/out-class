@@ -5,15 +5,15 @@ import { extractPdfText, pdfExtractionIdle } from "@/lib/resume-pdf";
 import { RESUME_SUMMARY_MAX_BYTES, RESUME_SUMMARY_PARSER_VERSION, resumeSummarySchema, summarizeResumeText, type ResumeSummary } from "@/lib/resume-summary";
 
 /** Retry later: the PDF pool is busy or timed out. Nothing is cached for these. */
-export class ResumeSummaryBusyError extends Error { constructor() { super("Résumé summary is busy. Try again shortly."); } }
+export class ResumeSummaryBusyError extends Error { constructor() { super("Resumé summary is busy. Try again shortly."); } }
 const TRANSIENT = /busy|too long|exceeded its resources/i;
 
 export const resumeContentHash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 /**
- * The summary of one résumé file, from the cache when this parser version has seen it, otherwise
+ * The summary of one resumé file, from the cache when this parser version has seen it, otherwise
  * extracted (lib/resume-pdf.ts caps and pool) and stored. Callers authorize first; `userId` is the
- * résumé's owner, so account deletion removes the row. Summary text is never logged or reported.
+ * resumé's owner, so account deletion removes the row. Summary text is never logged or reported.
  */
 export async function cachedResumeSummary(userId: string, bytes: Uint8Array, options: { contentHash?: string; extract?: (bytes: Uint8Array) => Promise<string> } = {}): Promise<ResumeSummary> {
   const contentHash = options.contentHash && /^[0-9a-f]{64}$/.test(options.contentHash) ? options.contentHash : resumeContentHash(bytes);

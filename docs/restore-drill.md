@@ -13,7 +13,7 @@ Record:
 - [ ] Plan (Free has no downloadable backups; Pro and above keep daily backups: 7 days on Pro, 14 on Team, 30 on Enterprise).
 - [ ] **Point-in-time recovery (PITR)**: on or off, and its retention window. PITR is a paid add-on (Project Settings → Add-ons) that restores to any second within the window instead of only to the last daily backup.
 - [ ] Time of the most recent daily backup, and that the list has one per day without gaps.
-- [ ] Storage: database backups do **not** include Storage object files (résumés, headshots, flyers, club assets, task submissions). Only the `storage.objects` rows are in the database. Note whether anything else backs up the bucket contents. If nothing does, record it as a known gap.
+- [ ] Storage: database backups do **not** include Storage object files (resumés, headshots, flyers, club assets, task submissions). Only the `storage.objects` rows are in the database. Note whether anything else backs up the bucket contents. If nothing does, record it as a known gap.
 
 If backups are off or the plan is Free, stop here: that is the finding. Decide on the plan or PITR before launch.
 

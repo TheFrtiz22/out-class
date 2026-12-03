@@ -147,7 +147,7 @@ test('profile highlights follow the round applicant display configuration',async
 // Production QA: a highlight saved in Prepare slides (an original quotation of "Interview score · Round 1")
 // showed "1 of 3" but never reached the slide. Locks were taken for the whole pass at START, so anything
 // saved after a session started (including every "Start now" session) waited for a Hold pass. Each
-// applicant now locks as it comes up; real evidence and résumé authorization run (only access is mocked).
+// applicant now locks as it comes up; real evidence and resumé authorization run (only access is mocked).
 test('highlights saved after a pass starts reach each applicant who has not come up yet, with ceiling and round scoping',async()=>{
  const lead=uuid(80),appA=uuid(81),appB=uuid(82),round1=uuid(83),denied=uuid(84),votingRound=uuid(85),annotation=uuid(86);
  let resumeVisible=true;const prep=new Map(),locks=[];
@@ -184,7 +184,7 @@ test('highlights saved after a pass starts reach each applicant who has not come
  prep.set(appB,{...prep.get(appB),highlights:highlights.slice(2),revision:2});
  assert.equal((await util.presentedSlideHighlights(tx,room,appB,lead,false)).preparedHighlights.length,3);
  assert.equal(lib.slideTiming(room,appA,false),'NEXT_PASS','an applicant already presented shows changes in the next Hold pass');
- // Club ceiling: a résumé source is withheld only when the club turns résumés off; interview and application sources stay.
+ // Club ceiling: a resumé source is withheld only when the club turns resumés off; interview and application sources stay.
  resumeVisible=false;shown=(await util.presentedSlideHighlights(tx,room,appB,lead,false)).preparedHighlights;
  assert.deepEqual(shown.map(h=>h.source.type),['INTERVIEW_SCORE','PROFILE']);
  // Round scoping: a score highlight from a round this viewer cannot read is never shown.

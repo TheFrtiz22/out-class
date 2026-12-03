@@ -51,7 +51,7 @@ Implementation details, final navigation, and verification results follow.
 | Personal | Existing functionality |
 | --- | --- |
 | `/settings` | Overview and links to all supported personal settings |
-| `/settings/profile` | Existing personal information/photo, academics, experience, links, résumé, and profile-edit dialogs |
+| `/settings/profile` | Existing personal information/photo, academics, experience, links, resumé, and profile-edit dialogs |
 | `/settings/account` | Verified account email, university, sign-in method, existing password recovery for password accounts; security mutations unavailable during support impersonation |
 | `/settings/notifications` | Existing email categories and frequency preferences; in-app/security notification behavior preserved |
 | `/settings/organizations` | Current memberships/roles, workspace links, pending and dismissed invitations, accept/decline/restore, organization discovery and claim entry |
@@ -63,7 +63,7 @@ Organization settings remain at `/club/[clubId]/workspace?section=settings`, wit
 - Recruitment & Applications (`setting=application`): application questions, availability, deadline, and student preview.
 - Application Cycles (`setting=cycles`): existing cycle creation, naming, archiving.
 - Recruitment Rounds (`setting=pipeline`): existing versioned rounds, types, instructions, duration, and ordering.
-- Interviews (`setting=interviews`): interview master kits and administrative interview access. Operational scheduling, room/panel management, résumé moderation, and submitted reviews remain in Recruiting → Interviews. Scheduling-only grants can reach this existing operational workspace without requiring applicant-review access.
+- Interviews (`setting=interviews`): interview master kits and administrative interview access. Operational scheduling, room/panel management, resumé moderation, and submitted reviews remain in Recruiting → Interviews. Scheduling-only grants can reach this existing operational workspace without requiring applicant-review access.
 - Members & Permissions (`setting=members`): existing member and role/access controls, with Members still available as an operational destination.
 - Communications (`setting=notifications`): invitation email preference and existing decision letter templates/formal-letter preference, filtered by their existing permissions. Sending and scheduling invitation batches links to operational Members.
 - Ownership & Administration (`setting=advanced`): ownership/claim status and existing transfer/access workflow.

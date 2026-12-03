@@ -80,7 +80,7 @@ export type DeletionTreatment =
  * `onDelete` records the FK action, i.e. what would happen on a hard delete.
  */
 export const userRelationDeletionPlan: Record<string, { model: string; onDelete: "Cascade" | "Restrict" | "SetNull"; treatment: DeletionTreatment; note: string }> = {
-  studentProfile: { model: "StudentProfile", onDelete: "Cascade", treatment: "delete", note: "Profile, experiences (cascade); résumé and headshot objects removed from Storage. Alumni employer, role and choices are profile columns, deleted with it; employer names already in clubs' \"Where members go\" lists carry no identity and stay." },
+  studentProfile: { model: "StudentProfile", onDelete: "Cascade", treatment: "delete", note: "Profile, experiences (cascade); resumé and headshot objects removed from Storage. Alumni employer, role and choices are profile columns, deleted with it; employer names already in clubs' \"Where members go\" lists carry no identity and stay." },
   applications: { model: "Application", onDelete: "Cascade", treatment: "anonymize", note: "In-progress applications without club records are deleted; others keep the row and the club's own notes, drop answers and review text. Published DecisionLetter content and InterviewResumeDocument snapshots are trigger-immutable (needs migration)." },
   memberships: { model: "ClubMember", onDelete: "Cascade", treatment: "anonymize", note: "Deleted when nothing depends on it; otherwise LEFT with roles, titles and groups cleared (evaluations, ballots, interview records are immutable)." },
   attendances: { model: "EventAttendance", onDelete: "Cascade", treatment: "retain", note: "Attendance counts stay; rows hold no personal fields beyond the tombstone link." },
@@ -108,7 +108,7 @@ export const userRelationDeletionPlan: Record<string, { model: string; onDelete:
   matchedRosterRows: { model: "RosterImportRow", onDelete: "Restrict", treatment: "unlink", note: "Roster import history stays; match cleared." },
   claimedInvitations: { model: "ClubInvitation", onDelete: "Restrict", treatment: "retain", note: "Invitation history (claimedUser) points at the tombstone." },
   adminElevations: { model: "AdminElevation", onDelete: "Cascade", treatment: "retain", note: "Admin security audit trail." },
-  resumeSummaries: { model: "ResumeSummary", onDelete: "Cascade", treatment: "delete", note: "Cached section summaries of the person's résumé PDFs." },
+  resumeSummaries: { model: "ResumeSummary", onDelete: "Cascade", treatment: "delete", note: "Cached section summaries of the person's resumé PDFs." },
   termsAcceptances: { model: "TermsAcceptance", onDelete: "Cascade", treatment: "retain", note: "Clickwrap acceptance evidence is kept (owner decision): the User row stays as an anonymized tombstone, so the cascade never fires and the rows hold only versions, source and time." },
   platformReports: { model: "PlatformReport", onDelete: "Restrict", treatment: "retain", note: "Moderation history, including this deletion request. Feedback screenshots are deleted and their reference cleared." },
   schoolRequestReviews: { model: "SchoolRequest", onDelete: "Restrict", treatment: "retain", note: "Admin review history." },
@@ -125,5 +125,5 @@ export const userRelationDeletionPlan: Record<string, { model: string; onDelete:
   modifiedPanelProposals: { model: "InterviewPanelProposal", onDelete: "Restrict", treatment: "retain", note: "Club panel planning history." },
   approvedInterviewPanels: { model: "InterviewRoom", onDelete: "Restrict", treatment: "retain", note: "Panel approvals." },
   interviewPanelGrants: { model: "InterviewPanelAssignment", onDelete: "Restrict", treatment: "retain", note: "Panel grant audit." },
-  interviewAnnotationRevisions: { model: "InterviewAnnotationRevision", onDelete: "Restrict", treatment: "retain", note: "Immutable résumé annotation history." },
+  interviewAnnotationRevisions: { model: "InterviewAnnotationRevision", onDelete: "Restrict", treatment: "retain", note: "Immutable resumé annotation history." },
 }

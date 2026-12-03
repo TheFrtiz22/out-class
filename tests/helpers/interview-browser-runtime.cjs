@@ -41,7 +41,7 @@ if(p.name.startsWith('Fictional question'))ready=heading===p.name&&editor&&!edit
 else if(p.name==='Save & close')ready=!!document.querySelector('.oc-question-agenda')&&![...document.querySelectorAll('.oc-question-agenda button')].some(b=>b.disabled);
 else if(p.name==='End current interview')ready=!!document.querySelector('[aria-label="Post-interview"]');
 else if(p.name==='Submit review')ready=!!document.querySelector('[aria-label="Submitted review"]');
-else if(p.name==='Expand résumé')ready=!!document.querySelector('[role="dialog"]');
+else if(p.name==='Expand resumé')ready=!!document.querySelector('[role="dialog"]');
 else if(p.name==='Start'||p.name==='Resume')ready=[...document.querySelectorAll('button')].some(b=>b.textContent==='Pause');
 else if(p.name==='Pause')ready=[...document.querySelectorAll('button')].some(b=>b.textContent==='Resume');
 if(ready&&!p.done){p.done=true;entries.push({action:p.name,ms:Math.round((performance.now()-p.at)*10)/10,editorFocused:document.activeElement===editor});document.getElementById('fixture-metrics').textContent=JSON.stringify(entries.slice(-12));}}

@@ -110,7 +110,7 @@ function PdfPage({ pdf, resource, pageNumber, zoom, annotations, active, onAncho
   }} onCompositionEndCapture={event => {
     if (layer.current?.contains(event.target as Node) && event.data) onComposedText(event.data);
   }}>
-    <p className="text-xs text-muted-foreground" role="status">{!ready ? "Rendering page…" : area ? "Drag on the page to draw an area, or drag the box and its corners. With the keyboard, use arrow keys to move and Shift with arrow keys to resize, then press Enter." : text.trim() ? "Select résumé text and type a comment, or choose Comment on selection." : "This scanned page has no selectable text. Add an area highlight to mark a region, or a general note."}</p>
+    <p className="text-xs text-muted-foreground" role="status">{!ready ? "Rendering page…" : area ? "Drag on the page to draw an area, or drag the box and its corners. With the keyboard, use arrow keys to move and Shift with arrow keys to resize, then press Enter." : text.trim() ? "Select resumé text and type a comment, or choose Comment on selection." : "This scanned page has no selectable text. Add an area highlight to mark a region, or a general note."}</p>
     {ready && area ? <div className="flex flex-wrap gap-2">
       <Button type="button" size="sm" onClick={() => onAreaConfirm(area.rect)}>{area.draftId ? "Use this area" : "Add note to area"}</Button>
       <Button type="button" variant="outline" size="sm" onClick={onAreaCancel}>Cancel area</Button>
@@ -124,13 +124,13 @@ function PdfPage({ pdf, resource, pageNumber, zoom, annotations, active, onAncho
     </div>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {!ready && <InterviewResumePlaceholder resource={resource} page={pageNumber} />}
-    <div className="overflow-auto rounded border bg-muted p-3" aria-label={`Résumé page ${pageNumber}`}>
+    <div className="overflow-auto rounded border bg-muted p-3" aria-label={`Resumé page ${pageNumber}`}>
       <div ref={host} className="oc-pdf-page mx-auto" data-pdf-ready={ready} style={{ minHeight: 100, display: ready ? undefined : "none" }}>
-        <canvas ref={canvas} aria-label={`Rendered résumé page ${pageNumber}`} style={{ visibility: ready ? "visible" : "hidden" }} />
+        <canvas ref={canvas} aria-label={`Rendered resumé page ${pageNumber}`} style={{ visibility: ready ? "visible" : "hidden" }} />
         {ready && annotations.flatMap(a => isTextAnchor(a.anchor) && a.anchor.page === pageNumber && anchorMatchesText(a.anchor, text, pdf.numPages) ? a.anchor.rectangles.map((r, i) => <div key={`${a.id}-${i}`} className="oc-pdf-highlight" data-active={a.id === active} aria-hidden="true" style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.width * 100}%`, height: `${r.height * 100}%` }} />) : [])}
         {ready && <AreaHighlightMarks active={active} areas={annotations.flatMap(a => isAreaAnchor(a.anchor) && a.anchor.page === pageNumber && a.id !== area?.draftId ? [{ id: a.id, rect: a.anchor.rect, label: `${areaLabel(pageNumber)} · ${a.authorName}` }] : [])} />}
         {ready && area?.page === pageNumber && <AreaSelector pageNumber={pageNumber} rect={area.rect} onChange={onAreaChange} onConfirm={onAreaConfirm} onCancel={onAreaCancel} />}
-        <div ref={layer} tabIndex={0} role="document" className="oc-pdf-text" aria-label="Selectable résumé text" onPointerDown={event => { if (event.button === 0) layer.current?.focus({ preventScroll: true }); }} style={{ visibility: ready ? "visible" : "hidden" }} />
+        <div ref={layer} tabIndex={0} role="document" className="oc-pdf-text" aria-label="Selectable resumé text" onPointerDown={event => { if (event.button === 0) layer.current?.focus({ preventScroll: true }); }} style={{ visibility: ready ? "visible" : "hidden" }} />
       </div>
     </div>
   </div>;
@@ -218,7 +218,7 @@ function AuthorizedResumeViewer({ scope, documentId, isDemo, onAccessLost, onAcc
     setPdfError(""); setPdf(null);
     (async () => {
       const document = await resource.getPdf(() => import("pdfjs-dist")); if (current) { setPage(p => Math.max(1, Math.min(document.numPages, p))); setPdf(document); }
-    })().catch(error => { if (current) { if (error instanceof ResumeAccessError) { setAllowed(false); setAnnotations([]); setDraft(null); setActive(undefined); setAreaEdit(null); resource.invalidate(); setStatus("Access could not be verified. Retry to check your membership and connection."); accessLost.current(); } setPdfError("Text viewing is unavailable for this PDF. It may be encrypted, damaged or unsupported. You can retry or download the original and keep general résumé notes."); } });
+    })().catch(error => { if (current) { if (error instanceof ResumeAccessError) { setAllowed(false); setAnnotations([]); setDraft(null); setActive(undefined); setAreaEdit(null); resource.invalidate(); setStatus("Access could not be verified. Retry to check your membership and connection."); accessLost.current(); } setPdfError("Text viewing is unavailable for this PDF. It may be encrypted, damaged or unsupported. You can retry or download the original and keep general resumé notes."); } });
     return () => { current = false; };
   }, [currentAccess, resource, retry]);
   const draftId = draft?.id;
@@ -238,7 +238,7 @@ function AuthorizedResumeViewer({ scope, documentId, isDemo, onAccessLost, onAcc
     if (writing.current || !currentAccess) return false;
     if (draft) {
       // Ask first; the composer opens only after the reader chooses to discard.
-      void confirm({ title: "Discard the unsaved comment?", description: "Your unsaved résumé comment will be lost.", confirmLabel: "Discard comment", cancelLabel: "Keep editing", tone: "danger" }).then(ok => { if (ok && !writing.current) startDraft(anchor, initialText); });
+      void confirm({ title: "Discard the unsaved comment?", description: "Your unsaved resumé comment will be lost.", confirmLabel: "Discard comment", cancelLabel: "Keep editing", tone: "danger" }).then(ok => { if (ok && !writing.current) startDraft(anchor, initialText); });
       return false;
     }
     return startDraft(anchor, initialText);
@@ -254,7 +254,7 @@ function AuthorizedResumeViewer({ scope, documentId, isDemo, onAccessLost, onAcc
     if (writing.current || !currentAccess) return;
     const open = () => { setDraft(null); setError(""); setActive(undefined); setAreaEdit({ page, rect: defaultArea }); setMobileTab("document"); };
     if (!draft) { open(); return; }
-    void confirm({ title: "Discard the unsaved comment?", description: "Your unsaved résumé comment will be lost.", confirmLabel: "Discard comment", cancelLabel: "Keep editing", tone: "danger" }).then(ok => { if (ok && !writing.current) open(); });
+    void confirm({ title: "Discard the unsaved comment?", description: "Your unsaved resumé comment will be lost.", confirmLabel: "Discard comment", cancelLabel: "Keep editing", tone: "danger" }).then(ok => { if (ok && !writing.current) open(); });
   }
   function confirmArea(rect: AreaRect) {
     const edit = areaEdit; if (!edit) return;
@@ -315,14 +315,14 @@ function AuthorizedResumeViewer({ scope, documentId, isDemo, onAccessLost, onAcc
       {currentAccess && pdf && <>
         {pdf.numPages > 1 && <>
         <Button type="button" variant="ghost" size="icon" className="size-9" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(p => p - 1)}><ChevronLeft className="size-4" aria-hidden="true" /></Button>
-        <label className="flex items-center gap-1 text-sm">Page <NativeSelect aria-label="Résumé page"  value={page} onChange={e => setPage(Number(e.target.value))}>{Array.from({ length: pdf.numPages }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</NativeSelect> of {pdf.numPages}</label>
+        <label className="flex items-center gap-1 text-sm">Page <NativeSelect aria-label="Resumé page"  value={page} onChange={e => setPage(Number(e.target.value))}>{Array.from({ length: pdf.numPages }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</NativeSelect> of {pdf.numPages}</label>
         <Button type="button" variant="ghost" size="icon" className="size-9" aria-label="Next page" disabled={page >= pdf.numPages} onClick={() => setPage(p => p + 1)}><ChevronRight className="size-4" aria-hidden="true" /></Button>
         </>}
-        <label className="flex items-center gap-1 text-sm">Zoom <NativeSelect aria-label="Résumé zoom"  value={zoom} onChange={e => setZoom(Number(e.target.value))}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map(z => <option key={z} value={z}>{z * 100}%</option>)}</NativeSelect></label>
+        <label className="flex items-center gap-1 text-sm">Zoom <NativeSelect aria-label="Resumé zoom"  value={zoom} onChange={e => setZoom(Number(e.target.value))}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map(z => <option key={z} value={z}>{z * 100}%</option>)}</NativeSelect></label>
       </>}
-      <Button type="button" variant="ghost" size="sm" className="ml-auto h-9 px-2" aria-label="General résumé notes" aria-controls="resume-comments" aria-expanded={desktop ? notesOpen : mobileTab === "comments"} onClick={() => { if (desktop) setNotesOpen(v => !v); else { setMobileTab("comments"); setNotesOpen(true); } }}><StickyNote className="size-4" aria-hidden="true" /><span className="hidden sm:inline">General résumé notes</span></Button>
+      <Button type="button" variant="ghost" size="sm" className="ml-auto h-9 px-2" aria-label="General resumé notes" aria-controls="resume-comments" aria-expanded={desktop ? notesOpen : mobileTab === "comments"} onClick={() => { if (desktop) setNotesOpen(v => !v); else { setMobileTab("comments"); setNotesOpen(true); } }}><StickyNote className="size-4" aria-hidden="true" /><span className="hidden sm:inline">General resumé notes</span></Button>
     </div>
-    <div className="lg:hidden"><SegmentedControl label="Résumé view" value={mobileTab} onChange={tab => { setMobileTab(tab); if (tab === "comments") setNotesOpen(true); }} options={[{ value: "document", label: "Document" }, { value: "comments", label: `Panel comments (${currentAccess ? annotations.length : 0})` }]} /></div>
+    <div className="lg:hidden"><SegmentedControl label="Resumé view" value={mobileTab} onChange={tab => { setMobileTab(tab); if (tab === "comments") setNotesOpen(true); }} options={[{ value: "document", label: "Document" }, { value: "comments", label: `Panel comments (${currentAccess ? annotations.length : 0})` }]} /></div>
     <p className="text-xs text-muted-foreground" role="status" aria-live="polite">{status}</p>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {!currentAccess ? <>{status.startsWith("Access could") ? <Button type="button" variant="outline" size="sm" onClick={() => void refresh()}>Retry access</Button> : <div className="min-h-0 overflow-auto"><InterviewResumePlaceholder resource={resource} page={page} /></div>}</> : <div className={`grid min-h-0 flex-1 gap-4 overflow-auto ${notesOpen ? "lg:grid-cols-[minmax(0,1fr)_20rem]" : ""}`}>
@@ -330,14 +330,14 @@ function AuthorizedResumeViewer({ scope, documentId, isDemo, onAccessLost, onAcc
         {pdf ? <PdfPage pdf={pdf} resource={resource} pageNumber={page} zoom={zoom} annotations={draft?.anchor ? [...annotations.filter(a => a.id !== draft.id), { ...draft, revision: draft.revision ?? 0, authorName: "Unsaved comment", canEdit: true }] : annotations} active={draft?.anchor ? draft.id : active} onAnchor={begin} onComposedText={text => setDraft(d => d?.anchor && !d.comment ? { ...d, comment: text } : d)}
           area={areaEdit?.page === page ? areaEdit : null} onStartArea={startArea} onAreaChange={rect => setAreaEdit(e => e && { ...e, rect })} onAreaConfirm={confirmArea} onAreaCancel={cancelArea} /> : <div><p role="status" className="p-3 text-sm">{pdfError || "Loading saved document…"}</p>{pdfError && <Button type="button" variant="outline" size="sm" onClick={() => { resource.invalidate(); void refresh(); setRetry(v => v + 1); }}>Retry document</Button>}</div>}
       </div>
-      <aside id="resume-comments" tabIndex={-1} className={`space-y-4 overflow-auto rounded-lg border p-3 ${mobileTab === "comments" ? "" : "hidden lg:block"} ${notesOpen ? "" : "lg:hidden"}`} aria-label="Shared résumé comments">
-        <h3 className="font-medium">Panel résumé comments</h3>
+      <aside id="resume-comments" tabIndex={-1} className={`space-y-4 overflow-auto rounded-lg border p-3 ${mobileTab === "comments" ? "" : "hidden lg:block"} ${notesOpen ? "" : "lg:hidden"}`} aria-label="Shared resumé comments">
+        <h3 className="font-medium">Panel resumé comments</h3>
         <p className="text-xs text-muted-foreground">Shared with the authorized panel and president/vice-president moderators. Question notes remain private.</p>
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => begin(null)}>Add general résumé note</Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => begin(null)}>Add general resumé note</Button>
         {draft && <div data-resume-comment-draft className="space-y-2 rounded border bg-muted/30 p-3">
           {isTextAnchor(draft.anchor) && <blockquote className="break-words text-xs">Page {draft.anchor.page}: “{draft.anchor.quote}”</blockquote>}
           {isAreaAnchor(draft.anchor) && <div className="flex flex-wrap items-center gap-2 text-xs"><span className="inline-flex items-center gap-1 font-medium"><BoundingBox className="size-4" aria-hidden="true" />{areaLabel(draft.anchor.page)}</span><Button type="button" variant="outline" size="sm" disabled={busy || !!areaEdit} onClick={adjustArea}>Move or resize area</Button></div>}
-          <label htmlFor="resume-comment" className="text-sm font-medium">{isAreaAnchor(draft.anchor) ? "Area highlight note" : draft.anchor ? "Highlight comment" : "General résumé note"}</label>
+          <label htmlFor="resume-comment" className="text-sm font-medium">{isAreaAnchor(draft.anchor) ? "Area highlight note" : draft.anchor ? "Highlight comment" : "General resumé note"}</label>
           <Textarea ref={comment} id="resume-comment" value={draft.comment} maxLength={10000} disabled={busy} aria-describedby="resume-comment-keyboard" onKeyDown={e => composerEnter(e, save)} onChange={e => setDraft(d => d && ({ ...d, comment: e.target.value }))} />
           <p id="resume-comment-keyboard" className="text-xs text-muted-foreground">Enter to save comment · Shift+Enter for a new line</p>
           {conflict && <div role="alert" className="space-y-2 text-sm"><p>This comment changed or your editing access changed. Your draft has been retained.</p>{latest?.canEdit && <><p className="whitespace-pre-wrap break-words">Latest: {latest.comment}</p><Button type="button" variant="outline" size="sm" onClick={() => setDraft(d => d && ({ ...d, revision: latest.revision }))}>Use latest revision with my draft</Button></>}</div>}
@@ -348,9 +348,9 @@ function AuthorizedResumeViewer({ scope, documentId, isDemo, onAccessLost, onAcc
           <p className="text-sm font-medium">{a.authorName}</p>
           {isTextAnchor(a.anchor) ? <Button type="button" variant="ghost" className="h-auto max-w-full justify-start whitespace-normal break-words px-0 text-left text-control" onClick={() => { setPage(a.anchor!.page); setActive(a.id); setMobileTab("document"); }}>Page {a.anchor.page}: “{a.anchor.quote}”</Button>
             : isAreaAnchor(a.anchor) ? <Button type="button" variant="ghost" className="h-auto max-w-full justify-start gap-1 whitespace-normal px-0 text-left text-control" data-area-highlight={a.id} onClick={() => { setPage(a.anchor!.page); setActive(a.id); setMobileTab("document"); }}><BoundingBox className="size-4" aria-hidden="true" />{areaLabel(a.anchor.page)}</Button>
-            : <p className="text-xs text-muted-foreground">General résumé note</p>}
+            : <p className="text-xs text-muted-foreground">General resumé note</p>}
           <p className="whitespace-pre-wrap break-words text-sm">{a.comment}</p>
-          {a.canEdit && <div className="flex gap-2"><Button type="button" variant="outline" size="sm" disabled={busy} onClick={async () => { if (!draft || await confirm({ title: "Discard the unsaved comment?", description: "Your unsaved résumé comment will be lost.", confirmLabel: "Discard comment", cancelLabel: "Keep editing", tone: "danger" })) { setDraft({ id: a.id, revision: a.revision, kind: a.kind, comment: a.comment, anchor: a.anchor }); setAreaEdit(null); setError(""); } }}>Edit</Button><Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void remove(a)}>Delete</Button></div>}
+          {a.canEdit && <div className="flex gap-2"><Button type="button" variant="outline" size="sm" disabled={busy} onClick={async () => { if (!draft || await confirm({ title: "Discard the unsaved comment?", description: "Your unsaved resumé comment will be lost.", confirmLabel: "Discard comment", cancelLabel: "Keep editing", tone: "danger" })) { setDraft({ id: a.id, revision: a.revision, kind: a.kind, comment: a.comment, anchor: a.anchor }); setAreaEdit(null); setError(""); } }}>Edit</Button><Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void remove(a)}>Delete</Button></div>}
         </li>)}</ul>
       </aside>
     </div>}

@@ -1,4 +1,4 @@
-// The paging hook shared by Submitted reviews and Résumé moderation, rendered with a minimal hook runtime.
+// The paging hook shared by Submitted reviews and Resumé moderation, rendered with a minimal hook runtime.
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript');
 const flush=async(n=3)=>{for(let i=0;i<n;i++)await new Promise(r=>setImmediate(r));};
 const transpile=file=>ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;

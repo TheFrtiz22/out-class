@@ -101,9 +101,9 @@ function splitRoleAndOrg(text: string): { title: string; subtitle: string } | nu
   return ROLE.test(second) && !ROLE.test(first) ? { title: second, subtitle: first } : { title: first, subtitle: second }
 }
 
-/** Reads one résumé's text into reviewable profile suggestions. Unsupported sections remain warnings, never hidden writes. */
+/** Reads one resumé's text into reviewable profile suggestions. Unsupported sections remain warnings, never hidden writes. */
 export function extractResumeProposal(text: string): ResumeExtraction {
-  if (text.length > MAX_RESUME_TEXT) throw Error("The PDF contains too much text. Choose a shorter résumé.")
+  if (text.length > MAX_RESUME_TEXT) throw Error("The PDF contains too much text. Choose a shorter resumé.")
   if (text.replace(/[^\p{L}\p{N}]/gu, "").length < 20) throw Error("No meaningful text was found. Scanned/image-only PDFs are not supported; upload a text-based PDF.")
   const lines = text.split(/\r?\n/).map(v => v.replace(/[ \t]/g, "  ").replace(/\s+$/, "").replace(/^\s+/, "")).filter(Boolean)
   const fields: ResumeExtraction["fields"] = resumeFields.map(field => ({ field, status: "missing", value: null, note: "Not found. Your existing value will stay unchanged." }))
@@ -130,7 +130,7 @@ export function extractResumeProposal(text: string): ResumeExtraction {
 
   // Name: the first line, before any contact details on the same line.
   const firstLine = lines[0]?.replace(/^name\s*:\s*/i, "").split(/\s{2,}|\s*[|·•]\s*|\s+[—–]\s+/)[0]?.trim()
-  if (firstLine && /^[\p{L}][\p{L}'’.-]*(?:\s+[\p{L}][\p{L}'’.-]*){1,4}$/u.test(firstLine) && !/university|resume|résumé|curriculum|education/i.test(firstLine)) {
+  if (firstLine && /^[\p{L}][\p{L}'’.-]*(?:\s+[\p{L}][\p{L}'’.-]*){1,4}$/u.test(firstLine) && !/university|r[eé]sum[eé]|curriculum|education/i.test(firstLine)) {
     const parts = titleCase(firstLine).split(/\s+/).filter(part => !/^\p{L}\.?$/u.test(part))
     if (parts.length >= 2) { propose("firstName", [parts[0]], true); propose("lastName", [parts.slice(1).join(" ")], true) }
   }
@@ -232,7 +232,7 @@ export type OnboardingPrefill = {
   experiences: { title: string; subtitle: string; period: string }[]
 }
 /**
- * Sign-up form values from a résumé: confident suggestions only, within the sign-up form's own
+ * Sign-up form values from a resumé: confident suggestions only, within the sign-up form's own
  * limits (major and experience text up to 120 characters, at most 20 entries, offered years only).
  */
 export function onboardingPrefill(proposal: ResumeExtraction, graduationYears: string[]): OnboardingPrefill {

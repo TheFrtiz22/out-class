@@ -1,10 +1,10 @@
-// Résumé summary cache migration on PGlite: shape and bounds, one row per user, file hash and parser
+// Resumé summary cache migration on PGlite: shape and bounds, one row per user, file hash and parser
 // version, runtime role reads/appends/deletes but never rewrites, browser roles locked out, cascade on
 // account deletion.
 const { test } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { PGlite } = require('@electric-sql/pglite')
 const hash = c => c.repeat(64)
 
-test('résumé summary migration: bounded cache rows, server-only access, deleted with the account', { timeout: 240000 }, async () => {
+test('resumé summary migration: bounded cache rows, server-only access, deleted with the account', { timeout: 240000 }, async () => {
   const db = new PGlite()
   try {
     await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE outclass_production_app;')

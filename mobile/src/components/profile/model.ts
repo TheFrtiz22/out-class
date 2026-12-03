@@ -7,7 +7,7 @@ import type { FullStudentProfile, ProfileSectionId } from "~/lib/types";
  * components/edit-student-profile-dialog.tsx). Validation is the server's
  * (`profile.updateSection`); this file only builds what the web's editor sends and shows.
  */
-export const sectionTitles: Record<ProfileSectionId, string> = { identity: "Name & photo", education: "Education", experience: "Experience", links: "Links & résumé", contact: "Phone" };
+export const sectionTitles: Record<ProfileSectionId, string> = { identity: "Name & photo", education: "Education", experience: "Experience", links: "Links & resumé", contact: "Phone" };
 export const sectionOrder: ProfileSectionId[] = ["identity", "education", "experience", "links", "contact"];
 export const genderValues = ["Male", "Female", "Other", "Prefer not to say"] as const;
 export const pronounValues = ["He/Him", "She/Her", "They/Them", "Other"] as const;
@@ -18,7 +18,7 @@ const STORAGE_PATH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 /** A stored reference to an uploaded file (uuid/filename), as opposed to a web address. */
 export const isStoragePath = (value?: string | null) => !!value && !value.includes("..") && STORAGE_PATH.test(value);
 export const safeProfileUrl = (value?: string | null) => (value && /^https?:\/\//i.test(value) ? value : undefined);
-/** The site path that serves a résumé: an outside URL as is, an uploaded PDF through /api/resumes. */
+/** The site path that serves a resumé: an outside URL as is, an uploaded PDF through /api/resumes. */
 export function resumeHref(value?: string | null): string | undefined {
   if (!value) return undefined;
   if (/^https?:\/\//i.test(value) || value.startsWith("/")) return value;
@@ -29,7 +29,7 @@ export function profileChecklist(profile: FullStudentProfile) {
   return [
     { label: "Name", complete: Boolean(profile.firstName.trim() && profile.lastName.trim()) },
     { label: "Education", complete: Boolean(profile.major?.trim() && profile.gradYear) },
-    { label: "Résumé", complete: Boolean(resumeHref(profile.resumeUrl)) },
+    { label: "Resumé", complete: Boolean(resumeHref(profile.resumeUrl)) },
     { label: "Experience", complete: (profile.experiences ?? []).some(item => item.title.trim()) },
     { label: "LinkedIn", complete: Boolean(safeProfileUrl(profile.linkedinUrl)) },
   ];
