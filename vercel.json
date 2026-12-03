@@ -1,6 +1,6 @@
 {
   "regions": [
-    "pdx1"
+    "iad1"
   ],
   "build": {
     "env": {

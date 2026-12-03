@@ -23,7 +23,7 @@ const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? local.apiUrl ?? "https://www.o
 // same two to every browser), and they are the defaults so a fresh clone run in Expo Go signs in with
 // no hidden file: without them the app sent sign-in to a placeholder address and showed only "try again".
 // EXPO_PUBLIC_* or config.local.json still override them, for a local server or a staging project.
-const PRODUCTION_SUPABASE = { url: "https://htlgjluegmdwfjkzzwic.supabase.co", publishableKey: "sb_publishable_H-crMmjPAlJ6L2RvwoAAVw_Bpz-fLDa" };
+const PRODUCTION_SUPABASE = { url: "https://nwjrfutbhqgrvwffzmqa.supabase.co", publishableKey: "sb_publishable_rqPvVjudJJKVSU4cfw4dPw_oZjXP-YD" };
 
 /** A value copied from config.example.json or left half-filled ("sb_publishable_...", "<project-ref>"). */
 export function isPlaceholder(value: string | undefined): boolean {

@@ -1,6 +1,6 @@
 const {unwrapActions,refused}=require('./helpers/action-result.cjs');
 // Club-write contention on isolated native PostgreSQL with simulated network latency.
-// Production functions (iad1) and the database (us-west-2) are ~70 ms apart, so every
+// Production functions (iad1) and the database were once ~70 ms apart (us-west-2), so every
 // statement inside a transaction extends how long its locks are held. A Prisma
 // extension delays each statement by the configured round trip; locks, timeouts,
 // unique constraints and transactions are real. Only request authentication is synthetic.

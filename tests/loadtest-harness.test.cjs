@@ -22,6 +22,7 @@ test("the guard accepts only the load-test branch and preview, and refuses produ
   refuse({ LOADTEST_DATABASE_URL: "postgresql://postgres.htlgjluegmdwfjkzzwic:pw@host/postgres" }, /names production/);
   refuse({ LOADTEST_BASE_URL: "https://www.out-class.net" }, /names production/);
   refuse({ LOADTEST_BYPASS_SECRET: "x-htlgjluegmdwfjkzzwic" }, /names production/);
+  refuse({ LOADTEST_DATABASE_URL: "postgresql://postgres.nwjrfutbhqgrvwffzmqa:pw@host/postgres" }, /names production/);
   refuse({ LOADTEST_SUPABASE_URL: "https://otherref.supabase.co" }, /not the load-test branch/);
   refuse({ LOADTEST_SUPABASE_URL: "https://rwotkyakwecibdpzvcms.supabase.co.evil.example" }, /not the load-test branch/);
   refuse({ LOADTEST_DATABASE_URL: "postgresql://postgres:pw@db.otherref.supabase.co/postgres" }, /does not name/);

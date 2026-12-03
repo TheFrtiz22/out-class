@@ -78,7 +78,7 @@ test('closing check-in still waits for check-ins in progress', { skip: !database
 });
 
 // Real numbers for the launch question "can a full room check in at once?". The 2 ms
-// round trip is the co-located pdx1 functions to us-west-2 database path
+// round trip is the co-located iad1 functions to us-east-1 database path
 // (docs/performance/region-co-location-20261104.md). OUTCLASS_CHECKIN_BURST=60,150 overrides sizes.
 test('a room-sized burst of QR check-ins records each member exactly once', { skip: !databaseUrl, timeout: 600000 }, async t => {
   const sizes = (process.env.OUTCLASS_CHECKIN_BURST || '60,150').split(',').map(Number);
