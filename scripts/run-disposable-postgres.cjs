@@ -141,7 +141,7 @@ try {
   command(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], { env });
   command("docker", ["exec", "-i", suite.container, "psql", "-p", String(suite.port), "-U", "fixture_superuser",
     "-d", suite.database, "-v", "ON_ERROR_STOP=1"], {
-    // The server role owns no table (20261127010000_postgres_owned_tables); it works through
+    // The server role owns no table (20261203140000_postgres_owned_tables); it works through
     // its grants and policies, exactly as in production.
     input: "REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
   });

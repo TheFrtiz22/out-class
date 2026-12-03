@@ -11,7 +11,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { spawn, spawnSync } = require('node:child_process');
 
 const databaseUrl = process.env.OUTCLASS_SECURITY_TEST_DATABASE_URL;
-const target = '20261127010000_postgres_owned_tables';
+const target = '20261203140000_postgres_owned_tables';
 const runtime = 'outclass_production_app', operator = 'outclass_rehearsal_operator', scratch = 'outclass_ownership_rehearsal';
 const prismaCli = path.resolve('node_modules/prisma/build/index.js');
 const migrationFile = path.resolve('prisma/migrations', target, 'migration.sql');
