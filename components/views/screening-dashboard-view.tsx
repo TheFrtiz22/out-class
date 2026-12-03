@@ -12,9 +12,7 @@ import { PillGroup } from "@/components/ui/segmented-control"
 import { RangeSlider } from "@/components/ui/range-slider"
 import { useConfirm } from "@/components/ui/confirm-dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import { SCHEDULING_TIMEZONE } from "@/lib/scheduling-config"
 
-const eventDate = new Intl.DateTimeFormat("en-US", { timeZone: SCHEDULING_TIMEZONE, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
 
 type Rules = Awaited<ReturnType<typeof getRecruitingRules>>
 type Round = Rules["rounds"][number]
@@ -105,7 +103,7 @@ function RuleEditor({ clubId, round, data, onSaved, onReload, onReview }: { club
         {!data.events.length ? <p className="text-sm text-muted-foreground">No recruiting events yet. Create them in Events, then choose them here.</p> :
           <ul className="max-h-56 space-y-2 overflow-y-auto">{data.events.map(event => <li key={event.id}><label className="flex items-start gap-2 text-sm">
             <Checkbox className="mt-0.5" checked={thresholds.requiredEventIds.includes(event.id)} onCheckedChange={value => toggleEvent(event.id, value === true)} />
-            <span>{event.title} <span className="text-muted-foreground">· {eventDate.format(new Date(event.date))}</span></span>
+            <span>{event.title} <span className="text-muted-foreground">· <ViewerTime value={event.date} /></span></span>
           </label></li>)}</ul>}
         {unlistedRequired > 0 && <p className="text-xs text-muted-foreground">{unlistedRequired} more selected {unlistedRequired === 1 ? "event isn’t" : "events aren’t"} listed here. <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={() => { setThresholds(current => ({ ...current, requiredEventIds: current.requiredEventIds.filter(id => listedEvents.has(id)) })); setPreview(null) }}>Remove</Button></p>}
       </fieldset>
