@@ -8,6 +8,7 @@ import { requireClubPermission } from "@/utils/auth"
 import { hasPermission } from "@/lib/permissions"
 import { revalidatePath } from "next/cache"
 import { ActionError, actionResult } from "@/lib/action-result"
+import { boundedParse } from "@/lib/bounded-input"
 import { applyRuleSchema, buildRulePreview, ruleEligibleStatuses, ruleEventLimit, ruleLabel, ruleScopeSchema, saveRuleSchema, validateRuleRequirement } from "@/lib/recruiting-rules"
 import type { z } from "zod"
 
@@ -41,7 +42,7 @@ export async function saveRecruitingRule(input: z.infer<typeof saveRuleSchema>) 
 }
 
 async function saveRecruitingRuleCommand(input: z.infer<typeof saveRuleSchema>) {
-  const parsed = saveRuleSchema.parse(input)
+  const parsed = boundedParse(saveRuleSchema, input)
   const { user } = await requireClubPermission(parsed.clubId, ["recruitment.manage"])
   const saved = await prisma.$transaction(async tx => {
     await lockOperationalClub(tx, parsed.clubId);
