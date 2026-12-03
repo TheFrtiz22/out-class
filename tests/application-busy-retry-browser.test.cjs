@@ -175,11 +175,13 @@ test('the autosave flush before a submit shows the busy label and shares the sub
     for (let n = 2; n < 40 && !(await page.getByRole('alert').count()); n++) await after_(fixture, page, '/save', n)
     await expect(page.getByRole('alert')).toHaveText(new RegExp(BUSY.replace(/\./g, '\\.')))
     // One budget for flush and submit together: the last save went out within 150 s of fake time,
-    // and one more wait would have passed it. (The loop advanced one extra wait after giving up.)
+    // and one more wait would have passed it. The loop advances one extra wait after giving up only
+    // when the alert was not yet shown at its check, so either elapsed value is correct.
     const sent = count(fixture, '/save')
     const spent = Array.from({ length: sent - 1 }, (_, i) => wait(i + 1)).reduce((a, b) => a + b, 0)
     assert.ok(spent <= 150_000 && spent + wait(sent) > 150_000, `${sent} saves over ${spent} ms`)
-    assert.equal(await page.evaluate(start => Date.now() - start, started), spent + wait(sent))
+    const elapsed = await page.evaluate(start => Date.now() - start, started)
+    assert.ok(elapsed === spent || elapsed === spent + wait(sent), `elapsed ${elapsed} ms after ${sent} saves`)
     assert.equal(count(fixture, '/submit'), 0, 'the submit never started on top of a spent budget')
     assert.deepEqual(errors, [])
   } finally { await context.close(); await fixture.close() }
