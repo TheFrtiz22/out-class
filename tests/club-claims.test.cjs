@@ -23,14 +23,17 @@ test('claim requests reject managed clubs, reuse pending requests, and audit new
 })
 test('approving claims is atomic and cannot replace existing club ownership', async () => {
   let claimedAt = new Date(), owners = 0, changes = 0
+  const revalidated = []
   const tx = { $queryRaw: async () => [], clubClaim: { findUnique: async () => ({ id: clubId, clubId, userId: 'student', status: 'PENDING' }), updateMany: async () => ({ count: 1 }) }, club: { findUnique: async () => ({ claimedAt }), update: async () => { claimedAt = new Date() } }, user: { findUnique: async () => ({ disabledAt: null }) }, clubMember: { count: async () => owners, upsert: async ({ create }) => { assert.equal(create.userId, 'student'); assert.equal(create.isOwner, true); changes++ } }, auditLog: { create: async () => {} } }
-  const api = load('actions/platform-admin.ts', { '@/utils/prisma': { prisma: { $transaction: fn => fn(tx) } }, '@/utils/platform-admin': { requirePlatformAdmin: async () => ({ id: 'admin' }) }, '@/lib/demo/validate': {}, '@/lib/permissions': load('lib/permissions.ts', {}) })
+  const api = load('actions/platform-admin.ts', { 'next/cache': { revalidateTag: tag => revalidated.push(tag) }, '@/utils/prisma': { prisma: { $transaction: fn => fn(tx) } }, '@/utils/platform-admin': { requirePlatformAdmin: async () => ({ id: 'admin' }) }, '@/lib/demo/validate': {}, '@/lib/permissions': load('lib/permissions.ts', {}) })
   await assert.rejects(api.changePlatformResource({ kind: 'claim', id: clubId, approved: true }, 'Verified official leadership.'), /already has an owner/)
+  assert.deepEqual(revalidated, [], 'a refused change refreshes nothing')
   claimedAt = null; owners = 1
   await assert.rejects(api.changePlatformResource({ kind: 'claim', id: clubId, approved: true }, 'Verified official leadership.'), /already has an owner/)
   owners = 0
   await api.changePlatformResource({ kind: 'claim', id: clubId, approved: true }, 'Verified official leadership.')
   assert.equal(changes, 1)
+  assert.deepEqual(revalidated, [`club:${clubId}`, 'club-directory'], 'an approved claim (claimedAt) refreshes that club\'s page caches and the school-wide lists after commit')
   await assert.rejects(api.changePlatformResource({ kind: 'claim', id: clubId, approved: true }, 'Verified official leadership.'), /already has an owner/)
 })
 test('decline only closes a pending invitation belonging to the signed-in email and is audited', async () => {

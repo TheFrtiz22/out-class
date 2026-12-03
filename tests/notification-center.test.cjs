@@ -119,7 +119,7 @@ test('platform notification expansion reaches the existing inbox while profile a
   // The persistent shell owns Admin's navigation (AdminShell renders page content only).
   const { viewHref } = load('components/shell/workspace-shell.tsx', {
     'next/navigation': {}, '@/lib/application-state': { ApplicationStateProvider: 'Provider' }, '@/components/shell/product-shell': { ProductShell: 'ProductShell' },
-    '@/components/auth-session-boundary': {}, '@/components/shell/workspace-shell-context': {}, '@/contexts/auth-context': {}, '@/contexts/demo-context': {},
+    '@/components/auth-session-boundary': {}, '@/components/time-zone/time-zone-sync': {}, '@/components/shell/workspace-shell-context': {}, '@/contexts/auth-context': {}, '@/contexts/demo-context': {},
   })
   assert.deepEqual(['inbox', 'student-profile', 'student-dashboard'].map(view => viewHref('admin', view)), ['/inbox', '/profile', '/home'])
   assert.equal(viewHref('personal', 'inbox'), '/inbox')
