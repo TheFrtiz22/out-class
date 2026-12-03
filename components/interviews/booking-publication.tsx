@@ -1,5 +1,6 @@
 "use client"
 import { userMessage } from "@/lib/user-message"
+import { useTimeZone } from "@/contexts/time-zone"
 import { LoadingState } from "@/components/ui/loading-state"
 import { ActionWorkflow } from "@/components/product/action-workflow";
 import { useEffect, useRef, useState } from "react"
@@ -12,6 +13,7 @@ import { NativeSelect } from "@/components/ui/native-select"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 
 export function InterviewBookingPublication({ clubId, roundId, settings, cycles, rooms, onChanged, onPublished, onFixSlot, onTimes, settingsOpen, onSettingsOpenChange }: { clubId: string; roundId: string; settings: BookingSettings; cycles: { id: string; name: string }[]; rooms: InterviewRoom[]; onChanged: () => void; onPublished?: () => void; onFixSlot?: (id: string) => void; onTimes?: () => void; settingsOpen?: boolean; onSettingsOpenChange?: (open: boolean) => void }) {
+  const timeZone = useTimeZone()
   const [coverage, setCoverage] = useState<Awaited<ReturnType<typeof getInterviewBookingPublication>> | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [retry, setRetry] = useState(0), [notice, setNotice] = useState("")
   const [cycleId, setCycle] = useState(settings.bookingCycleId || ""), [cycleTouched, setCycleTouched] = useState(false), [cycleOpen, setCycleOpen] = useState(false), [cancel, setCancel] = useState(settings.bookingAllowCancellation), [reschedule, setReschedule] = useState(settings.bookingAllowRescheduling), [pause, setPause] = useState(false)
   const saving = useRef(false)
@@ -48,7 +50,7 @@ export function InterviewBookingPublication({ clubId, roundId, settings, cycles,
     {!coverage && !error && <LoadingState label="Checking interviewer coverage…" layout="inline" rows={3} />}
     {coverage && <p role="status" className="text-sm">{offered.length - blocked.length} {offered.length - blocked.length === 1 ? "time slot" : "time slots"} ready{blocked.length ? ` · ${blocked.length} need attention` : ""}</p>}
     {!!unoffered && <p className="text-sm text-muted-foreground">{unoffered} {unoffered === 1 ? "time slot has" : "time slots have"} no interviewers and won&apos;t be offered.</p>}
-    {!!blocked.length && <section><h4 className="text-sm font-medium">Resolve booking issues ({blocked.length})</h4><ul className="mt-2 divide-y text-sm">{blocked.map(row => { const room = rooms.find(r => r.slots.some(s => s.id === row.slotId)), slot = room?.slots.find(s => s.id === row.slotId); return <li key={row.slotId} className="py-2"><Button type="button" variant="link" className="h-auto min-h-11 whitespace-normal p-0 text-left font-medium" onClick={() => onFixSlot?.(row.slotId)}>{room?.name || "Interview"} · {slot ? schedulingDateTime(slot.startTime) : "Time"}</Button><p className="text-muted-foreground">{row.reasons.join(" ")}</p></li> })}</ul></section>}
+    {!!blocked.length && <section><h4 className="text-sm font-medium">Resolve booking issues ({blocked.length})</h4><ul className="mt-2 divide-y text-sm">{blocked.map(row => { const room = rooms.find(r => r.slots.some(s => s.id === row.slotId)), slot = room?.slots.find(s => s.id === row.slotId); return <li key={row.slotId} className="py-2"><Button type="button" variant="link" className="h-auto min-h-11 whitespace-normal p-0 text-left font-medium" onClick={() => onFixSlot?.(row.slotId)}>{room?.name || "Interview"} · {slot ? schedulingDateTime(slot.startTime, timeZone) : "Time"}</Button><p className="text-muted-foreground">{row.reasons.join(" ")}</p></li> })}</ul></section>}
     {coverage && !coverage.slots.length && <div className="space-y-2 text-sm"><p>No upcoming time slots.</p>{onTimes && <Button variant="outline" onClick={onTimes}>Set interview times</Button>}</div>}
     {coverage && invitedTotal > 0 && invitedHere > 0 && <p className="text-sm">{invitedHere} invited {invitedHere === 1 ? "applicant" : "applicants"} can book{elsewhere ? ` from ${cycleName}` : ""}.{!showCycle && cycles.length > 0 && <> <Button type="button" variant="link" className="h-auto p-0 align-baseline" onClick={() => setCycleOpen(true)}>Change cycle</Button></>}</p>}
     {coverage && !invitedTotal && <p className="text-sm text-muted-foreground">No applicants are invited to this round yet. Invite finalists so they can book these times.</p>}

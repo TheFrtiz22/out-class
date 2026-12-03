@@ -16,7 +16,7 @@ const zone='America/New_York',soon=Date.now()+10*60000,day=86400000;
 const midday=(()=>{const d=new Date(Date.now()+2*day);d.setUTCHours(15,0,0,0);return +d})();
 const row=(id,start,extra={})=>({id,slotId:id,roomId:'room',clubId:'c',roundId:'r2',roundName:'Round 2',roomName:'Shannon 318C',location:'Shannon 318C',timezone:zone,startTime:new Date(start).toISOString(),endTime:new Date(start+20*60000).toISOString(),applicationId:'a-'+id,bookingId:'b-'+id,candidate:'Applicant '+id,interviewers:[],completed:false,started:false,cancelled:false,canOpen:true,...extra});
 function list(rows,rounds=[{id:'r1',name:'Round 1'},{id:'r2',name:'Round 2'}],props={}){
- const mocks={'@/contexts/demo-context':{useDemoMode:()=>({ready:true})},'./interview-read-scope':{useAssignedInterviewRooms:()=>list.read??=()=>Promise.resolve(rows)},
+ const mocks={'@/contexts/demo-context':{useDemoMode:()=>({ready:true})},'@/contexts/time-zone':{useTimeZone:()=>zone},'./interview-read-scope':{useAssignedInterviewRooms:()=>list.read??=()=>Promise.resolve(rows)},
   '@/lib/workspace-api':{getInterviewWorkspace:()=>Promise.resolve({rounds:[],applications:[]}),getInterviewRounds:()=>Promise.resolve({status:'ready',rounds})},
   '@/lib/serialized-workspace-read':{serializedWorkspaceRead:(read,done,fail)=>({poll:()=>read().then(done,fail),refresh:()=>read().then(done,fail),dispose(){}})}};
  list.read=undefined;global.setInterval=()=>0;global.clearInterval=()=>{};
@@ -29,7 +29,7 @@ test('My interviews shows Up next, Needs notes and Done once each, with one clea
  // Each interview is listed once; the past time slot nobody booked is not listed at all.
  for(const name of ['Applicant next','Applicant later','Applicant overdue','Applicant reviewed'])assert.equal(words.split(name).length-1,1,name);
  assert.doesNotMatch(words,/Open time slot|Ended unbooked|Scheduled for|Scheduled time has ended|EDT|EST/);
- assert.match(words,/· In \d+ minutes/);assert.match(words,/· Ended/);assert.match(words,/Times are in Eastern Time\./);
+ assert.match(words,/· In \d+ minutes/);assert.match(words,/· Ended/);assert.match(words,/Times are in Eastern (Standard|Daylight) Time\./);
  const labels=nodes(tree).filter(n=>n.type==='Link'&&'data-entry-link' in n.props).map(n=>text(n));
  assert.deepEqual(labels.sort(),['Enter interview','Enter interview','Finish notes','View review']);
  // Only the next interview carries the filled button.

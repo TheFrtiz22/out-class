@@ -96,7 +96,7 @@ test('a scheduled session reads View details on the landing, and an early member
   await page.goto(f.url+'/landing?actor=member');await page.getByRole('link',{name:/^View details/}).click();
   await page.getByRole('button',{name:'Join session',exact:true}).click();
   const expected=new Date(plannedAt).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
-  await page.getByText(`Scheduled start · ${expected} Eastern Time · 30 minutes expected`,{exact:true}).waitFor({timeout:15000});assert.deepEqual(errors,[]);
+  await page.getByText(`Scheduled start · ${expected} ${new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',timeZoneName:'long'}).formatToParts(new Date(plannedAt)).find(p=>p.type==='timeZoneName').value} · 30 minutes expected`,{exact:true}).waitFor({timeout:15000});assert.deepEqual(errors,[]);
  }finally{await browser.close();await f.close()}
 });
 

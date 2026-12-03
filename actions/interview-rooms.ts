@@ -14,7 +14,6 @@ import { interviewCapabilities } from "@/lib/interview-access"
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization"
 import { roomInputSchema, roomTimesInputSchema, roomTimeRemovalSchema, slotHasInterviewers, roomRenameSchema, roomExternalBookingSchema, roomSlots, overlaps, isPublishedBookingSlot, type RoomInput, type InterviewRoom, type RoomWorkspace, type ApplicantSchedule } from "@/lib/interview-rooms";
 import { revalidatePath } from "next/cache"
-import { SCHEDULING_TIMEZONE } from "@/lib/scheduling-config"
 
 
 import { syncBookingPanel } from "@/utils/interview-scheduling-access"
@@ -149,7 +148,7 @@ async function addInterviewRoomTimesCommand(raw: unknown) {
     if (!room) throw new ActionError("Room unavailable.")
     if (!await tx.pipelineRound.findFirst({ where: { id: room.roundId, clubId: input.clubId, archivedAt: null } })) throw new ActionError("Archived rounds cannot add interview times.")
     let slots: ReturnType<typeof roomSlots>
-    try { slots = roomSlots({ ...input, timezone: SCHEDULING_TIMEZONE, duration: room.duration, buffer: room.buffer }) }
+    try { slots = roomSlots({ ...input, duration: room.duration, buffer: room.buffer }) }
     catch (error) { throw new ActionError(error instanceof Error ? error.message : "Check the interview times.") }
     const existing = await tx.interviewSlot.findMany({ where: { clubId: input.clubId, startTime: { lt: new Date(+slots[slots.length - 1].endTime + 3600000) }, endTime: { gt: new Date(+slots[0].startTime - 3600000) }, OR: [{ roomId: room.id }, { roomId: null }, { room: { isOpen: true } }, { bookings: { some: {} } }] }, include: { room: true } })
     for (const slot of slots) for (const other of existing) {

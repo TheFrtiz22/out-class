@@ -1,5 +1,6 @@
 "use client";
 import { userMessage } from "@/lib/user-message"
+import { useTimeZone } from "@/contexts/time-zone"
 import { LoadingState } from "@/components/ui/loading-state"
 import { useEffect, useState, useRef } from "react";
 import { listEventApprovals, reviewCampusEvent as reviewCampusEventAction } from "@/actions/campus-events";
@@ -25,6 +26,7 @@ import "./events.css";
 import { unwrapped } from "@/lib/action-result"
 const reviewCampusEvent = unwrapped(reviewCampusEventAction)
 export function EventApprovals() {
+  const timeZone = useTimeZone();
   const origin = useRef<HTMLButtonElement | null>(null),
     queueTabs = useRef<HTMLDivElement | null>(null),
     decided = useRef(false);
@@ -115,13 +117,13 @@ export function EventApprovals() {
                   <h2 className="font-semibold">{e.title}</h2>
                   <p className="text-sm">Hosted by {e.clubName}</p>
                   <p className="text-sm text-muted-foreground">
-                    {eventScheduleLabel(e)} ·{" "}
+                    {eventScheduleLabel(e, timeZone)} ·{" "}
                     {e.location}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Submitted{" "}
                     {e.submittedAt
-                      ? `${eventDateLabel(e.submittedAt)} · ${eventTimeLabel(e.submittedAt)}`
+                      ? `${eventDateLabel(e.submittedAt, timeZone)} · ${eventTimeLabel(e.submittedAt, timeZone, true)}`
                       : "—"}
                   </p>
                 </div>
@@ -180,7 +182,7 @@ export function EventApprovals() {
               </DialogDescription>
               <dl className="oc-event-facts">
                 <div>
-                  <dt>Date & time</dt><dd>{eventScheduleLabel(selected)}</dd>
+                  <dt>Date & time</dt><dd>{eventScheduleLabel(selected, timeZone)}</dd>
                 </div>
                 <div>
                   <dt>Location</dt>
@@ -204,8 +206,8 @@ export function EventApprovals() {
                   <div>
                     <dt>RSVP deadline</dt>
                     <dd>
-                      {eventDateLabel(selected.rsvpDeadline)} ·{" "}
-                      {eventTimeLabel(selected.rsvpDeadline)}
+                      {eventDateLabel(selected.rsvpDeadline, timeZone)} ·{" "}
+                      {eventTimeLabel(selected.rsvpDeadline, timeZone, true)}
                     </dd>
                   </div>
                 )}

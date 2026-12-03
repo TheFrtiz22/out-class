@@ -1,4 +1,6 @@
 "use client"
+import { useTimeZone } from "@/contexts/time-zone"
+import { formatDateTime } from "@/lib/time-format"
 import { flushEditors } from "@/lib/autosave-navigation"
 import { ApplicationManagementCard } from "@/components/applications/application-management-card"
 import { ApplicationStatusCard } from "@/components/applications/application-status-card"
@@ -25,7 +27,6 @@ import type { ViewId } from "@/lib/views"
 import type { TrackerStatus } from "@/lib/data"
 import { Button } from "@/components/ui/button"
 import { StatusPill } from "@/components/ui/status-pill"
-import { recruitmentDate } from "@/lib/recruitment-presentation"
 import { LoadingState } from "@/components/ui/loading-state"
 import { ClubLogo } from "@/components/club-logo"
 import {
@@ -44,14 +45,7 @@ const trackerLabels: Record<string, TrackerStatus> = {
   REJECTED: "Rejected",
   WAITLISTED: "Waitlisted",
 }
-const date = (value: Date | string) =>
-  new Date(value).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  })
+const date = (value: Date | string, timeZone: string) => formatDateTime(value, timeZone, { zone: "short" })
 /** Puts the open application (or none) in the URL; push adds a history entry, so Back closes the view.
  * Returns what happened: "pushed", "kept" (the URL already says so, or was replaced), or null without a browser history. */
 function writeApplicationUrl(id: string | null, tab?: string | null, push = false): "pushed" | "kept" | null {
@@ -68,7 +62,7 @@ function writeApplicationUrl(id: string | null, tab?: string | null, push = fals
 let responsesRequested: string | null = null
 
 export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }: { onNavigate?: (view: ViewId) => void; scope?: "all" | "status"; serverNow?: number }) {
-  const statusView = scope === "status"
+  const statusView = scope === "status", timeZone = useTimeZone()
   const applicationId = useSearchParams().get("applicationId")
   const now = useServerAnchoredNow(serverNow)
   const demo = useDemoMode()
@@ -202,7 +196,17 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
     if (working) return
     void flushEditors().then(() => { setDirty(false); action() }).catch(() => {})
   }
-  function saved(submitted: boolean, answers: StudentApplication["answers"]) {
+  // A submit confirmed only by "already submitted" (an earlier, busy attempt committed): re-read the
+  // stored application once the form has settled, so the status and answers shown are the server's.
+  // Exactly one read per confirmation: a requested ticket is handled once, whatever re-renders later.
+  const confirmTickets = useRef({ requested: 0, handled: 0 })
+  useEffect(() => {
+    const tickets = confirmTickets.current
+    if (tickets.requested === tickets.handled || working) return
+    tickets.handled = tickets.requested
+    void revalidate()
+  })
+  function saved(submitted: boolean, answers: StudentApplication["answers"], options?: { confirm?: boolean }) {
     const updated = applications.map((item) =>
       item.id === activeId
         ? {
@@ -219,6 +223,7 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
       setWorking(false); setDirty(false)
       setNotice("Your application was submitted successfully.")
       void refreshUser()
+      if (options?.confirm) confirmTickets.current.requested++
     }
   }
   if (pending || loading)
@@ -292,8 +297,8 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
               <StatusPill status={app.status} />
               <p className="text-xs text-muted-foreground">
                 {app.submittedAt
-                  ? `Submitted ${date(app.submittedAt)}`
-                  : app.club.applicationDeadline || demoDeadline(app.clubId) ? `${demo.isDemoEnabled ? "Sample deadline" : "Deadline"} ${recruitmentDate((app.club.applicationDeadline || demoDeadline(app.clubId))!)}` : "Deadline not published"}
+                  ? `Submitted ${date(app.submittedAt, timeZone)}`
+                  : app.club.applicationDeadline || demoDeadline(app.clubId) ? `${demo.isDemoEnabled ? "Sample deadline" : "Deadline"} ${date((app.club.applicationDeadline || demoDeadline(app.clubId))!, timeZone)}` : "Deadline not published"}
               </p>
             </div>
           </div>

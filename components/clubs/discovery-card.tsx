@@ -1,4 +1,6 @@
 "use client"
+import { useTimeZone } from "@/contexts/time-zone"
+import { formatDateTime } from "@/lib/time-format"
 import { clubAssetSource } from "@/lib/club-assets"
 
 import { readMarketing } from "@/lib/club-marketing"
@@ -8,7 +10,7 @@ import Image from "next/image"
 import { ArrowRight } from "@/components/icons"
 import { IconButton } from "@/components/ui/icon-button"
 import { DirectoryLogo } from "@/components/clubs/directory-logo"
-import { clubRecruitment, recruitmentDate } from "@/lib/recruitment-presentation"
+import { clubRecruitment } from "@/lib/recruitment-presentation"
 import type { DirectoryClub } from "@/lib/club-directory"
 
 /** Use club-owned imagery when available; never invent a club photograph. */
@@ -19,6 +21,7 @@ export function DiscoveryCard({ club, entry, onOpen, action, now = Date.now() }:
   onOpen: () => void
   action?: ReactNode
 }) {
+  const timeZone = useTimeZone()
   const [failedBanner, setFailedBanner] = useState<string | null>(null)
   const hasBanner = !!club.bannerUrl && failedBanner !== club.bannerUrl
   const m = readMarketing(club.marketing)
@@ -37,7 +40,7 @@ export function DiscoveryCard({ club, entry, onOpen, action, now = Date.now() }:
         <ProfileStatistics profile={club} compact />
         <MemberOutcomes profile={club} compact />
         <div className="oc-explore-card-footer">
-          <div className="oc-explore-recruitment"><span data-available={recruitment.available}>{recruitment.label}</span>{recruitment.showDeadline && (recruitment.deadline ? <time dateTime={recruitment.deadline.toISOString()}>{recruitment.expired ? "Closed" : "Deadline"} · {recruitmentDate(recruitment.deadline)}</time> : <small>Deadline not published</small>)}{club.timeCommitment && <small>{club.timeCommitment} hours / week</small>}</div>
+          <div className="oc-explore-recruitment"><span data-available={recruitment.available}>{recruitment.label}</span>{recruitment.showDeadline && (recruitment.deadline ? <time dateTime={recruitment.deadline.toISOString()}>{recruitment.expired ? "Closed" : "Deadline"} · {formatDateTime(recruitment.deadline, timeZone, { zone: "short" })}</time> : <small>Deadline not published</small>)}{club.timeCommitment && <small>{club.timeCommitment} hours / week</small>}</div>
           <IconButton size="icon-lg" className="oc-explore-open" aria-label={`View ${club.name} club page`} onClick={onOpen}><ArrowRight size={20} className="size-5" aria-hidden="true" /></IconButton>
         </div>
         {action && <div className="relative z-10 mt-3">{action}</div>}

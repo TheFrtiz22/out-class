@@ -36,6 +36,7 @@ export function seedTasks(
       "Read your team's thesis and submit constructive feedback on the key risks.",
     ][i],
     assigneeId: null,
+    timezone: null,
     kind: i === 0 ? "PROJECT" : "TASK",
     projectId: i > 1 ? id(0) : null,
     status: i === 0 ? "IN_PROGRESS" : "OPEN",

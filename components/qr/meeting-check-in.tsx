@@ -1,4 +1,6 @@
 "use client";
+import { useTimeZone } from "@/contexts/time-zone";
+import { formatDateTime } from "@/lib/time-format";
 import { userMessage } from "@/lib/user-message"
 import { PageHeader } from "@/components/ui/page-header";
 import { LoadingState } from "@/components/ui/loading-state"
@@ -24,7 +26,7 @@ import type { CheckInResult } from "@/lib/meetings";
 import { Button } from "@/components/ui/button";
 export function MeetingCheckIn() {
   const { user, loading } = useAuth(),
-    demo = useDemoMode();
+    demo = useDemoMode(), timeZone = useTimeZone();
   const [id, setId] = useState(""),
     [token, setToken] = useState(""),
     [title, setTitle] = useState(""),
@@ -97,7 +99,7 @@ export function MeetingCheckIn() {
           </h2>
           <p className="mt-3">{title}</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            Recorded {new Date(result.checkedInAt).toLocaleString()}. Your
+            Recorded {formatDateTime(result.checkedInAt, timeZone, { zone: "short" })}. Your
             original attendance timestamp is preserved.
           </p>
         </div>

@@ -1,6 +1,7 @@
 "use client";
 import { EmptyState } from "@/components/ui/empty-state";
 import { userMessage } from "@/lib/user-message"
+import { useTimeZone } from "@/contexts/time-zone"
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { isUuid } from "@/lib/uuid";
@@ -62,6 +63,7 @@ const initialFilters: EventFilters = {
 export type PublicEventBoardData = { events: CampusEvent[]; clubs: { id: string; name: string }[]; total: number; hasMore: boolean };
 /** `initialBoard` is the server's read of the unfiltered board, so the first paint shows events, not a placeholder. */
 export function PublicEventBoard({ initialBoard }: { initialBoard?: PublicEventBoardData } = {}) {
+  const timeZone = useTimeZone();
   const { user } = useAuth(),
     identity = user?.id || "",
     // Alumni accounts are read-only (lib/graduation.ts): saved events show but cannot change.
@@ -326,7 +328,7 @@ export function PublicEventBoard({ initialBoard }: { initialBoard?: PublicEventB
                   <div>
                     <dt>Date & time</dt>
                     <dd>
-                      {eventScheduleLabel(selected)}
+                      {eventScheduleLabel(selected, timeZone)}
                     </dd>
                   </div>
                   <div>
@@ -357,8 +359,8 @@ export function PublicEventBoard({ initialBoard }: { initialBoard?: PublicEventB
                 )}
                 {selected.rsvpDeadline && (
                   <p className="text-sm text-muted-foreground">
-                    RSVP by {eventDateLabel(selected.rsvpDeadline)} ·{" "}
-                    {eventTimeLabel(selected.rsvpDeadline)}
+                    RSVP by {eventDateLabel(selected.rsvpDeadline, timeZone)} ·{" "}
+                    {eventTimeLabel(selected.rsvpDeadline, timeZone, true)}
                   </p>
                 )}
                 <p className="text-sm">

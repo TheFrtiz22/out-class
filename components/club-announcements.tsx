@@ -28,7 +28,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control"
 import { EmptyState } from "@/components/ui/empty-state"
 import { useSearchParams } from "next/navigation"
 import { TERMS, formatDateTime, formatShortDate } from "@/lib/copy/terms"
-import { SCHEDULING_TIMEZONE } from "@/lib/scheduling-config"
+import { useTimeZone } from "@/contexts/time-zone"
 import { DataTable, DataTableSecondary } from "@/components/ui/data-table"
 import { joinFacts } from "@/lib/join-facts"
 import { SortControl } from "@/components/ui/sort-control"
@@ -41,7 +41,7 @@ const sortsDescending = (key: AnnouncementSort) => key !== "title";
 const audienceLabel = (item: Item) => item.audience === "MEMBERS" ? "Members" : item.audience === "CUSTOM" ? "Custom audience" : "Active applicants";
 
 export function ClubAnnouncements({ clubId, initialItems }: { clubId: string; initialItems?: Item[] }) {
- const demo = useDemoMode();
+ const demo = useDemoMode(), timeZone = useTimeZone();
  const [sendMode,setSendMode]=useState<"NOW"|"SCHEDULE">("NOW");
  const [timing,setTiming]=useState(initialTiming);
  const [editing,setEditing]=useState<ScheduledItem|null>(null);
@@ -122,13 +122,13 @@ export function ClubAnnouncements({ clubId, initialItems }: { clubId: string; in
     { id: "title", header: "Announcement", sortKey: "title", primary: true, className: "oc-dt-fill", cell: item => <span className="oc-dt-name">{item.title}</span>, secondary: item => <DataTableSecondary from="md">{item.body}</DataTableSecondary> },
     { id: "audience", header: "Audience", showFrom: "md", cell: audienceLabel },
     { id: "notified", header: "Notified", sortKey: "notified", align: "end", cell: item => item._count.notifications },
-    { id: "published", header: "Published", sortKey: "published", cell: item => <time dateTime={new Date(item.publishedAt).toISOString()} title={formatDateTime(item.publishedAt, { timeZone: SCHEDULING_TIMEZONE })}>{formatShortDate(item.publishedAt, { timeZone: SCHEDULING_TIMEZONE })}</time> },
+    { id: "published", header: "Published", sortKey: "published", cell: item => <time dateTime={new Date(item.publishedAt).toISOString()} title={formatDateTime(item.publishedAt, { timeZone })}>{formatShortDate(item.publishedAt, { timeZone })}</time> },
    ]}
-   card={{ title: item => item.title, preview: item => item.body, meta: item => joinFacts(formatShortDate(item.publishedAt, { timeZone: SCHEDULING_TIMEZONE }), audienceLabel(item), `${item._count.notifications} notified`) }} /> : <EmptyState density="compact" tone="outlined" title="No announcements yet" description="Announcements you publish land in each recipient’s inbox and stay listed here." />}
+   card={{ title: item => item.title, preview: item => item.body, meta: item => joinFacts(formatShortDate(item.publishedAt, { timeZone }), audienceLabel(item), `${item._count.notifications} notified`) }} /> : <EmptyState density="compact" tone="outlined" title="No announcements yet" description="Announcements you publish land in each recipient’s inbox and stay listed here." />}
   <Sheet open={!!reading} onOpenChange={open => { if (!open) setReading(null); }}>
    <SheetContent className="oc-workspace-drawer w-full overflow-y-auto sm:max-w-xl" onCloseAutoFocus={e => { if (readingOrigin.current?.isConnected) { e.preventDefault(); readingOrigin.current.focus(); } }}>
     <SheetTitle>{reading?.title}</SheetTitle>
-    <SheetDescription>{reading && joinFacts(formatDateTime(reading.publishedAt, { timeZone: SCHEDULING_TIMEZONE }), audienceLabel(reading), `${reading._count.notifications} notified`)}</SheetDescription>
+    <SheetDescription>{reading && joinFacts(formatDateTime(reading.publishedAt, { timeZone }), audienceLabel(reading), `${reading._count.notifications} notified`)}</SheetDescription>
     {reading && <p className="mt-6 whitespace-pre-wrap break-words text-sm leading-7">{reading.body}</p>}
    </SheetContent>
   </Sheet>

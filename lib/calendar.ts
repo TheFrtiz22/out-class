@@ -2,6 +2,7 @@ import type { ClubEvent, ManagedEvent } from "./data"
 import { zonedInstant } from "@/lib/interview-rooms"
 import { SCHEDULING_TIMEZONE, minuteLabel } from "@/lib/scheduling-config"
 import { calendarEventFile } from "@/lib/ical"
+import { dayKeyIn, formatTime } from "@/lib/time-format"
 
 export const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
 export const dateFromKey = (value: string) => new Date(`${value}T12:00:00`)
@@ -11,6 +12,16 @@ export function timeMinutes(time: string) {
   let hour = Number(match[1])
   if (match[3]) hour = hour % 12 + (match[3].toUpperCase() === "PM" ? 12 : 0)
   return hour * 60 + Number(match[2])
+}
+/**
+ * The same event on a reader's clock: its calendar day and start time are recomputed from the stored
+ * instant, so the calendar places it on the reader's day. All-day events (campus calendar days) and
+ * events without a stored instant are unchanged.
+ */
+export function eventInZone<T extends ClubEvent>(event: T, timeZone: string): T {
+  if (event.allDay || !event.startTime || timeZone === SCHEDULING_TIMEZONE) return event
+  const date = dayKeyIn(event.startTime, timeZone)
+  return date ? { ...event, date, day: Number(date.slice(-2)), time: formatTime(event.startTime, timeZone, { zone: false }) } : event
 }
 export function eventStart(event: ClubEvent) {
   if (event.startTime) return new Date(event.startTime)

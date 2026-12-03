@@ -14,9 +14,11 @@ const seo = load('lib/seo.ts')
 const club = { id: 'real-club', name: 'Real Club', claimedAt: new Date(), description: 'Students collaborate on real projects, learn from their peers, and participate in university organization recruitment.' }
 function publicClubs(records) {
   const queries = []
+  const prisma = { club: { findMany: async query => { queries.push(query); return records }, findFirst: async query => { queries.push(query); return records[0] ?? null } } }
+  const nextCache = { unstable_cache: fn => fn, revalidateTag() {} }
   const api = load('lib/public-club-seo.ts', {
-    react: { cache: fn => fn }, 'next/cache': { unstable_cache: fn => fn },
-    '@/utils/prisma': { prisma: { club: { findMany: async query => { queries.push(query); return records }, findFirst: async query => { queries.push(query); return records[0] ?? null } } } },
+    react: { cache: fn => fn }, 'next/cache': nextCache, '@/utils/prisma': { prisma },
+    '@/lib/public-club-cache': load('lib/public-club-cache.ts', { 'next/cache': nextCache, '@/utils/prisma': { prisma } }),
   })
   return { api, queries }
 }
@@ -39,11 +41,15 @@ test('sitemap candidates exclude unclaimed listings, empty profiles, and seed bo
 test('club metadata lookup selects public identity and copy, never recruitment or account relations', async () => {
   const h = publicClubs([club])
   assert.equal((await h.api.getPublicClubSeo('alias')).id, 'real-club')
-  assert.deepEqual(h.queries[0].where, { OR: [{ id: 'alias' }, { slug: 'alias' }], schoolId: 'school-uva', suspendedAt: null })
-  assert.deepEqual(Object.keys(h.queries[0].select).sort(), ['claimedAt', 'description', 'id', 'isDiscoverable', 'name', 'schoolId', 'slug'])
+  // The id-or-slug resolves to the club id at the viewer's school (lib/public-club-cache.ts), then the cached
+  // metadata read applies the same school and suspension filter by id.
+  assert.deepEqual(h.queries[0], { where: { OR: [{ id: 'alias' }, { slug: 'alias' }], schoolId: 'school-uva' }, select: { id: true } })
+  assert.deepEqual(h.queries[1].where, { id: 'real-club', schoolId: 'school-uva', suspendedAt: null })
+  assert.deepEqual(Object.keys(h.queries[1].select).sort(), ['claimedAt', 'description', 'id', 'isDiscoverable', 'name', 'schoolId', 'slug'])
 })
 test('public SEO fails closed during a database outage without loading sample clubs', async () => {
-  const api = load('lib/public-club-seo.ts', { react: { cache: fn => fn }, 'next/cache': { unstable_cache: fn => fn }, '@/utils/prisma': { prisma: { club: { findMany: async () => { throw Error('offline') }, findFirst: async () => { throw Error('offline') } } } } })
+  const offline = { club: { findMany: async () => { throw Error('offline') }, findFirst: async () => { throw Error('offline') } } }
+  const api = load('lib/public-club-seo.ts', { react: { cache: fn => fn }, 'next/cache': { unstable_cache: fn => fn }, '@/utils/prisma': { prisma: offline }, '@/lib/public-club-cache': load('lib/public-club-cache.ts', { 'next/cache': { unstable_cache: fn => fn }, '@/utils/prisma': { prisma: offline } }) })
   assert.deepEqual(await api.getIndexableClubs('school-uva'), [])
   assert.equal(await api.getPublicClubSeo('unknown'), null)
 })

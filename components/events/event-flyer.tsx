@@ -1,11 +1,13 @@
 "use client";
 import { useState } from "react";
+import { useTimeZone } from "@/contexts/time-zone";
 import Image from "next/image";
 import {
   eventScheduleLabel,
   type CampusEvent,
 } from "@/lib/campus-events";
 export function EventFlyer({ event }: { event: CampusEvent }) {
+  const timeZone = useTimeZone();
   const [failed, setFailed] = useState<string | null>(null);
   return (
     <div className="oc-event-paper" data-template={event.template}>
@@ -25,7 +27,7 @@ export function EventFlyer({ event }: { event: CampusEvent }) {
           <h3>{event.title}</h3>
           <span className="oc-paper-rule" />
           <p>
-            {eventScheduleLabel(event)}
+            {eventScheduleLabel(event, timeZone)}
           </p>
           <p className="oc-paper-location">{event.location}</p>
           <p className="oc-paper-description">{event.description}</p>

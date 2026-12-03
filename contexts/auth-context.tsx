@@ -25,6 +25,10 @@ interface AuthContextType {
   readAuthority?: object;
   /** Immediate local epoch fence while an Auth notification awaits React commit. */
   isReadAuthorityCurrent: (authority: object | undefined) => boolean;
+  /** The account the browser session belongs to right now, from Auth's own notifications: a user id,
+   * null after a sign-out, undefined while unknown (before the first notification, Demo Mode, no
+   * session listener). Unlike readAuthority it does not change when the access token is refreshed. */
+  currentSessionUserId: () => string | null | undefined;
   user: PopulatedUser | null;
   loading: boolean;
   /** Known server session awaiting its initial /api/users/me identity. */
@@ -46,6 +50,8 @@ export function AuthProvider({ children, initialUser = null, isImpersonating = f
   const [readAuthority, setReadAuthority] = useState<object>({});
   const currentReadAuthority = React.useRef(readAuthority);
   const isReadAuthorityCurrent = React.useCallback((authority: object | undefined) => currentReadAuthority.current === authority, []);
+  const sessionUserId = React.useRef<string | null | undefined>(undefined);
+  const currentSessionUserId = React.useCallback(() => sessionUserId.current, []);
   useEffect(() => {
     if (isDemoEnabled || !hasSession) return;
     let token: string | undefined, cancelled = false, unsubscribe = () => {};
@@ -58,6 +64,7 @@ export function AuthProvider({ children, initialUser = null, isImpersonating = f
       // and adoptAutosaveOwner clears them if a different account signs in here.
       // An explicit sign-out in another tab (owner marker removed) seals this page's editors too.
       if (event === "SIGNED_OUT") handleSignedOutEvent();
+      sessionUserId.current = session?.user?.id ?? null;
       const next = session?.access_token ?? "";
       if (token !== undefined ? next !== token : event !== "INITIAL_SESSION") {
         // Publish the fence before scheduling React's context update. A newly
@@ -126,7 +133,7 @@ export function AuthProvider({ children, initialUser = null, isImpersonating = f
     else setSelectedClubId(clubId);
   };
   return (
-    <AuthContext.Provider value={{ isImpersonating, readAuthority, isReadAuthorityCurrent, user: identity, activeClubId, selectClub, loading: isDemoEnabled ? !state : bootstrapChanged ? !initialUser && hasSession : loading, sessionPending: hasSession && !isDemoEnabled && loading && !identity, mutateUser, refreshUser: isDemoEnabled ? async () => {} : fetchUser }}>
+    <AuthContext.Provider value={{ isImpersonating, readAuthority, isReadAuthorityCurrent, currentSessionUserId, user: identity, activeClubId, selectClub, loading: isDemoEnabled ? !state : bootstrapChanged ? !initialUser && hasSession : loading, sessionPending: hasSession && !isDemoEnabled && loading && !identity, mutateUser, refreshUser: isDemoEnabled ? async () => {} : fetchUser }}>
       {children}
     </AuthContext.Provider>
   );

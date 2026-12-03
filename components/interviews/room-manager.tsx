@@ -3,7 +3,9 @@ import { userMessage } from "@/lib/user-message"
 import { ActionWorkflow } from "@/components/product/action-workflow";
 import { useConfirm } from "@/components/ui/confirm-dialog"
 import { AvailabilityButton } from "@/components/availability/availability-button"
-import { SCHEDULING_TIMEZONE, SCHEDULING_TIMEZONE_LABEL } from "@/lib/scheduling-config"
+import { useTimeZone } from "@/contexts/time-zone"
+import { timeZoneName } from "@/lib/time-format"
+import { dayStartInstant } from "@/lib/wall-time"
 import { LoadingState } from "@/components/ui/loading-state"
 import { NativeSelect } from "@/components/ui/native-select"
 import { RoundSelect } from "@/components/ui/round-select"
@@ -18,7 +20,7 @@ import { Button } from "@/components/ui/button"
 import { getRoomWorkspace, removeInterviewRoomTime, renameInterviewRoom, setInterviewRoomExternallyBooked, setInterviewRoomOpen, setInterviewStaffingRequirement } from "@/lib/workspace-api"
 import { EditableRoomName, ExternalBookingToggle, RoomBookingLink, RoomSavedReminder } from "./room-external-booking"
 import { useDemoMode } from "@/contexts/demo-context"
-import { type InterviewRoom, type RoomBooking, type RoomWorkspace, bookingsByTime, dayKey, slotHasInterviewers, slotInterviewerIds, slotTime, zonedInstant } from "@/lib/interview-rooms"
+import { type InterviewRoom, type RoomBooking, type RoomWorkspace, bookingsByTime, dayKey, slotHasInterviewers, slotInterviewerIds, slotTime } from "@/lib/interview-rooms"
 import { InterviewBookingPublication } from "./booking-publication"
 import { BookingPicker } from "./booking-picker"
 import { CreateRoomDialog } from "./create-room-dialog"
@@ -38,7 +40,8 @@ import { interviewEntryAction, interviewEntryHref, type InterviewRoomEntry } fro
 
 
 export function RoomManager({ clubId, active = true, interviewerAccess }: { clubId: string; active?: boolean; interviewerAccess?: ReactNode }) {
-  const demo = useDemoMode()
+  // The schedule reads on the leader's own clock; day filters are that zone's calendar days.
+  const demo = useDemoMode(), zone = useTimeZone()
   const confirm = useConfirm()
   const assignedRooms = useAssignedInterviewRooms(clubId)
   // A retained draft is never authority to reveal a workspace on re-entry.
@@ -52,7 +55,7 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
   const [ownEntries, setOwnEntries] = useState<InterviewRoomEntry[]>([])
 
   const [data, setData] = useState<RoomWorkspace | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(true), [refresh, setRefresh] = useState(0)
-  const [tab, setTab] = useState("rooms"), [round, setRound] = useState(""), [date, setDate] = useState(""), [week, setWeek] = useState(() => monday(today(SCHEDULING_TIMEZONE)))
+  const [tab, setTab] = useState("rooms"), [round, setRound] = useState(""), [date, setDate] = useState(""), [week, setWeek] = useState(() => monday(today(zone)))
   const [create, setCreate] = useState(false), [source, setSource] = useState<InterviewRoom>(), [busy, setBusy] = useState(""), [notice, setNotice] = useState(""), [roomReminder, setRoomReminder] = useState(false)
   const [panelVisited, setPanelVisited] = useState(false), [autoStart, setAutoStart] = useState(false), [autoRequest, setAutoRequest] = useState(0), [autoFillPublished, setAutoFillPublished] = useState(false), [selectedSession, setSelectedSession] = useState("")
   const [coverage, setCoverage] = useState<Awaited<ReturnType<typeof getRoundStaffingCoverage>> | null>(null), [bookingSettingsOpen, setBookingSettingsOpen] = useState(false)
@@ -108,15 +111,15 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
     assignedRooms().then(rows => { if (current) setOwnEntries(rows) }).catch(() => { if (current) setOwnEntries([]) })
     return () => { current = false }
   }, [clubId, demo.ready, refresh, assignedRooms])
-  const roundTimezone = SCHEDULING_TIMEZONE
+  const roundTimezone = zone
   useEffect(() => {
     if (!round || !demo.ready || demo.isDemoEnabled) return
     let active = true
-    getRoundStaffingCoverage({ clubId, roundId: round, ...(date ? { window: { start: zonedInstant(date, "00:00", roundTimezone).toISOString(), end: zonedInstant(addDays(date, 1), "00:00", roundTimezone).toISOString() } } : {}) }).then(value => { if (active) setCoverage(value) }).catch(() => { if (active) setError("Could not refresh session coverage. Retry before filling panels.") })
+    getRoundStaffingCoverage({ clubId, roundId: round, ...(date ? { window: { start: dayStartInstant(date, roundTimezone).toISOString(), end: dayStartInstant(addDays(date, 1), roundTimezone).toISOString() } } : {}) }).then(value => { if (active) setCoverage(value) }).catch(() => { if (active) setError("Could not refresh session coverage. Retry before filling panels.") })
     return () => { active = false }
   }, [clubId, round, date, roundTimezone, refresh, demo.ready, demo.isDemoEnabled])
-  const rooms = data?.rooms.filter(r => r.roundId === round && (!date || r.slots.some(s => dayKey(s.startTime, SCHEDULING_TIMEZONE) === date))) ?? []
-  const bookings = bookingsByTime(data?.bookings.filter(b => rooms.some(r => r.id === b.roomId) && (!date || dayKey(b.startTime, SCHEDULING_TIMEZONE) === date)) ?? [])
+  const rooms = data?.rooms.filter(r => r.roundId === round && (!date || r.slots.some(s => dayKey(s.startTime, zone) === date))) ?? []
+  const bookings = bookingsByTime(data?.bookings.filter(b => rooms.some(r => r.id === b.roomId) && (!date || dayKey(b.startTime, zone) === date)) ?? [])
   const shortageIds = useMemo(() => staffingShortageSessionIds(coverage?.slots ?? []), [coverage])
   const roundName = data?.rounds.find(r => r.id === round)?.name
   // The four ordered steps; "fill" is the auto-fill pass of Confirm interviewers.
@@ -163,10 +166,10 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
         <div hidden={!["rooms", "bookings", "preview"].includes(tab)} className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-medium">{tab === "bookings" ? "Bookings" : tab === "preview" ? "Applicant preview" : "Rooms and time slots"}</h3>{tab === "rooms" ? <Button variant={rooms.length ? "outline" : "default"} onClick={() => { setSource(undefined); setCreate(true) }}><Plus size={16}/>Add interview times</Button> : tab === "bookings" && <div className="flex items-center gap-3"><span className="text-sm text-muted-foreground">{data.rounds.find(r=>r.id===round)?.booking ? bookingState(data.rounds.find(r=>r.id===round)!.booking!,rooms) : "Draft"}</span><Button variant="outline" onClick={() => navigateSection("review")}>Edit schedule</Button></div>}</div>
           <div hidden={tab !== "rooms"}><div className="grid gap-4 lg:grid-cols-2">{rooms.map(room => <RoomCard key={room.id} room={room} workspace={data} date={date} selectedSession={selectedSession} coverage={coverage?.slots ?? []} shortageIds={shortageIds} busy={busy === room.id || loading} onAutoFill={() => navigateSection("review", !!room.slots.some(s => s.panelScheduleVersionId), room.slots.find(s => +new Date(s.startTime) > Date.now())?.id ?? "")} onStaffing={async (needed, slotId) => { setBusy(room.id); setError(""); try { const saved = await setInterviewStaffingRequirement({ clubId, roomId: room.id, slotId, needed, revision: slotId ? room.slots.find(s => s.id === slotId)?.staffingRevision ?? 0 : room.staffingRevision ?? 0 }); setData(previous => previous ? { ...previous, rooms: previous.rooms.map(current => current.id !== room.id ? current : slotId ? { ...current, slots: current.slots.map(slot => slot.id === slotId ? { ...slot, interviewersNeeded: needed, staffingRevision: saved.revision } : slot) } : { ...current, interviewersNeeded: needed!, staffingRevision: saved.revision }) } : previous); setNotice("Saved. Check this room again under Confirm interviewers."); setRefresh(v => v + 1); window.dispatchEvent(new Event("outclass:staffing-changed")) } catch (error) { setError(userMessage(error, "Could not save staffing requirement.")) } finally { setBusy("") } }} onRename={name => renameRoom(room.id, name)} onRemoveTime={slotId => removeTime(room.id, slotId)} onExternalBooked={booked => markExternallyBooked(room.id, room.externallyBookedAt ?? null, booked)} onCopy={() => { setSource(room); setCreate(true) }} onToggle={async () => { if (room.isOpen && !(await confirm({ title: "Stop new bookings for this room?", description: "Confirmed reservations keep their time and location.", confirmLabel: "Stop bookings" }))) return; setBusy(room.id); try { const saved = await setInterviewRoomOpen({ roomId: room.id, open: !room.isOpen }); if (saved?.noLongerOffered) setNotice(offeredNotice(saved.noLongerOffered)); setRefresh(v => v + 1); window.dispatchEvent(new Event("outclass:staffing-changed")) } catch { setError("Could not update room.") } finally { setBusy("") } }} />)}</div>{!rooms.length && <div className="rounded-xl border border-dashed p-5"><h3 className="oc-card-heading">No rooms for {roundName}{date ? " on this date" : ""}</h3><p className="my-2 text-sm text-muted-foreground">Add a room and its time slots. You assign interviewers in the next step.</p></div>}</div>
           {tab === "bookings" && (progress => progress ? <p className="text-sm text-muted-foreground">{bookingProgress(progress)}</p> : null)(data.rounds.find(r => r.id === round)?.progress)}
-          {tab === "bookings" && <ul className="divide-y rounded-xl border">{bookings.map(b => <li key={b.id} className="flex flex-wrap justify-between gap-2 p-4"><div className="min-w-0"><span className="inline-flex min-w-0 flex-wrap items-center gap-x-1">{b.candidate} ·{(room => room ? <EditableRoomName room={room} disabled={busy === room.id} onRename={name => renameRoom(room.id, name)} className="" /> : null)(rooms.find(r => r.id === b.roomId))}</span><p className="text-xs text-muted-foreground">{bookingInterviewers(b, data)}</p></div>{ownEntries.filter(row => row.bookingId === b.id && row.canOpen).map(row => <Link key={row.id} className="inline-flex min-h-10 items-center text-sm underline" href={interviewEntryHref(row, typeof window === "undefined" ? undefined : window.location.href)}>{interviewEntryAction(row)}</Link>)}<span className="text-sm">{new Date(b.startTime).toLocaleDateString("en-US", { timeZone: SCHEDULING_TIMEZONE, month: "short", day: "numeric" })} · {slotTime(b.startTime, SCHEDULING_TIMEZONE)} · {SCHEDULING_TIMEZONE_LABEL}</span></li>)}{!bookings.length && <li className="p-4 text-sm text-muted-foreground">{date ? "No interviews on this date." : data.rounds.find(r => r.id === round)?.booking?.bookingPublishedAt ? "No one has booked yet. Invited applicants get a notice to pick a time." : "Bookings show here once you publish the schedule."}</li>}</ul>}
+          {tab === "bookings" && <ul className="divide-y rounded-xl border">{bookings.map(b => <li key={b.id} className="flex flex-wrap justify-between gap-2 p-4"><div className="min-w-0"><span className="inline-flex min-w-0 flex-wrap items-center gap-x-1">{b.candidate} ·{(room => room ? <EditableRoomName room={room} disabled={busy === room.id} onRename={name => renameRoom(room.id, name)} className="" /> : null)(rooms.find(r => r.id === b.roomId))}</span><p className="text-xs text-muted-foreground">{bookingInterviewers(b, data)}</p></div>{ownEntries.filter(row => row.bookingId === b.id && row.canOpen).map(row => <Link key={row.id} className="inline-flex min-h-10 items-center text-sm underline" href={interviewEntryHref(row, typeof window === "undefined" ? undefined : window.location.href)}>{interviewEntryAction(row)}</Link>)}<span className="text-sm">{new Date(b.startTime).toLocaleDateString("en-US", { timeZone: zone, month: "short", day: "numeric" })} · {slotTime(b.startTime, zone)} · {timeZoneName(zone, b.startTime)}</span></li>)}{!bookings.length && <li className="p-4 text-sm text-muted-foreground">{date ? "No interviews on this date." : data.rounds.find(r => r.id === round)?.booking?.bookingPublishedAt ? "No one has booked yet. Invited applicants get a notice to pick a time." : "Bookings show here once you publish the schedule."}</li>}</ul>}
           {tab === "preview" && <BookingPicker key={round} rooms={data.rooms.filter(r => r.roundId === round)} clubName={data.clubName} roundName={roundName ?? "Interview"} preview />}
         </div>
-        {panelVisited && <div hidden={tab !== "fill" && tab !== "review"}>{<PanelPreviewWorkspace key={round} visible={tab === "fill" || tab === "review"} clubId={clubId} roundId={round} bookingSettings={data.rounds.find(r => r.id === round)?.booking} autoStart={autoStart} autoRequest={autoRequest} autoFillPublished={autoFillPublished} initialWindow={date && rooms[0] ? { start: zonedInstant(date, "00:00", SCHEDULING_TIMEZONE).toISOString(), end: zonedInstant(addDays(date, 1), "00:00", SCHEDULING_TIMEZONE).toISOString() } : undefined} initialSession={selectedSession} initialDate={date || undefined} onGenerated={proposalGenerated} onRooms={() => navigateSection("rooms")} onApproved={() => navigateSection("publish")} />}</div>}
+        {panelVisited && <div hidden={tab !== "fill" && tab !== "review"}>{<PanelPreviewWorkspace key={round} visible={tab === "fill" || tab === "review"} clubId={clubId} roundId={round} bookingSettings={data.rounds.find(r => r.id === round)?.booking} autoStart={autoStart} autoRequest={autoRequest} autoFillPublished={autoFillPublished} initialWindow={date && rooms[0] ? { start: dayStartInstant(date, zone).toISOString(), end: dayStartInstant(addDays(date, 1), zone).toISOString() } : undefined} initialSession={selectedSession} initialDate={date || undefined} onGenerated={proposalGenerated} onRooms={() => navigateSection("rooms")} onApproved={() => navigateSection("publish")} />}</div>}
         {interviewerAccess && <details hidden={tab !== "fill" && tab !== "review"} className="border-t pt-2"><summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Interviewer access and question editors</summary>{interviewerAccess}</details>}
         {stepIndex >= 0 && <StepperNav onBack={stepIndex > 0 ? () => navigateSection(schedulingSteps[stepIndex - 1].id) : undefined} backLabel={stepIndex > 0 ? `Back: ${schedulingSteps[stepIndex - 1].label}` : undefined}
           onNext={stepIndex < schedulingSteps.length - 1 ? () => navigateSection(schedulingSteps[stepIndex + 1].id) : undefined} nextLabel={stepIndex < schedulingSteps.length - 1 ? `Next: ${schedulingSteps[stepIndex + 1].label}` : undefined}
@@ -187,31 +190,32 @@ function offeredNotice(count: number) { return `${count} ${count === 1 ? "time s
 const schedulingSteps = [{ id: "availability", label: "Availability" }, { id: "rooms", label: "Set interview times" }, { id: "review", label: "Confirm interviewers" }, { id: "publish", label: "Publish schedule" }]
 
 type RoomProps = { room: InterviewRoom; workspace: RoomWorkspace; date: string; coverage: SessionCoverage[]; shortageIds: Set<string>; selectedSession: string; busy: boolean; onCopy: () => void; onToggle: () => void; onAutoFill: () => void; onStaffing: (needed: number | null, slotId?: string) => void; onRename: (name: string) => Promise<void>; onRemoveTime: (slotId: string) => void }
-const slotDay = (value: string) => new Date(value).toLocaleDateString("en-US", { timeZone: SCHEDULING_TIMEZONE, month: "short", day: "numeric" })
+const slotDay = (value: string, zone: string) => new Date(value).toLocaleDateString("en-US", { timeZone: zone, month: "short", day: "numeric" })
 const hasConfirmed = (room: InterviewRoom) => room.slots.some(s => !!s.panelScheduleVersionId)
 
 /** The Manage room sheet: this room's time slots and settings. Interviewers are assigned in one place, Confirm interviewers. */
 function RoomOptions({ room, date, coverage, shortageIds, selectedSession, busy, onCopy, onToggle, onStaffing, onRename, onRemoveTime }: RoomProps) {
+  const zone = useTimeZone()
   const [expanded, setExpanded] = useState(false), [copied, setCopied] = useState("")
   // The per-slot number stays out of the way unless a time slot already differs from the room.
   const [perSlot, setPerSlot] = useState(() => room.slots.some(s => s.interviewersNeeded != null))
   useEffect(() => { if (room.slots.some(s => s.id === selectedSession)) setExpanded(true) }, [room.slots, selectedSession])
-  const slots = room.slots.filter(s => !date || dayKey(s.startTime, SCHEDULING_TIMEZONE) === date)
+  const slots = room.slots.filter(s => !date || dayKey(s.startTime, zone) === date)
   const places = slots.reduce((n, s) => n + (+new Date(s.startTime) > Date.now() && room.isOpen ? Math.max(0, s.capacity - s.booked) : 0), 0)
   const confirmed = hasConfirmed(room), needed = room.interviewersNeeded ?? 2
   return <article className="ir-room-card">
     <div className="flex items-start justify-between gap-3"><div className="ir-symbol">{room.kind === "VIRTUAL" ? <Video /> : <DoorOpen />}</div><span className={`oc-status-label px-3 py-1 text-xs font-medium ${room.isOpen ? "bg-emerald-50 text-emerald-700" : "bg-muted text-muted-foreground"}`}>{room.isOpen ? "Open for booking" : "Bookings stopped"}</span></div>
     <h3 className="oc-card-heading mt-4"><EditableRoomName room={room} disabled={busy} onRename={onRename} className="" /></h3>
     {room.location !== room.name && <p className="mt-1 flex items-start gap-2 break-all text-sm text-muted-foreground"><MapPin className="mt-0.5 size-4 shrink-0" />{room.location}</p>}
-    <p className="mt-3 text-xs text-muted-foreground">{room.duration} min{room.buffer ? ` + ${room.buffer} min buffer` : ""} · {pluralize(places, "open place")} · {SCHEDULING_TIMEZONE_LABEL}</p>
+    <p className="mt-3 text-xs text-muted-foreground">{room.duration} min{room.buffer ? ` + ${room.buffer} min buffer` : ""} · {pluralize(places, "open place")} · {timeZoneName(zone, slots[0]?.startTime ?? Date.now())}</p>
     <div className="mt-3 flex flex-wrap items-end gap-3"><label className="ir-field">Interviewers per time slot<NativeSelect aria-label={`Interviewers per time slot for ${room.name}`} disabled={busy || confirmed} value={needed} onChange={e => onStaffing(Number(e.target.value))}>{[1, 2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n}</option>)}</NativeSelect></label>{!confirmed && !perSlot && <Button variant="ghost" size="sm" onClick={() => setPerSlot(true)}>Different for one time slot</Button>}</div>
     {confirmed && <p className="mt-2 text-xs text-muted-foreground">Interviewers are confirmed for this room. Change the number under Confirm interviewers.</p>}
     <div className="ir-room-slots">{slots.slice(0, expanded ? slots.length : 8).map(s => { const available = coverage.find(c => c.id === s.id), past = +new Date(s.startTime) <= Date.now(); return <div key={s.id} className={`${s.booked >= s.capacity ? "is-full" : ""} ${selectedSession === s.id ? "ring-2 ring-primary" : ""}`}>
-      <span>{slotDay(s.startTime)}</span><strong>{slotTime(s.startTime, SCHEDULING_TIMEZONE)}</strong>
+      <span>{slotDay(s.startTime, zone)}</span><strong>{slotTime(s.startTime, zone)}</strong>
       <small>{s.booked}/{s.capacity} booked · {s.panelScheduleVersionId ? s.publishedPanelMemberIds?.length ?? 0 : room.approvedPanelMemberIds?.length ?? 0} of {s.interviewersNeeded ?? needed} interviewers{past ? " · Past" : available ? ` · ${available.availableMemberIds.length} available` : ""}</small>
       {!past && available && shortageIds.has(s.id) && <small className="text-muted-foreground">Not enough interviewers available</small>}
-      {perSlot && !s.panelScheduleVersionId && <NativeSelect density="compact" aria-label={`Interviewers for ${slotDay(s.startTime)} ${slotTime(s.startTime, SCHEDULING_TIMEZONE)}`} disabled={busy} value={s.interviewersNeeded ?? "inherit"} onChange={e => onStaffing(e.target.value === "inherit" ? null : Number(e.target.value), s.id)}><option value="inherit">Same as room ({needed})</option>{[1, 2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n} interviewers</option>)}</NativeSelect>}
-      {s.booked === 0 && !slotHasInterviewers(s, room) && <Button variant="ghost" size="sm" disabled={busy} aria-label={`Remove time ${slotTime(s.startTime, SCHEDULING_TIMEZONE)} ${slotDay(s.startTime)}`} onClick={() => onRemoveTime(s.id)}>Remove</Button>}
+      {perSlot && !s.panelScheduleVersionId && <NativeSelect density="compact" aria-label={`Interviewers for ${slotDay(s.startTime, zone)} ${slotTime(s.startTime, zone)}`} disabled={busy} value={s.interviewersNeeded ?? "inherit"} onChange={e => onStaffing(e.target.value === "inherit" ? null : Number(e.target.value), s.id)}><option value="inherit">Same as room ({needed})</option>{[1, 2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n} interviewers</option>)}</NativeSelect>}
+      {s.booked === 0 && !slotHasInterviewers(s, room) && <Button variant="ghost" size="sm" disabled={busy} aria-label={`Remove time ${slotTime(s.startTime, zone)} ${slotDay(s.startTime, zone)}`} onClick={() => onRemoveTime(s.id)}>Remove</Button>}
     </div> })}</div>
     {slots.length > 8 && <Button variant="ghost" size="sm" onClick={() => setExpanded(!expanded)}>{expanded ? "Show fewer" : `Show all ${slots.length} time slots`}</Button>}
     <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-4"><Button variant="outline" size="sm" onClick={onCopy}><Copy size={14} />Add dates</Button><Button variant="outline" size="sm" onClick={async () => { try { await navigator.clipboard.writeText(`${window.location.origin}/interviews/book?clubId=${encodeURIComponent(room.clubId)}&roundId=${encodeURIComponent(room.roundId)}`); setCopied("Booking link copied.") } catch { setCopied("Could not copy. Your browser may require clipboard access.") } }}>Copy booking link</Button>

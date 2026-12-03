@@ -3,6 +3,7 @@ import { unstable_cache } from "next/cache"
 import { prisma } from "@/utils/prisma"
 import { resolveViewerSchool } from "@/utils/school-scope"
 import { DEFAULT_SCHOOL } from "@/lib/school-host"
+import { clubPageCache, publicClubRef, resolvePublicClubId } from "@/lib/public-club-cache"
 
 // Separate from recruitment projections: SEO never selects questions, applicants,
 // memberships, contact details, events, or any other account data.
@@ -23,12 +24,28 @@ export function isIndexableClub(club: PublicClubSeo | null): boolean {
     !club.description.includes("Club leadership has not yet claimed this profile.")
 }
 
+// Club pages (metadata and body) read this on every view, so it is shared across requests
+// (lib/public-club-cache.ts): keyed by school id and club id, tagged with that club, at most 30 s old.
+// Only publicSeoFields are held.
+const readPublicClubSeo = (schoolId: string, clubId: string) =>
+  clubPageCache("public-club-seo-v2", clubId, async (schoolId: string, clubId: string) =>
+    prisma.club.findFirst({ where: { id: clubId, schoolId, suspendedAt: null }, select: publicSeoFields }),
+  )(schoolId, clubId)
+
 // Scoped to the viewer's school like the page itself, so another school's club yields no title or description.
 export const getPublicClubSeo = cache(async (id: string): Promise<PublicClubSeo | null> => {
+  // Junk ids and slugs are not clubs: refused before any query or cache entry.
+  const ref = publicClubRef(id)
+  if (!ref) return null
   try {
     const school = await resolveViewerSchool()
-    return await prisma.club.findFirst({ where: { OR: [{ id }, { slug: id }], schoolId: school.id, suspendedAt: null }, select: publicSeoFields })
-  } catch {
+    const clubId = await resolvePublicClubId(school.id, ref)
+    const club = clubId ? await readPublicClubSeo(school.id, clubId) : null
+    // The shared cache stores JSON, so the claim date comes back as a string.
+    return club && { ...club, claimedAt: club.claimedAt ? new Date(club.claimedAt) : null }
+  } catch (error) {
+    // Metadata and sign-in pages degrade to the generic title; the reason is logged without the id.
+    console.warn("public club SEO read failed", error instanceof Error ? error.name : "unknown")
     return null
   }
 })

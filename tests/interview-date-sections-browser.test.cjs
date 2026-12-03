@@ -9,7 +9,7 @@ test('browser: My interviews groups Up next by day; the day buttons filter, surv
   const today=days.getByRole('button',{name:'Today',exact:true}),all=days.getByRole('button',{name:'All days',exact:true});
   // Both days are listed without opening anything; each says its span and how many interviews, with no time zone repeated per row.
   await first.waitFor();await second.waitFor();assert.match(await first.getByRole('heading').textContent(),/^Today\d{1,2}:\d{2}( [AP]M)?–\d{1,2}:\d{2} [AP]M · 1 interview$/);assert.match(await second.getByRole('heading').textContent(),/^Wednesday, October 21, 2026.+ · 1 interview$/);
-  assert.equal(await entry.count(),2);assert.equal(await page.getByText(/E[DS]T/).count(),0);assert.equal(await page.getByText('Times are in Eastern Time.',{exact:true}).count(),1);assert.equal(new URL(page.url()).searchParams.has('interview'),false);
+  assert.equal(await entry.count(),2);assert.equal(await page.getByText(/E[DS]T/).count(),0);assert.equal(await page.getByText(/^Times are in Eastern (Standard|Daylight) Time\.$/).count(),1);assert.equal(new URL(page.url()).searchParams.has('interview'),false);
   // One day: the other day leaves the list, and the choice is in the URL.
   await today.click();assert.equal(await today.getAttribute('aria-pressed'),'true');assert.equal(await second.count(),0);assert.equal(await entry.count(),1);assert.equal(new URL(page.url()).searchParams.get('interviewDate'),'2026-10-20');
   const reads=await page.evaluate(()=>window.fixtureReads||0);await page.evaluate(()=>dispatchEvent(new Event('outclass:demo-change')));await page.waitForFunction(before=>window.fixtureReads>before,reads);assert.equal(await second.count(),0);assert.equal(await today.getAttribute('aria-pressed'),'true');

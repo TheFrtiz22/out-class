@@ -1,6 +1,8 @@
 "use client"
 import { EmptyState } from "@/components/ui/empty-state"
-import { SCHEDULING_TIMEZONE, minuteLabel } from "@/lib/scheduling-config"
+import { minuteLabel } from "@/lib/scheduling-config"
+import { useTimeZone } from "@/contexts/time-zone"
+import { timeZoneName } from "@/lib/time-format"
 import { createPortal } from "react-dom"
 import { usePageHeaderActions } from "@/hooks/use-page-header-actions"
 import { AvailabilityButton } from "@/components/availability/availability-button"
@@ -28,7 +30,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useApplicationState } from "@/lib/application-state"
-import { dateKey, dateFromKey, eventStart, calendarFile, timeMinutes, eventOccursOn } from "@/lib/calendar"
+import { dateKey, dateFromKey, eventStart, calendarFile, timeMinutes, eventOccursOn, eventInZone } from "@/lib/calendar"
 import { StudentBookingPreview } from "@/components/views/scheduler/student-booking-preview"
 import { agendaGroups } from "@/lib/student-agenda"
 import { cn } from "@/lib/utils"
@@ -54,8 +56,10 @@ const MEETINGS_FILTER = "club-meetings"
 function readSearchParam(key: string) { return typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(key) }
 
 export function CalendarView({ onNavigate, serverNow }: { onNavigate?: (view: ViewId) => void; serverNow?: number }) {
+  // The calendar is drawn on the viewer's own clock: each event's day and time come from its stored instant.
+  const timeZone = useTimeZone()
   const {
-    events,
+    events: storedEvents,
     trackedApps,
     notifications,
     focusApplication,
@@ -67,7 +71,8 @@ export function CalendarView({ onNavigate, serverNow }: { onNavigate?: (view: Vi
     cancelInterview,
     setCalendarYear,
   } = useApplicationState()
-  const [date, setDate] = useState(() => localParts(new Date(), SCHEDULING_TIMEZONE).date)
+  const events = useMemo(() => storedEvents.map(event => eventInZone(event, timeZone)), [storedEvents, timeZone])
+  const [date, setDate] = useState(() => localParts(new Date(), timeZone).date)
   const [view, setView] = useState<"agenda" | "month" | "week" | "day">("agenda")
   const [includePast, setIncludePast] = useState(false)
   const [includeDeclined, setIncludeDeclined] = useState(false)
@@ -85,7 +90,7 @@ export function CalendarView({ onNavigate, serverNow }: { onNavigate?: (view: Vi
   const actionSlot = usePageHeaderActions()
   const nowMs = useServerAnchoredNow(serverNow)
   const now = useMemo(() => new Date(nowMs), [nowMs])
-  const today = localParts(now, SCHEDULING_TIMEZONE).date
+  const today = localParts(now, timeZone).date
   useEffect(() => {
     if (!focusEventId) return
     const event = events.find((item) => item.id === focusEventId)
@@ -274,7 +279,7 @@ export function CalendarView({ onNavigate, serverNow }: { onNavigate?: (view: Vi
                           <div className="w-16 shrink-0 text-sm">
                             <p className="font-medium tabular-nums">
                               {event.allDay ? "All day" : eventStart(event).toLocaleTimeString("en-US", {
-                                timeZone: SCHEDULING_TIMEZONE, hour12: true,
+                                timeZone, hour12: true,
                                 hour: "numeric",
                                 minute: "2-digit",
                               })}

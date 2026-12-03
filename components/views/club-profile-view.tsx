@@ -1,5 +1,7 @@
 "use client"
 import { useServerAnchoredNow } from "@/hooks/use-server-now"
+import { useTimeZone } from "@/contexts/time-zone"
+import { formatDateTime } from "@/lib/time-format"
 import Link from "next/link"
 import { eventScheduleLabel, eventDateLabel, eventTimeLabel } from "@/lib/campus-events"
 import { UnclaimedProfileNotice } from "@/components/clubs/unclaimed-profile-notice"
@@ -18,7 +20,7 @@ import { useApplicationState } from "@/lib/application-state"
 import { useDemoMode } from "@/contexts/demo-context"
 import { useAuth } from "@/contexts/auth-context"
 import { isAlumniProfile } from "@/lib/graduation"
-import { clubRecruitment, recruitmentDate } from "@/lib/recruitment-presentation"
+import { clubRecruitment } from "@/lib/recruitment-presentation"
 import { StatusPill } from "@/components/ui/status-pill"
 import { startClubApplication } from "@/lib/workspace-api"
 import { AboutSection, FaqSection, LifeSection, MarketingProfile, MembersSection, RecruitmentNotes } from "@/components/clubs/marketing-profile"
@@ -49,7 +51,7 @@ export function ClubProfileView({
   /** The server's render time, when this view is server-rendered: deadline state follows the server. */
   serverNow?: number
 }) {
-  const demo = useDemoMode()
+  const demo = useDemoMode(), timeZone = useTimeZone()
   const sampleDeadline = demo.isDemoEnabled ? demo.state?.clubs.find(c => c.id === club.id)?.deadline : null
   const { state, configured, ready } = useClubCustomization(club.id)
   const { trackedApps, applyToClub, events, respondToEvent, focusEvent, focusApplication } =
@@ -180,7 +182,7 @@ export function ClubProfileView({
   // Beside "Applications aren’t open yet" a future deadline reads as an open window, so a real club shows it only
   // while applications are open, once it has passed, or to someone who already has an application there.
   const deadlineText = recruitment.deadline && (!real || recruitment.showDeadline || !!application)
-    ? `${demo.isDemoEnabled ? "Sample application deadline" : "Application deadline"}: ${recruitmentDate(recruitment.deadline)}`
+    ? `${demo.isDemoEnabled ? "Sample application deadline" : "Application deadline"}: ${formatDateTime(recruitment.deadline, timeZone, { zone: "short" })}`
     : deadline ? `Application deadline: ${deadline.date} · ${deadline.time}` : ""
   const primaryAction = <div className="oc-club-action-row">
     {closed
@@ -270,7 +272,7 @@ export function ClubProfileView({
                 <div>
                   <h3><a className="oc-tap-link" href={`/corkboard?event=${event.id}`}>{event.title}</a></h3>
                   <time dateTime={event.date}>
-                    {event.endDate ? eventScheduleLabel({ ...event, endDate: event.endDate }) : `${eventDateLabel(event.date)} · ${eventTimeLabel(event.date)}`}
+                    {event.endDate ? eventScheduleLabel({ ...event, endDate: event.endDate }, timeZone) : `${eventDateLabel(event.date, timeZone)} · ${eventTimeLabel(event.date, timeZone, true)}`}
                   </time>
                   {event.location && <p><MapPin size={14} aria-hidden="true" />{event.location}</p>}
                   {event.description && <p>{event.description}</p>}

@@ -17,7 +17,8 @@ import "./interview-rooms-list.css";
 import { RoundSelect } from "@/components/ui/round-select"
 import { joinFacts } from "@/lib/join-facts";
 import { pluralize } from "@/lib/copy/terms";
-import { SCHEDULING_TIMEZONE, SCHEDULING_TIMEZONE_LABEL } from "@/lib/scheduling-config";
+import { useTimeZone } from "@/contexts/time-zone";
+import { timeZoneName } from "@/lib/time-format";
 
 const openable = (row: InterviewRoomEntry) => !!(row.canOpen && row.applicationId);
 const entryHref = (row: InterviewRoomEntry) => interviewEntryHref(row, typeof window === "undefined" ? undefined : window.location.href);
@@ -47,7 +48,9 @@ function InterviewRow({ row, withDay, primary }: { row: InterviewRoomEntry; with
 export function InterviewRoomsList({ clubId, onSchedule, tabbed = false }: { clubId: string; onSchedule?: () => void; tabbed?: boolean }) {
   const demo = useDemoMode();
   const assignedRooms = useAssignedInterviewRooms(clubId);
-  const [rows, setRows] = useState<InterviewRoomEntry[]>([]), [error, setError] = useState(""), [loading, setLoading] = useState(true), [retry, setRetry] = useState(0), [unbooked, setUnbooked] = useState<{ applicationId: string; roundId: string } | null>(null);
+  // Every time on this list reads on the viewer's own clock; the room's zone records where it was scheduled.
+  const timeZone = useTimeZone();
+  const [loaded, setRows] = useState<InterviewRoomEntry[]>([]), [error, setError] = useState(""), [loading, setLoading] = useState(true), [retry, setRetry] = useState(0), [unbooked, setUnbooked] = useState<{ applicationId: string; roundId: string } | null>(null);
   const [date, setDate] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("interviewDate") || "");
   // This filter belongs to My interviews alone. Schedule keeps its own round in `roundId`.
   const [rounds, setRounds] = useState<{id:string;name:string}[]>([]), [roundId, setRoundId] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("interviewRound") || "");
@@ -68,6 +71,7 @@ export function InterviewRoomsList({ clubId, onSchedule, tabbed = false }: { clu
     changes.forEach(name => window.addEventListener(name, changed));
     return () => { reader.dispose(); clearInterval(timer); window.removeEventListener("focus", visible); changes.forEach(name => window.removeEventListener(name, changed)); };
   }, [clubId, retry, demo.ready, assignedRooms]);
+  const rows = loaded.map(row => ({ ...row, timezone: timeZone }));
   const usedRounds = rounds.filter(round => rows.some(row => row.roundId === round.id));
   // A filter left over from an earlier visit never hides everything without saying so.
   const activeRound = usedRounds.some(round => round.id === roundId) ? roundId : "";
@@ -75,7 +79,6 @@ export function InterviewRoomsList({ clubId, onSchedule, tabbed = false }: { clu
   const days = groupInterviewDates(upNext), activeDate = days.some(group => group.day === date) ? date : "";
   const shownDays = days.filter(group => !activeDate || group.day === activeDate);
   const firstAction = shownDays.flatMap(group => group.entries).find(openable)?.id;
-  const zones = [...new Set(rows.map(row => row.timezone))];
   const empty = !upNext.length && !needsNotes.length && !done.length;
   return <section aria-label="My interviews" className="space-y-6 pb-20 md:pb-6">
     <header className={tabbed && usedRounds.length < 2 ? "sr-only" : "flex flex-wrap items-center justify-between gap-3"}><h2 className={tabbed ? "sr-only" : "oc-section-heading"}>My interviews</h2>{usedRounds.length > 1 && <RoundSelect label="Filter my interviews by round" value={activeRound} onChange={value => { setRoundId(value); setParam("interviewRound", value); }} rounds={usedRounds} />}</header>
@@ -103,7 +106,7 @@ export function InterviewRoomsList({ clubId, onSchedule, tabbed = false }: { clu
       <h3><CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"><ChevronDown aria-hidden="true" className="size-4 shrink-0 -rotate-90 transition-transform duration-150 group-data-[state=open]:rotate-0 motion-reduce:transition-none" /><span className="flex-1">Done</span><span className="text-xs font-normal text-muted-foreground">{done.length}</span></CollapsibleTrigger></h3>
       <CollapsibleContent className="oc-interview-day-content" inert={!doneOpen} aria-hidden={!doneOpen}><ul className="oc-my-interviews">{done.map(row => <InterviewRow key={row.id} row={row} withDay />)}</ul></CollapsibleContent>
     </Collapsible>}
-    {!loading && !error && !empty && <p className="text-xs text-muted-foreground">{zones.length === 1 && zones[0] === SCHEDULING_TIMEZONE ? `Times are in ${SCHEDULING_TIMEZONE_LABEL}.` : "Times are in each room’s time zone."}</p>}
+    {!loading && !error && !empty && <p className="text-xs text-muted-foreground">{`Times are in ${timeZoneName(timeZone, rows[0]?.startTime ?? Date.now())}.`}</p>}
     {!error && unbooked && <p className="border-t pt-3 text-sm text-muted-foreground">Some applicants assigned to you haven’t booked a time slot yet. <Link className="py-2.5 underline underline-offset-4" href={clubInterviewHref(clubId, `interviewTab=rooms&roundId=${encodeURIComponent(unbooked.roundId)}&applicationId=${encodeURIComponent(unbooked.applicationId)}`)}>Open the interview room</Link></p>}
   </section>;
 }

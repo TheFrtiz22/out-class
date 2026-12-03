@@ -12,7 +12,8 @@ import { assertClubImageAssignment, releaseReplacedClubImages } from "@/utils/cl
 import { adminClubInput, adminClubFilters } from "@/lib/admin-clubs";
 import { profileDraft } from "@/lib/club-marketing";
 import { normalizeClubFeatures, setClubFeatureInput } from "@/lib/club-features";
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
+import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { z } from "zod";
 import { boundedSafeParse } from "@/lib/bounded-input";
 import { newClubProfileFieldVisibility } from "@/lib/profile-field-visibility";
@@ -55,15 +56,17 @@ export async function saveAdminClub(input: unknown): Promise<{ id?: string; erro
       if (!school?.active || previous && (previous.schoolId!==school.id || previous.campusKey!==school.key)) return { error: 'School/campus cannot change through profile editing. Resolve existing school relationships first.' };
       if (previous) await assertClubImageAssignment(tx, previous.id, d.profile, previous);
       else if (d.profile.logoUrl || d.profile.bannerUrl || d.profile.marketing.gallery.length || d.profile.marketing.sections.some(s => s.cards.some(c => c.image))) return { error: 'Create the club before uploading its images.' };
-      const fields = { ...d.profile, slug: d.slug, schoolId: school.id, campusKey: school.key, isDiscoverable: d.isDiscoverable, applicationOpen: d.applicationOpen, applicationDeadline: d.applicationDeadline ? deadlineInstant(d.applicationDeadline) : null };
+      const fields = { ...d.profile, slug: d.slug, schoolId: school.id, campusKey: school.key, isDiscoverable: d.isDiscoverable, applicationOpen: d.applicationOpen, applicationDeadline: d.applicationDeadline ? deadlineInstant(d.applicationDeadline) : null, ...(d.applicationDeadline && d.applicationDeadlineTimezone ? { applicationDeadlineTimezone: d.applicationDeadlineTimezone } : {}) };
       const club = previous ? await tx.club.update({ where: { id: previous.id }, data: { ...fields, applicationVersion: { increment: previous.applicationOpen !== fields.applicationOpen || previous.applicationDeadline?.toISOString() !== fields.applicationDeadline?.toISOString() ? 1 : 0 } } }) : await tx.club.create({ data: { ...fields, profileFieldVisibility: newClubProfileFieldVisibility() } });
       await tx.auditLog.create({ data: { actorId: actor.id, action: previous ? 'platform.club.profile.update' : 'platform.club.create', targetId: club.id, clubId: club.id, details: { reason: d.reason } } });
       if (previous) images = { clubId: previous.id, previous };
       return { id: club.id };
     }, { timeout: 20000 });
-    // After commit: delete images this save replaced (best effort, logged on failure).
+    // After commit, before the best-effort image cleanup. A save can create a club or change its slug.
+    if (result.id) revalidatePublicClub(result.id, { directory: true, slugs: true });
+    revalidatePath('/platform/clubs'); if (result.id) revalidatePath(`/club/${result.id}`);
+    // Delete images this save replaced (best effort, logged on failure).
     if (images) await releaseReplacedClubImages(images.clubId, images.previous, d.profile);
-    revalidateTag('club-directory'); revalidatePath('/platform/clubs'); if (result.id) revalidatePath(`/club/${result.id}`);
     return result;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code==='P2002') return { error: 'That slug is already in use. Choose another slug.' };
