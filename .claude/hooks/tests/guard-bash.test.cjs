@@ -143,6 +143,8 @@ table('migrations and database tools escalate; disposable docker psql is allowed
 
 table('the production project ref', onFeature, [
   ['psql postgres://x@db.htlgjluegmdwfjkzzwic.supabase.co:5432/postgres', 'deny'],
+  ['psql postgres://x@db.nwjrfutbhqgrvwffzmqa.supabase.co:5432/postgres', 'deny'],
+  ['pg_dump postgresql://postgres.nwjrfutbhqgrvwffzmqa:pw@aws-1-us-east-1.pooler.supabase.com:5432/postgres', 'deny'],
   ['DATABASE_URL=postgres://db.htlgjluegmdwfjkzzwic.supabase.co pnpm prisma migrate deploy', 'deny'],
   ['claude mcp add --scope local --transport http supabase "https://mcp.supabase.com/mcp?project_ref=htlgjluegmdwfjkzzwic&read_only=true"', 'ask'],
 ]);

@@ -99,7 +99,7 @@ test('each factual claim on the page is anchored in the code or text that makes 
     ['bot protection', 'lib/legal-content.ts', /Cloudflare Turnstile checks that sign-up, sign-in/],
     ['Optional two-step sign-in with an authenticator app', 'components/settings/two-step-settings.tsx', /Two-step sign-in/],
     ['Signing out ends your session on that device', 'app/api/auth/logout/route.ts', /auth\.signOut\(\{ scope: "local" \}\)/],
-    ['hosted on Vercel and Supabase in the United States', 'vercel.json', /"pdx1"/],
+    ['hosted on Vercel and Supabase in the United States', 'vercel.json', /"iad1"/],
     ['removes personal details before a report is sent', 'lib/sentry-scrub.ts', /sendDefaultPii: false/],
     ['we do not record your sessions', 'lib/sentry-scrub.ts', /No session replay/],
     ['Request deletion in Settings, under Account & Security', 'lib/settings-navigation.ts', /label: "Account & Security", href: "\/settings\/account"/],

@@ -6,7 +6,9 @@
 const path = require("node:path");
 
 const STAGING_REF = "brrdatmhoagaxmggurki";
-const PRODUCTION_REF = "htlgjluegmdwfjkzzwic";
+// Production (us-east-1) and the retired us-west-2 project, which still holds real data.
+const PRODUCTION_REFS = ["nwjrfutbhqgrvwffzmqa", "htlgjluegmdwfjkzzwic"];
+const PRODUCTION_REF = PRODUCTION_REFS[0];
 const root = path.resolve(__dirname, "../..");
 
 function fail(code, message) {
@@ -18,7 +20,7 @@ function fail(code, message) {
 function loadStagingEnv() {
   try { process.loadEnvFile(path.join(root, ".env")); } catch { fail("STAGING_ENV_MISSING", "this clone has no readable .env"); }
   for (const [name, value] of Object.entries(process.env))
-    if (typeof value === "string" && value.includes(PRODUCTION_REF)) fail("PRODUCTION_REFERENCE", `${name} names the production project`);
+    if (typeof value === "string" && PRODUCTION_REFS.some((ref) => value.includes(ref))) fail("PRODUCTION_REFERENCE", `${name} names the production project`);
   const migrationUrl = process.env.MIGRATION_DATABASE_URL || "";
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
   const secretKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
@@ -33,4 +35,4 @@ function loadStagingEnv() {
   return { migrationUrl, supabaseUrl, secretKey, publishableKey, root };
 }
 
-module.exports = { loadStagingEnv, STAGING_REF, PRODUCTION_REF };
+module.exports = { loadStagingEnv, STAGING_REF, PRODUCTION_REF, PRODUCTION_REFS };
