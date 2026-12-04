@@ -1,5 +1,11 @@
 # Moving production from us-west-2 to us-east-1
 
+> **Done 2026-12-04.** Production moved to `nwjrfutbhqgrvwffzmqa` (us-east-1) and `iad1`.
+> Lessons for next time:
+> - Production connects as **`postgres`**, not `outclass_production_app`. `scripts/check-release-database.cjs` requires it, and the app reads `auth.sessions`. Build the Vercel database values with `write-postgres-vars.sh`. `set-app-password.sh` only sets the unused app role.
+> - A plain restore picks up the new project's default `anon`/`authenticated` grants on every table. Revoke them, and the matching default privileges, to match production before switching.
+> - The Management API returns Auth secrets in a transformed form. Re-enter the SMTP password and CAPTCHA secret by hand.
+
 Supabase can't change a project's region in place, so production is copied into a new
 project in East US (N. Virginia). The Vercel functions move from `pdx1` (Portland) to
 `iad1` (Washington, D.C.) at the same moment, so app and database sit next to each other.
