@@ -21,7 +21,8 @@
 
 const { execFileSync } = require('node:child_process');
 
-const PROD_DB_REF = 'htlgjluegmdwfjkzzwic'; // Supabase project ref of production OutClass
+// Production OutClass (us-east-1) and the retired us-west-2 project, which still holds real data.
+const PROD_DB_REFS = ['nwjrfutbhqgrvwffzmqa', 'htlgjluegmdwfjkzzwic'];
 const PROTECTED_BRANCHES = new Set(['main', 'master']);
 const SECRET_VARS = /\$\{?(DATABASE_URL|DIRECT_URL|SUPABASE_SERVICE_ROLE_KEY|SUPABASE_JWT_SECRET|RESEND_API_KEY|CRON_SECRET|TYPESENSE_ADMIN_API_KEY|TYPESENSE_ADMIN_KEY|SMTP_PASS(WORD)?|VERCEL_TOKEN|GITHUB_TOKEN|ANTHROPIC_API_KEY)\b/;
 
@@ -314,7 +315,7 @@ function evaluate(command, cwd, depth = 0) {
 
   if (depth > 4) return worst;
 
-  if (command.includes(PROD_DB_REF)) {
+  if (PROD_DB_REFS.some((ref) => command.includes(ref))) {
     if (/\b(psql|pg_dump|pg_restore|prisma|supabase\s+(db|link|migration)|DATABASE_URL=|DIRECT_URL=)/.test(command)) {
       return deny('Command targets the production Supabase project directly. Use the read-only MCP server; writes need owner approval.');
     }

@@ -1,4 +1,5 @@
 "use client";
+import { ViewerTime } from "@/components/time-zone/viewer-time";
 import {useRef,useState} from "react";
 import {setDiscussionRequest,respondToDiscussionRequest} from "@/lib/voting-discussion-api";
 import {Button} from "@/components/ui/button";
@@ -6,7 +7,6 @@ import {Dialog,DialogContent,DialogTitle} from "@/components/ui/dialog";
 import {AdditionalObservations} from "@/components/additional-observations";
 
 type Discussion={passNumber:number;applicationId:string;anonymous:boolean;interviewers:{label:string;roundName:string;inSession?:boolean}[];ownRequest:{raisedAt:string;acknowledged:boolean}|null;requests:{memberId:string;label:string;raisedAt:string;acknowledged:boolean}[]};
-const time=(iso:string)=>new Date(iso).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
 
 function Interviewers({list}:{list:Discussion["interviewers"]}){
   if(!list.length)return null;
@@ -49,7 +49,7 @@ export function DiscussionLeader({clubId,sessionId,discussion,refresh}:{clubId:s
     <h3 className="text-sm font-medium">Something to add{discussion.requests.length?` · ${discussion.requests.length}`:""}</h3>
     {!discussion.requests.length?<p className="text-sm text-muted-foreground">No raised hands for this applicant.</p>:
     <ul className="space-y-1">{discussion.requests.map(r=><li key={r.memberId} className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="font-medium">{r.label}</span><span className="text-muted-foreground">{time(r.raisedAt)}{r.acknowledged?" · Acknowledged":""}</span>
+      <span className="font-medium">{r.label}</span><span className="text-muted-foreground"><ViewerTime value={r.raisedAt} kind="time" />{r.acknowledged?" · Acknowledged":""}</span>
       {!r.acknowledged&&<Button type="button" size="sm" variant="outline" disabled={!!busy} onClick={()=>void respond(r.memberId,"ACKNOWLEDGE")} aria-label={`Acknowledge ${r.label}`}>Acknowledge</Button>}
       <Button type="button" size="sm" variant="ghost" disabled={!!busy} onClick={()=>void respond(r.memberId,"CLEAR")} aria-label={`Clear ${r.label}`}>Clear</Button>
     </li>)}</ul>}

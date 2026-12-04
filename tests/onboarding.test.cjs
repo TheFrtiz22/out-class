@@ -16,6 +16,9 @@ function load(file, mocks = {}) {
 }
 const schemas = load('lib/onboarding-schemas.ts')
 const account = { firstName: 'Test', lastName: 'Student', email: 'test@virginia.edu', password: 'a-valid-password' }
+// The legal pages are public, so sign-up needs the clickwrap answer for the current versions.
+const versions = load('lib/legal-versions.ts')
+const terms = { acceptTerms: true, termsVersion: versions.TERMS_VERSION, privacyVersion: versions.PRIVACY_VERSION }
 
 test('validates and normalizes account and academic fields', () => {
   assert.equal(schemas.registrationSchema.parse({ ...account, email: ' TEST@VIRGINIA.EDU ' }).email, 'test@virginia.edu')
@@ -45,18 +48,18 @@ test('signup never bypasses confirmation, even with obsolete skip arguments and 
     } }) },
   })
   try {
-    assert.deepEqual(await registerStudent(account, true), { authenticated: false })
+    assert.deepEqual(await registerStudent(account, true, terms), { authenticated: false })
     assert.deepEqual(calls[0], { email: account.email, password: account.password, options: { data: { first_name: 'Test', last_name: 'Student' } } })
     for (const unsafe of [{ mailer_autoconfirm: true, external: { email: true } }, {}, { mailer_autoconfirm: false, external: { email: false } }]) {
-      settings = unsafe; assert.ok((await registerStudent(account)).error); assert.equal(calls.length, 1)
+      settings = unsafe; assert.ok((await registerStudent(account, undefined, terms)).error); assert.equal(calls.length, 1)
     }
     settings = { mailer_autoconfirm: false, external: { email: true } }
     result = { data: { user: { identities: [] }, session: null }, error: null }
-    assert.deepEqual(await registerStudent(account), { authenticated: false })
+    assert.deepEqual(await registerStudent(account, undefined, terms), { authenticated: false })
     result = { data: { user: { identities: [{}], email_confirmed_at: '2026-01-01' }, session: {} }, error: null }
-    assert.ok((await registerStudent(account)).error); assert.equal(calls.at(-1), 'signout')
+    assert.ok((await registerStudent(account, undefined, terms)).error); assert.equal(calls.at(-1), 'signout')
     global.fetch = async () => { throw Error('offline') }
-    assert.match((await registerStudent(account)).error, /reach/)
+    assert.match((await registerStudent(account, undefined, terms)).error, /reach/)
   } finally { global.fetch = originalFetch; delete process.env.ALLOW_UNVERIFIED_SIGNUP }
 })
 
@@ -87,27 +90,27 @@ test('signup conceals existing-account outcomes while rejecting sessions and ret
     {data:{user:{id:'obfuscated',identities:[],email_confirmed_at:'2026-01-01'},session:null},error:null},
     {data:{user:null,session:null},error:{code:'user_already_exists',status:422}},
     {data:{user:null,session:null},error:{code:'user_already_exists',status:400}},
-  ]){result=response;assert.deepEqual(await registerStudent(account),{authenticated:false})}
+  ]){result=response;assert.deepEqual(await registerStudent(account, undefined, terms),{authenticated:false})}
   assert.equal(signouts,0)
   for(const response of [
     {data:{user:{identities:[]},session:{}},error:null},
     {data:{user:null,session:{}},error:{code:'user_already_exists',status:422}},
     {data:{user:{identities:[{}],email_confirmed_at:'2026-01-01'},session:null},error:null},
-  ]){result=response;assert.match((await registerStudent(account)).error,/temporarily unavailable/)}
+  ]){result=response;assert.match((await registerStudent(account, undefined, terms)).error,/temporarily unavailable/)}
   assert.equal(signouts,3)
   for(const error of [{code:'user_already_exists',status:429},{code:'user_already_exists',status:500},{code:'email_exists',status:422},{code:'unexpected_failure',status:500,message:'sensitive provider detail'}]){
-    result={data:{user:null,session:null},error};const response=await registerStudent(account);assert.ok(response.error);assert.ok(!JSON.stringify(response).includes('sensitive provider detail'))
+    result={data:{user:null,session:null},error};const response=await registerStudent(account, undefined, terms);assert.ok(response.error);assert.ok(!JSON.stringify(response).includes('sensitive provider detail'))
   }
-  result={data:{user:null,session:null},error:null};assert.match((await registerStudent(account)).error,/Unable to create/)
+  result={data:{user:null,session:null},error:null};assert.match((await registerStudent(account, undefined, terms)).error,/Unable to create/)
 })
 
 test('profile saving derives identity from session and persists experience', async () => {
   let saved
   const { upsertStudentProfile } = load('actions/profile.ts', {
     '@/lib/student-profile': load('lib/student-profile.ts'),
-    '@/utils/terms-acceptance': { hasCurrentTermsAcceptance: async () => { throw Error('Terms acceptance is not consulted while LEGAL_PAGES_PUBLIC is off') } },
+    '@/utils/terms-acceptance': { hasCurrentTermsAcceptance: async () => true } /* the account holder accepted the current Terms at sign-up */,
     '@/utils/graduation': require('./helpers/profile-transaction.cjs').graduation(),
-    '@/utils/prisma': { prisma: require('./helpers/profile-transaction.cjs').withProfileTransaction({ studentProfile: { upsert: async data => { saved = data; return { id: 'profile' } } } }) },
+    '@/utils/prisma': { prisma: require('./helpers/profile-transaction.cjs').withProfileTransaction({ studentProfile: { findUnique: async () => null, upsert: async data => { saved = data; return { id: 'profile' } } } }) },
     '@/utils/auth': { requireAuth: async () => ({ user: { id: 'authenticated-user', email: 'actual@virginia.edu' } }) },
     'next/cache': { revalidatePath() {} },
   })

@@ -4,7 +4,7 @@
       "headers": {
         "Authorization": "Bearer ${env:SUPABASE_PRODUCTION_MCP_TOKEN}"
       },
-      "url": "https://mcp.supabase.com/mcp?project_ref=htlgjluegmdwfjkzzwic&read_only=true",
+      "url": "https://mcp.supabase.com/mcp?project_ref=nwjrfutbhqgrvwffzmqa&read_only=true",
       "type": "http"
     }
   },

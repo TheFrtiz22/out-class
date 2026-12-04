@@ -1,4 +1,5 @@
 const {test}=require('node:test');
+const { termsAnswer } = require('./helpers/terms-answer.cjs')
 const { satisfyAvailabilityRequirement } = require('./helpers/availability-requirement-fixture.cjs')
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
@@ -16,7 +17,7 @@ test('signup privacy on real Next, Auth, SMTP and desktop/mobile browsers',{skip
  const existingId=seeded.data.user.id;
  await db.user.upsert({where:{id:existingId},create:{id:existingId,email:existingEmail},update:{}});await satisfyAvailabilityRequirement(db,existingId);
  const before=(await service.auth.admin.getUserById(existingId)).data.user;
- const register=(actor,email)=>actor.action('actions/onboarding.ts','registerStudent',[{firstName:'Attempted',lastName:'Replacement',email,password:attemptedPassword}]);
+ const register=(actor,email)=>actor.action('actions/onboarding.ts','registerStudent',[{firstName:'Attempted',lastName:'Replacement',email,password:attemptedPassword},undefined,termsAnswer]);
  const newcomer=new Actor(c),returning=new Actor(c),newEmail=`privacy.new.${randomUUID()}@virginia.edu`;
 
  await t.test('new and confirmed-existing addresses return exactly the same unauthenticated action result',async()=>{
@@ -56,6 +57,8 @@ test('signup privacy on real Next, Auth, SMTP and desktop/mobile browsers',{skip
      await page.getByRole('heading',{name:'Your account',exact:true}).waitFor();
      await page.getByLabel('First name',{exact:true}).fill('Synthetic');await page.getByLabel('Last name',{exact:true}).fill('Student');
      await page.getByLabel('UVA email address',{exact:true}).fill(email);await page.getByLabel('Password',{exact:true}).fill(attemptedPassword);
+     // Sign-up needs the unticked Terms box ticked by the person (components/legal/terms-clickwrap.tsx).
+     await page.getByRole('checkbox',{name:/I agree to the OutClass Terms of Service and Privacy Policy/}).check();
      const response=page.waitForResponse(r=>r.request().method()==='POST'&&r.request().headers()['next-action']===registrationId);
      await page.getByRole('button',{name:'Continue',exact:true}).click();
      // Exact action results are asserted above through the real HTTP helper.
@@ -89,7 +92,7 @@ test('email-code confirmation through the server route on real Next and Supabase
  const c=readConfig(filename);
  const service=createClient(c.status.API_URL,c.status.SECRET_KEY,{auth:{persistSession:false}});
  const actor=new Actor(c),email=`confirm.route.${randomUUID()}@virginia.edu`,password='Confirmed-fixture!'+randomUUID();
- assert.deepEqual(await actor.action('actions/onboarding.ts','registerStudent',[{firstName:'Route',lastName:'Student',email,password}]),{authenticated:false});
+ assert.deepEqual(await actor.action('actions/onboarding.ts','registerStudent',[{firstName:'Route',lastName:'Student',email,password},undefined,termsAnswer]),{authenticated:false});
  const message=await confirmationMessage(c,email),code=message.Text.match(/\b(\d{6})\b/)?.[1];assert.ok(code,'Confirmation email supplies a code');
  const response=await actor.request('/api/auth/confirm-email',{method:'POST',headers:{origin:new URL(c.appUrl).origin,'content-type':'application/json'},body:JSON.stringify({email,code,password})});
  const body=await response.json();

@@ -1,4 +1,5 @@
 const {test}=require('node:test');
+const { termsAnswer } = require('./helpers/terms-answer.cjs')
 const { satisfyAvailabilityRequirement } = require('./helpers/availability-requirement-fixture.cjs')
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
@@ -20,7 +21,7 @@ test('student invitations claim and resend through the compatibility runtime wit
  const elevate=body=>admin.request('/api/platform/elevation',{method:'POST',headers:{origin:c.appUrl,'content-type':'application/json'},body:JSON.stringify(body)});
  const begun=await elevate({action:'password',password:c.admin.password});assert.equal(begun.status,200);
  assert.equal((await elevate({action:'verify',code:totp(c.admin.totpSecret)})).status,200);
- const claim=(f,actor=new Actor(c),email=f.email,tokenHash=f.tokenHash)=>actor.request('/api/auth/student-claim',{method:'POST',headers:{origin:c.appUrl,'content-type':'application/json'},body:JSON.stringify({email,tokenHash,password:f.password})});
+ const claim=(f,actor=new Actor(c),email=f.email,tokenHash=f.tokenHash)=>actor.request('/api/auth/student-claim',{method:'POST',headers:{origin:c.appUrl,'content-type':'application/json'},body:JSON.stringify({email,tokenHash,password:f.password,...termsAnswer})});
  async function invitation(label){
   const email=`claim${label}${randomUUID().replaceAll('-','').slice(0,10)}@virginia.edu`;
   const result=await admin.action('actions/admin-workspace.ts','createAdminStudent',[{email,firstName:'Synthetic',lastName:'Invited',reason:'Verify the reserved compatibility invitation flow.'}]);

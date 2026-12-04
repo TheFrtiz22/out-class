@@ -7,7 +7,9 @@ const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 
 const STAGING_REF = "brrdatmhoagaxmggurki";
-const PRODUCTION_REF = "htlgjluegmdwfjkzzwic";
+// Production (us-east-1) and the retired us-west-2 project, which still holds real data.
+const PRODUCTION_REFS = ["nwjrfutbhqgrvwffzmqa", "htlgjluegmdwfjkzzwic"];
+const PRODUCTION_REF = PRODUCTION_REFS[0];
 const root = path.resolve(__dirname, "../..");
 const mode = process.argv[2] || "status";
 if (!["status", "deploy"].includes(mode)) { console.error("Usage: deploy-schema.cjs [status|deploy]"); process.exit(2); }
@@ -19,7 +21,7 @@ const fail = (code, message) => { console.error(`${code}: ${message}`); process.
 if (!url || url.includes("REPLACE_ME")) fail("STAGING_KEYS_NOT_SET", "MIGRATION_DATABASE_URL is unset or still a placeholder");
 if (!url.includes(STAGING_REF)) fail("NOT_STAGING", "the migration connection does not name the staging project");
 for (const [name, value] of Object.entries(process.env))
-  if (typeof value === "string" && value.includes(PRODUCTION_REF)) fail("PRODUCTION_REFERENCE", `${name} names the production project`);
+  if (typeof value === "string" && PRODUCTION_REFS.some((ref) => value.includes(ref))) fail("PRODUCTION_REFERENCE", `${name} names the production project`);
 
 const env = { ...process.env, DATABASE_URL: url };
 const scrub = text => String(text || "").replace(/postgres(?:ql)?:\/\/\S+/g, "postgresql://[redacted]");

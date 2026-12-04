@@ -4,7 +4,7 @@
 // load-test Supabase branch and a Vercel preview of the load-test git branch. Never prints a value.
 
 export const LOADTEST_REF = "rwotkyakwecibdpzvcms";
-export const FORBIDDEN = ["htlgjluegmdwfjkzzwic", "out-class.net"];
+export const FORBIDDEN = ["nwjrfutbhqgrvwffzmqa", "htlgjluegmdwfjkzzwic", "out-class.net"];
 
 const fail = (message) => {
   const error = new Error(`LOADTEST_GUARD: ${message}`);

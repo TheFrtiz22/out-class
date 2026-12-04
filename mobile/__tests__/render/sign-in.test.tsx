@@ -15,7 +15,7 @@ import { captureConsole, loggedCrashes, releaseConsole, renderRoute } from "./ha
 // The app's config as app.config.ts builds it for a fresh clone (expo-constants has no app config under Jest).
 jest.mock("~/lib/config", () => {
   const actual = jest.requireActual("~/lib/config");
-  return { ...actual, config: { ...actual.config, supabaseUrl: "https://htlgjluegmdwfjkzzwic.supabase.co", supabasePublishableKey: "sb_publishable_test", turnstileSiteKey: "" } };
+  return { ...actual, config: { ...actual.config, supabaseUrl: "https://nwjrfutbhqgrvwffzmqa.supabase.co", supabasePublishableKey: "sb_publishable_test", turnstileSiteKey: "" } };
 });
 
 // Which status bar style the screen asks for (the real one only talks to the native side).
@@ -36,7 +36,7 @@ describe("app config", () => {
     const fs = require("node:fs");
     jest.spyOn(fs, "readFileSync").mockImplementation(() => { throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); });
     const extra = loadConfig();
-    expect(extra.supabaseUrl).toBe("https://htlgjluegmdwfjkzzwic.supabase.co");
+    expect(extra.supabaseUrl).toBe("https://nwjrfutbhqgrvwffzmqa.supabase.co");
     expect(extra.supabasePublishableKey).toMatch(/^sb_publishable_/);
     expect(missingConfigMessage({ supabaseUrl: extra.supabaseUrl, supabasePublishableKey: extra.supabasePublishableKey })).toBeNull();
   });
@@ -51,10 +51,10 @@ describe("app config", () => {
 
   test("a local file copied from config.example.json, or half filled, never overrides production", () => {
     const { supabasePair } = require("../../app.config");
-    const production = { url: "https://htlgjluegmdwfjkzzwic.supabase.co", source: "the built-in production settings" };
+    const production = { url: "https://nwjrfutbhqgrvwffzmqa.supabase.co", source: "the built-in production settings" };
     expect(supabasePair({}, { supabaseUrl: "https://<project-ref>.supabase.co", supabasePublishableKey: "sb_publishable_..." })).toMatchObject(production);
     // The 401 "Invalid API key" case: production's address from one place, a key that isn't production's from another.
-    expect(supabasePair({}, { supabaseUrl: "https://htlgjluegmdwfjkzzwic.supabase.co", supabasePublishableKey: "sb_publishable_..." })).toMatchObject(production);
+    expect(supabasePair({}, { supabaseUrl: "https://nwjrfutbhqgrvwffzmqa.supabase.co", supabasePublishableKey: "sb_publishable_..." })).toMatchObject(production);
     expect(supabasePair({}, { supabasePublishableKey: "sb_publishable_staging" })).toMatchObject(production);
     expect(supabasePair({ EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_staging" }, {})).toMatchObject(production);
     expect(supabasePair({}, { supabaseUrl: "https://staging.supabase.co/", supabasePublishableKey: "sb_publishable_staging" })).toEqual({ url: "https://staging.supabase.co", key: "sb_publishable_staging", source: "mobile/config.local.json" });

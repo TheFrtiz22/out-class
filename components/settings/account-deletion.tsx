@@ -1,4 +1,5 @@
 "use client"
+import { ViewerTime } from "@/components/time-zone/viewer-time"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -14,7 +15,6 @@ import { userMessage } from "@/lib/user-message"
 
 export type PendingAccountDeletion = { requestedAt: string; scheduledFor: string; emailSent: boolean } | null
 
-const longDate = (iso: string) => new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "America/New_York" }).format(new Date(iso))
 
 export function AccountDeletion({ email, passwordAccount, pending: initial, warnings: initialWarnings = [] }: { email: string; passwordAccount: boolean; pending: PendingAccountDeletion; warnings?: string[] }) {
   const confirm = useConfirm(), router = useRouter()
@@ -60,7 +60,7 @@ export function AccountDeletion({ email, passwordAccount, pending: initial, warn
   return <section className="space-y-3 py-5" aria-labelledby="delete-account-heading">
     <h2 id="delete-account-heading" className="oc-section-heading">Delete account</h2>
     {pending ? <>
-      <p className="text-sm leading-6">Your account is scheduled for deletion on <strong>{longDate(pending.scheduledFor)}</strong>.</p>
+      <p className="text-sm leading-6">Your account is scheduled for deletion on <strong><ViewerTime value={pending.scheduledFor} kind="date" /></strong>.</p>
       {!pending.emailSent && <p role="status" className="text-sm">We couldn’t send the confirmation email. Your request is saved, and you can cancel here until that date.</p>}
       <Button variant="outline" disabled={busy} onClick={() => void cancel()}>{busy ? "Cancelling…" : "Cancel deletion"}</Button>
     </> : <>

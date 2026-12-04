@@ -1,4 +1,4 @@
-import { LEGAL_PAGES_PUBLIC } from "@/lib/legal-content"
+import { LEGAL_PAGES_PUBLIC, TERMS_GATE_DEFERRED } from "@/lib/legal-content"
 
 /**
  * Versions of the Terms of Service and Privacy Policy that a new or returning account accepts
@@ -10,11 +10,14 @@ import { LEGAL_PAGES_PUBLIC } from "@/lib/legal-content"
  *
  * Acceptance is collected only while the pages are public: nobody is asked to agree to a draft
  * they cannot open. Until LEGAL_PAGES_PUBLIC is turned on, sign-up shows no checkbox, the server
- * requires none and nobody is prompted; turning it on enables pages and acceptance together.
+ * requires none and nobody is prompted. Once public, every sign-up path requires the clickwrap;
+ * the one-time prompt for existing accounts (TermsGate) can be held back with TERMS_GATE_DEFERRED.
  */
-export const TERMS_VERSION = "draft-2026-11"
-export const PRIVACY_VERSION = "draft-2026-11"
+export const TERMS_VERSION = "2026-12-03"
+export const PRIVACY_VERSION = "2026-12-03"
 export const TERMS_ACCEPTANCE_REQUIRED: boolean = LEGAL_PAGES_PUBLIC
+/** The one-time screen for signed-in accounts without a current acceptance (components/legal/terms-gate.tsx). */
+export const TERMS_GATE_REQUIRED: boolean = TERMS_ACCEPTANCE_REQUIRED && TERMS_GATE_DEFERRED !== true
 
 export type TermsAcceptanceSource = "SIGNUP" | "CLAIM" | "PROMPT"
 export type LegalVersions = { termsVersion: string; privacyVersion: string }

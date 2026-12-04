@@ -1,4 +1,5 @@
 "use client"
+import { useTimeZone } from "@/contexts/time-zone"
 import { useState } from "react"
 import dynamic from "next/dynamic"
 import type { getClubWorkspaceOverview } from "@/lib/workspace-api"
@@ -23,6 +24,7 @@ type Preview = { kind: "task"; id: string; assignmentId?: string; title: string;
  * at most one strip links to the Recruiting Overview while a cycle is active. Every section is gated by the
  * overview's own permission-scoped data; links are rail destinations. Members see the same page with less. */
 export function ManagerOverview({ data, refreshing = false, onChanged = () => {} }: { data: Overview; refreshing?: boolean; onChanged?: () => void; showRecaps?: boolean }) {
+  const timeZone = useTimeZone()
   const [preview, setPreview] = useState<Preview | null>(null)
   const demo = useDemoMode()
   const { operations: op, club } = data
@@ -63,7 +65,7 @@ export function ManagerOverview({ data, refreshing = false, onChanged = () => {}
     {preview && !gone && <DashboardDrawer title={preview.title} description={preview.kind === "task" ? preview.review ? "Review the submitted work and save feedback." : "Instructions and your saved submission." : preview.kind === "meeting" ? "Meeting agenda, resources, attendance and available actions." : "Announcement delivered to you."} onClose={() => setPreview(null)}>
       {preview.kind === "task" ? <Task key={preview.assignmentId ?? preview.id} clubId={club.id} taskId={preview.id} assignmentId={preview.assignmentId} review={preview.review} onChanged={onChanged} onClose={() => setPreview(null)} />
         : preview.kind === "meeting" ? <Meeting id={preview.id} canRsvp={op.meetings.find(m => m.id === preview.id)?.canRsvp ?? false} onUpdated={onChanged} />
-        : announcement && <article className="oc-announcement-detail space-y-4 py-5"><p>{memberDate(announcement.publishedAt)}</p><p className="whitespace-pre-wrap break-words leading-7">{announcement.body}</p></article>}
+        : announcement && <article className="oc-announcement-detail space-y-4 py-5"><p>{memberDate(announcement.publishedAt, timeZone)}</p><p className="whitespace-pre-wrap break-words leading-7">{announcement.body}</p></article>}
     </DashboardDrawer>}
   </Dashboard>
 }

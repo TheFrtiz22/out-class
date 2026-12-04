@@ -7,6 +7,7 @@
 // appear in any response body. A JSON summary (case, result, notes) is written to
 // test-results/attacker-pass.json even when a case fails.
 const { test } = require("node:test");
+const { termsAnswer } = require('./helpers/terms-answer.cjs')
 const { satisfyAvailabilityRequirement } = require('./helpers/availability-requirement-fixture.cjs')
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -371,7 +372,7 @@ test("attacker pass: IDOR, logout replay, public-key access, headers, enumeratio
       assert.equal(known.text, other.text, "Same body");
     }));
     await t.test("enumeration: signup", () => summary.run("enumeration-signup", async notes => {
-      const register = email => new Actor(c).action("actions/onboarding.ts", "registerStudent", [{ firstName: "Probe", lastName: "Visitor", email, password: "Disposable-attack!2026" }]);
+      const register = email => new Actor(c).action("actions/onboarding.ts", "registerStudent", [{ firstName: "Probe", lastName: "Visitor", email, password: "Disposable-attack!2026" }, undefined, termsAnswer]);
       const known = await register(A.email), other = await register(unknown());
       notes.push(`Known ${JSON.stringify(shape(known))}; unknown ${JSON.stringify(shape(other))}.`);
       if (/Too many attempts/i.test(other?.error || "")) { notes.push("Provider email rate limit answered the unknown signup; comparison inconclusive (a known confirmed account never reaches that limit)."); return "partial"; }

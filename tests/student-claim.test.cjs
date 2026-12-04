@@ -1,4 +1,5 @@
 const {test,before,after}=require('node:test');
+const { termsAnswer } = require('./helpers/terms-answer.cjs')
 const assert=require('node:assert/strict');
 const {loader}=require('./helpers/communications-loader.cjs');
 const tokenHash='a'.repeat(64), id='00000000-0000-4000-8000-000000000001', email='invite@virginia.edu';
@@ -11,7 +12,7 @@ function harness(patch={}) {
  const normal={auth:{getUser:async()=>({data:{user:state.current}}),setSession:async()=>{calls.push('attach');return{error:null};}}};
  const fresh={auth:{verifyOtp:async input=>{calls.push('verify');assert.deepEqual(input,{token_hash:tokenHash,type:'invite'});return{error:state.verifyError||null,data:{user:state.verified,session:state.session}};},updateUser:async input=>{calls.push('password');assert.equal(input.password,'Synthetic-password!2026');return{error:state.passwordError||null};}}};
  const api=loader({'next/headers':{cookies:async()=>({has:()=>!!state.impersonation})},'@/utils/supabase/server':{createClient:async()=>normal},'@/utils/admin-elevation':{freshAuthClient:()=>fresh},'@supabase/supabase-js':{createClient:()=>({auth:{admin:{getUserById:async actual=>{calls.push('provider-status');assert.equal(actual,id);return{data:{user:state.pending},error:state.providerError||null};}}}})},'@/utils/prisma':{prisma:{user:{findFirst:async()=>{calls.push('account');return{id,email,disabledAt:state.disabled?new Date():null};}},auditLog:{findFirst:async({where})=>{calls.push('binding');assert.equal(where.targetId,id);assert.equal(where.action,'platform.student.invitation.binding');assert.equal(where.details.equals,fingerprint(tokenHash));return state.binding?{id:'binding'}:null;},create:async()=>{calls.push('audit');return{};}}}}})('app/api/auth/student-claim/route.ts');
- const request=(body={},origin='https://fixture.invalid')=>{const r=new Request('https://fixture.invalid/api/auth/student-claim',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({email,tokenHash,password:'Synthetic-password!2026',...body})});r.nextUrl=new URL(r.url);return api.POST(r);};
+ const request=(body={},origin='https://fixture.invalid')=>{const r=new Request('https://fixture.invalid/api/auth/student-claim',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({email,tokenHash,password:'Synthetic-password!2026',...termsAnswer,...body})});r.nextUrl=new URL(r.url);return api.POST(r);};
  return{state,calls,request};
 }
 test('claim fingerprint is deterministic, domain separated and never the redeemable token hash',()=>{
