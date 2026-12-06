@@ -10,6 +10,8 @@ overrides:
   'next>sharp': 0.35.5
   'source-map-js': 1.2.2
   '@prisma/config>deepmerge-ts': 8.0.0
+  # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f (patched in 7.1.1).
+  'cross-spawn': 7.1.2
 allowBuilds:
   '@prisma/client': true
   '@prisma/engines': true
