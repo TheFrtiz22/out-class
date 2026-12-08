@@ -65,11 +65,18 @@ test('required arrays have non-null empty defaults and each migration is transac
 
 test('canonical Auth SQL rejects cross-ID email collisions and stale installers cannot run', () => {
   const sql = read('prisma/setup_auth_trigger.sql');
-  assert.ok(sql.includes('NEW.email := lower(trim(NEW.email))'));
+  assert.ok(sql.includes('normalized_email := lower(trim(NEW.email))'));
   assert.ok(sql.includes("@virginia\\.edu$"));
-  assert.ok(sql.includes('lower(trim(email)) = NEW.email AND id <> NEW.id::text'));
+  assert.ok(sql.includes('WHERE lower(email) = normalized_email'));
+  assert.ok(sql.includes('existing_user_id <> NEW.id::text THEN'));
   assert.match(sql, /RAISE EXCEPTION 'Email belongs to a different public user/);
+  assert.ok(sql.includes('VALUES (NEW.id::text, normalized_email,'));
   assert.ok(sql.includes('ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email'));
+  // Matches production: AFTER INSERT, guarded so nothing else can call it, no browser EXECUTE.
+  assert.match(sql, /CREATE TRIGGER on_auth_user_created\s+AFTER INSERT ON auth\.users/);
+  assert.doesNotMatch(sql, /BEFORE INSERT/);
+  assert.ok(sql.includes("TG_WHEN <> 'AFTER'"));
+  assert.ok(sql.includes('REVOKE EXECUTE ON FUNCTION public.handle_new_user() FROM PUBLIC'));
   assert.doesNotMatch(sql, /ON CONFLICT \(email\)|SET\s+"?id"?\s*=|DELETE FROM/i);
   // The retired email-matching installers were deleted; they must not come back.
   for (const file of ['db_test9.js', 'db_test10.js']) assert.equal(fs.existsSync(file), false, file);
