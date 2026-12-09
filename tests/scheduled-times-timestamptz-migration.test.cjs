@@ -14,7 +14,7 @@ test('scheduled times: TIMESTAMP -> TIMESTAMPTZ keeps every instant, in any sess
     await db.exec('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;')
     const dir = 'prisma/migrations'
     const names = fs.readdirSync(dir).filter(n => fs.existsSync(path.join(dir, n, 'migration.sql'))).sort()
-    assert.ok(names.includes(NAME), 'the migration exists')
+    assert.ok(names.includes(NAME), 'the migration is in the chain') // later migrations are not applied here
     const sql = fs.readFileSync(path.join(dir, NAME, 'migration.sql'), 'utf8').replace(/\r\n/g, '\n')
     assert.match(sql, /^BEGIN;\nSET LOCAL lock_timeout = '5s';/)
     assert.match(sql, /\nSET LOCAL TIME ZONE 'UTC';\n/, 'existing values are read as UTC, whatever zone the migrating session uses')

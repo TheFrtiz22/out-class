@@ -5,6 +5,7 @@ const { test } = require('node:test'), assert = require('node:assert/strict'), f
 const { randomUUID } = require('node:crypto');
 const databaseUrl = process.env.OUTCLASS_SECURITY_TEST_DATABASE_URL;
 const migration = fs.readFileSync(path.join(__dirname, '../prisma/migrations/20261104230000_inbox_realtime_signal/migration.sql'), 'utf8');
+const restore = fs.readFileSync(path.join(__dirname, '../prisma/migrations/20261204190000_inbox_realtime_policies_restore/migration.sql'), 'utf8');
 const ROLLBACK = Symbol('rollback');
 
 test('native PostgreSQL: inbox writes signal only their owners, and browsers can neither read other topics nor send', { skip: !databaseUrl, timeout: 60000 }, async t => {
@@ -13,6 +14,8 @@ test('native PostgreSQL: inbox writes signal only their owners, and browsers can
   const { PrismaClient } = require('@prisma/client'); const prisma = new PrismaClient({ datasourceUrl: databaseUrl }); t.after(() => prisma.$disconnect());
   const block = migration.match(/DO \$migration\$[\s\S]*\$migration\$;/)?.[0];
   assert.ok(block, 'migration body found');
+  const restoreBlock = restore.match(/DO \$migration\$[\s\S]*\$migration\$;/)?.[0];
+  assert.ok(restoreBlock, 'restore migration body found');
   const [a, b, failing] = [randomUUID(), randomUUID(), randomUUID()];
   await assert.rejects(prisma.$transaction(async tx => {
     const run = sql => tx.$executeRawUnsafe(sql);
@@ -20,6 +23,7 @@ test('native PostgreSQL: inbox writes signal only their owners, and browsers can
     // Absent Realtime: the migration is a no-op (plain PostgreSQL, the migration test chain).
     await run(block.replace('RAISE NOTICE', 'RAISE NOTICE'));
     assert.equal((await rows(`SELECT count(*)::int n FROM pg_trigger WHERE tgname LIKE 'outclass_inbox_signal_%'`))[0].n, 0);
+    await run(restoreBlock); // also a no-op without Realtime
 
     await run(`CREATE SCHEMA realtime`);
     await run(`CREATE TABLE realtime.messages (id bigserial PRIMARY KEY, topic text NOT NULL, extension text NOT NULL, event text, payload jsonb, private boolean)`);
@@ -39,6 +43,17 @@ test('native PostgreSQL: inbox writes signal only their owners, and browsers can
     await run(`ROLLBACK TO SAVEPOINT no_rls`);
     await run(`ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY`);
     await run(block); await run(block); // idempotent
+
+    // A database copied without the realtime schema's policies (OutClass 1.0, Dec 2026) keeps the
+    // trigger but loses both policies; the restore migration puts back exactly the same two.
+    const policies = async () => rows(`SELECT policyname, permissive, cmd, roles::text, qual, with_check FROM pg_policies
+      WHERE schemaname = 'realtime' AND tablename = 'messages' AND policyname LIKE 'outclass_inbox_signal_%' ORDER BY policyname`);
+    const original = await policies();
+    assert.equal(original.length, 2);
+    await run(`DROP POLICY outclass_inbox_signal_receive ON realtime.messages`);
+    await run(`DROP POLICY outclass_inbox_signal_no_client_send ON realtime.messages`);
+    await run(restoreBlock); await run(restoreBlock); // idempotent
+    assert.deepEqual(await policies(), original, 'restore recreates the original policies unchanged');
 
     for (const id of [a, b, failing]) await run(`INSERT INTO "User"(id, email) VALUES ('${id}', 'live${id.slice(0, 8)}@virginia.edu')`);
     const signals = async () => (await rows(`SELECT topic, event, payload::text, private FROM realtime.messages ORDER BY id`));
