@@ -1,9 +1,9 @@
-// 20261203140000_postgres_owned_tables (DB-OWN-2): the server role owns no table and works
+// 20261205120000_postgres_owned_tables (DB-OWN-2): the server role owns no table and works
 // through explicit grants and policies. Runs on in-process PGlite; no hosted service.
 // Nothing here hard-codes a table count: expectations are read from the catalog before the
 // migration and compared with the catalog after it.
 const { test } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { PGlite } = require('@electric-sql/pglite');
-const dir = path.resolve('prisma/migrations'), target = '20261203140000_postgres_owned_tables';
+const dir = path.resolve('prisma/migrations'), target = '20261205120000_postgres_owned_tables';
 const names = fs.readdirSync(dir).filter(n => fs.existsSync(path.join(dir, n, 'migration.sql'))).sort();
 const sql = n => fs.readFileSync(path.join(dir, n, 'migration.sql'), 'utf8');
 const rollback = fs.readFileSync('scripts/db/rollback-postgres-owned-tables.sql', 'utf8');

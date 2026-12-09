@@ -21,7 +21,7 @@ The server role's row access is the same as before: every row of the tables it o
 
 ## How the migration decides
 
-`prisma/migrations/20261203140000_postgres_owned_tables` reads the table list from the catalog when it runs. Nothing is counted or named in advance.
+`prisma/migrations/20261205120000_postgres_owned_tables` reads the table list from the catalog when it runs. Nothing is counted or named in advance.
 
 - A table that has a permissive policy naming the server role (other than `outclass_runtime_access`) and is not owned by it is already in the target model. It is skipped: no lock, no grant, no policy.
 - Every other ordinary table in `public` except `_prisma_migrations` is moved to the operator if the server role owns it, then granted and given `outclass_runtime_access`. In production these are exactly the 79 owned tables. On a new installation they are the tables created before the per-table policies began, which is what lets the server role work there without owning anything.
@@ -67,7 +67,7 @@ Create the server role before the first deploy on a new installation. If it is c
 
 ### If the apply fails
 
-Nothing has changed: the migration is one transaction. Confirm with the first verification query below (the server role still owns its tables). A failed `prisma migrate deploy` can leave an unfinished row in `_prisma_migrations`; the workflow's next run, including a dry run, then stops with `P3009` and the workflow has no step to clear it. From an owner's machine with the operator connection in `DATABASE_URL` for that terminal only: `npx prisma migrate status`, then `npx prisma migrate resolve --rolled-back 20261203140000_postgres_owned_tables`, then `npx prisma migrate status` again, then re-run the workflow. `tests/postgres-owned-tables-native.test.cjs` rehearses this sequence under a held lock.
+Nothing has changed: the migration is one transaction. Confirm with the first verification query below (the server role still owns its tables). A failed `prisma migrate deploy` can leave an unfinished row in `_prisma_migrations`; the workflow's next run, including a dry run, then stops with `P3009` and the workflow has no step to clear it. From an owner's machine with the operator connection in `DATABASE_URL` for that terminal only: `npx prisma migrate status`, then `npx prisma migrate resolve --rolled-back 20261205120000_postgres_owned_tables`, then `npx prisma migrate status` again, then re-run the workflow. `tests/postgres-owned-tables-native.test.cjs` rehearses this sequence under a held lock.
 
 ## The live app's connection
 

@@ -1,5 +1,5 @@
 -- EMERGENCY ONLY, owner approval required. Not a migration; never add it to prisma/migrations.
--- Undoes the effect of 20261203140000_postgres_owned_tables for the server role by giving it
+-- Undoes the effect of 20261205120000_postgres_owned_tables for the server role by giving it
 -- table ownership back. An owner is not subject to row-level security, so server access is
 -- restored at once whatever the policies say. Grants and policies added by the migration are
 -- left in place (harmless for an owner); browser roles stay denied.
