@@ -3,7 +3,13 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 
 const workflow = fs.readFileSync('.github/workflows/database-migrate.yml', 'utf8')
-const steps = workflow.slice(workflow.indexOf('    steps:'))
+const verifyJob = workflow.slice(workflow.indexOf('\n  verify-ref:'), workflow.indexOf('\n  migrate:'))
+const migrateJob = workflow.slice(workflow.indexOf('\n  migrate:'))
+const steps = migrateJob.slice(migrateJob.indexOf('    steps:'))
+const resolveScript = () => {
+  const step = verifyJob.slice(verifyJob.indexOf('name: Require a commit on main'))
+  return step.slice(step.indexOf('run: |') + 6).split('\n').map(line => line.slice(10)).join('\n')
+}
 
 test('database migrations run only by hand, one at a time, bound to the production environment', () => {
   assert.match(workflow, /\non:\n  workflow_dispatch:\n/)
@@ -28,14 +34,83 @@ test('only Prisma migrate deploy changes the database, after the migration-path 
   assert.ok(steps.indexOf('check-migration-path.cjs') < steps.indexOf('prisma migrate deploy'))
 })
 
-test('the connection string stays a secret and inputs never reach a shell line', () => {
+test('the connection string stays a secret, only in the steps that use it, and inputs never reach a shell line', () => {
   assert.match(workflow, /DATABASE_URL: \$\{\{ secrets\.MIGRATION_DATABASE_URL \}\}/)
   assert.doesNotMatch(workflow, /echo[^\n]*\$DATABASE_URL|printenv|\benv\b\s*$|set -x/m, 'the URL is never printed')
-  // Inside the steps, an input may appear only as the checkout ref or in a step condition, never in a shell line.
-  for (const line of steps.split('\n').filter(line => /\$\{\{\s*(inputs|github\.event)/.test(line))) {
-    assert.match(line, /^\s+(ref|if): /, `no expression interpolation in shell: ${line.trim()}`)
+  // No job-level env: a secret is mapped only into the steps that need it, never into checkout or install.
+  assert.doesNotMatch(workflow, /\n    env:\n/, 'no job-level env')
+  assert.doesNotMatch(workflow, /\nenv:\n/, 'no workflow-level env')
+  for (const line of workflow.split('\n').filter(line => /secrets\./.test(line))) {
+    assert.match(line, /^ {10}DATABASE_URL: \$\{\{ secrets\.MIGRATION_DATABASE_URL \}\}$/, `secret only as a step env: ${line.trim()}`)
   }
-  assert.match(workflow, /persist-credentials: false/)
+  for (const name of ['Pending migrations', 'Apply migrations', 'Confirm the history is current']) {
+    const step = steps.slice(steps.indexOf(`name: ${name}`)).split('\n      - ')[0]
+    assert.match(step, /DATABASE_URL: \$\{\{ secrets\.MIGRATION_DATABASE_URL \}\}/, `${name} gets the URL`)
+  }
+  const install = steps.slice(steps.indexOf('pnpm install')).split('\n      - ')[0]
+  assert.doesNotMatch(install, /DATABASE_URL/, 'dependency install never sees the URL')
+  // An input may appear only as a checkout ref, a step condition or a step env mapping, never in a shell line.
+  for (const line of workflow.slice(workflow.indexOf('\njobs:')).split('\n').filter(line => /\$\{\{\s*(inputs|github\.event)/.test(line))) {
+    assert.match(line, /^\s+(ref|if|INPUT_REF|ALLOW_UNMERGED): /, `no expression interpolation in shell: ${line.trim()}`)
+  }
+  assert.equal((workflow.match(/persist-credentials: false/g) || []).length, 2)
+})
+
+test('the ref must be a commit on main before the production job, unless allow_unmerged is set', () => {
+  assert.match(workflow, /allow_unmerged:[\s\S]*?type: boolean\n        default: false/)
+  assert.ok(workflow.indexOf('\n  verify-ref:') < workflow.indexOf('\n  migrate:'))
+  assert.doesNotMatch(verifyJob, /environment:|secrets\./, 'the check runs before approval and holds no secret')
+  assert.match(migrateJob, /\n    needs: verify-ref\n/)
+  // The production job checks out the verified commit, never the ref again.
+  assert.match(steps, /ref: \$\{\{ needs\.verify-ref\.outputs\.sha \}\}/)
+  assert.doesNotMatch(steps, /ref: \$\{\{ inputs\.ref \}\}/)
+  assert.match(verifyJob, /git merge-base --is-ancestor "\$sha" origin\/main/)
+})
+
+test('the ref check accepts commits on main, refuses others, and warns with the migration diff when allowed', () => {
+  const { execFileSync } = require('node:child_process'), os = require('node:os'), path = require('node:path')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'migrate-ref-'))
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.test', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.test' } }).trim()
+  const origin = path.join(root, 'origin'), clone = path.join(root, 'clone')
+  fs.mkdirSync(origin)
+  git(origin, 'init', '-q', '-b', 'main')
+  fs.mkdirSync(path.join(origin, 'prisma/migrations/1_base'), { recursive: true })
+  fs.writeFileSync(path.join(origin, 'prisma/migrations/1_base/migration.sql'), 'select 1;\n')
+  git(origin, 'add', '.'); git(origin, 'commit', '-q', '-m', 'base')
+  const mainSha = git(origin, 'rev-parse', 'HEAD')
+  git(origin, 'switch', '-q', '-c', 'feature/x')
+  fs.mkdirSync(path.join(origin, 'prisma/migrations/2_feature'))
+  fs.writeFileSync(path.join(origin, 'prisma/migrations/2_feature/migration.sql'), 'select 2;\n')
+  git(origin, 'add', '.'); git(origin, 'commit', '-q', '-m', 'feature')
+  const featureSha = git(origin, 'rev-parse', 'HEAD')
+  git(origin, 'switch', '-q', 'main')
+  git(root, 'clone', '-q', origin, clone)
+  const run = (ref, allow) => {
+    const output = path.join(root, 'out'), summary = path.join(root, 'summary')
+    fs.writeFileSync(output, ''); fs.writeFileSync(summary, '')
+    try {
+      const stdout = execFileSync('bash', ['-c', resolveScript()], { cwd: clone, encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH, HOME: root, INPUT_REF: ref, ALLOW_UNMERGED: allow ? 'true' : 'false', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary } })
+      return { code: 0, stdout, output: fs.readFileSync(output, 'utf8'), summary: fs.readFileSync(summary, 'utf8') }
+    } catch (error) { return { code: error.status, stdout: `${error.stdout}${error.stderr}`, output: fs.readFileSync(output, 'utf8') } }
+  }
+  try {
+    assert.equal(run('main').output, `sha=${mainSha}\n`)
+    assert.equal(run(mainSha).code, 0)
+    const refused = run('feature/x', false)
+    assert.equal(refused.code, 1)
+    assert.match(refused.stdout, /::error::Commit [0-9a-f]{40} is not on main/)
+    assert.equal(run(featureSha, false).code, 1)
+    const allowed = run('feature/x', true)
+    assert.equal(allowed.code, 0)
+    assert.equal(allowed.output, `sha=${featureSha}\n`)
+    assert.match(allowed.stdout, new RegExp(`::warning::UNMERGED COMMIT ${featureSha}`))
+    assert.match(allowed.stdout, /A\s+prisma\/migrations\/2_feature\/migration\.sql/)
+    assert.match(allowed.summary, /WARNING: migrating from an unmerged commit[\s\S]*2_feature/)
+    assert.equal(run('no-such-branch', true).code, 1)
+    assert.equal(run('--output=/tmp/x', true).code, 1, 'an option-shaped ref is refused, not interpreted')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('a dry run passes only when status lists pending migrations, never on a connection or history error', () => {

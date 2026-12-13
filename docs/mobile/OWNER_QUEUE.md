@@ -25,7 +25,8 @@ Three additive migrations, applied and tested on staging, rehearsed on PGlite in
 | `20261118130000_native_push_subscriptions` | `WebPushSubscription.kind` and `.platform`; replaces two CHECK constraints so web rows keep today's rule and native rows are allowed |
 | `20261118140000_native_push_platform_required` | Closes a NULL-platform gap in the previous one |
 
-Steps: Actions → Database migrations → Run workflow with `ref` = the mobile branch and `dry_run` on;
+Steps: Actions → Database migrations → Run workflow with `ref` = the mobile branch, `dry_run` on
+and `allow_unmerged` on (the branch is not on `main` yet; check the commit and migrations it prints);
 confirm exactly these three are pending; run again with `dry_run` off and approve. The Vercel
 `prebuild` schema check keeps the code from publishing ahead of the first two (it checks tables and
 columns, not CHECK constraints, so it cannot see the third: apply all three together).
