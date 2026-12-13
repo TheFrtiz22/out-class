@@ -397,7 +397,9 @@ test("FE-4: Explore renders the server seed on first mount, still reads live on 
 test("LCP: a direct /profile load seeds the profile view from the profile action after the gates; other paths do not read it", async () => {
   const h = entryHarness({ session: confirmed })
   const page = await h.render("/profile")
-  assert.deepEqual(page.props.initialProfile, { userId: "student-a", profile: { userId: "student-a", firstName: "Ada" } })
+  const { readAt, ...seed } = page.props.initialProfile
+  assert.deepEqual(seed, { userId: "student-a", profile: { userId: "student-a", firstName: "Ada" } })
+  assert.ok(typeof readAt === "number" && Math.abs(Date.now() - readAt) < 5000, "the seed carries its server read time")
   assert.equal(h.calls.profile, 1)
   assert.equal((await h.render("/home")).props.initialProfile, undefined)
   assert.equal((await h.render("/explore")).props.initialProfile, undefined)
@@ -410,9 +412,22 @@ test("LCP: a direct /profile load seeds the profile view from the profile action
   const demo = entryHarness({ session: confirmed, cookies: { demo: "1" }, demoAllowed: true })
   assert.equal((await demo.render("/profile")).props.initialProfile, undefined); assert.equal(demo.calls.profile, undefined)
   // A failed server read leaves the view to its own client read (no seed), and the page still renders.
-  const failed = entryHarness({ session: confirmed, profileRead: async () => { throw Error("db down") } })
-  const fallback = await failed.render("/profile")
-  assert.equal(fallback.type, "AppShell"); assert.equal(fallback.props.initialProfile, undefined)
+  const warnings = [], realWarn = console.warn; console.warn = (...args) => warnings.push(args)
+  try {
+    const failed = entryHarness({ session: confirmed, profileRead: async () => { throw Object.assign(Error("abc1de@virginia.edu timed out"), { code: "P2024" }) } })
+    const fallback = await failed.render("/profile")
+    assert.equal(fallback.type, "AppShell"); assert.equal(fallback.props.initialProfile, undefined)
+  } finally { console.warn = realWarn }
+  assert.deepEqual(warnings, [["profile seed read failed; the view reads it on the client", "Error", "P2024"]], "logged by kind only: no message, email or id")
+  // A redirect from requireAuth (sign-in, two-step challenge) still redirects the page instead of being swallowed.
+  const redirected = entryHarness({ session: confirmed, profileRead: async () => { throw Object.assign(Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/two-step;307;" }) } })
+  await assert.rejects(redirected.render("/profile"), error => error.digest?.startsWith("NEXT_REDIRECT"))
+  // Only the viewer's own profile is seeded: another account's record, or none, leaves the view to its client read.
+  const other = entryHarness({ session: confirmed, profileRead: async () => ({ profile: { userId: "student-b", firstName: "Bea" } }) })
+  assert.equal((await other.render("/profile")).props.initialProfile, undefined)
+  assert.equal(other.calls.profile, 1)
+  const none = entryHarness({ session: confirmed, profileRead: async () => ({ profile: null }) })
+  assert.equal((await none.render("/profile")).props.initialProfile, undefined)
   // A support session (view-as) seeds the viewed student's profile, read through the same requireAuth path.
   const viewAs = entryHarness({ session: confirmed, cookies: { "platform-view": "1" }, platformUser: { id: "viewed-student", email: "zz9zz@virginia.edu", email_confirmed_at: "2026-11-01" } })
   assert.equal((await viewAs.render("/profile")).props.initialProfile.userId, "viewed-student")
@@ -423,7 +438,7 @@ test("LCP: the profile view paints a matching server seed once, then reads live 
   assert.match(view, /const seed = initialProfile && !loading && user\?\.id === initialProfile\.userId \? initialProfile : undefined/)
   assert.match(view, /useState<FullStudentProfile \| null>\(\(\) => seed\?\.profile \?\? null\)/)
   assert.match(view, /useState\(!seed\)/)
-  assert.match(view, /if \(seeded\.current\) \{ seeded\.current = false; onInitialProfileUsed\?\.\(\); return \}/)
+  assert.match(view, /if \(seeded\.current\) \{\n      seeded\.current = false; onInitialProfileUsed\?\.\(\)\n      if \(!initialProfile \|\| !profileSeedStale\(initialProfile\)\) return/)
   assert.match(view, /getStudentProfile\(\)/, "the live client read is kept")
   const shell = fs.readFileSync("components/app-shell.tsx", "utf8")
   assert.match(shell, /initialProfile=\{demo\.isDemoEnabled \? undefined : profileSeed\}/)

@@ -12,7 +12,13 @@ function load(file, mocks = {}) {
 }
 
 test("search acceleration is configured only with both the URL and the search-only key", () => {
-  const { typesenseSearchConfigured } = load("lib/typesense-config.ts")
+  const { typesenseSearchConfigured, typesenseSearchConfig } = load("lib/typesense-config.ts")
+  assert.deepEqual(typesenseSearchConfig({ TYPESENSE_URL: "https://search.example", TYPESENSE_SEARCH_KEY: "k" }), { url: "https://search.example", key: "k" })
+  assert.equal(typesenseSearchConfig({ TYPESENSE_URL: "https://search.example" }), null)
+  // One source of truth: the action takes its URL and key from the helper and reads neither variable itself.
+  const action = fs.readFileSync("actions/typesense-search.ts", "utf8")
+  assert.match(action, /const config = typesenseSearchConfig\(\)\n  if \(!config\) return null\n  const \{ url: host, key \} = config/)
+  assert.doesNotMatch(action, /process\.env\.TYPESENSE_(URL|SEARCH_KEY)|typesenseSearchConfigured/)
   assert.equal(typesenseSearchConfigured({}), false)
   assert.equal(typesenseSearchConfigured({ TYPESENSE_URL: "https://search.example" }), false)
   assert.equal(typesenseSearchConfigured({ TYPESENSE_SEARCH_KEY: "k" }), false)

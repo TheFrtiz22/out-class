@@ -8,7 +8,7 @@ const ts = require("typescript")
 const React = require("react")
 const { renderToStaticMarkup } = require("react-dom/server")
 
-function harness({ user = { id: "student-a" }, loading = false } = {}) {
+function harness({ user = { id: "student-a" }, loading = false, react } = {}) {
   const calls = { read: 0 }
   const stub = name => ({ children }) => React.createElement("div", { "data-stub": name }, children)
   const mocks = {
@@ -31,18 +31,20 @@ function harness({ user = { id: "student-a" }, loading = false } = {}) {
     "@/components/edit-student-profile-dialog": { EditStudentProfileDialog: () => null },
     "@/components/ui/panel": { Panel: ({ as: As = "div", children, ...rest }) => React.createElement(As, rest, children) },
     "@/components/alumni-details-panel": { AlumniDetailsPanel: () => null },
+    ...(react ? { react } : {}),
   }
   const file = "components/views/unified-student-profile-view.tsx"
   const code = ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText
   const mod = { exports: {} }
   new Function("require", "module", "exports", code)(name => mocks[name] ?? require(name.startsWith("@/") ? path.resolve(name.slice(2)) : name), mod, mod.exports)
-  return { calls, View: mod.exports.UnifiedStudentProfileView }
+  return { calls, View: mod.exports.UnifiedStudentProfileView, stale: mod.exports.profileSeedStale }
 }
 const profile = { userId: "student-a", firstName: "Ada", lastName: "Lovelace", experiences: [], major: "Mathematics", gradYear: 2028 }
+const fresh = () => ({ userId: "student-a", profile, readAt: Date.now() })
 
 test("a matching server seed renders the profile itself on the first (server) render", () => {
   const { View, calls } = harness()
-  const html = renderToStaticMarkup(React.createElement(View, { initialProfile: { userId: "student-a", profile } }))
+  const html = renderToStaticMarkup(React.createElement(View, { initialProfile: fresh() }))
   assert.doesNotMatch(html, /data-skeleton|Loading profile/, "no skeleton to swap out (CLS) or wait behind (LCP)")
   assert.match(html, /Ada/)
   assert.match(html, /oc-student-profile/)
@@ -50,7 +52,7 @@ test("a matching server seed renders the profile itself on the first (server) re
 })
 
 test("without a seed, or with a seed for another account, the view keeps its loading state and client read", () => {
-  for (const props of [{}, { initialProfile: { userId: "someone-else", profile } }]) {
+  for (const props of [{}, { initialProfile: { ...fresh(), userId: "someone-else" } }]) {
     const { View } = harness()
     const html = renderToStaticMarkup(React.createElement(View, props))
     assert.match(html, /Loading profile/)
@@ -58,10 +60,41 @@ test("without a seed, or with a seed for another account, the view keeps its loa
   }
   // While auth is still resolving the seed is not trusted either.
   const { View } = harness({ loading: true })
-  assert.match(renderToStaticMarkup(React.createElement(View, { initialProfile: { userId: "student-a", profile } })), /Loading profile/)
+  assert.match(renderToStaticMarkup(React.createElement(View, { initialProfile: fresh() })), /Loading profile/)
 })
 
 test("a seed with no saved profile shows the same completion prompt the client read would", () => {
   const { View } = harness()
-  assert.match(renderToStaticMarkup(React.createElement(View, { initialProfile: { userId: "student-a", profile: null } })), /Complete your student profile/)
+  assert.match(renderToStaticMarkup(React.createElement(View, { initialProfile: { ...fresh(), profile: null } })), /Complete your student profile/)
+})
+
+// Mount once with real effect order but no DOM: hooks are stand-ins, effects run after the render, and the test counts
+// live reads. Enough to see whether the view skips, quietly revalidates, or performs its first read.
+function mount(props) {
+  const effects = [], used = []
+  const react = { ...React, useState: init => [typeof init === "function" ? init() : init, () => {}], useRef: value => ({ current: value }), useEffect: fn => { effects.push(fn) }, useLayoutEffect: () => {} }
+  const h = harness({ react })
+  h.View({ ...props, onInitialProfileUsed: () => used.push(true) })
+  for (const effect of effects) effect()
+  return { reads: h.calls.read, used: used.length }
+}
+
+test("a fresh seed skips the first live read; a stale (replayed) seed still paints, then is revalidated by one live read", () => {
+  assert.deepEqual(mount({ initialProfile: fresh() }), { reads: 0, used: 1 })
+  // Back/forward can replay the page's server payload from the router cache: an old seed triggers the live read.
+  assert.deepEqual(mount({ initialProfile: { ...fresh(), readAt: Date.now() - 31_000 } }), { reads: 1, used: 1 })
+  assert.deepEqual(mount({ initialProfile: { ...fresh(), readAt: undefined } }), { reads: 1, used: 1 }, "no time: stale")
+  assert.deepEqual(mount({}), { reads: 1, used: 0 }, "no seed: the usual first read")
+  // The stale seed is what the first render paints (no skeleton while it revalidates).
+  const { View } = harness()
+  const html = renderToStaticMarkup(React.createElement(View, { initialProfile: { ...fresh(), readAt: Date.now() - 120_000 } }))
+  assert.match(html, /Ada/); assert.doesNotMatch(html, /Loading profile/)
+})
+
+test("staleness is judged by age alone, with a 30 s window", () => {
+  const { stale } = harness()
+  const now = 1_000_000
+  assert.equal(stale({ readAt: now - 30_000 }, now), false)
+  assert.equal(stale({ readAt: now - 30_001 }, now), true)
+  assert.equal(stale({ readAt: Number.NaN }, now), true)
 })

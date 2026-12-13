@@ -32,6 +32,16 @@ export function reportAccountReadFallback(error: unknown) {
   console.warn("workspace account read fell back to direct queries", error instanceof Error ? error.name : "unknown", code)
 }
 
+/** The /profile seed is an optimisation: a failed read leaves the view to its own client read. Logged by kind only
+ * (no ids, emails or messages); a redirect from requireAuth (sign-in, two-step) still redirects the page. */
+export function reportProfileSeedFailure(error: unknown): undefined {
+  const digest = error && typeof error === "object" && "digest" in error ? String((error as { digest: unknown }).digest) : ""
+  if (digest.startsWith("NEXT_REDIRECT")) throw error
+  const code = error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code).slice(0, 40) : ""
+  console.warn("profile seed read failed; the view reads it on the client", error instanceof Error ? error.name : "unknown", code)
+  return undefined
+}
+
 function query(params: Record<string, string | string[] | undefined>) {
   const result = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) result.append(key, item)
@@ -76,7 +86,9 @@ export async function StudentWorkspacePage({ path, searchParams, views }: { path
     current ? current.studentProfile : prisma.studentProfile.findUnique({ where: { userId: user.id }, select: { id: true } }),
     getCachedLaunchClubs(),
     route.view === "explore" ? getClubDirectory() : undefined,
-    route.view === "student-profile" ? getStudentProfile().then(({ profile }) => ({ userId: user.id, profile }), () => undefined) : undefined,
+    // The seed names the account the profile belongs to; anything but this viewer's own profile is not seeded.
+    // readAt lets the view revalidate a seed replayed later (back/forward from the router cache).
+    route.view === "student-profile" ? getStudentProfile().then(({ profile }) => profile && profile.userId === user.id ? { userId: profile.userId, profile, readAt: Date.now() } : undefined, reportProfileSeedFailure) : undefined,
   ])
   return <AppShell launchClubs={launchClubs} initialView={route.view} initialSession={user} initialData={initialData} hasProfile={!!profile} initialDirectory={initialDirectory} initialProfile={initialProfile} searchAccelerated={typesenseSearchConfigured()} serverNow={Date.now()} views={views} />
 }

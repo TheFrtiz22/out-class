@@ -24,8 +24,15 @@ import { Panel } from "@/components/ui/panel"
 import { AlumniDetailsPanel } from "@/components/alumni-details-panel"
 
 export type ProfileMembership = StudentMembership
-/** The student's own profile as the server page read it (getStudentProfile), for the account it was read for. */
-export type ProfileSeed = { userId: string; profile: FullStudentProfile | null }
+/** The student's own profile as the server page read it (getStudentProfile), for the account it was read for, and when. */
+export type ProfileSeed = { userId: string; profile: FullStudentProfile | null; readAt: number }
+/** A seed this old (by this device's clock) was replayed, e.g. by back/forward from the router cache: it still paints at
+ * once, then a quiet live read replaces it. Judged after hydration (never during render), so server/device clock skew can
+ * at worst add or skip that one quiet read; it cannot cause a hydration mismatch. A missing or invalid time counts as stale. */
+export const PROFILE_SEED_FRESH_MS = 30_000
+export function profileSeedStale(seed: ProfileSeed, now = Date.now()) {
+  return !(now - seed.readAt <= PROFILE_SEED_FRESH_MS)
+}
 
 export function UnifiedStudentProfileView({ settings = false, initialProfile, onInitialProfileUsed }: { settings?: boolean; initialProfile?: ProfileSeed; onInitialProfileUsed?: () => void } = {}) {
   const { user, loading } = useAuth()
@@ -41,7 +48,14 @@ export function UnifiedStudentProfileView({ settings = false, initialProfile, on
   const [checklistEditing, setChecklistEditing] = useState(false)
   const [saved, setSaved] = useState(false)
   useEffect(() => {
-    if (seeded.current) { seeded.current = false; onInitialProfileUsed?.(); return }
+    if (seeded.current) {
+      seeded.current = false; onInitialProfileUsed?.()
+      if (!initialProfile || !profileSeedStale(initialProfile)) return
+      // Stale seed: keep it on screen (no skeleton) while the live read replaces it; a failed read keeps the seed.
+      let active = true
+      getStudentProfile().then((result) => { if (active) setProfile(result.profile) }).catch(() => {})
+      return () => { active = false }
+    }
     let active = true
     setProfile(null)
     setError(false)
