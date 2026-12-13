@@ -209,7 +209,8 @@ test('a NULL-expiry elevation is valid for 12 hours from creation: the in-transa
         const sql = strings.join('?');
         if (!sql.includes('"PlatformViewSession"')) return [];
         // Evaluate the expiry clause the way PostgreSQL would for this row.
-        assert.match(sql, /COALESCE\(e\."expiresAt", e\."createdAt" \+ CAST\(\? AS interval\)\)>clock_timestamp\(\)/);
+        // Bound as text, then cast: the driver cannot send a string for a parameter typed interval.
+        assert.match(sql, /COALESCE\(e\."expiresAt", e\."createdAt" \+ CAST\(CAST\(\? AS text\) AS interval\)\)>clock_timestamp\(\)/);
         const interval = values.find(v => typeof v === 'string' && / seconds$/.test(v));
         const endsAt = elevation.expiresAt ?? new Date(elevation.createdAt.getTime() + parseInt(interval, 10) * 1000);
         return endsAt > new Date() ? [{ id: 'session' }] : [];

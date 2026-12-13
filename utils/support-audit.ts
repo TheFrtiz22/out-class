@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { cookies } from "next/headers";
 import { PLATFORM_VIEW_COOKIE } from "@/lib/platform-view-as";
+// Type only: utils/prisma.ts imports this module, so the client itself is loaded lazily below.
+import type { AppTransactionClient } from "@/utils/prisma";
 
 // A lexical async scope prevents recursion while resolving the REAL administrator.
 // Never use enterWith: it could leak identity between concurrent requests.
@@ -52,7 +54,7 @@ export async function supportRequested(): Promise<boolean> {
 /** External side effects (e.g. signed Storage capabilities) also require an audit before issuance.
  * Inside a transaction pass its client as `db`: the record then commits or rolls back with the
  * writes it describes and needs no second connection while the transaction holds locks. */
-export async function auditSupportAction(action: string, targetId: string, db?: { auditLog: { create: (args: { data: Record<string, unknown> }) => Promise<unknown> } }) {
+export async function auditSupportAction(action: string, targetId: string, db?: Pick<AppTransactionClient, "auditLog">) {
   const session = await supportContext();
   if (!session) return;
   const client = db ?? (await import("@/utils/prisma")).prisma;
