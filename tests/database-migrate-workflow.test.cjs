@@ -64,7 +64,11 @@ test('the ref must be a commit on main before the production job, unless allow_u
   // The production job checks out the verified commit, never the ref again.
   assert.match(steps, /ref: \$\{\{ needs\.verify-ref\.outputs\.sha \}\}/)
   assert.doesNotMatch(steps, /ref: \$\{\{ inputs\.ref \}\}/)
-  assert.match(verifyJob, /git merge-base --is-ancestor "\$sha" origin\/main/)
+  assert.match(verifyJob, /git merge-base --is-ancestor "\$sha" refs\/remotes\/origin\/main/)
+  // fetch-depth 0 already has origin/main; a second fetch without credentials fails on a private repository.
+  assert.match(verifyJob, /fetch-depth: 0/)
+  assert.doesNotMatch(verifyJob, /git fetch/)
+  assert.match(workflow, /run-name: .*\$\{\{ inputs\.allow_unmerged && ' \(UNMERGED\)' \|\| '' \}\}"/)
 })
 
 test('the ref check accepts commits on main, refuses others, and warns with the migration diff when allowed', () => {
@@ -83,8 +87,13 @@ test('the ref check accepts commits on main, refuses others, and warns with the 
   fs.writeFileSync(path.join(origin, 'prisma/migrations/2_feature/migration.sql'), 'select 2;\n')
   git(origin, 'add', '.'); git(origin, 'commit', '-q', '-m', 'feature')
   const featureSha = git(origin, 'rev-parse', 'HEAD')
+  git(origin, 'switch', '-q', '-c', 'feature/tooling')
+  fs.writeFileSync(path.join(origin, 'package.json'), '{"scripts":{"preinstall":"echo changed"}}\n')
+  git(origin, 'add', '.'); git(origin, 'commit', '-q', '-m', 'tooling')
   git(origin, 'switch', '-q', 'main')
   git(root, 'clone', '-q', origin, clone)
+  // The check must work offline from the checkout: no fetch, so an unreachable remote changes nothing.
+  git(clone, 'remote', 'set-url', 'origin', 'https://unreachable.invalid/repo.git')
   const run = (ref, allow) => {
     const output = path.join(root, 'out'), summary = path.join(root, 'summary')
     fs.writeFileSync(output, ''); fs.writeFileSync(summary, '')
@@ -106,6 +115,13 @@ test('the ref check accepts commits on main, refuses others, and warns with the 
     assert.match(allowed.stdout, new RegExp(`::warning::UNMERGED COMMIT ${featureSha}`))
     assert.match(allowed.stdout, /A\s+prisma\/migrations\/2_feature\/migration\.sql/)
     assert.match(allowed.summary, /WARNING: migrating from an unmerged commit[\s\S]*2_feature/)
+    assert.doesNotMatch(allowed.stdout, /CHANGES TOOLING/)
+    assert.match(allowed.summary, /Tooling \(package\.json[^\n]*unchanged from main/)
+    const tooling = run('feature/tooling', true)
+    assert.equal(tooling.code, 0)
+    assert.match(tooling.stdout, /::warning::UNMERGED COMMIT [0-9a-f]{40} CHANGES TOOLING/)
+    assert.match(tooling.stdout, /package\.json \|/)
+    assert.match(tooling.summary, /WARNING: this commit changes tooling[\s\S]*package\.json/)
     assert.equal(run('no-such-branch', true).code, 1)
     assert.equal(run('--output=/tmp/x', true).code, 1, 'an option-shaped ref is refused, not interpreted')
   } finally {

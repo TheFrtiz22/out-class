@@ -11,7 +11,7 @@ name: Database migrations
 # from a PR branch first, so `allow_unmerged` lets that run proceed: the first job, which holds no secret
 # and needs no approval, prints the exact commit and its prisma/migrations diff against main before the
 # production job asks for approval. The production job checks out that exact commit, not the ref again.
-run-name: "Migrate production from ${{ inputs.ref }}${{ inputs.dry_run && ' (dry run)' || '' }}"
+run-name: "Migrate production from ${{ inputs.ref }}${{ inputs.dry_run && ' (dry run)' || '' }}${{ inputs.allow_unmerged && ' (UNMERGED)' || '' }}"
 
 on:
   workflow_dispatch:
@@ -57,7 +57,9 @@ jobs:
           ALLOW_UNMERGED: ${{ inputs.allow_unmerged }}
         run: |
           set -euo pipefail
-          git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          # fetch-depth 0 already fetched every branch to refs/remotes/origin/*. No second fetch: without
+          # persisted credentials it would fail on a private repository.
+          git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || { echo "::error::origin/main is missing from the checkout."; exit 1; }
           sha=""
           for candidate in "refs/remotes/origin/$INPUT_REF" "refs/tags/$INPUT_REF" "$INPUT_REF"; do
             if sha=$(git rev-parse --verify --quiet --end-of-options "$candidate^{commit}"); then break; fi
@@ -68,7 +70,7 @@ jobs:
             exit 1
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          if git merge-base --is-ancestor "$sha" origin/main; then
+          if git merge-base --is-ancestor "$sha" refs/remotes/origin/main; then
             echo "::notice::Commit $sha is on main."
             { echo "### Migrating from $sha"; echo; echo "This commit is on main."; } >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -77,12 +79,17 @@ jobs:
             echo "::error::Commit $sha is not on main. Merge it first, or rerun with allow_unmerged for the dry run, apply, then merge order. Nothing was run against the database."
             exit 1
           fi
-          base=$(git merge-base "$sha" origin/main)
+          base=$(git merge-base "$sha" refs/remotes/origin/main)
           names=$(git diff --name-status --no-color "$base" "$sha" -- prisma/migrations)
           diff=$(git diff --stat --no-color "$base" "$sha" -- prisma/migrations)
           # Migrations already on main that this commit lacks: production may then hold history this commit does not.
-          missing=$(git diff --name-only --no-color --diff-filter=A "$sha" origin/main -- prisma/migrations)
+          missing=$(git diff --name-only --no-color --diff-filter=A "$sha" refs/remotes/origin/main -- prisma/migrations)
+          # Tooling the production job runs with the database credential: install, lockfile, workflow, guard.
+          tooling=$(git diff --stat --no-color "$base" "$sha" -- package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc .pnpmfile.cjs .github scripts/check-migration-path.cjs)
           echo "::warning::UNMERGED COMMIT $sha is not on main. Approve only if these are the migrations you reviewed."
+          if [ -n "$tooling" ]; then
+            echo "::warning::UNMERGED COMMIT $sha CHANGES TOOLING (package.json, lockfile, workspace, .npmrc, .pnpmfile.cjs, .github or the migration-path guard). The production job will run that changed tooling with the production database credential. Review every file listed before approving."
+          fi
           # File names come from the branch: stop workflow commands while they are printed.
           token="unmerged-$(date +%s%N)"
           echo "::stop-commands::$token"
@@ -90,6 +97,8 @@ jobs:
           echo "${names:-(no changes under prisma/migrations)}"
           echo "${diff}"
           if [ -n "$missing" ]; then echo "Migrations on main that this commit does not contain:"; echo "$missing"; fi
+          echo "Tooling changes from main (merge base $base) to $sha:"
+          echo "${tooling:-(none)}"
           echo "::$token::"
           {
             echo "### WARNING: migrating from an unmerged commit"
@@ -100,6 +109,16 @@ jobs:
             echo "${names:-(no changes under prisma/migrations)}"
             echo "${diff}"
             if [ -n "$missing" ]; then echo; echo "On main but not in this commit:"; echo "$missing"; fi
+            echo '```'
+            echo
+            if [ -n "$tooling" ]; then
+              echo "**WARNING: this commit changes tooling that the production job runs with the production database credential.** Review each file before approving:"
+            else
+              echo "Tooling (package.json, lockfile, workspace, .npmrc, .pnpmfile.cjs, .github, migration-path guard): unchanged from main."
+            fi
+            echo
+            echo '```'
+            echo "${tooling:-(none)}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
