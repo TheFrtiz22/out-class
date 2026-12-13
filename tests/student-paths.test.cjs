@@ -429,3 +429,15 @@ test("LCP: the profile view paints a matching server seed once, then reads live 
   assert.match(shell, /initialProfile=\{demo\.isDemoEnabled \? undefined : profileSeed\}/)
   assert.match(shell, /onInitialProfileUsed=\{\(\) => setProfileSeed\(undefined\)\}/)
 })
+
+test("INP: every live workspace render tells Explore whether search acceleration exists on this server (a boolean only)", async () => {
+  const saved = { url: process.env.TYPESENSE_URL, key: process.env.TYPESENSE_SEARCH_KEY }
+  try {
+    delete process.env.TYPESENSE_URL; delete process.env.TYPESENSE_SEARCH_KEY
+    assert.equal((await entryHarness({ session: confirmed }).render("/explore")).props.searchAccelerated, false)
+    Object.assign(process.env, { TYPESENSE_URL: "https://search.example", TYPESENSE_SEARCH_KEY: "search-only" })
+    assert.equal((await entryHarness({ session: confirmed }).render("/explore")).props.searchAccelerated, true)
+  } finally {
+    for (const [name, value] of [["TYPESENSE_URL", saved.url], ["TYPESENSE_SEARCH_KEY", saved.key]]) value === undefined ? delete process.env[name] : process.env[name] = value
+  }
+})

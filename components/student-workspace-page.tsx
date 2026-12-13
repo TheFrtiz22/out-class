@@ -16,6 +16,7 @@ import { getStudentProfile } from "@/actions/profile"
 import { prisma } from "@/utils/prisma"
 import { AppShell, type StudentViews } from "@/components/app-shell"
 import { studentRouteForPath } from "@/lib/navigation"
+import { typesenseSearchConfigured } from "@/lib/typesense-config"
 
 const readLaunchClubs = unstable_cache(getLaunchClubs, ["public-launch-clubs"], { revalidate: 300 })
 // The launch participants are the launch school's (lib/launch-clubs.ts); another school's viewers see none.
@@ -77,5 +78,5 @@ export async function StudentWorkspacePage({ path, searchParams, views }: { path
     route.view === "explore" ? getClubDirectory() : undefined,
     route.view === "student-profile" ? getStudentProfile().then(({ profile }) => ({ userId: user.id, profile }), () => undefined) : undefined,
   ])
-  return <AppShell launchClubs={launchClubs} initialView={route.view} initialSession={user} initialData={initialData} hasProfile={!!profile} initialDirectory={initialDirectory} initialProfile={initialProfile} serverNow={Date.now()} views={views} />
+  return <AppShell launchClubs={launchClubs} initialView={route.view} initialSession={user} initialData={initialData} hasProfile={!!profile} initialDirectory={initialDirectory} initialProfile={initialProfile} searchAccelerated={typesenseSearchConfigured()} serverNow={Date.now()} views={views} />
 }

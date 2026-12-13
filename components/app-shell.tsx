@@ -86,9 +86,9 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   "two-step-required": TWO_STEP_REQUIRED_MESSAGE,
 }
 
-export type AppShellProps = { launchClubs?: import("@/lib/launch-clubs").LaunchClub[]; initialView?: ViewId; embedded?: boolean; initialSession?: any; initialData?: any; hasProfile?: boolean; initialAuthRole?: "student" | "leader"; initialDirectory?: ExploreDirectory; initialProfile?: ProfileSeed; serverNow?: number; views?: StudentViews }
+export type AppShellProps = { launchClubs?: import("@/lib/launch-clubs").LaunchClub[]; initialView?: ViewId; embedded?: boolean; initialSession?: any; initialData?: any; hasProfile?: boolean; initialAuthRole?: "student" | "leader"; initialDirectory?: ExploreDirectory; initialProfile?: ProfileSeed; searchAccelerated?: boolean; serverNow?: number; views?: StudentViews }
 
-export function AppShell({ launchClubs = [], initialView = "landing", embedded = false, initialSession = null, initialData: realInitialData = null, hasProfile = false, initialAuthRole, initialDirectory, initialProfile, serverNow, views }: AppShellProps) {
+export function AppShell({ launchClubs = [], initialView = "landing", embedded = false, initialSession = null, initialData: realInitialData = null, hasProfile = false, initialAuthRole, initialDirectory, initialProfile, searchAccelerated, serverNow, views }: AppShellProps) {
   const demo = useDemoMode()
   const View = { ...lazyStudentViews, ...views }
   // The server-read directory seeds only the first Explore mount; later visits read it fresh.
@@ -240,7 +240,7 @@ export function AppShell({ launchClubs = [], initialView = "landing", embedded =
             {view === "student-profile" && <View.UnifiedStudentProfileView initialProfile={demo.isDemoEnabled ? undefined : profileSeed} onInitialProfileUsed={() => setProfileSeed(undefined)} />}
             {view === "inbox" && <View.InboxView onNavigate={navigate} />}
             {view === "my-clubs" && <View.PersonalClubs section={personalSection} />}
-            {view === "explore" && <View.ExploreView onNavigate={navigate} section={personalSection === "categories" ? "categories" : "explore"} initialDirectory={demo.isDemoEnabled ? undefined : directorySeed} serverNow={serverNow} onInitialDirectoryUsed={() => setDirectorySeed(undefined)} />}
+            {view === "explore" && <View.ExploreView onNavigate={navigate} section={personalSection === "categories" ? "categories" : "explore"} initialDirectory={demo.isDemoEnabled ? undefined : directorySeed} serverNow={serverNow} searchAccelerated={searchAccelerated} onInitialDirectoryUsed={() => setDirectorySeed(undefined)} />}
             {view === "corkboard" && <View.CorkboardView onNavigate={navigate} />}
             {/* One instance for both scopes: its stage control slides instead of remounting. */}
             {(view === "tracker" || view === "status") && <View.ApplicationTrackerView onNavigate={navigate} scope={view === "status" ? "status" : "all"} serverNow={serverNow} />}

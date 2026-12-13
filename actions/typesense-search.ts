@@ -6,6 +6,7 @@ import { limitAction } from "@/lib/rate-limit-action"
 import { createClient } from "@/utils/supabase/server"
 import { resolveViewerSchool } from "@/utils/school-scope"
 import { mobileRequest } from "@/utils/mobile-request"
+import { typesenseSearchConfigured } from "@/lib/typesense-config"
 
 const collection = "outclass_public_clubs_v1"
 
@@ -34,7 +35,7 @@ export async function searchPublicClubIds(input: string): Promise<string[] | nul
   const host = process.env.TYPESENSE_URL
   const key = process.env.TYPESENSE_SEARCH_KEY
   // Unconfigured or unhealthy Typesense should not break current Discover search.
-  if (!host || !key) return null
+  if (!host || !key || !typesenseSearchConfigured()) return null
   // Over the limit, Discover falls back to its local directory filter, as when Typesense is down.
   const userId = await searchUserId()
   if (!(await limitAction(userId ? RATE_LIMITS.searchUser : RATE_LIMITS.searchAnonymous, { userId })).ok) return null

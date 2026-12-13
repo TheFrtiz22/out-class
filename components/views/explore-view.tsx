@@ -55,7 +55,7 @@ function categoryIcon(category: string) {
 
 export type ExploreDirectory = { clubs: DirectoryClub[]; error?: string }
 
-export function ExploreView({ onNavigate, section = "explore", initialDirectory, serverNow, onInitialDirectoryUsed }: {
+export function ExploreView({ onNavigate, section = "explore", initialDirectory, serverNow, onInitialDirectoryUsed, searchAccelerated = true }: {
   onNavigate: (view: ViewId) => void
   section?: "explore" | "categories"
   /** The public directory read on the server for a direct /explore load; later mounts read it here. */
@@ -63,6 +63,9 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
   /** Server render time for the seeded list, so recruitment state matches the server HTML. */
   serverNow?: number
   onInitialDirectoryUsed?: () => void
+  /** False when the server has no Typesense configured (lib/typesense-config.ts): search stays on the directory filter
+   * without a Server Action per keystroke. Left unset (homepage, preview) it keeps asking, as before. */
+  searchAccelerated?: boolean
 }) {
   const [clubs, setClubs] = useState<DirectoryClub[]>(() => initialDirectory?.clubs ?? [])
   const [loading, setLoading] = useState(!initialDirectory)
@@ -156,7 +159,7 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
   // Cross-check every ID against the current public directory before rendering.
   useEffect(() => {
     const query = filters.query.trim()
-    if (query.length < 2 || isDemoEnabled) { setSearchMatches(null); return }
+    if (query.length < 2 || isDemoEnabled || !searchAccelerated) { setSearchMatches(null); return }
     let live = true
     const timer = window.setTimeout(() => {
       searchPublicClubIds(query).then(ids => {
@@ -164,7 +167,7 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
       }).catch(() => { if (live) setSearchMatches(null) })
     }, 180)
     return () => { live = false; window.clearTimeout(timer) }
-  }, [filters.query, isDemoEnabled])
+  }, [filters.query, isDemoEnabled, searchAccelerated])
   const filtered = useMemo(() => {
     const match = searchMatches?.query === filters.query.trim() ? searchMatches : null
     if (!match) return filterDirectory(clubs, filters, now)
