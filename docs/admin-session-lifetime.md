@@ -8,6 +8,12 @@ This Admin change remains uncommitted and unstaged.
 
 ## Behavior and authorization
 
+> Update 2026-12-13: new elevations get `expiresAt = createdAt + 12 hours`
+> (`ADMIN_ELEVATION_LIFETIME` in `lib/admin-elevation.ts`), so Admin access ends at the
+> earlier of the provider session and 12 hours after the password and MFA step. Rows created
+> before this change keep `expiresAt = NULL` and stay session-bound until revoked, logged out
+> or replaced by a new elevation. The paragraph below describes the earlier behavior.
+
 New password + authenticator verification creates an AdminElevation with nullable
 `expiresAt = NULL`. This means session-bound access, with no fixed application
 absolute age limit and no application idle timer. The opaque elevation cookie is

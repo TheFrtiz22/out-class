@@ -143,8 +143,11 @@ for(const faults of [{logger:true},{uuid:true},{logger:true,uuid:true}])test(`el
 
 
 test('session-bound Admin survives 30 minutes; sensitive actions require fresh password AND MFA',async()=>configured(async()=>{
- const h=harness();await h.elevate();
- assert.equal(h.elevations[0].expiresAt,null);
+ const h=harness();const before=Date.now();await h.elevate();
+ // Elevation lasts as long as the sign-in, but never more than 12 hours after the password and MFA step.
+ const lifetime=h.elevations[0].expiresAt.getTime()-h.elevations[0].createdAt.getTime();
+ assert.equal(lifetime,12*60*60*1000);assert.ok(h.elevations[0].createdAt.getTime()>=before);
+ assert.equal(h.logs.find(r=>r.action==='platform.elevation.create').details.expiresAt,h.elevations[0].expiresAt.toISOString());
  const options=h.cookieOptions.get('outclass-admin-elevation');
  assert.equal(options.maxAge,undefined);assert.equal(options.expires,undefined);
  const past=new Date(Date.now()-61*60*1000);
@@ -170,4 +173,12 @@ test('support impersonation remains separately restricted with session-bound Adm
  await assert.rejects(h.guard.requirePlatformAdmin(),/Exit impersonation/);
  assert.equal((await h.guard.requirePlatformAdmin({allowViewAs:true})).id,id);
  await assert.rejects(h.guard.requirePlatformAdmin({allowViewAs:true,fresh:true}),/Verify your password/);
+}));
+test('elevation ends 12 hours after it was created, even while the sign-in is still live',async()=>configured(async()=>{
+ const h=harness();await h.elevate();
+ assert.equal((await h.guard.requirePlatformAdmin()).id,id);
+ const past=new Date(Date.now()-12*60*60*1000-1000);
+ Object.assign(h.elevations[0],{createdAt:past,passwordVerifiedAt:past,mfaVerifiedAt:past,expiresAt:new Date(past.getTime()+12*60*60*1000)});
+ await assert.rejects(h.guard.requirePlatformAdmin(),/expired or revoked/);
+ await h.elevate();assert.equal((await h.guard.requirePlatformAdmin()).id,id);
 }));
