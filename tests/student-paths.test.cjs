@@ -422,6 +422,11 @@ test("LCP: a direct /profile load seeds the profile view from the profile action
   // A redirect from requireAuth (sign-in, two-step challenge) still redirects the page instead of being swallowed.
   const redirected = entryHarness({ session: confirmed, profileRead: async () => { throw Object.assign(Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/two-step;307;" }) } })
   await assert.rejects(redirected.render("/profile"), error => error.digest?.startsWith("NEXT_REDIRECT"))
+  // So do Next's other control-flow signals (notFound/forbidden/unauthorized, dynamic-usage bailout).
+  for (const digest of ["NEXT_HTTP_ERROR_FALLBACK;404", "NEXT_HTTP_ERROR_FALLBACK;403", "DYNAMIC_SERVER_USAGE"]) {
+    const signalled = entryHarness({ session: confirmed, profileRead: async () => { throw Object.assign(Error(digest), { digest }) } })
+    await assert.rejects(signalled.render("/profile"), error => error.digest === digest, digest)
+  }
   // Only the viewer's own profile is seeded: another account's record, or none, leaves the view to its client read.
   const other = entryHarness({ session: confirmed, profileRead: async () => ({ profile: { userId: "student-b", firstName: "Bea" } }) })
   assert.equal((await other.render("/profile")).props.initialProfile, undefined)
@@ -438,7 +443,8 @@ test("LCP: the profile view paints a matching server seed once, then reads live 
   assert.match(view, /const seed = initialProfile && !loading && user\?\.id === initialProfile\.userId \? initialProfile : undefined/)
   assert.match(view, /useState<FullStudentProfile \| null>\(\(\) => seed\?\.profile \?\? null\)/)
   assert.match(view, /useState\(!seed\)/)
-  assert.match(view, /if \(seeded\.current\) \{\n      seeded\.current = false; onInitialProfileUsed\?\.\(\)\n      if \(!initialProfile \|\| !profileSeedStale\(initialProfile\)\) return/)
+  // Any offered seed is spent on the first effect (behaviour: tests/profile-server-seed.test.cjs).
+  assert.match(view, /if \(offered\.current\) \{ offered\.current = false; onInitialProfileUsed\?\.\(\) \}\n    if \(seeded\.current\) \{\n      seeded\.current = false\n      if \(!initialProfile \|\| !profileSeedStale\(initialProfile\)\) return/)
   assert.match(view, /getStudentProfile\(\)/, "the live client read is kept")
   const shell = fs.readFileSync("components/app-shell.tsx", "utf8")
   assert.match(shell, /initialProfile=\{demo\.isDemoEnabled \? undefined : profileSeed\}/)

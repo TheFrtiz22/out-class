@@ -40,6 +40,9 @@ export function UnifiedStudentProfileView({ settings = false, initialProfile, on
   // so later mounts, a retry and an account change read live as before.
   const seed = initialProfile && !loading && user?.id === initialProfile.userId ? initialProfile : undefined
   const seeded = useRef(!!seed)
+  // Any offered seed is spent on the first effect, used or not (auth still loading, another account),
+  // so a later mount within the freshness window never paints a seed read before an edit.
+  const offered = useRef(!!initialProfile)
   const [profile, setProfile] = useState<FullStudentProfile | null>(() => seed?.profile ?? null)
   const [pending, setPending] = useState(!seed)
   const [error, setError] = useState(false)
@@ -48,12 +51,14 @@ export function UnifiedStudentProfileView({ settings = false, initialProfile, on
   const [checklistEditing, setChecklistEditing] = useState(false)
   const [saved, setSaved] = useState(false)
   useEffect(() => {
+    if (offered.current) { offered.current = false; onInitialProfileUsed?.() }
     if (seeded.current) {
-      seeded.current = false; onInitialProfileUsed?.()
+      seeded.current = false
       if (!initialProfile || !profileSeedStale(initialProfile)) return
-      // Stale seed: keep it on screen (no skeleton) while the live read replaces it; a failed read keeps the seed.
+      // Stale seed: keep it on screen (no skeleton) while the live read replaces it. A failed read shows the
+      // usual retry screen rather than leaving possibly outdated details on screen to be edited and saved back.
       let active = true
-      getStudentProfile().then((result) => { if (active) setProfile(result.profile) }).catch(() => {})
+      getStudentProfile().then((result) => { if (active) setProfile(result.profile) }).catch(() => { if (active) setError(true) })
       return () => { active = false }
     }
     let active = true

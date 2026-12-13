@@ -545,3 +545,11 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 - Typesense: `lib/typesense-config.ts` `typesenseSearchConfig()` is the only reader of `TYPESENSE_URL`/`TYPESENSE_SEARCH_KEY`; the action takes its URL and key from it (no duplicate check). `search-acceleration` 3/3. `public-seo-legal`'s processor-evidence row for Typesense now points at `lib/typesense-config.ts` (the variable moved there); 10/10.
 - 62 affected non-browser suites on the branch: 584 tests, 578 pass, 6 fail, 0 skipped. The 6 failures are the same as on base (need the generated Prisma client).
 - tsc: 1751 lines, the same errors as base (one message differs only in the order TypeScript prints a union, in an untouched file). eslint on changed source: 0 errors, the warning that predates this branch.
+
+## 2026-12-13 SPEED-SLOW-PAGES second review round (failure-path + test-gap reviewers)
+
+- Environment: cloud workspace with `pnpm install --frozen-lockfile` and a generated Prisma client; no database, no browser.
+- Failure-path reviewer: one blocking finding (a stale seed whose live read failed stayed on screen silently) and two non-blocking (seed not spent when auth was loading at mount; only `NEXT_REDIRECT` rethrown from the seed read). All three fixed with a test that failed first.
+- `profile-server-seed` 7/7, `student-paths` 23/23, `turnstile` + `search-acceleration` + `speed-insights-pages` + `public-seo-legal` 37/37, 0 skipped. `tsc --noEmit`: 0 errors. eslint on changed files: 0 problems.
+- Test-gap reviewer: nothing blocking. Open, non-blocking: a real-browser check of the deferred Turnstile load and of My Clubs layout stability; an authz-matrix row for the /profile seed.
+- Not verified: real browser, Speed Insights field data.

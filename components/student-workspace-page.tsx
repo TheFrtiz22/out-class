@@ -32,11 +32,14 @@ export function reportAccountReadFallback(error: unknown) {
   console.warn("workspace account read fell back to direct queries", error instanceof Error ? error.name : "unknown", code)
 }
 
+/** Next.js control flow (redirect, notFound/forbidden/unauthorized, dynamic-usage bailout) travels as errors with these digests. */
+const NEXT_CONTROL_FLOW_DIGESTS = ["NEXT_REDIRECT", "NEXT_HTTP_ERROR_FALLBACK", "NEXT_NOT_FOUND", "DYNAMIC_SERVER_USAGE"]
+
 /** The /profile seed is an optimisation: a failed read leaves the view to its own client read. Logged by kind only
- * (no ids, emails or messages); a redirect from requireAuth (sign-in, two-step) still redirects the page. */
+ * (no ids, emails or messages); Next's control flow, such as a redirect from requireAuth (sign-in, two-step), still applies. */
 export function reportProfileSeedFailure(error: unknown): undefined {
   const digest = error && typeof error === "object" && "digest" in error ? String((error as { digest: unknown }).digest) : ""
-  if (digest.startsWith("NEXT_REDIRECT")) throw error
+  if (NEXT_CONTROL_FLOW_DIGESTS.some(prefix => digest.startsWith(prefix))) throw error
   const code = error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code).slice(0, 40) : ""
   console.warn("profile seed read failed; the view reads it on the client", error instanceof Error ? error.name : "unknown", code)
   return undefined

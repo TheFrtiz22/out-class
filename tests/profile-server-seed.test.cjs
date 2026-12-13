@@ -8,7 +8,7 @@ const ts = require("typescript")
 const React = require("react")
 const { renderToStaticMarkup } = require("react-dom/server")
 
-function harness({ user = { id: "student-a" }, loading = false, react } = {}) {
+function harness({ user = { id: "student-a" }, loading = false, react, read } = {}) {
   const calls = { read: 0 }
   const stub = name => {
     const Stub = ({ children }) => React.createElement("div", { "data-stub": name }, children)
@@ -19,7 +19,7 @@ function harness({ user = { id: "student-a" }, loading = false, react } = {}) {
     "@/lib/profile-photo": { profilePhotoSource: () => undefined },
     "@/lib/scholar-status": { scholarSummary: () => "" },
     "@/components/icons": { Check: stub("Check"), Pencil: stub("Pencil") },
-    "@/lib/workspace-api": { getStudentProfile: async () => { calls.read++; return { profile: null } } },
+    "@/lib/workspace-api": { getStudentProfile: async () => { calls.read++; return read ? read() : { profile: null } } },
     "@/contexts/auth-context": { useAuth: () => ({ user, loading }) },
     "@/lib/student-profile": {
       formatGpa: value => String(value), gpaSchema: { safeParse: () => ({ success: false }) },
@@ -74,21 +74,26 @@ test("a seed with no saved profile shows the same completion prompt the client r
 
 // Mount once with real effect order but no DOM: hooks are stand-ins, effects run after the render, and the test counts
 // live reads. Enough to see whether the view skips, quietly revalidates, or performs its first read.
-function mount(props) {
-  const effects = [], used = []
-  const react = { ...React, useState: init => [typeof init === "function" ? init() : init, () => {}], useRef: value => ({ current: value }), useEffect: fn => { effects.push(fn) }, useLayoutEffect: () => {} }
-  const h = harness({ react })
+function mount(props, { loading = false, read } = {}) {
+  const effects = [], used = [], sets = []
+  // Setters record [hook order, value]; the view declares profile (0), pending (1), error (2) first.
+  let hook = 0
+  const useState = init => { const index = hook++; return [typeof init === "function" ? init() : init, value => sets.push([index, value])] }
+  const react = { ...React, useState, useRef: value => ({ current: value }), useEffect: fn => { effects.push(fn) }, useLayoutEffect: () => {} }
+  const h = harness({ react, loading, read })
   h.View({ ...props, onInitialProfileUsed: () => used.push(true) })
   for (const effect of effects) effect()
-  return { reads: h.calls.read, used: used.length }
+  return { reads: h.calls.read, used: used.length, sets }
 }
+const settle = () => new Promise(resolve => setImmediate(resolve))
+const shape = ({ reads, used }) => ({ reads, used })
 
 test("a fresh seed skips the first live read; a stale (replayed) seed still paints, then is revalidated by one live read", () => {
-  assert.deepEqual(mount({ initialProfile: fresh() }), { reads: 0, used: 1 })
+  assert.deepEqual(shape(mount({ initialProfile: fresh() })), { reads: 0, used: 1 })
   // Back/forward can replay the page's server payload from the router cache: an old seed triggers the live read.
-  assert.deepEqual(mount({ initialProfile: { ...fresh(), readAt: Date.now() - 31_000 } }), { reads: 1, used: 1 })
-  assert.deepEqual(mount({ initialProfile: { ...fresh(), readAt: undefined } }), { reads: 1, used: 1 }, "no time: stale")
-  assert.deepEqual(mount({}), { reads: 1, used: 0 }, "no seed: the usual first read")
+  assert.deepEqual(shape(mount({ initialProfile: { ...fresh(), readAt: Date.now() - 31_000 } })), { reads: 1, used: 1 })
+  assert.deepEqual(shape(mount({ initialProfile: { ...fresh(), readAt: undefined } })), { reads: 1, used: 1 }, "no time: stale")
+  assert.deepEqual(shape(mount({})), { reads: 1, used: 0 }, "no seed: the usual first read")
   // The stale seed is what the first render paints (no skeleton while it revalidates).
   const { View } = harness()
   const html = renderToStaticMarkup(React.createElement(View, { initialProfile: { ...fresh(), readAt: Date.now() - 120_000 } }))
@@ -101,4 +106,19 @@ test("staleness is judged by age alone, with a 30 s window", () => {
   assert.equal(stale({ readAt: now - 30_000 }, now), false)
   assert.equal(stale({ readAt: now - 30_001 }, now), true)
   assert.equal(stale({ readAt: Number.NaN }, now), true)
+})
+
+test("a stale seed's live read replaces it; if that read fails the view shows the retry screen instead of old data", async () => {
+  const stale = () => ({ ...fresh(), readAt: Date.now() - 31_000 })
+  const updated = { ...profile, firstName: "Ada K." }
+  const ok = mount({ initialProfile: stale() }, { read: async () => ({ profile: updated }) })
+  await settle()
+  assert.deepEqual(ok.sets, [[0, updated]], "the live profile replaces the seed; no error")
+  const failed = mount({ initialProfile: stale() }, { read: async () => { throw new Error("network") } })
+  await settle()
+  assert.deepEqual(failed.sets, [[2, true]], "a failed refresh shows the existing retry screen, so no edit starts from old data")
+})
+
+test("a seed offered while auth is still loading is still marked used, so a later mount never paints it", () => {
+  assert.deepEqual(shape(mount({ initialProfile: fresh() }, { loading: true })), { reads: 0, used: 1 })
 })
