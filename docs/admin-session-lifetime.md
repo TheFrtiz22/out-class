@@ -11,8 +11,10 @@ This Admin change remains uncommitted and unstaged.
 > Update 2026-12-13: new elevations get `expiresAt = createdAt + 12 hours`
 > (`ADMIN_ELEVATION_LIFETIME` in `lib/admin-elevation.ts`), so Admin access ends at the
 > earlier of the provider session and 12 hours after the password and MFA step. Rows created
-> before this change keep `expiresAt = NULL` and stay session-bound until revoked, logged out
-> or replaced by a new elevation. The paragraph below describes the earlier behavior.
+> before this change keep `expiresAt = NULL` and are held to the same 12 hours from `createdAt`
+> when they are checked (`validAdminElevation` and the in-transaction support check in
+> `utils/club-write-transaction.ts`), with no data change. The paragraph below describes the
+> earlier behavior.
 
 New password + authenticator verification creates an AdminElevation with nullable
 `expiresAt = NULL`. This means session-bound access, with no fixed application
