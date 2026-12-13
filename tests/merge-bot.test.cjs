@@ -60,12 +60,22 @@ test("never merges migrations, schema, workflows or guardrails", () => {
     "app/api/internal/notification-delivery/route.ts",
     "docs/agent-ops/decision-log.md",
     "CLAUDE.md",
+    ".github/CODEOWNERS",
+    ".vscode/settings.json",
+    ".cursor/rules/outclass.mdc",
+    ".devin/config.json",
+    ".agents/skills/x/SKILL.md",
+    ".openai/instructions.md",
+    "mobile/app.config.ts",
+    "mobile/eas.json",
+    "packages/shared/src/index.ts",
+    "lib/web-push.ts",
   ]) {
     const result = evaluate(base({ files: [{ filename: "app/page.tsx" }, { filename: file }] }))
     assert.equal(result.merge, false, file)
     assert.equal(result.final, true, file)
   }
-  assert.deepEqual(protectedFiles(["lib/prisma.ts", "app/prisma/page.tsx", "docs/legal.md"]), [])
+  assert.deepEqual(protectedFiles(["lib/prisma.ts", "app/prisma/page.tsx", "docs/legal.md", "mobile/src/app/index.tsx", "lib/web-push-client.ts", "docs/packages.md"]), [])
   // A rename out of a protected path still counts.
   assert.deepEqual(protectedFiles([{ filename: "lib/x.sql", previous_filename: "prisma/migrations/1/migration.sql" }]), ["prisma/migrations/1/migration.sql"])
 })
