@@ -32,17 +32,33 @@ function loadTurnstile() {
  * Invisible unless Cloudflare needs the visitor to interact. Tokens are single
  * use: change `resetKey` after every submission so the next one gets a fresh token.
  * If the check cannot load (blocked script, network), it says so and offers a retry.
+ * `deferUntilInteraction` waits for the first focus, pointer or key press inside the
+ * enclosing form before loading Cloudflare's script, so a public page paints without it;
+ * the form still refuses to submit until a token arrives.
  */
-export function TurnstileWidget({ action, onToken, resetKey = 0, className }: {
-  action: TurnstileAction; onToken: (token: string | null) => void; resetKey?: number; className?: string
+export function TurnstileWidget({ action, onToken, resetKey = 0, className, deferUntilInteraction = false }: {
+  action: TurnstileAction; onToken: (token: string | null) => void; resetKey?: number; className?: string; deferUntilInteraction?: boolean
 }) {
   const container = useRef<HTMLDivElement>(null), widget = useRef<string | null>(null)
   const callback = useRef(onToken)
   const [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0)
+  const [armed, setArmed] = useState(!deferUntilInteraction)
   useLayoutEffect(() => { callback.current = onToken })
 
   useEffect(() => {
+    if (armed || !TURNSTILE_SITE_KEY || !container.current) return
+    // The form the widget belongs to (or, outside a form, its own parent) is where interaction starts.
+    const scope = container.current.closest("form") ?? container.current.parentElement
+    if (!scope) { setArmed(true); return }
+    const arm = () => setArmed(true)
+    const events = ["focusin", "pointerdown", "keydown"] as const
+    for (const name of events) scope.addEventListener(name, arm, { once: true, passive: true })
+    return () => { for (const name of events) scope.removeEventListener(name, arm) }
+  }, [armed])
+
+  useEffect(() => {
     if (!TURNSTILE_SITE_KEY || !container.current) return
+    if (!armed) return
     let cancelled = false
     loadTurnstile().then(api => {
       if (cancelled || !container.current) return
@@ -62,7 +78,7 @@ export function TurnstileWidget({ action, onToken, resetKey = 0, className }: {
       if (widget.current) window.turnstile?.remove(widget.current)
       widget.current = null
     }
-  }, [action, attempt])
+  }, [action, attempt, armed])
 
   useEffect(() => {
     if (!resetKey || !widget.current) return

@@ -268,3 +268,18 @@ test('student claims verify with siteverify before any account lookup; the token
   assert.match(page, /setTurnstileReset\(/)
   assert.match(page, /turnstileRequired && !turnstileToken/)
 })
+
+test('the school request page loads Cloudflare only after the visitor starts on the form; submit still waits for a token', () => {
+  const widget = read('components/security/turnstile-widget.tsx')
+  assert.match(widget, /const \[armed, setArmed\] = useState\(!deferUntilInteraction\)/, 'undeferred widgets load on mount as before')
+  assert.match(widget, /container\.current\.closest\("form"\)/)
+  assert.match(widget, /\["focusin", "pointerdown", "keydown"\]/, 'focus, pointer and keyboard interaction each arm it')
+  assert.match(widget, /if \(!armed\) return\n    let cancelled = false\n    loadTurnstile\(\)/, 'no script before interaction')
+  assert.match(widget, /\}, \[action, attempt, armed\]\)/)
+  const form = read('components/landing/school-request-form.tsx')
+  assert.match(form, /<TurnstileWidget action="school-request" onToken=\{setTurnstileToken\} resetKey=\{turnstileReset\} deferUntilInteraction \/>/)
+  assert.match(form, /if \(turnstileRequired && !turnstileToken\) \{ setError\(TURNSTILE_PENDING\); return \}/, 'a submit before the token arrives is held, not sent')
+  // Sign-in, sign-up, recovery and admin forms keep loading the check on mount (no auth flow change).
+  for (const file of ['components/views/auth-view.tsx', 'components/views/student-onboarding-wizard.tsx', 'components/password-recovery.tsx', 'app/(focus)/platform/login/page.tsx', 'app/(focus)/auth/student-claim/page.tsx', 'components/settings/account-deletion.tsx', 'components/settings/account-settings.tsx', 'components/settings/two-step-settings.tsx'])
+    assert.doesNotMatch(read(file), /deferUntilInteraction/, file)
+})
