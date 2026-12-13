@@ -2,7 +2,7 @@
 import { profilePhotoSource } from "@/lib/profile-photo"
 import { scholarSummary } from "@/lib/scholar-status"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Check, Pencil } from "@/components/icons"
 import { getStudentProfile } from "@/lib/workspace-api"
 import { useAuth } from "@/contexts/auth-context"
@@ -24,17 +24,43 @@ import { Panel } from "@/components/ui/panel"
 import { AlumniDetailsPanel } from "@/components/alumni-details-panel"
 
 export type ProfileMembership = StudentMembership
+/** The student's own profile as the server page read it (getStudentProfile), for the account it was read for, and when. */
+export type ProfileSeed = { userId: string; profile: FullStudentProfile | null; readAt: number }
+/** A seed this old (by this device's clock) was replayed, e.g. by back/forward from the router cache: it still paints at
+ * once, then a quiet live read replaces it. Judged after hydration (never during render), so server/device clock skew can
+ * at worst add or skip that one quiet read; it cannot cause a hydration mismatch. A missing or invalid time counts as stale. */
+export const PROFILE_SEED_FRESH_MS = 30_000
+export function profileSeedStale(seed: ProfileSeed, now = Date.now()) {
+  return !(now - seed.readAt <= PROFILE_SEED_FRESH_MS)
+}
 
-export function UnifiedStudentProfileView({ settings = false }: { settings?: boolean } = {}) {
+export function UnifiedStudentProfileView({ settings = false, initialProfile, onInitialProfileUsed }: { settings?: boolean; initialProfile?: ProfileSeed; onInitialProfileUsed?: () => void } = {}) {
   const { user, loading } = useAuth()
-  const [profile, setProfile] = useState<FullStudentProfile | null>(null)
-  const [pending, setPending] = useState(true)
+  // A server seed for the signed-in account paints the profile on the first render; it is used once,
+  // so later mounts, a retry and an account change read live as before.
+  const seed = initialProfile && !loading && user?.id === initialProfile.userId ? initialProfile : undefined
+  const seeded = useRef(!!seed)
+  // Any offered seed is spent on the first effect, used or not (auth still loading, another account),
+  // so a later mount within the freshness window never paints a seed read before an edit.
+  const offered = useRef(!!initialProfile)
+  const [profile, setProfile] = useState<FullStudentProfile | null>(() => seed?.profile ?? null)
+  const [pending, setPending] = useState(!seed)
   const [error, setError] = useState(false)
   const [retry, setRetry] = useState(0)
   // Keeps the checklist (and the editor opened from it) on screen until the student closes the editor, even once every item is added.
   const [checklistEditing, setChecklistEditing] = useState(false)
   const [saved, setSaved] = useState(false)
   useEffect(() => {
+    if (offered.current) { offered.current = false; onInitialProfileUsed?.() }
+    if (seeded.current) {
+      seeded.current = false
+      if (!initialProfile || !profileSeedStale(initialProfile)) return
+      // Stale seed: keep it on screen (no skeleton) while the live read replaces it. A failed read shows the
+      // usual retry screen rather than leaving possibly outdated details on screen to be edited and saved back.
+      let active = true
+      getStudentProfile().then((result) => { if (active) setProfile(result.profile) }).catch(() => { if (active) setError(true) })
+      return () => { active = false }
+    }
     let active = true
     setProfile(null)
     setError(false)
@@ -60,6 +86,8 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
     return () => {
       active = false
     }
+    // Keyed by the account id, not the user object; onInitialProfileUsed is a seed hand-off, not a reason to read again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, loading, retry])
   if (loading || pending)
     return (
