@@ -65,8 +65,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: loadtest
-    env:
-      LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -79,18 +77,28 @@ jobs:
       # Scripts skipped: migrations need only the Prisma CLI.
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Refuse anything but the load-test branch
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: node scripts/loadtest/guard.mjs LOADTEST_DATABASE_URL
       - name: PostgreSQL client
         run: command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
       - name: Prisma is the only migration history
         run: node scripts/check-migration-path.cjs
       - name: Runtime role (before migrations)
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: psql "$LOADTEST_DATABASE_URL" -X -q -f scripts/loadtest/schema-pre.sql
       - name: Apply migrations
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: DATABASE_URL="$LOADTEST_DATABASE_URL" pnpm exec prisma migrate deploy
       - name: Runtime ownership and grants (after migrations)
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: psql "$LOADTEST_DATABASE_URL" -X -q -f scripts/loadtest/schema-post.sql
       - name: Confirm the history is current
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: DATABASE_URL="$LOADTEST_DATABASE_URL" pnpm exec prisma migrate status
 
   seed:
@@ -99,9 +107,6 @@ jobs:
     timeout-minutes: 45
     environment: loadtest
     env:
-      LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
-      LOADTEST_SUPABASE_URL: ${{ secrets.LOADTEST_SUPABASE_URL }}
-      LOADTEST_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.LOADTEST_SUPABASE_SERVICE_ROLE_KEY }}
       STUDENTS: ${{ inputs.students }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -111,14 +116,26 @@ jobs:
         with:
           node-version: "22"
       - name: Refuse anything but the load-test branch
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
+          LOADTEST_SUPABASE_URL: ${{ secrets.LOADTEST_SUPABASE_URL }}
+          LOADTEST_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.LOADTEST_SUPABASE_SERVICE_ROLE_KEY }}
         run: node scripts/loadtest/guard.mjs LOADTEST_DATABASE_URL LOADTEST_SUPABASE_URL LOADTEST_SUPABASE_SERVICE_ROLE_KEY
       - name: PostgreSQL client
         run: command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
       - name: Clubs, rounds, cycles and questions
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: psql "$LOADTEST_DATABASE_URL" -X -q -f scripts/loadtest/seed-catalog.sql
       - name: Supabase Auth users
+        env:
+          LOADTEST_SUPABASE_URL: ${{ secrets.LOADTEST_SUPABASE_URL }}
+          LOADTEST_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.LOADTEST_SUPABASE_SERVICE_ROLE_KEY }}
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: node scripts/loadtest/seed-auth-users.mjs "$STUDENTS"
       - name: User and StudentProfile rows
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: psql "$LOADTEST_DATABASE_URL" -X -q -v students="$STUDENTS" -f scripts/loadtest/seed-students.sql
 
   prepare:
@@ -130,9 +147,6 @@ jobs:
       start_ms: ${{ steps.plan.outputs.start_ms }}
       matrix: ${{ steps.plan.outputs.matrix }}
       action_id: ${{ steps.action.outputs.action_id }}
-    env:
-      LOADTEST_BASE_URL: ${{ secrets.LOADTEST_BASE_URL }}
-      LOADTEST_BYPASS_SECRET: ${{ secrets.LOADTEST_BYPASS_SECRET }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -141,6 +155,9 @@ jobs:
         with:
           node-version: "22"
       - name: Refuse anything but the load-test preview
+        env:
+          LOADTEST_BASE_URL: ${{ secrets.LOADTEST_BASE_URL }}
+          LOADTEST_BYPASS_SECRET: ${{ secrets.LOADTEST_BYPASS_SECRET }}
         run: node scripts/loadtest/guard.mjs LOADTEST_BASE_URL LOADTEST_BYPASS_SECRET
       - name: Plan the synchronized start
         id: plan
@@ -167,6 +184,8 @@ jobs:
       - name: Find the deployed submitApplication action id
         id: action
         env:
+          LOADTEST_BASE_URL: ${{ secrets.LOADTEST_BASE_URL }}
+          LOADTEST_BYPASS_SECRET: ${{ secrets.LOADTEST_BYPASS_SECRET }}
           LT_ACTION_ID: ${{ inputs.action_id }}
         run: node scripts/loadtest/discover-action.mjs
 
@@ -181,11 +200,6 @@ jobs:
       matrix:
         runner: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     env:
-      LOADTEST_BASE_URL: ${{ secrets.LOADTEST_BASE_URL }}
-      LOADTEST_BYPASS_SECRET: ${{ secrets.LOADTEST_BYPASS_SECRET }}
-      LOADTEST_SUPABASE_URL: ${{ secrets.LOADTEST_SUPABASE_URL }}
-      LOADTEST_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.LOADTEST_SUPABASE_PUBLISHABLE_KEY }}
-      LOADTEST_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.LOADTEST_SUPABASE_SERVICE_ROLE_KEY }}
       LT_STUDENTS: ${{ inputs.students }}
       LT_RUNNERS: ${{ inputs.runners }}
       LT_RUNNER: ${{ matrix.runner }}
@@ -205,14 +219,26 @@ jobs:
         with:
           k6-version: "1.6.1"
       - name: Refuse anything but the load-test targets
+        env:
+          LOADTEST_BASE_URL: ${{ secrets.LOADTEST_BASE_URL }}
+          LOADTEST_BYPASS_SECRET: ${{ secrets.LOADTEST_BYPASS_SECRET }}
+          LOADTEST_SUPABASE_URL: ${{ secrets.LOADTEST_SUPABASE_URL }}
+          LOADTEST_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.LOADTEST_SUPABASE_PUBLISHABLE_KEY }}
+          LOADTEST_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.LOADTEST_SUPABASE_SERVICE_ROLE_KEY }}
         run: node scripts/loadtest/guard.mjs LOADTEST_BASE_URL LOADTEST_BYPASS_SECRET LOADTEST_SUPABASE_URL LOADTEST_SUPABASE_PUBLISHABLE_KEY LOADTEST_SUPABASE_SERVICE_ROLE_KEY
       - name: Mint this runner's sessions (kept on the runner only)
+        env:
+          LOADTEST_SUPABASE_URL: ${{ secrets.LOADTEST_SUPABASE_URL }}
+          LOADTEST_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.LOADTEST_SUPABASE_PUBLISHABLE_KEY }}
+          LOADTEST_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.LOADTEST_SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           mkdir -p results
           LT_OUT="$RUNNER_TEMP/lt-private/students.json" LT_COUNTS_OUT=results/mint.json \
             LT_DEADLINE_MS=$((LT_START_AT_MS - 15000)) node scripts/loadtest/mint-sessions.mjs
       - name: Apply surge and background browsing
         env:
+          LOADTEST_BASE_URL: ${{ secrets.LOADTEST_BASE_URL }}
+          LOADTEST_BYPASS_SECRET: ${{ secrets.LOADTEST_BYPASS_SECRET }}
           READERS_TOTAL: ${{ inputs.readers }}
         run: |
           ulimit -n 65536
@@ -275,7 +301,6 @@ jobs:
     timeout-minutes: 10
     environment: loadtest
     env:
-      LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
       STUDENTS: ${{ inputs.students }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -285,10 +310,14 @@ jobs:
         with:
           node-version: "22"
       - name: Refuse anything but the load-test branch
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: node scripts/loadtest/guard.mjs LOADTEST_DATABASE_URL
       - name: PostgreSQL client
         run: command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
       - name: Database counts
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: |
           set -o pipefail
           psql "$LOADTEST_DATABASE_URL" -X -v students="$STUDENTS" -f scripts/loadtest/verify.sql | tee verify.txt
@@ -299,8 +328,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: loadtest
-    env:
-      LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -309,10 +336,16 @@ jobs:
         with:
           node-version: "22"
       - name: Refuse anything but the load-test branch
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: node scripts/loadtest/guard.mjs LOADTEST_DATABASE_URL
       - name: PostgreSQL client
         run: command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
       - name: Remove the run's applications, notifications and sessions
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: psql "$LOADTEST_DATABASE_URL" -X -q -f scripts/loadtest/reset.sql
       - name: Reopen the clubs and move deadlines forward
+        env:
+          LOADTEST_DATABASE_URL: ${{ secrets.LOADTEST_DATABASE_URL }}
         run: psql "$LOADTEST_DATABASE_URL" -X -q -f scripts/loadtest/seed-catalog.sql
