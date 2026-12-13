@@ -1,0 +1,23 @@
+# Paths that change CI, agent configuration, the database, the build, auth or the native release.
+# With "Require review from Code Owners" on the main branch rule, a PR touching any of them needs
+# the owner's review. Keep in step with PROTECTED_PATHS in .github/scripts/merge-bot.cjs.
+
+/.github/                 @TheFrtiz22
+/.claude/                 @TheFrtiz22
+/.vscode/                 @TheFrtiz22
+/.cursor/                 @TheFrtiz22
+/.devin/                  @TheFrtiz22
+/.agents/                 @TheFrtiz22
+/.openai/                 @TheFrtiz22
+/prisma/                  @TheFrtiz22
+/supabase/                @TheFrtiz22
+/scripts/                 @TheFrtiz22
+/packages/                @TheFrtiz22
+/middleware.ts            @TheFrtiz22
+/next.config.mjs          @TheFrtiz22
+/vercel.json              @TheFrtiz22
+/utils/auth.ts            @TheFrtiz22
+/utils/support-audit.ts   @TheFrtiz22
+/lib/admin-elevation.ts   @TheFrtiz22
+/mobile/app.config.ts     @TheFrtiz22
+/mobile/eas.json          @TheFrtiz22

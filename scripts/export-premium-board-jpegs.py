@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Export JPEG counterparts of the OutClass premium-board SVG assets.
 
-Run: python -m pip install pillow cairosvg
+Run: python -m pip install --require-hashes --only-binary=:all: \
+         -r scripts/export-premium-board-requirements.txt   (Python 3.12, Linux x86_64)
      python scripts/export-premium-board-jpegs.py
 
 SVGs stay as the source of truth. JPEG does not support transparency.
