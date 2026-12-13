@@ -10,7 +10,11 @@ const { renderToStaticMarkup } = require("react-dom/server")
 
 function harness({ user = { id: "student-a" }, loading = false, react } = {}) {
   const calls = { read: 0 }
-  const stub = name => ({ children }) => React.createElement("div", { "data-stub": name }, children)
+  const stub = name => {
+    const Stub = ({ children }) => React.createElement("div", { "data-stub": name }, children)
+    Stub.displayName = `Stub(${name})`
+    return Stub
+  }
   const mocks = {
     "@/lib/profile-photo": { profilePhotoSource: () => undefined },
     "@/lib/scholar-status": { scholarSummary: () => "" },
