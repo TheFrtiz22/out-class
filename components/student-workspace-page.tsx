@@ -12,6 +12,7 @@ import { DEFAULT_SCHOOL } from "@/lib/school-host"
 import { resolveViewerSchool } from "@/utils/school-scope"
 import { getStudentDashboardData } from "@/actions/applications"
 import { getClubDirectory } from "@/actions/club-directory"
+import { getStudentProfile } from "@/actions/profile"
 import { prisma } from "@/utils/prisma"
 import { AppShell, type StudentViews } from "@/components/app-shell"
 import { studentRouteForPath } from "@/lib/navigation"
@@ -66,11 +67,15 @@ export async function StudentWorkspacePage({ path, searchParams, views }: { path
   if (account?.disabledAt) return <AccountUnavailable />
   // After the identity and disabled-account gates these reads are independent. Explore also gets the
   // public directory (the same loader /api/workspace serves) so its first paint is not an empty list.
-  const [initialData, profile, launchClubs, initialDirectory] = await Promise.all([
+  // Profile reads the student's own record through the same action its view calls (same requireAuth
+  // identity, same shape), so the first paint is the profile, not a skeleton. A failed read is left to
+  // the view's own client read, exactly as before.
+  const [initialData, profile, launchClubs, initialDirectory, initialProfile] = await Promise.all([
     getStudentDashboardData().catch(e => { console.error(e); return null }),
     current ? current.studentProfile : prisma.studentProfile.findUnique({ where: { userId: user.id }, select: { id: true } }),
     getCachedLaunchClubs(),
     route.view === "explore" ? getClubDirectory() : undefined,
+    route.view === "student-profile" ? getStudentProfile().then(({ profile }) => ({ userId: user.id, profile }), () => undefined) : undefined,
   ])
-  return <AppShell launchClubs={launchClubs} initialView={route.view} initialSession={user} initialData={initialData} hasProfile={!!profile} initialDirectory={initialDirectory} serverNow={Date.now()} views={views} />
+  return <AppShell launchClubs={launchClubs} initialView={route.view} initialSession={user} initialData={initialData} hasProfile={!!profile} initialDirectory={initialDirectory} initialProfile={initialProfile} serverNow={Date.now()} views={views} />
 }

@@ -2,7 +2,7 @@
 import { profilePhotoSource } from "@/lib/profile-photo"
 import { scholarSummary } from "@/lib/scholar-status"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Check, Pencil } from "@/components/icons"
 import { getStudentProfile } from "@/lib/workspace-api"
 import { useAuth } from "@/contexts/auth-context"
@@ -24,17 +24,24 @@ import { Panel } from "@/components/ui/panel"
 import { AlumniDetailsPanel } from "@/components/alumni-details-panel"
 
 export type ProfileMembership = StudentMembership
+/** The student's own profile as the server page read it (getStudentProfile), for the account it was read for. */
+export type ProfileSeed = { userId: string; profile: FullStudentProfile | null }
 
-export function UnifiedStudentProfileView({ settings = false }: { settings?: boolean } = {}) {
+export function UnifiedStudentProfileView({ settings = false, initialProfile, onInitialProfileUsed }: { settings?: boolean; initialProfile?: ProfileSeed; onInitialProfileUsed?: () => void } = {}) {
   const { user, loading } = useAuth()
-  const [profile, setProfile] = useState<FullStudentProfile | null>(null)
-  const [pending, setPending] = useState(true)
+  // A server seed for the signed-in account paints the profile on the first render; it is used once,
+  // so later mounts, a retry and an account change read live as before.
+  const seed = initialProfile && !loading && user?.id === initialProfile.userId ? initialProfile : undefined
+  const seeded = useRef(!!seed)
+  const [profile, setProfile] = useState<FullStudentProfile | null>(() => seed?.profile ?? null)
+  const [pending, setPending] = useState(!seed)
   const [error, setError] = useState(false)
   const [retry, setRetry] = useState(0)
   // Keeps the checklist (and the editor opened from it) on screen until the student closes the editor, even once every item is added.
   const [checklistEditing, setChecklistEditing] = useState(false)
   const [saved, setSaved] = useState(false)
   useEffect(() => {
+    if (seeded.current) { seeded.current = false; onInitialProfileUsed?.(); return }
     let active = true
     setProfile(null)
     setError(false)
@@ -60,6 +67,8 @@ export function UnifiedStudentProfileView({ settings = false }: { settings?: boo
     return () => {
       active = false
     }
+    // Keyed by the account id, not the user object; onInitialProfileUsed is a seed hand-off, not a reason to read again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, loading, retry])
   if (loading || pending)
     return (

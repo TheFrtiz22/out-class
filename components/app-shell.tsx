@@ -21,6 +21,7 @@ import { resolveStudentView, sectionForStudentView, canonicalStudentParams } fro
 import { STUDENT_HOME, studentPath, studentRouteForPath } from "@/lib/navigation"
 import { Button } from "@/components/ui/button"
 import type { ExploreDirectory } from "@/components/views/explore-view"
+import type { ProfileSeed } from "@/components/views/unified-student-profile-view"
 
 const renderDestinationLoading = () => <OutClassLoadingScreen />
 
@@ -85,13 +86,15 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   "two-step-required": TWO_STEP_REQUIRED_MESSAGE,
 }
 
-export type AppShellProps = { launchClubs?: import("@/lib/launch-clubs").LaunchClub[]; initialView?: ViewId; embedded?: boolean; initialSession?: any; initialData?: any; hasProfile?: boolean; initialAuthRole?: "student" | "leader"; initialDirectory?: ExploreDirectory; serverNow?: number; views?: StudentViews }
+export type AppShellProps = { launchClubs?: import("@/lib/launch-clubs").LaunchClub[]; initialView?: ViewId; embedded?: boolean; initialSession?: any; initialData?: any; hasProfile?: boolean; initialAuthRole?: "student" | "leader"; initialDirectory?: ExploreDirectory; initialProfile?: ProfileSeed; serverNow?: number; views?: StudentViews }
 
-export function AppShell({ launchClubs = [], initialView = "landing", embedded = false, initialSession = null, initialData: realInitialData = null, hasProfile = false, initialAuthRole, initialDirectory, serverNow, views }: AppShellProps) {
+export function AppShell({ launchClubs = [], initialView = "landing", embedded = false, initialSession = null, initialData: realInitialData = null, hasProfile = false, initialAuthRole, initialDirectory, initialProfile, serverNow, views }: AppShellProps) {
   const demo = useDemoMode()
   const View = { ...lazyStudentViews, ...views }
   // The server-read directory seeds only the first Explore mount; later visits read it fresh.
   const [directorySeed, setDirectorySeed] = useState(initialDirectory)
+  // Likewise the server-read profile seeds only the first Profile mount.
+  const [profileSeed, setProfileSeed] = useState(initialProfile)
   const router = useRouter()
   const searchParams = useSearchParams()
   const pathname = usePathname()
@@ -234,7 +237,7 @@ export function AppShell({ launchClubs = [], initialView = "landing", embedded =
     <StudentState serverData={initialData} initialData={initialData ?? (initialSession ? { applications: [], attendances: [] } : null)} persistLocalState={!demo.isDemoEnabled && !initialSession && initialData == null}>
       {view === "interview-workspace" ? <FocusFrame task="Interview" width="full"><AuthSessionBoundary><InterviewWorkspaceView onExit={() => navigate("leader-dashboard")} /></AuthSessionBoundary></FocusFrame> : <DashboardLayout view={view} appMode={appMode} onNavigate={navigate} onModeChange={switchMode} personalSection={personalSection} onPersonalSection={setPersonalSection}>
             {view === "student-dashboard" && <><View.OrganizationOwnershipRequests enabled={!!initialSession && !demo.isDemoEnabled} /><View.StudentDashboardView onNavigate={navigate} initialData={initialData} authenticated={!!initialSession} serverNow={serverNow} /></>}
-            {view === "student-profile" && <View.UnifiedStudentProfileView />}
+            {view === "student-profile" && <View.UnifiedStudentProfileView initialProfile={demo.isDemoEnabled ? undefined : profileSeed} onInitialProfileUsed={() => setProfileSeed(undefined)} />}
             {view === "inbox" && <View.InboxView onNavigate={navigate} />}
             {view === "my-clubs" && <View.PersonalClubs section={personalSection} />}
             {view === "explore" && <View.ExploreView onNavigate={navigate} section={personalSection === "categories" ? "categories" : "explore"} initialDirectory={demo.isDemoEnabled ? undefined : directorySeed} serverNow={serverNow} onInitialDirectoryUsed={() => setDirectorySeed(undefined)} />}

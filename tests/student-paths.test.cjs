@@ -86,7 +86,7 @@ test("application code links to student paths, not the old homepage workspace UR
 })
 
 // Authorization: every student path gates exactly as the homepage did for each actor.
-function entryHarness({ session = null, authError = null, cookies = {}, account = {}, demoAllowed = false, platformUser = null } = {}) {
+function entryHarness({ session = null, authError = null, cookies = {}, account = {}, demoAllowed = false, platformUser = null, profileRead } = {}) {
   const calls = { dashboard: 0, prisma: 0, requireAuth: 0 }
   const mocks = {
     "next/headers": { cookies: async () => ({ has: name => name in cookies, get: name => name in cookies ? { value: cookies[name] } : undefined }) },
@@ -98,6 +98,7 @@ function entryHarness({ session = null, authError = null, cookies = {}, account 
     "@/lib/launch-clubs": { getLaunchClubs: async () => [] },
     "@/actions/applications": { getStudentDashboardData: async () => { calls.dashboard++; return { applications: ["private"] } } },
     "@/actions/club-directory": { getClubDirectory: async () => { calls.directory = (calls.directory ?? 0) + 1; return { clubs: [{ id: "public-club" }] } } },
+    "@/actions/profile": { getStudentProfile: async () => { calls.profile = (calls.profile ?? 0) + 1; if (profileRead) return profileRead(); return { profile: { userId: (platformUser ?? session).id, firstName: "Ada" } } } },
     // The account the root layout already loaded for this request (React cache): it throws for a disabled
     // account, like the real getCurrentUser, and a test can make it unavailable to exercise the direct reads.
     "@/utils/current-user": { getCurrentUser: async () => {
@@ -391,4 +392,40 @@ test("FE-4: Explore renders the server seed on first mount, still reads live on 
   const shell = fs.readFileSync("components/app-shell.tsx", "utf8")
   assert.match(shell, /initialDirectory=\{demo\.isDemoEnabled \? undefined : directorySeed\}/)
   assert.match(shell, /onInitialDirectoryUsed=\{\(\) => setDirectorySeed\(undefined\)\}/)
+})
+
+test("LCP: a direct /profile load seeds the profile view from the profile action after the gates; other paths do not read it", async () => {
+  const h = entryHarness({ session: confirmed })
+  const page = await h.render("/profile")
+  assert.deepEqual(page.props.initialProfile, { userId: "student-a", profile: { userId: "student-a", firstName: "Ada" } })
+  assert.equal(h.calls.profile, 1)
+  assert.equal((await h.render("/home")).props.initialProfile, undefined)
+  assert.equal((await h.render("/explore")).props.initialProfile, undefined)
+  assert.equal(h.calls.profile, 1, "only the profile path reads the profile")
+  // Gates first: signed-out, disabled and Demo never read the private profile.
+  const out = entryHarness({})
+  await deniedTo(out.render("/profile"), "/login?next=%2Fprofile"); assert.equal(out.calls.profile, undefined)
+  const disabled = entryHarness({ session: confirmed, account: { disabledAt: new Date() } })
+  assert.equal((await disabled.render("/profile")).type, "AccountUnavailable"); assert.equal(disabled.calls.profile, undefined)
+  const demo = entryHarness({ session: confirmed, cookies: { demo: "1" }, demoAllowed: true })
+  assert.equal((await demo.render("/profile")).props.initialProfile, undefined); assert.equal(demo.calls.profile, undefined)
+  // A failed server read leaves the view to its own client read (no seed), and the page still renders.
+  const failed = entryHarness({ session: confirmed, profileRead: async () => { throw Error("db down") } })
+  const fallback = await failed.render("/profile")
+  assert.equal(fallback.type, "AppShell"); assert.equal(fallback.props.initialProfile, undefined)
+  // A support session (view-as) seeds the viewed student's profile, read through the same requireAuth path.
+  const viewAs = entryHarness({ session: confirmed, cookies: { "platform-view": "1" }, platformUser: { id: "viewed-student", email: "zz9zz@virginia.edu", email_confirmed_at: "2026-11-01" } })
+  assert.equal((await viewAs.render("/profile")).props.initialProfile.userId, "viewed-student")
+})
+
+test("LCP: the profile view paints a matching server seed once, then reads live on later mounts, retry and account change", () => {
+  const view = fs.readFileSync("components/views/unified-student-profile-view.tsx", "utf8")
+  assert.match(view, /const seed = initialProfile && !loading && user\?\.id === initialProfile\.userId \? initialProfile : undefined/)
+  assert.match(view, /useState<FullStudentProfile \| null>\(\(\) => seed\?\.profile \?\? null\)/)
+  assert.match(view, /useState\(!seed\)/)
+  assert.match(view, /if \(seeded\.current\) \{ seeded\.current = false; onInitialProfileUsed\?\.\(\); return \}/)
+  assert.match(view, /getStudentProfile\(\)/, "the live client read is kept")
+  const shell = fs.readFileSync("components/app-shell.tsx", "utf8")
+  assert.match(shell, /initialProfile=\{demo\.isDemoEnabled \? undefined : profileSeed\}/)
+  assert.match(shell, /onInitialProfileUsed=\{\(\) => setProfileSeed\(undefined\)\}/)
 })
