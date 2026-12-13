@@ -38,7 +38,8 @@ let lastCheck: { startedAt: number; reachable: Promise<boolean> } | null = null
 function databaseCheck(): { reachable: Promise<boolean>; fresh: boolean } {
   const now = Date.now()
   if (lastCheck && now - lastCheck.startedAt >= 0 && now - lastCheck.startedAt < CHECK_REUSE_MS) return { reachable: lastCheck.reachable, fresh: false }
-  lastCheck = { startedAt: now, reachable: databaseReachable() }
+  // databaseReachable resolves false on any error; the catch keeps a cached check from ever rejecting.
+  lastCheck = { startedAt: now, reachable: databaseReachable().catch(() => false) }
   return { reachable: lastCheck.reachable, fresh: true }
 }
 

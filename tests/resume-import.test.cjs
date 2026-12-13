@@ -220,9 +220,10 @@ test('long or hostile lines are read in bounded time, and ordinary layouts parse
   };
   for (const [label, line] of Object.entries(shapes)) for (const section of ['EXPERIENCE', 'EDUCATION']) {
     const input = `Jordan Avery\n${section}\n${line}`.slice(0, contract.MAX_RESUME_TEXT);
-    const started = performance.now();
-    contract.extractResumeProposal(input);
-    assert.ok(performance.now() - started < 200, `${label} in ${section} took ${Math.round(performance.now() - started)} ms`);
+    // Best of three, so a busy CI machine does not fail a bounded parse; the unbounded one took seconds.
+    let best = Infinity;
+    for (let attempt = 0; attempt < 3 && best >= 200; attempt++) { const started = performance.now(); contract.extractResumeProposal(input); best = Math.min(best, performance.now() - started); }
+    assert.ok(best < 200, `${label} in ${section} took ${Math.round(best)} ms`);
   }
   const proposal = contract.extractResumeProposal(['Jordan Avery', 'jordan@virginia.edu  linkedin.com/in/jordan-avery', 'EDUCATION', 'University of Virginia   Charlottesville, VA', 'B.S. in Computer Science   May 2027', 'EXPERIENCE', 'Acme Corp   Charlottesville, VA', 'Software Engineering Intern   June 2025 – Aug 2025', 'Research Assistant, Policy Lab   Fall 2024 - present', 'Remote Team   Remote', 'Data Analyst   ' + ' '.repeat(40) + 'May 2024'].join('\n'));
   const value = field => proposal.fields.find(f => f.field === field).value;

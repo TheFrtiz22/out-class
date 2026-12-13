@@ -140,9 +140,10 @@ test('hostile markup is read in linear time, and only the start of a very long p
   };
   for (const [label, body] of Object.entries(hostile)) {
     assert.ok(body.length >= 2_000_000, label);
-    const started = performance.now();
-    extract.extractClubPage(body, url);
-    assert.ok(performance.now() - started < 200, `${label} took ${Math.round(performance.now() - started)} ms`);
+    // Best of three, so a busy CI machine does not fail a linear parse; the quadratic one took minutes.
+    let best = Infinity;
+    for (let attempt = 0; attempt < 3 && best >= 200; attempt++) { const started = performance.now(); extract.extractClubPage(body, url); best = Math.min(best, performance.now() - started); }
+    assert.ok(best < 200, `${label} took ${Math.round(best)} ms`);
   }
   // Comments, scripts and styles are removed before the markup cap, so a heavy head does not hide the body.
   const heavyHead = `<head><title>Chess Club</title><script>${'x'.repeat(400_000)}</script><style>${'y'.repeat(400_000)}</style></head>`;
@@ -154,6 +155,24 @@ test('hostile markup is read in linear time, and only the start of a very long p
   assert.equal(mixed.name, 'Go Club');
   assert.equal(mixed.description, 'The Go Club meets to play and teach the game of Go to students of every level.');
   assert.equal(mixed.commitment, 'We meet every Friday at 6 PM in Clark Hall.');
+});
+
+test('a page longer than the markup OutClass reads is flagged, and details past the cap stay empty', async () => {
+  const about = '<section id="about"><p>The Long Page Club meets to read long pages together every single week of term.</p></section>';
+  const filler = `<div>${'word '.repeat(70_000)}</div>`;
+  const big = `<title>Long Page Club</title>${filler}${about}<footer>${'end '.repeat(12_500)}</footer>`;
+  assert.ok(big.length > 400_000 && big.indexOf('<section id="about"') > 350_000);
+  const r = extract.extractClubPage(big, new URL('https://long.example/'));
+  assert.equal(r.truncated, true); assert.equal(r.name, 'Long Page Club'); assert.equal(r.description, '', 'nothing guessed from beyond the cap');
+  assert.equal(extract.extractClubPage(page, new URL('https://club.example/')).truncated, false);
+  // A long script does not count: only the markup that is left is capped.
+  assert.equal(extract.extractClubPage(`<title>Club</title><script>${'x'.repeat(500_000)}</script>`, new URL('https://c.example/')).truncated, false);
+  const { importClubWebsite } = load('lib/club-website-import/import.ts');
+  const result = await importClubWebsite('https://long.example/', { request: transport({ 'https://long.example/': html(big) }).request });
+  assert.equal(result.truncated, true); assert.equal(result.description, '');
+  const ui = fs.readFileSync('components/clubs/club-website-import.tsx', 'utf8');
+  assert.match(ui, /WEBSITE_TRUNCATED_NOTE = "This page is large, so some details may be missing\. Check them before saving\."/);
+  assert.match(ui, /imported\.truncated \? WEBSITE_TRUNCATED_NOTE : ""/);
 });
 
 const imported = over => ({ source: 'https://club.example', name: 'Virginia Rocketry Club', tagline: 'We build rockets.', description: 'Long description.', color: '#e57200', website: 'https://club.example', email: 'rocketry@virginia.edu', instagram: 'https://instagram.com/uvarocketry', linkedin: '', links: [{ label: 'Discord', url: 'https://discord.gg/abc123' }], commitment: 'We meet Tuesdays at 7 PM.', logo: null, banner: null, ...over });

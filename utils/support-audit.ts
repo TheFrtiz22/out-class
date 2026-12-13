@@ -49,12 +49,14 @@ export async function supportRequested(): Promise<boolean> {
   return jar.has(PLATFORM_VIEW_COOKIE);
 }
 
-/** External side effects (e.g. signed Storage capabilities) also require an audit before issuance. */
-export async function auditSupportAction(action: string, targetId: string) {
+/** External side effects (e.g. signed Storage capabilities) also require an audit before issuance.
+ * Inside a transaction pass its client as `db`: the record then commits or rolls back with the
+ * writes it describes and needs no second connection while the transaction holds locks. */
+export async function auditSupportAction(action: string, targetId: string, db?: { auditLog: { create: (args: { data: Record<string, unknown> }) => Promise<unknown> } }) {
   const session = await supportContext();
   if (!session) return;
-  const { prisma } = await import("@/utils/prisma");
-  await supportInternal.run(true, () => prisma.auditLog.create({ data: {
+  const client = db ?? (await import("@/utils/prisma")).prisma;
+  await supportInternal.run(true, () => client.auditLog.create({ data: {
     actorId: session.actorId, effectiveUserId: session.targetUserId,
     supportSessionId: session.id, action, targetId,
     details: { outcome: "attempt", reason: session.reason },

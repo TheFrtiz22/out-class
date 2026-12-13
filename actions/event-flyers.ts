@@ -126,8 +126,11 @@ async function uploadEventFlyerCommand(input: FormData) {
         const removed = await (uploadedStorage as Awaited<ReturnType<typeof privateFlyerStorage>>).remove([path]);
         if (removed.error) throw removed.error;
       } catch {
-        // A raw statement passes the ORM's support audit by. The audit must not stop the cleanup record.
-        await auditSupportAction("platform.impersonation.event-flyer-cleanup", eventId).catch(() => {});
+        // A raw statement passes the ORM's support audit by. The cleanup record must still be written
+        // (fail open), but a failed audit, an expired support session included, is logged.
+        await auditSupportAction("platform.impersonation.event-flyer-cleanup", eventId).catch(() => {
+          console.error("event-flyers: support audit before the cleanup record failed");
+        });
         await prisma.$executeRaw`INSERT INTO "EventFlyerDeletion"(path) VALUES(${path}) ON CONFLICT DO NOTHING`;
       }
     }

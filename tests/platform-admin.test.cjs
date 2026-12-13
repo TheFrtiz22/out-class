@@ -557,3 +557,32 @@ test("platform error boundary keeps failures inside the admin shell with retry a
   assert.equal(fs.existsSync("app/(workspace)/platform/loading.tsx"), false);
   assert.equal(fs.existsSync("app/(workspace)/platform/global-error.tsx"), false);
 });
+
+test("a platform edit of a published campus event's student-visible fields returns it for approval", async () => {
+  const meetingId = "00000000-0000-4000-8000-0000000000e1";
+  const date = new Date("2030-01-01T15:00:00Z");
+  const run = async (change) => {
+    const meeting = { id: meetingId, clubId, title: "Info", description: "", date, endDate: null, location: "Hall", audience: "RECRUITMENT", isPublic: true };
+    const publication = { eventId: meetingId, status: "PUBLISHED", approvedRevision: 1, publishedAt: new Date() };
+    const tx = {
+      $queryRaw: async () => [],
+      meeting: { findFirst: async ({ where }) => (where.id === meetingId && where.clubId === clubId ? { ...meeting } : null), update: async ({ data }) => { const { revision, ...rest } = data; return Object.assign(meeting, rest); } },
+      meetingCheckInToken: { deleteMany: async () => ({}) },
+      eventPublication: { updateMany: async ({ where, data }) => { if (where.eventId !== meetingId || publication.status !== where.status) return { count: 0 }; Object.assign(publication, data); return { count: 1 }; } },
+      auditLog: { create: async () => {} },
+    };
+    const api = load("actions/platform-admin.ts", {
+      "@/utils/platform-admin": { requirePlatformAdmin: async () => ({ id: actor }) },
+      "@/utils/prisma": { prisma: { $transaction: (fn) => fn(tx) } },
+      "@/lib/demo/validate": { readDemoTemplate: () => {} },
+      "@/lib/public-club-cache": { revalidatePublicClub() {} },
+      "next/cache": { revalidatePath() {}, revalidateTag() {} },
+    });
+    await api.changePlatformResource({ kind: "meeting", id: meetingId, clubId, title: "Info", date: date.toISOString(), location: "Hall", isPublic: true, ...change }, "Valid support reason.");
+    return publication;
+  };
+  assert.deepEqual(await run({ title: "Renamed" }).then((p) => [p.status, p.approvedRevision, p.publishedAt]), ["DRAFT", null, null]);
+  assert.equal((await run({ location: "Rice Hall" })).status, "DRAFT");
+  // Same visible values (only the revision moves): the approved event stays published.
+  assert.equal((await run({})).status, "PUBLISHED");
+});

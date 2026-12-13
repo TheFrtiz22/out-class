@@ -69,6 +69,9 @@ async function previewRosterImportCommand(input: unknown) {
   const { user } = await requireClubPermission(data.clubId, ["members.manage"]);
   const inputs = parseRosterCsv(data.csv);
   const fileHash = createHash("sha256").update(data.csv).digest("hex");
+  // Row outcomes are written with raw statements, which pass the ORM's support audit by. One record per
+  // step, before the transaction takes its locks; a support session that cannot be audited stops here.
+  await auditSupportAction("platform.impersonation.roster-import", data.clubId);
   return prisma.$transaction(async tx => {
     const config = await authorize(tx, data.clubId, user.id);
     const existing = await tx.rosterImport.findUnique({ where: { clubId_idempotencyKey: { clubId: data.clubId, idempotencyKey: data.requestId } }, include: { rows: { orderBy: { rowNumber: "asc" } } } });
@@ -136,8 +139,6 @@ function rowDataError(error: unknown) {
  * A row constraint failure rolls back this savepoint and uses the isolated fallback below. */
 async function bulkReadyRows(tx: AppTransactionClient, record: { id: string; clubId: string }, entries: { saved: RosterImportRow; row: Awaited<ReturnType<typeof classify>>[number] }[], config: Awaited<ReturnType<typeof authorize>>, userId: string) {
   if (!entries.length) return new Set<string>();
-  // Row updates below are raw statements, which pass the ORM's support audit by.
-  await auditSupportAction("platform.impersonation.roster-import-rows", record.id);
   await tx.$executeRaw`SAVEPOINT roster_bulk`;
   let expired: { id: string }[] = [];
   let invitations: { id: string; rowId: string; rowNumber: number }[] = [];
@@ -173,7 +174,6 @@ async function settleRosterRows(tx: AppTransactionClient, record: { id: string; 
   if (!entries.length) return true;
   const payload = JSON.stringify(entries.map(({ saved, row }) => ({ id: saved.id, status: databaseStatus(row), errors: [...row.errors, ...row.warnings],
     user: row.matchedUserId, identity: row.schoolIdentityId, invitation: row.invitationId })));
-  await auditSupportAction("platform.impersonation.roster-import-rows", record.id);
   await tx.$executeRaw`SAVEPOINT roster_settle`;
   try {
     const count = await tx.$executeRaw`UPDATE "RosterImportRow" r SET status = x.status::"RosterRowStatus", errors = x.errors, "matchedUserId" = x."user",
@@ -196,6 +196,7 @@ async function confirmRosterImportCommand(importId: string) {
   z.string().uuid().parse(importId);
   const hint = await prisma.rosterImport.findUniqueOrThrow({ where: { id: importId } });
   const { user } = await requireClubPermission(hint.clubId, ["members.manage"]);
+  await auditSupportAction("platform.impersonation.roster-import", importId);
   return prisma.$transaction(async tx => {
     const config = await authorize(tx, hint.clubId, user.id);
     const record = await tx.rosterImport.findUniqueOrThrow({ where: { id: importId }, include: { rows: { orderBy: { rowNumber: "asc" } } } });

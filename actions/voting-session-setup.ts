@@ -119,8 +119,8 @@ async function applyCandidateDiff(tx:AppTransactionClient,s:{id:string;candidate
   // (sessionId, position) is unique and checked per row: park changed rows above every current and final position, then set final values in one statement.
   const offset=Math.max(applicationIds.length,...s.candidates.map(c=>c.position+1));
   await tx.votingCandidate.updateMany({where:{sessionId:s.id,applicationId:{in:changed.map(c=>c.applicationId)}},data:{position:{increment:offset}}});
-  // A raw statement passes the ORM's support audit by, so record it as one here.
-  await auditSupportAction('platform.impersonation.voting-candidate-reorder',s.id);
+  // A raw statement passes the ORM's support audit by, so record it here, in this transaction (fails closed).
+  await auditSupportAction('platform.impersonation.voting-candidate-reorder',s.id,tx);
   await tx.$executeRaw(Prisma.sql`UPDATE "VotingCandidate" AS c SET position=v.position,"expectedStatus"=CAST(v.status AS "AppStatus") FROM (VALUES ${Prisma.join(changed.map(c=>Prisma.sql`(${c.applicationId},${c.position}::int,${c.expectedStatus})`))}) AS v("applicationId",position,status) WHERE c."sessionId"=${s.id} AND c."applicationId"=v."applicationId"`);
  }
  const added=applicationIds.flatMap((applicationId,position)=>current.has(applicationId)?[]:[{sessionId:s.id,applicationId,position,expectedStatus:status(applicationId)}]);

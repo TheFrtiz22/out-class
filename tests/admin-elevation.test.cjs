@@ -182,3 +182,45 @@ test('elevation ends 12 hours after it was created, even while the sign-in is st
  await assert.rejects(h.guard.requirePlatformAdmin(),/expired or revoked/);
  await h.elevate();assert.equal((await h.guard.requirePlatformAdmin()).id,id);
 }));
+
+// Rows written before expiresAt was set (NULL) are held to 12 hours from createdAt by both checks.
+function plainLoad(file, mocks) {
+  const m = { exports: {} };
+  new Function('require', 'module', 'exports', ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(n => n in mocks ? mocks[n] : n.startsWith('@/lib/') ? plainLoad(n.slice(2) + '.ts', mocks) : require(n), m, m.exports);
+  return m.exports;
+}
+const hoursAgo = h => new Date(Date.now() - h * 3600000);
+test('a NULL-expiry elevation is valid for 12 hours from creation: validAdminElevation', () => {
+  const { validAdminElevation, ADMIN_ELEVATION_LIFETIME_INTERVAL } = plainLoad('lib/admin-elevation.ts', {});
+  assert.equal(ADMIN_ELEVATION_LIFETIME_INTERVAL, '43200 seconds');
+  const row = created => ({ actorId: 'a', authSessionId: 's', revokedAt: null, createdAt: created, expiresAt: null, passwordVerifiedAt: created, mfaVerifiedAt: created });
+  assert.equal(validAdminElevation(row(hoursAgo(1)), 'a', 's'), true);
+  assert.equal(validAdminElevation(row(hoursAgo(13)), 'a', 's'), false);
+  // A set expiry still decides on its own.
+  assert.equal(validAdminElevation({ ...row(hoursAgo(13)), expiresAt: new Date(Date.now() + 60000) }, 'a', 's'), true);
+});
+test('a NULL-expiry elevation is valid for 12 hours from creation: the in-transaction support check', async () => {
+  const { AsyncLocalStorage } = require('node:async_hooks');
+  const saved = process.env.OUTCLASS_PLATFORM_ADMIN_IDS; process.env.OUTCLASS_PLATFORM_ADMIN_IDS = 'admin';
+  try {
+    for (const [created, allowed] of [[hoursAgo(1), true], [hoursAgo(13), false]]) {
+      const elevation = { id: 'e1', createdAt: created, expiresAt: null };
+      const tx = { $queryRaw: async (strings, ...values) => {
+        const sql = strings.join('?');
+        if (!sql.includes('"PlatformViewSession"')) return [];
+        // Evaluate the expiry clause the way PostgreSQL would for this row.
+        assert.match(sql, /COALESCE\(e\."expiresAt", e\."createdAt" \+ CAST\(\? AS interval\)\)>clock_timestamp\(\)/);
+        const interval = values.find(v => typeof v === 'string' && / seconds$/.test(v));
+        const endsAt = elevation.expiresAt ?? new Date(elevation.createdAt.getTime() + parseInt(interval, 10) * 1000);
+        return endsAt > new Date() ? [{ id: 'session' }] : [];
+      } };
+      const writes = plainLoad('utils/club-write-transaction.ts', {
+        '@/utils/prisma': { prisma: { $transaction: fn => fn(tx) } },
+        '@/utils/support-audit': { supportContext: async () => ({ id: 'session', actorId: 'admin', targetUserId: 'leader' }), supportRequested: async () => true, supportTransactionScope: new AsyncLocalStorage() },
+        '@/utils/admin-elevation': { requireAdminElevation: async () => ({ id: 'e1', authSessionId: 'auth' }) },
+      });
+      const run = writes.clubWriteTransaction(async () => 'written');
+      if (allowed) assert.equal(await run, 'written'); else await assert.rejects(run, /Impersonation expired/);
+    }
+  } finally { if (saved === undefined) delete process.env.OUTCLASS_PLATFORM_ADMIN_IDS; else process.env.OUTCLASS_PLATFORM_ADMIN_IDS = saved; }
+});

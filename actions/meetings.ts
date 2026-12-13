@@ -24,6 +24,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { boundedParse } from "@/lib/bounded-input";
+import { reopenPublishedEventOnVisibleChange, studentVisibleMeetingFields } from "@/lib/meeting-publication";
 export async function listMeetings(clubId?: string) {
   const { user } = await requireAuth();
   if (clubId) z.string().uuid().parse(clubId);
@@ -71,6 +72,7 @@ async function saveMeetingCommand(input: unknown) {
     let meeting;
     let returnedForApproval = false;
     if (id) {
+      const before = await tx.meeting.findFirst({ where: { id, clubId: data.clubId }, select: studentVisibleMeetingFields });
       const result = await tx.meeting.updateMany({
         where: { id, clubId: data.clubId, revision },
         data: { ...values, revision: { increment: 1 } },
@@ -80,13 +82,8 @@ async function saveMeetingCommand(input: unknown) {
           "Meeting changed or is unavailable. Reload before editing.",
           "STALE",
         );
-      // An approved campus event is public only as approved. Edited here, it goes back to a draft
-      // that needs approval again, as an edit in the campus event editor does.
-      const reopened = await tx.eventPublication.updateMany({
-        where: { eventId: id, status: "PUBLISHED" },
-        data: { status: "DRAFT", approvedRevision: null, publishedAt: null },
-      });
-      returnedForApproval = reopened.count > 0;
+      // A change students see sends an approved event back for approval; agenda, recap and resources do not.
+      returnedForApproval = await reopenPublishedEventOnVisibleChange(tx, id, before, values);
       await tx.meetingCheckInToken.deleteMany({ where: { meetingId: id } });
       meeting = await tx.meeting.findUnique({
         where: { id },
@@ -106,7 +103,7 @@ async function saveMeetingCommand(input: unknown) {
         ...(returnedForApproval ? { details: { publication: "returned to draft for approval" } } : {}),
       },
     });
-    return meeting!;
+    return { ...meeting!, returnedForApproval };
   });
   // After commit, so a concurrent reader cannot refill the club's page cache with the pre-save meeting
   // (a members-only switch would otherwise stay public for up to 30 s).

@@ -22,7 +22,7 @@ function setup({support=false}={}) {
   const cache={};function load(file) {
     file=path.resolve(file);if(cache[file])return cache[file].exports;const mod={exports:{}};cache[file]=mod;
     const compiled=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-    new Function('require','module','exports',compiled)(name=>name==='@/utils/prisma'?{prisma}:support&&name==='@/utils/support-audit'?{auditSupportAction:async(action,target)=>{state.writes.push(`support-audit:${action}:${target}`);}}:name==='@/utils/auth'?{requireClubPermission:async(id,permissions)=>{assert.equal(id,clubId);assert.deepEqual(permissions,['members.manage']);if(!state.allowed)throw Error('Denied');return{user:{id:state.actor}};}}:name.startsWith('@/')?load(name.slice(2)+'.ts'):require(name),mod,mod.exports);return mod.exports;
+    new Function('require','module','exports',compiled)(name=>name==='@/utils/prisma'?{prisma}:support&&name==='@/utils/support-audit'?{auditSupportAction:async(action,target)=>{if(state.auditFails)throw Error('Impersonation expired or unavailable. Exit impersonation to continue.');state.writes.push(`support-audit:${action}:${target}`);}}:name==='@/utils/auth'?{requireClubPermission:async(id,permissions)=>{assert.equal(id,clubId);assert.deepEqual(permissions,['members.manage']);if(!state.allowed)throw Error('Denied');return{user:{id:state.actor}};}}:name.startsWith('@/')?load(name.slice(2)+'.ts'):require(name),mod,mod.exports);return mod.exports;
   }
   return{state,api:unwrapActions(load('actions/roster-import.ts')),config};
 }
@@ -123,11 +123,18 @@ test('an existing account is associated through the audit row while its identity
   await assert.rejects(h.api.previewRosterImport(input({csv:'name,computing_id,role\nJohn,jms8xy,OWNER'})),/Unsupported column/);
 });
 
-test('under support view-as, every raw row update is preceded by a support audit',async()=>{
+test('under support view-as, each preview and confirm step is audited once before its transaction; an audit failure writes nothing',async()=>{
   const h=setup({support:true});
   await h.api.previewRosterImport(input({csv:'name,year,computing_id\nJohn Smith,2028,jms8xy\nBad Id,2028,!!\nSarah Lee,,sl3ab'}));
-  let result;do{result=await h.api.confirmRosterImport(importId);}while(!result.completed);
-  const batches=h.state.writes.map((w,i)=>[w,i]).filter(([w])=>w==='row-batch');
-  assert.ok(batches.length>=1);
-  for(const [,i] of batches)assert.equal(h.state.writes[i-1],`support-audit:platform.impersonation.roster-import-rows:${importId}`);
+  assert.equal(h.state.writes[0],`support-audit:platform.impersonation.roster-import:${clubId}`);
+  const steps=[];let result;do{const before=h.state.writes.length;result=await h.api.confirmRosterImport(importId);steps.push(h.state.writes.slice(before));}while(!result.completed);
+  for(const step of steps){
+    assert.equal(step[0],`support-audit:platform.impersonation.roster-import:${importId}`,'audited before any write of the step');
+    assert.equal(step.filter(w=>w.startsWith('support-audit:')).length,1,'one audit row per step, not one per batch');
+  }
+  assert.ok(steps.flat().includes('row-batch'),'the step wrote rows with a raw statement');
+  // Fails closed: an expired support session stops the step before any write.
+  const closed=setup({support:true});closed.state.auditFails=true;
+  const refusal=await closed.api.previewRosterImport(input()).catch(error=>({ok:false,error}));
+  assert.equal(refusal.ok,false);assert.deepEqual(closed.state.writes,[]);
 });

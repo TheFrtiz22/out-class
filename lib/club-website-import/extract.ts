@@ -20,6 +20,8 @@ export type ExtractedClubPage = {
   commitment: string
   logoCandidates: string[]
   bannerCandidates: string[]
+  /** The page was longer than OutClass reads, so details further down were not seen. */
+  truncated: boolean
 }
 
 const named: Record<string, string> = {
@@ -305,7 +307,9 @@ export function extractClubPage(rawHtml: string, pageUrl: URL): ExtractedClubPag
   const ld = jsonLdNodes(withoutComments).filter(node => organizationTypes.test(typeOf(node)))
   const org = ld[0] ?? {}
   // Profile details sit in the head and the start of the body; the rest of a long page adds nothing.
-  const html = stripElements(withoutComments, ["script", "style", "noscript", "template", "svg", "iframe", "object"]).slice(0, MAX_MARKUP_CHARS)
+  const markup = stripElements(withoutComments, ["script", "style", "noscript", "template", "svg", "iframe", "object"])
+  const truncated = rawHtml.length > MAX_PAGE_CHARS || markup.length > MAX_MARKUP_CHARS
+  const html = markup.slice(0, MAX_MARKUP_CHARS)
 
   const meta = new Map<string, string>()
   for (const tag of tags(html, ["meta"])) {
@@ -368,6 +372,6 @@ export function extractClubPage(rawHtml: string, pageUrl: URL): ExtractedClubPag
     linkedin: socials.find(s => s.label === "LinkedIn")?.url ?? "",
     links: socials.filter(s => s.label !== "Instagram" && s.label !== "LinkedIn").slice(0, 12),
     commitment: meeting,
-    logoCandidates, bannerCandidates,
+    logoCandidates, bannerCandidates, truncated,
   }
 }

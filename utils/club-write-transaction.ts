@@ -1,6 +1,7 @@
 import { prisma, type AppTransactionClient } from "@/utils/prisma";
 import { supportContext, supportRequested, supportTransactionScope } from "@/utils/support-audit";
 import { requireAdminElevation } from "@/utils/admin-elevation";
+import { ADMIN_ELEVATION_LIFETIME_INTERVAL } from "@/lib/admin-elevation";
 import { TRANSACTION_CONFLICT_MESSAGE, WRITE_TIMEOUT_MESSAGE, type ContentionFailure } from "@/lib/write-contention";
 
 export { TRANSACTION_CONFLICT_MESSAGE, WRITE_TIMEOUT_MESSAGE };
@@ -38,7 +39,7 @@ export async function clubWriteTransaction<T>(
         JOIN auth.sessions a ON a.id=e."authSessionId"::uuid AND a.user_id=actor.id::uuid
         WHERE s.id=${session.id} AND s."actorId"=${session.actorId} AND s."targetUserId"=${session.targetUserId}
           AND s.mode='IMPERSONATION' AND s."endedAt" IS NULL AND s."expiresAt">clock_timestamp()
-          AND e."revokedAt" IS NULL AND (e."expiresAt" IS NULL OR e."expiresAt">clock_timestamp())
+          AND e."revokedAt" IS NULL AND COALESCE(e."expiresAt", e."createdAt" + CAST(${ADMIN_ELEVATION_LIFETIME_INTERVAL} AS interval))>clock_timestamp()
           AND e."authSessionId"=${elevation.authSessionId}
           AND e."passwordVerifiedAt"<=e."mfaVerifiedAt" AND e."mfaVerifiedAt"<=clock_timestamp()
           AND (a.not_after IS NULL OR a.not_after>clock_timestamp())
