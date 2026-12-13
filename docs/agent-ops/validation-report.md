@@ -570,3 +570,10 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 - `profile-server-seed` 7/7, `student-paths` 23/23, `turnstile` + `search-acceleration` + `speed-insights-pages` + `public-seo-legal` 37/37, 0 skipped. `tsc --noEmit`: 0 errors. eslint on changed files: 0 problems.
 - Test-gap reviewer: nothing blocking. Open, non-blocking: a real-browser check of the deferred Turnstile load and of My Clubs layout stability; an authz-matrix row for the /profile seed.
 - Not verified: real browser, Speed Insights field data.
+
+## 2026-12-13 SPEED-SLOW-PAGES automated review follow-up
+
+- Finding (automated reviewer, P2): after a stale /profile seed was replaced by the live read, the After graduation panel kept showing, and could save back, the seed's employer, role and sharing choices.
+- Fix: the panel follows a newer profile prop; an open draft keeps edited fields and takes newer values for untouched ones.
+- New `alumni-details-panel` 3/3 (2 failed before the fix). Combined with `profile-server-seed`, `student-paths`, alumni, graduation, `action-result-coverage` and `performance-regressions`: 106/106, 0 skipped. `tsc --noEmit`: 0 errors. eslint on changed files: 0 problems.
+- Not verified: real browser.
