@@ -348,6 +348,7 @@ test('saveMeeting: the club tag is revalidated after commit, so a racing read ca
     $queryRaw: async () => [],
     meeting: { updateMany: async ({ data }) => { Object.assign(pending, { audience: data.audience, isPublic: data.isPublic }); return { count: 1 } }, findUnique: async () => ({ ...target }) },
     meetingCheckInToken: { deleteMany: async () => ({}) },
+    eventPublication: { updateMany: async () => ({ count: 0 }) },
     auditLog: { create: async () => ({}) },
   }
   const run = async ({ fail = false, stale = false } = {}) => {

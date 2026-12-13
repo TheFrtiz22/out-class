@@ -69,6 +69,7 @@ async function saveMeetingCommand(input: unknown) {
     const { id, revision, ...fields } = data;
     const values = { ...fields, isPublic: data.audience === "RECRUITMENT" };
     let meeting;
+    let returnedForApproval = false;
     if (id) {
       const result = await tx.meeting.updateMany({
         where: { id, clubId: data.clubId, revision },
@@ -79,6 +80,13 @@ async function saveMeetingCommand(input: unknown) {
           "Meeting changed or is unavailable. Reload before editing.",
           "STALE",
         );
+      // An approved campus event is public only as approved. Edited here, it goes back to a draft
+      // that needs approval again, as an edit in the campus event editor does.
+      const reopened = await tx.eventPublication.updateMany({
+        where: { eventId: id, status: "PUBLISHED" },
+        data: { status: "DRAFT", approvedRevision: null, publishedAt: null },
+      });
+      returnedForApproval = reopened.count > 0;
       await tx.meetingCheckInToken.deleteMany({ where: { meetingId: id } });
       meeting = await tx.meeting.findUnique({
         where: { id },
@@ -95,6 +103,7 @@ async function saveMeetingCommand(input: unknown) {
         action: "meeting.save",
         targetId: meeting!.id,
         clubId: data.clubId,
+        ...(returnedForApproval ? { details: { publication: "returned to draft for approval" } } : {}),
       },
     });
     return meeting!;
