@@ -1,0 +1,22 @@
+# Secret scan configuration for the PR secrets-scan job (.github/workflows/secrets-scan.yml).
+# Default gitleaks rules plus a narrow allowlist of values that are public by design or test fixtures.
+# Never allowlist a real secret here: rotate it instead.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public values and test placeholders"
+regexes = [
+  # Supabase publishable keys are shipped to every browser and app by design (not sb_secret_ keys).
+  '''^sb_publishable_[A-Za-z0-9_-]+$''',
+  # Fixed fake tokens in tests.
+  '''^pkce_0123456789abcdefABCDEF$''',
+  '''^sb_secret_example$''',
+]
+
+[[allowlists]]
+description = "Generated performance evidence (file hashes and run ids, no credentials)"
+paths = [
+  '''^docs/performance/.*\.json$''',
+]

@@ -1,0 +1,35 @@
+# One pnpm workspace (root, mobile/ and packages/*) with a single lockfile at the root, so one npm
+# entry covers all of them. Minor and patch updates arrive grouped; majors come one PR each.
+# Security updates are separate (Settings → Code security → Dependabot security updates).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:23"
+      timezone: America/New_York
+    open-pull-requests-limit: 3
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Expo SDK packages move together through `npx expo install --fix` in a reviewed upgrade.
+      - dependency-name: "expo"
+      - dependency-name: "expo-*"
+      - dependency-name: "@expo/*"
+      - dependency-name: "react-native"
+      - dependency-name: "react-native-*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:23"
+      timezone: America/New_York
+    open-pull-requests-limit: 2
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]
