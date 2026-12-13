@@ -31,9 +31,21 @@ async function databaseReachable() {
   }
 }
 
+// One database check serves every probe for this long (per server instance), so a burst of hits
+// costs one query. A check still running is shared too.
+const CHECK_REUSE_MS = 5000
+let lastCheck: { startedAt: number; reachable: Promise<boolean> } | null = null
+function databaseCheck(): { reachable: Promise<boolean>; fresh: boolean } {
+  const now = Date.now()
+  if (lastCheck && now - lastCheck.startedAt >= 0 && now - lastCheck.startedAt < CHECK_REUSE_MS) return { reachable: lastCheck.reachable, fresh: false }
+  lastCheck = { startedAt: now, reachable: databaseReachable() }
+  return { reachable: lastCheck.reachable, fresh: true }
+}
+
 export async function GET() {
-  if (await databaseReachable()) return NextResponse.json({ ok: true, version: version() }, { headers: HEADERS })
+  const check = databaseCheck()
+  if (await check.reachable) return NextResponse.json({ ok: true, version: version() }, { headers: HEADERS })
   // The cause stays out of the response and the log line: Prisma errors can name the database host.
-  console.error("health: database check failed")
+  if (check.fresh) console.error("health: database check failed")
   return NextResponse.json({ ok: false, version: version() }, { status: 503, headers: { ...HEADERS, "Retry-After": "30" } })
 }
