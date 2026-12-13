@@ -47,7 +47,16 @@ async function schoolForUser(userId: string, db: SchoolReader = prisma): Promise
  * that already holds a transaction passes it as `db`, so the lookup does not wait for a second connection.
  */
 export async function resolveAccountSchool(userId: string, db: SchoolReader = prisma): Promise<SchoolScope> {
-  return (await schoolForUser(userId, db)) ?? resolveHostSchool(db)
+  return (await schoolForUser(userId, db)) ?? noSchoolScope(db)
+}
+
+/**
+ * A signed-in account with no school: an id no Club row can carry (like an inactive school's host),
+ * so the host cannot choose a school for the account. The host still names the page.
+ */
+async function noSchoolScope(db: Pick<AppTransactionClient, "school"> = prisma): Promise<SchoolScope> {
+  const host = await resolveHostSchool(db)
+  return { id: "inactive:no-school", key: host.key, name: host.name }
 }
 
 /** The effective account: a valid support session's target, otherwise the verified session user.
@@ -63,18 +72,16 @@ async function viewerUserId(): Promise<string | null> {
 
 /**
  * The one school whose public clubs and events this request may list. In order:
- * 1. the signed-in account's school (identity-bound, so a host cannot widen it);
- * 2. the school a `<key>.out-class.net` host names; an inactive school's host lists nothing;
- * 3. the launch school (main domain, previews, accounts without a school).
+ * 1. the signed-in account's school (identity-bound, so a host cannot widen it); a signed-in
+ *    account without one lists nothing, whatever the host;
+ * 2. signed out, the school a `<key>.out-class.net` host names; an inactive school's host lists nothing;
+ * 3. signed out, the launch school (main domain, previews).
  * Public directory, Explore, search, club pages, campus events and the sitemap all read through
  * this, so a second school never sees the first school's clubs or events.
  */
 export const resolveViewerSchool = cache(async (): Promise<SchoolScope> => {
   const userId = await viewerUserId()
-  if (userId) {
-    const school = await schoolForUser(userId)
-    if (school) return school
-  }
+  if (userId) return (await schoolForUser(userId)) ?? noSchoolScope()
   return resolveHostSchool()
 })
 
