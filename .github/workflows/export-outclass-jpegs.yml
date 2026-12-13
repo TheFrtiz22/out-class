@@ -1,15 +1,20 @@
 name: Export OutClass premium JPEG logos
 
+# Renders the JPEG counterparts of public/brand/premium-board/*.svg and uploads them as an artifact.
+# It never pushes: download the artifact, check the images, and commit them in a normal PR.
+# Read-only token, no persisted credentials, and exact hash-pinned Python dependencies.
+
 on:
   push:
     branches: [main]
     paths:
       - scripts/export-premium-board-jpegs.py
+      - scripts/export-premium-board-requirements.txt
       - public/brand/premium-board/*.svg
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   export-jpeg:
@@ -18,20 +23,22 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          persist-credentials: true
+          persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-      - name: Install SVG rasterizer
-        run: python -m pip install --disable-pip-version-check pillow cairosvg
-      - name: Export and verify 10 JPEG variants
+      - name: Install SVG rasterizer (hash-pinned)
+        run: python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r scripts/export-premium-board-requirements.txt
+      - name: Export and verify JPEG variants
         run: python scripts/export-premium-board-jpegs.py
-      - name: Commit new JPEG files alongside the SVG originals
+      - name: Report changed JPEGs
         run: |
-          git add public/brand/premium-board/*.jpg
-          if ! git diff --cached --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Add JPEG counterparts for all premium OutClass logos"
-            git push origin HEAD:main
+          git status --porcelain -- public/brand/premium-board/ | tee "$RUNNER_TEMP/changed.txt"
+          if [ -s "$RUNNER_TEMP/changed.txt" ]; then
+            echo "::notice::JPEGs differ from the committed ones. Download the premium-board-jpegs artifact and commit them in a PR."
           fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: premium-board-jpegs
+          path: public/brand/premium-board/*.jpg
+          retention-days: 14
