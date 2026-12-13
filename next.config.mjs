@@ -49,7 +49,14 @@ const nextConfig = {
         // request and hides the nonce from Next.js. middleware.ts sends frame-ancestors instead
         // (lib/csp.ts, docs/csp.md).
         { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+        // The web app uses none of these; camera stays allowed for this origin for in-page QR scanning.
+        { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=(), usb=()" },
       ] },
+      // Pages only. same-origin-allow-popups (not same-origin) keeps window.opener for the Outlook
+      // busy-time popup, which leaves for Microsoft and returns to an /api callback that posts back;
+      // /api responses send no opener policy so that callback can reach the page that opened it.
+      { source: "/:path((?!api/).*)", headers: [{ key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" }] },
       ...privateRoutes.map(route => ({ source: `/${route}/:path*`, headers: noindex })),
       ...["workspace", "tasks"].map(route => ({ source: `/club/:clubId/${route}/:path*`, headers: noindex })),
       // The service worker must be revalidated on every check so a new version ships with each deploy.
