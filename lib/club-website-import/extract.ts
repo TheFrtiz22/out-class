@@ -39,7 +39,110 @@ export function decodeEntities(value: string): string {
 
 /** Collapses whitespace and removes control characters. */
 const clean = (value: string) => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u2028\u2029\ufeff]/g, "").replace(/\s+/g, " ").trim()
-const textOf = (html: string) => clean(decodeEntities(html.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]*>/g, " ")))
+const textOf = (html: string) => clean(decodeEntities(stripTags(html.replace(/<br\s*\/?>/gi, " "))))
+
+/*
+ * Page structure is found with forward-only index scans rather than lazy `[\s\S]*?` patterns, so
+ * the work grows with the page size, not its square, however the markup is (or is not) closed.
+ */
+
+/** Replaces each `<...>` with a space. A `<` with no later `>` ends the scan, as nothing after it can close. */
+function stripTags(html: string): string {
+  let out = "", from = 0
+  for (;;) {
+    const open = html.indexOf("<", from)
+    if (open < 0) break
+    const close = html.indexOf(">", open + 1)
+    if (close < 0) break
+    out += html.slice(from, open) + " "
+    from = close + 1
+  }
+  return out + html.slice(from)
+}
+
+/** Replaces each `<!-- ... -->` with a space; an unclosed comment is left as text. */
+function stripComments(html: string): string {
+  let out = "", from = 0
+  for (;;) {
+    const open = html.indexOf("<!--", from)
+    if (open < 0) break
+    const close = html.indexOf("-->", open + 4)
+    if (close < 0) break
+    out += html.slice(from, open) + " "
+    from = close + 3
+  }
+  return out + html.slice(from)
+}
+
+/** Remembers the next position of `char` so repeated forward lookups cost one pass in total. */
+function nextFinder(html: string, char: string) {
+  let at: number | null = null
+  return (from: number) => {
+    if (at === null || (at !== -1 && at < from)) at = html.indexOf(char, from)
+    return at
+  }
+}
+
+type Element = { name: string; attrs: string; inner: string; start: number; openEnd: number; end: number }
+/**
+ * Yields `<name ...>inner</name>` pairs left to right, each closed by the first matching end tag
+ * after it (the same pairs the lazy patterns matched). With `wholeOpenTag` false the opening tag
+ * need not reach a `>` (used for stripping), and `closeSpace` allows whitespace before the end
+ * tag's `>`. A name with no end tag left is not searched for again.
+ */
+function* elements(html: string, names: string[], { wholeOpenTag = true, closeSpace = false } = {}): Generator<Element> {
+  const opener = new RegExp(`<(${names.join("|")})\\b`, "gi")
+  const closers = new Map<string, RegExp>()
+  const exhausted = new Set<string>()
+  const nextGt = nextFinder(html, ">")
+  let match: RegExpExecArray | null
+  while (exhausted.size < names.length && (match = opener.exec(html))) {
+    const name = match[1].toLowerCase()
+    if (exhausted.has(name)) continue
+    let openEnd = match.index + match[0].length
+    if (wholeOpenTag) {
+      const gt = nextGt(openEnd)
+      if (gt < 0) return
+      openEnd = gt + 1
+    }
+    let closer = closers.get(name)
+    if (!closer) closers.set(name, closer = new RegExp(`</${name}${closeSpace ? "\\s*" : ""}>`, "gi"))
+    closer.lastIndex = openEnd
+    const close = closer.exec(html)
+    if (!close) { exhausted.add(name); continue }
+    yield { name, attrs: html.slice(match.index + match[0].length, openEnd - (wholeOpenTag ? 1 : 0)), inner: html.slice(openEnd, close.index), start: match.index, openEnd, end: close.index + close[0].length }
+    opener.lastIndex = close.index + close[0].length
+  }
+}
+const firstElement = (html: string, names: string[]) => elements(html, names).next().value as Element | undefined
+
+/** Replaces each listed element, contents included, with a space. */
+function stripElements(html: string, names: string[]): string {
+  let out = "", from = 0
+  for (const element of elements(html, names, { wholeOpenTag: false, closeSpace: true })) {
+    out += html.slice(from, element.start) + " "
+    from = element.end
+  }
+  return out + html.slice(from)
+}
+
+/**
+ * Opening tags of `names` whose attribute text passes `test`, as [start, end of tag]. A tag whose
+ * attributes contain `<` is skipped, so each attribute text is read once.
+ */
+function* openTagsWhere(html: string, names: string[], test: (attrs: string) => boolean): Generator<[number, number]> {
+  const opener = new RegExp(`<(${names.join("|")})\\b`, "gi")
+  const nextGt = nextFinder(html, ">"), nextLt = nextFinder(html, "<")
+  let match: RegExpExecArray | null
+  while ((match = opener.exec(html))) {
+    const from = match.index + match[0].length
+    const gt = nextGt(from)
+    if (gt < 0) return
+    const lt = nextLt(from)
+    if (lt >= 0 && lt < gt) continue
+    if (test(html.slice(from, gt))) yield [match.index, gt + 1]
+  }
+}
 
 /** Cuts at a sentence end, then a word end, at or before `max` characters. */
 export function clip(value: string, max: number): string {
@@ -102,9 +205,18 @@ function jsonLdNodes(html: string): JsonLd[] {
     nodes.push(node)
     if (Array.isArray(node["@graph"])) visit(node["@graph"], depth + 1)
   }
-  for (const match of html.matchAll(/<script\b[^>]*type\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/gi)) {
-    if (match[1].length > 200000) continue
-    try { visit(JSON.parse(match[1].trim()), 0) } catch { /* Malformed JSON-LD is common; skip it. */ }
+  const isJsonLd = (attrs: string) => /type\s*=\s*["']?application\/ld\+json/i.test(attrs)
+  const closer = /<\/script>/gi
+  let after = 0
+  for (const [start, openEnd] of openTagsWhere(html, ["script"], isJsonLd)) {
+    if (start < after) continue
+    closer.lastIndex = openEnd
+    const close = closer.exec(html)
+    if (!close) break
+    after = close.index + close[0].length
+    const text = html.slice(openEnd, close.index)
+    if (text.length > 200000) continue
+    try { visit(JSON.parse(text.trim()), 0) } catch { /* Malformed JSON-LD is common; skip it. */ }
   }
   return nodes
 }
@@ -163,12 +275,37 @@ function emailFrom(value: string): string {
 const boilerplate = /lorem ipsum|introduce the visitor|cookie|copyright|©|all rights reserved|javascript|privacy policy|terms of (use|service)|sign up for our newsletter|subscribe to|powered by|enable js|browser (is|does)/i
 const meetingSentence = /\b(we meet|meets? (every|weekly|biweekly|on|in|at)|meetings? (are|is) (held|on|every)|general (body )?meetings?|gbms?\b|weekly meetings?)\b/i
 
+/** Characters of a page read at all, and of its markup once comments, scripts and styles are removed. */
+const MAX_PAGE_CHARS = 3_000_000
+export const MAX_MARKUP_CHARS = 300_000
+
+/**
+ * Where a club's own "About" block starts: after a section, div or article whose id or class
+ * names it, else after an h1-h3 that begins with "About", "Who we are" or "Our mission". The
+ * page length when there is none.
+ */
+function aboutBlockStart(html: string): number {
+  const aboutAttr = /\b(id|class)\s*=\s*["'][^"']*\babout(-?us)?\b[^"']*["']/i
+  for (const [, end] of openTagsWhere(html, ["section", "div", "article"], attrs => aboutAttr.test(attrs))) return end
+  const heading = /\s*(about|who we are|our mission)\b/iy
+  let tested = -1
+  for (const [, end] of openTagsWhere(html, ["h1", "h2", "h3"], () => true)) {
+    if (end === tested) continue
+    tested = end
+    heading.lastIndex = end
+    const match = heading.exec(html)
+    if (match) return end + match[0].length
+  }
+  return html.length
+}
+
 /** Reads profile suggestions from a page's HTML. `pageUrl` is the address the page was served from. */
 export function extractClubPage(rawHtml: string, pageUrl: URL): ExtractedClubPage {
-  const withoutComments = rawHtml.slice(0, 3_000_000).replace(/<!--[\s\S]*?-->/g, " ")
+  const withoutComments = stripComments(rawHtml.slice(0, MAX_PAGE_CHARS))
   const ld = jsonLdNodes(withoutComments).filter(node => organizationTypes.test(typeOf(node)))
   const org = ld[0] ?? {}
-  const html = withoutComments.replace(/<(script|style|noscript|template|svg|iframe|object)\b[\s\S]*?<\/\1\s*>/gi, " ")
+  // Profile details sit in the head and the start of the body; the rest of a long page adds nothing.
+  const html = stripElements(withoutComments, ["script", "style", "noscript", "template", "svg", "iframe", "object"]).slice(0, MAX_MARKUP_CHARS)
 
   const meta = new Map<string, string>()
   for (const tag of tags(html, ["meta"])) {
@@ -177,17 +314,16 @@ export function extractClubPage(rawHtml: string, pageUrl: URL): ExtractedClubPag
   }
   const links = tags(html, ["link"])
   const anchors = tags(html, ["a"]).map(tag => tag.attrs.href ?? "").filter(Boolean)
-  const title = textOf(/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "")
-  const h1 = textOf(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1] ?? "")
+  const title = textOf(firstElement(html, ["title"])?.inner ?? "")
+  const h1 = textOf(firstElement(html, ["h1"])?.inner ?? "")
 
   const name = clip(clean(decodeEntities(stringOf(org.name))) || meta.get("og:site_name") || meta.get("application-name") || clubNameFromTitle(meta.get("og:title") ?? "") || clubNameFromTitle(title) || (h1.length <= 120 ? clubNameFromTitle(h1) : ""), 150)
 
-  const main = /<(main|article)\b[^>]*>([\s\S]*?)<\/\1>/i.exec(html)?.[2] ?? html
-  const paragraphsIn = (fragment: string) => [...new Set([...fragment.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map(match => textOf(match[1])).filter(text => text.length >= 50 && !boilerplate.test(text)))]
+  const main = firstElement(html, ["main", "article"])?.inner ?? html
+  const paragraphsIn = (fragment: string) => [...new Set([...elements(fragment, ["p"])].map(element => textOf(element.inner)).filter(text => text.length >= 50 && !boilerplate.test(text)))]
   const uniqueParagraphs = paragraphsIn(main)
   // A club's own "About" block describes it better than event cards or news further down the page.
-  const aboutStart = /<(section|div|article)\b[^>]*\b(id|class)\s*=\s*["'][^"']*\babout(-?us)?\b[^"']*["'][^>]*>/i.exec(html) ?? /<h[1-3]\b[^>]*>\s*(about|who we are|our mission)\b/i.exec(html)
-  const aboutBlock = aboutStart ? html.slice(aboutStart.index + aboutStart[0].length).slice(0, 15000) : ""
+  const aboutBlock = html.slice(aboutBlockStart(html)).slice(0, 15000)
   const aboutEnd = aboutBlock.search(/<section\b|<h[12]\b|<footer\b/i)
   const aboutParagraphs = paragraphsIn(aboutEnd > 0 ? aboutBlock.slice(0, aboutEnd) : aboutBlock)
   const summary = meta.get("og:description") || meta.get("description") || meta.get("twitter:description") || clean(decodeEntities(stringOf(org.description)))
@@ -208,7 +344,7 @@ export function extractClubPage(rawHtml: string, pageUrl: URL): ExtractedClubPag
   }
   const email = [stringOf(org.email), ...anchors.filter(href => /^mailto:/i.test(href.trim()))].map(emailFrom).find(Boolean) ?? ""
 
-  const sentences = [...uniqueParagraphs, ...[...main.matchAll(/<(li|h[2-4]|dd|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map(match => textOf(match[2]))].flatMap(text => text.split(/(?<=[.!?])\s+/))
+  const sentences = [...uniqueParagraphs, ...[...elements(main, ["li", "h2", "h3", "h4", "dd", "td"])].map(element => textOf(element.inner))].flatMap(text => text.split(/(?<=[.!?])\s+/))
   const meeting = sentences.find(sentence => meetingSentence.test(sentence) && sentence.length >= 15 && sentence.length <= 150) ?? ""
 
   const iconSize = (sizes: string | undefined) => Math.max(0, ...(sizes ?? "").split(/\s+/).map(size => parseInt(size, 10)).filter(Number.isFinite))

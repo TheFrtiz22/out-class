@@ -127,6 +127,35 @@ test('an About block wins over event cards; a page that renders in the browser s
   assert.equal(spa.name, 'Debate Society'); assert.equal(spa.tagline, 'UVA debate since 1825.');
 });
 
+test('hostile markup is read in linear time, and only the start of a very long page is read', () => {
+  const url = new URL('https://club.example/');
+  const hostile = {
+    'unclosed comments': '<!--'.repeat(500_000),
+    'unclosed paragraphs': '<p>'.repeat(700_000),
+    'unclosed opening tags': '<p '.repeat(700_000),
+    'unclosed scripts': '<script>'.repeat(260_000),
+    'bare angle brackets': '<'.repeat(2_000_000),
+    'mixed unclosed blocks': '<li><p><title><main><h1 <section class="about '.repeat(45_000),
+    'unclosed JSON-LD scripts': '<script type="application/ld+json" '.repeat(60_000),
+  };
+  for (const [label, body] of Object.entries(hostile)) {
+    assert.ok(body.length >= 2_000_000, label);
+    const started = performance.now();
+    extract.extractClubPage(body, url);
+    assert.ok(performance.now() - started < 200, `${label} took ${Math.round(performance.now() - started)} ms`);
+  }
+  // Comments, scripts and styles are removed before the markup cap, so a heavy head does not hide the body.
+  const heavyHead = `<head><title>Chess Club</title><script>${'x'.repeat(400_000)}</script><style>${'y'.repeat(400_000)}</style></head>`;
+  const about = '<p>The Chess Club brings UVA students together every week for casual and rated games.</p>';
+  assert.equal(extract.extractClubPage(heavyHead + about, url).description, 'The Chess Club brings UVA students together every week for casual and rated games.');
+  assert.equal(extract.extractClubPage(`<title>Chess Club</title><p>${'z '.repeat(extract.MAX_MARKUP_CHARS)}</p>${about}`, url).description, '');
+  // Pairing and stripping match the previous patterns on ordinary markup.
+  const mixed = extract.extractClubPage('<TITLE>Home | Go Club</TITLE><!-- <p>hidden comment paragraph that is long enough to count here.</p> --><SCRIPT>var a = "<p>";</script ><main><P>The Go Club meets to play and teach the game of Go to students of every level.</P><ul><li>We meet every Friday at 6 PM in Clark Hall.</li></ul></main>', url);
+  assert.equal(mixed.name, 'Go Club');
+  assert.equal(mixed.description, 'The Go Club meets to play and teach the game of Go to students of every level.');
+  assert.equal(mixed.commitment, 'We meet every Friday at 6 PM in Clark Hall.');
+});
+
 const imported = over => ({ source: 'https://club.example', name: 'Virginia Rocketry Club', tagline: 'We build rockets.', description: 'Long description.', color: '#e57200', website: 'https://club.example', email: 'rocketry@virginia.edu', instagram: 'https://instagram.com/uvarocketry', linkedin: '', links: [{ label: 'Discord', url: 'https://discord.gg/abc123' }], commitment: 'We meet Tuesdays at 7 PM.', logo: null, banner: null, ...over });
 
 test('import fills empty fields only, keeps existing words unless Replace is on, and stays valid', () => {
