@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { RosterImportRow, RosterRowStatus } from "@prisma/client";
 import { prisma, type AppTransactionClient } from "@/utils/prisma";
 import { requireClubPermission } from "@/utils/auth";
+import { auditSupportAction } from "@/utils/support-audit";
 import { hasPermission } from "@/lib/permissions";
 import { onboardingIdentifierPattern } from "@/lib/platform-organization-onboarding";
 import { parseRosterCsv, validateRosterRows, rosterSummary, ROSTER_MAX_BYTES, ROSTER_MAX_ROWS, type RosterInputRow, type RosterRow } from "@/lib/roster-csv";
@@ -135,6 +136,8 @@ function rowDataError(error: unknown) {
  * A row constraint failure rolls back this savepoint and uses the isolated fallback below. */
 async function bulkReadyRows(tx: AppTransactionClient, record: { id: string; clubId: string }, entries: { saved: RosterImportRow; row: Awaited<ReturnType<typeof classify>>[number] }[], config: Awaited<ReturnType<typeof authorize>>, userId: string) {
   if (!entries.length) return new Set<string>();
+  // Row updates below are raw statements, which pass the ORM's support audit by.
+  await auditSupportAction("platform.impersonation.roster-import-rows", record.id);
   await tx.$executeRaw`SAVEPOINT roster_bulk`;
   let expired: { id: string }[] = [];
   let invitations: { id: string; rowId: string; rowNumber: number }[] = [];
@@ -170,6 +173,7 @@ async function settleRosterRows(tx: AppTransactionClient, record: { id: string; 
   if (!entries.length) return true;
   const payload = JSON.stringify(entries.map(({ saved, row }) => ({ id: saved.id, status: databaseStatus(row), errors: [...row.errors, ...row.warnings],
     user: row.matchedUserId, identity: row.schoolIdentityId, invitation: row.invitationId })));
+  await auditSupportAction("platform.impersonation.roster-import-rows", record.id);
   await tx.$executeRaw`SAVEPOINT roster_settle`;
   try {
     const count = await tx.$executeRaw`UPDATE "RosterImportRow" r SET status = x.status::"RosterRowStatus", errors = x.errors, "matchedUserId" = x."user",

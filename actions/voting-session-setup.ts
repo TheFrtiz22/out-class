@@ -7,6 +7,7 @@ import {prisma,type AppTransactionClient} from "@/utils/prisma";
 import {requireClubPermission} from "@/utils/auth";
 import {authorizeClubTransaction} from "@/lib/club-transaction-authorization";
 import {clubWriteTransaction,votingWriteLimits} from "@/utils/club-write-transaction";
+import {auditSupportAction} from "@/utils/support-audit";
 import {votingReadLimits} from "@/lib/voting-transaction-limits";
 import {createRoomSchema,roomScope,roomDisplayConfig,roomPresentationSchema,OPEN_ELECTORATE,MAX_ROOM_VOTERS} from "@/lib/voting-room";
 import {joinableVoters} from "@/utils/voting-rules";
@@ -118,6 +119,8 @@ async function applyCandidateDiff(tx:AppTransactionClient,s:{id:string;candidate
   // (sessionId, position) is unique and checked per row: park changed rows above every current and final position, then set final values in one statement.
   const offset=Math.max(applicationIds.length,...s.candidates.map(c=>c.position+1));
   await tx.votingCandidate.updateMany({where:{sessionId:s.id,applicationId:{in:changed.map(c=>c.applicationId)}},data:{position:{increment:offset}}});
+  // A raw statement passes the ORM's support audit by, so record it as one here.
+  await auditSupportAction('platform.impersonation.voting-candidate-reorder',s.id);
   await tx.$executeRaw(Prisma.sql`UPDATE "VotingCandidate" AS c SET position=v.position,"expectedStatus"=CAST(v.status AS "AppStatus") FROM (VALUES ${Prisma.join(changed.map(c=>Prisma.sql`(${c.applicationId},${c.position}::int,${c.expectedStatus})`))}) AS v("applicationId",position,status) WHERE c."sessionId"=${s.id} AND c."applicationId"=v."applicationId"`);
  }
  const added=applicationIds.flatMap((applicationId,position)=>current.has(applicationId)?[]:[{sessionId:s.id,applicationId,position,expectedStatus:status(applicationId)}]);
