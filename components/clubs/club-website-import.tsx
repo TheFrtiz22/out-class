@@ -12,6 +12,7 @@ import { applyImportedImages, mergeImportedProfile } from "@/lib/club-website-im
 
 const list = (items: string[]) => items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`
 const hostOf = (value: string) => { try { return new URL(value).hostname.replace(/^www\./, "") } catch { return "the website" } }
+export const WEBSITE_TRUNCATED_NOTE = "This page is large, so some details may be missing. Check them before saving."
 
 /**
  * Fills the profile editor from a club's website. The values land in the editor as unsaved
@@ -48,6 +49,7 @@ export function ClubWebsiteImport({ clubId, draft, onApply, onUpload, onBusyChan
         filled.length ? `Filled ${list(filled)} from ${from}. Review them, then publish.` : `Your profile already has what ${from} offers.`,
         kept.length && !replace ? `Kept your ${list(kept)}. Turn on Replace to use the website's version.` : "",
         ...images.notes,
+        imported.truncated ? WEBSITE_TRUNCATED_NOTE : "",
       ].filter(Boolean).join(" "))
     } catch (importError) {
       setError(userMessage(importError, "OutClass couldn't read that website. Fill in the profile by hand."))

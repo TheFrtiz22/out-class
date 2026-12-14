@@ -1,6 +1,7 @@
 import { prisma, type AppTransactionClient } from "@/utils/prisma";
 import { supportContext, supportRequested, supportTransactionScope } from "@/utils/support-audit";
 import { requireAdminElevation } from "@/utils/admin-elevation";
+import { ADMIN_ELEVATION_LIFETIME_INTERVAL } from "@/lib/admin-elevation";
 import { TRANSACTION_CONFLICT_MESSAGE, WRITE_TIMEOUT_MESSAGE, type ContentionFailure } from "@/lib/write-contention";
 
 export { TRANSACTION_CONFLICT_MESSAGE, WRITE_TIMEOUT_MESSAGE };
@@ -24,6 +25,8 @@ export async function clubWriteTransaction<T>(
   return prisma.$transaction(async tx => {
     // PostgreSQL cancels contended locks before the interactive transaction dies.
     await tx.$queryRaw`SELECT set_config('lock_timeout', '3000', true), set_config('statement_timeout', '10000', true)`;
+    // The lifetime is bound as text and cast in SQL: a parameter the server types as interval would be
+    // sent in a binary form the driver cannot write from a string.
     const validate = async () => {
       if (!session || !elevation) return;
       const allowed = (process.env.OUTCLASS_PLATFORM_ADMIN_IDS || "").split(",").map(id => id.trim());
@@ -38,7 +41,7 @@ export async function clubWriteTransaction<T>(
         JOIN auth.sessions a ON a.id=e."authSessionId"::uuid AND a.user_id=actor.id::uuid
         WHERE s.id=${session.id} AND s."actorId"=${session.actorId} AND s."targetUserId"=${session.targetUserId}
           AND s.mode='IMPERSONATION' AND s."endedAt" IS NULL AND s."expiresAt">clock_timestamp()
-          AND e."revokedAt" IS NULL AND (e."expiresAt" IS NULL OR e."expiresAt">clock_timestamp())
+          AND e."revokedAt" IS NULL AND COALESCE(e."expiresAt", e."createdAt" + CAST(CAST(${ADMIN_ELEVATION_LIFETIME_INTERVAL} AS text) AS interval))>clock_timestamp()
           AND e."authSessionId"=${elevation.authSessionId}
           AND e."passwordVerifiedAt"<=e."mfaVerifiedAt" AND e."mfaVerifiedAt"<=clock_timestamp()
           AND (a.not_after IS NULL OR a.not_after>clock_timestamp())
