@@ -60,6 +60,18 @@ async function contentPainted(page, label) {
 }
 
 /**
+ * Waits until React has hydrated the workspace pill (its links carry their click handler). The server HTML already
+ * shows the selected segment and the page heading, so contentPainted alone can pass before hydration: a click then
+ * is a plain full-page link, and a node added to the page can be dropped when hydration reconciles it.
+ */
+async function shellInteractive(page) {
+  await page.waitForFunction(() => {
+    const links = [...document.querySelectorAll('a[data-workspace-option]')]
+    return links.length > 0 && links.every(link => Object.keys(link).some(key => key.startsWith('__reactProps$') && typeof link[key].onClick === 'function'))
+  }, undefined, { timeout: 30000 })
+}
+
+/**
  * Clicks a pill segment and samples the indicator's computed transform every frame.
  * Returns the click-to-content time, the distinct transforms seen, and the final alignment.
  */
@@ -83,4 +95,4 @@ async function switchWorkspace(page, label) {
   }, { started, painted, label })
 }
 
-module.exports = { shellAccount, signedInContext, watchShell, contentPainted, switchWorkspace }
+module.exports = { shellAccount, signedInContext, watchShell, contentPainted, shellInteractive, switchWorkspace }
