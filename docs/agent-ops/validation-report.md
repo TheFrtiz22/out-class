@@ -590,3 +590,15 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 - Fix: the panel follows a newer profile prop; an open draft keeps edited fields and takes newer values for untouched ones.
 - New `alumni-details-panel` 3/3 (2 failed before the fix). Combined with `profile-server-seed`, `student-paths`, alumni, graduation, `action-result-coverage` and `performance-regressions`: 106/106, 0 skipped. `tsc --noEmit`: 0 errors. eslint on changed files: 0 problems.
 - Not verified: real browser.
+
+## 2026-12-13 SPEED-SLOW-PAGES merge (#736)
+
+- Merged at 22:28 UTC with every required check green and no open review threads. Production deploy for the merge commit ready at 22:32 UTC.
+- Vercel runtime errors 22:32–22:47 UTC: none. Not verified: live pages in a browser (the agent workspace cannot reach the production host).
+
+## 2026-12-14 workspace-shell e2e: wait for hydration
+
+- Symptom: `the workspace shell persists across workspace switches` › `a cancelled switch (unsaved changes) slides the indicator back` failed with no unsaved-changes prompt, on main (2026-12-06) and on a PR run (2026-12-14); the other subtests passed in both runs.
+- Cause (from the code, not reproduced): `contentPainted` waits for server-rendered content only, so the test could append its unsaved marker and click before React hydrated the pill. A click then is a plain link, and hydration can drop a node added to the page.
+- Change: `shellInteractive` waits until every workspace link has its click handler and the main content area is hydrated, then two frames; each subtest calls it after the first paint. The prompt assertion now says whether the page navigated, the marker was gone, or a save was in flight.
+- Checked here: helper loads, eslint clean; test-gap and nextjs review found nothing blocking. Browser run: CI only (no browser or Docker in the agent workspace).
