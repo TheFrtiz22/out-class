@@ -62,13 +62,18 @@ async function contentPainted(page, label) {
 /**
  * Waits until React has hydrated the workspace pill (its links carry their click handler). The server HTML already
  * shows the selected segment and the page heading, so contentPainted alone can pass before hydration: a click then
- * is a plain full-page link, and a node added to the page can be dropped when hydration reconciles it.
+ * is a plain full-page link, and a node added to the page can be dropped when hydration reconciles it. The main
+ * content area is checked too, because it hydrates after the pill.
  */
 async function shellInteractive(page) {
   await page.waitForFunction(() => {
+    const hydrated = node => !!node && Object.keys(node).some(key => key.startsWith('__reactProps$'))
     const links = [...document.querySelectorAll('a[data-workspace-option]')]
-    return links.length > 0 && links.every(link => Object.keys(link).some(key => key.startsWith('__reactProps$') && typeof link[key].onClick === 'function'))
+    return links.length > 0 && links.every(link => hydrated(link) && Object.keys(link).some(key => key.startsWith('__reactProps$') && typeof link[key].onClick === 'function'))
+      && hydrated(document.getElementById('workspace-content'))
   }, undefined, { timeout: 30000 })
+  // Props are attached while React renders, just before it commits; two frames let that commit land.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 }
 
 /**

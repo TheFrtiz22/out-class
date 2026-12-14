@@ -587,5 +587,5 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 
 - Symptom: `the workspace shell persists across workspace switches` › `a cancelled switch (unsaved changes) slides the indicator back` failed with no unsaved-changes prompt, on main (2026-12-06) and on a PR run (2026-12-14); the other subtests passed in both runs.
 - Cause (from the code, not reproduced): `contentPainted` waits for server-rendered content only, so the test could append its unsaved marker and click before React hydrated the pill. A click then is a plain link, and hydration can drop a node added to the page.
-- Change: `shellInteractive` waits until every workspace link has its click handler; each subtest calls it after the first paint. The prompt assertion now says whether the page navigated, the marker was gone, or a save was in flight.
-- Checked here: helper loads, eslint clean. Browser run: CI only (no browser or Docker in the agent workspace).
+- Change: `shellInteractive` waits until every workspace link has its click handler and the main content area is hydrated, then two frames; each subtest calls it after the first paint. The prompt assertion now says whether the page navigated, the marker was gone, or a save was in flight.
+- Checked here: helper loads, eslint clean; test-gap and nextjs review found nothing blocking. Browser run: CI only (no browser or Docker in the agent workspace).

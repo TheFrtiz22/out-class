@@ -76,7 +76,7 @@ test('the workspace shell persists across workspace switches', { skip: !configFi
     await page.locator(`a[data-workspace-option][aria-label$="${club}"]`).click()
     await page.waitForTimeout(900)
     // On a miss, say what happened instead: navigated away, marker gone, or a save in flight that blocks leaving silently.
-    const state = prompted ? null : await page.evaluate(() => ({ marker: !!document.getElementById('unsaved-marker'), saving: !!document.querySelector('[data-saving="true"]') }))
+    const state = prompted ? null : await page.evaluate(() => ({ marker: !!document.getElementById('unsaved-marker'), saving: !!document.querySelector('[data-saving="true"]') })).catch(() => ({ marker: false, saving: 'unknown (page reloaded)' }))
     assert.equal(prompted, true, `the unsaved-changes prompt appeared${state ? ` (url ${page.url() === url ? 'unchanged' : 'changed'}, marker ${state.marker ? 'present' : 'gone'}, save in flight ${state.saving})` : ''}`)
     assert.equal(page.url(), url, 'no navigation after cancelling')
     const after = await page.evaluate(() => ({ left: document.querySelector('.oc-evolving-indicator').getBoundingClientRect().left, pending: document.querySelector('.oc-workspace-selector').dataset.pendingWorkspace ?? null }))
