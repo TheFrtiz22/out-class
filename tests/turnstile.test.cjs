@@ -268,3 +268,89 @@ test('student claims verify with siteverify before any account lookup; the token
   assert.match(page, /setTurnstileReset\(/)
   assert.match(page, /turnstileRequired && !turnstileToken/)
 })
+
+test('the school request page loads Cloudflare only after the visitor starts on the form; submit still waits for a token', () => {
+  const widget = read('components/security/turnstile-widget.tsx')
+  assert.match(widget, /const \[armed, setArmed\] = useState\(!deferUntilInteraction\)/, 'undeferred widgets load on mount as before')
+  assert.match(widget, /container\.current\.closest\("form"\)/)
+  assert.match(widget, /TURNSTILE_ARM_EVENTS = \["focusin", "pointerdown", "keydown", "input", "change"\]/, 'focus, pointer, keyboard and autofill each arm it')
+  assert.match(widget, /return armOnInteraction\(scope, \(\) => setArmed\(true\), window as unknown as IdleScheduler\)/)
+  assert.match(widget, /if \(!armed\) return\n    let cancelled = false\n    loadTurnstile\(\)/, 'no script before interaction')
+  assert.match(widget, /\}, \[action, attempt, armed\]\)/)
+  const form = read('components/landing/school-request-form.tsx')
+  assert.match(form, /<TurnstileWidget action="school-request" onToken=\{setTurnstileToken\} resetKey=\{turnstileReset\} deferUntilInteraction \/>/)
+  assert.match(form, /if \(turnstileRequired && !turnstileToken\) \{ setError\(TURNSTILE_PENDING\); return \}/, 'a submit before the token arrives is held, not sent')
+  // Sign-in, sign-up, recovery and admin forms keep loading the check on mount (no auth flow change).
+  for (const file of ['components/views/auth-view.tsx', 'components/views/student-onboarding-wizard.tsx', 'components/password-recovery.tsx', 'app/(focus)/platform/login/page.tsx', 'app/(focus)/auth/student-claim/page.tsx', 'components/settings/account-deletion.tsx', 'components/settings/account-settings.tsx', 'components/settings/two-step-settings.tsx'])
+    assert.doesNotMatch(read(file), /deferUntilInteraction/, file)
+})
+
+// The widget and the form, run without a DOM: module-level stand-ins for window/document and React hooks.
+function loadTsx(file, mocks) {
+  const m = { exports: {} }
+  const code = ts.transpileModule(read(file), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
+  new Function('require', 'module', 'exports', 'process', code)(name => mocks[name] ?? require(name), m, m.exports, process)
+  return m.exports
+}
+function widgetWithFakeDom() {
+  const appended = []
+  const saved = { window: global.window, document: global.document }
+  global.window = {}
+  global.document = { createElement: tag => ({ tag, remove() {} }), head: { appendChild: node => appended.push(node) } }
+  const widget = loadTsx('components/security/turnstile-widget.tsx', { '@/components/ui/button': { Button: () => null }, '@/lib/turnstile': { TURNSTILE_SITE_KEY: 'site' } })
+  const restore = () => { for (const [k, v] of Object.entries(saved)) v === undefined ? delete global[k] : global[k] = v }
+  return { widget, appended, restore }
+}
+const manualIdle = () => { const timers = []; return { timers, setTimeout: (fn, ms) => (timers.push({ fn, ms }), timers.length), clearTimeout: id => { if (timers[id - 1]) timers[id - 1].cleared = true } } }
+
+test('autofill (input, then submit, no focus) requests the Turnstile script; so does the idle fallback; each only once', () => {
+  const { widget, appended, restore } = widgetWithFakeDom()
+  try {
+    const form = new EventTarget(), idle = manualIdle()
+    widget.armOnInteraction(form, () => { widget.loadTurnstile().catch(() => {}) }, idle)
+    assert.equal(appended.length, 0, 'nothing before interaction')
+    form.dispatchEvent(new Event('input')); form.dispatchEvent(new Event('submit')); form.dispatchEvent(new Event('change'))
+    assert.deepEqual(appended.map(node => node.src), ['https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'])
+    assert.ok(idle.timers[0].cleared, 'the idle fallback is cancelled once armed')
+    // No interaction at all: the ~3 s fallback arms it (via requestIdleCallback when the browser has it).
+    for (const withIdle of [false, true]) {
+      let armed = 0
+      const quiet = manualIdle(), idleCalls = []
+      if (withIdle) quiet.requestIdleCallback = (fn, options) => { idleCalls.push(options); fn() }
+      widget.armOnInteraction(new EventTarget(), () => armed++, quiet)
+      assert.equal(quiet.timers[0].ms, widget.TURNSTILE_IDLE_FALLBACK_MS); assert.ok(widget.TURNSTILE_IDLE_FALLBACK_MS <= 3000)
+      quiet.timers[0].fn()
+      assert.equal(armed, 1); assert.equal(idleCalls.length, withIdle ? 1 : 0)
+    }
+    // Unmounted before anything happened: neither interaction nor the timer arms it later.
+    let late = 0
+    const gone = manualIdle(), scope = new EventTarget()
+    widget.armOnInteraction(scope, () => late++, gone)()
+    scope.dispatchEvent(new Event('input'))
+    assert.equal(late, 0); assert.ok(gone.timers[0].cleared)
+  } finally { restore() }
+})
+
+test('the school request form refuses to submit without a token (no request is sent) and shows the pending message', () => {
+  const React = require('react'), sets = {}, fetched = []
+  let slot = 0
+  const names = ['busy', 'error', 'confirmation', 'turnstileToken', 'turnstileReset', 'fieldErrors', 'submitted']
+  const react = { ...React, useState: init => { const name = names[slot++]; return [typeof init === 'function' ? init() : init, value => { sets[name] = value }] }, useRef: value => ({ current: value }), useEffect: () => {} }
+  const { SchoolRequestForm } = loadTsx('components/landing/school-request-form.tsx', {
+    react, '@/components/security/turnstile-widget': { TurnstileWidget: () => null }, '@/components/icons': { Check: () => null }, 'next/link': () => null,
+    '@/components/ui/button': { Button: () => null }, '@/components/ui/input': { Input: () => null }, '@/components/ui/textarea': { Textarea: () => null }, '@/components/ui/native-select': { NativeSelect: () => null },
+    '@/lib/turnstile': { turnstileRequired: true, TURNSTILE_PENDING: t.TURNSTILE_PENDING },
+    '@/lib/school-requests': loadTsx('lib/school-requests.ts', {}), '@/lib/action-result': { UserFacingError: Error }, '@/lib/user-message': { userMessage: e => e.message },
+  })
+  const form = SchoolRequestForm()
+  const values = { fullName: 'Ada Lovelace', email: 'ada@example.edu', university: 'Example University', role: 'STUDENT', organization: '', message: '', website: '' }
+  const savedFormData = global.FormData, savedFetch = global.fetch
+  global.FormData = class { get(name) { return values[name] } }
+  global.fetch = async (...args) => { fetched.push(args); return { ok: true, json: async () => ({}) } }
+  try {
+    form.props.onSubmit({ preventDefault() {}, currentTarget: {} })
+  } finally { global.FormData = savedFormData; global.fetch = savedFetch }
+  assert.equal(sets.error, t.TURNSTILE_PENDING)
+  assert.equal(fetched.length, 0, 'nothing is sent without a token')
+  assert.equal(sets.busy, undefined)
+})

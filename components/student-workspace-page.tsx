@@ -12,9 +12,11 @@ import { DEFAULT_SCHOOL } from "@/lib/school-host"
 import { resolveViewerSchool } from "@/utils/school-scope"
 import { getStudentDashboardData } from "@/actions/applications"
 import { getClubDirectory } from "@/actions/club-directory"
+import { getStudentProfile } from "@/actions/profile"
 import { prisma } from "@/utils/prisma"
 import { AppShell, type StudentViews } from "@/components/app-shell"
 import { studentRouteForPath } from "@/lib/navigation"
+import { typesenseSearchConfigured } from "@/lib/typesense-config"
 
 const readLaunchClubs = unstable_cache(getLaunchClubs, ["public-launch-clubs"], { revalidate: 300 })
 // The launch participants are the launch school's (lib/launch-clubs.ts); another school's viewers see none.
@@ -28,6 +30,19 @@ export function reportAccountReadFallback(error: unknown) {
   if (digest.startsWith("NEXT_REDIRECT") || (error instanceof Error && error.message === "Account unavailable")) return
   const code = error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code).slice(0, 40) : ""
   console.warn("workspace account read fell back to direct queries", error instanceof Error ? error.name : "unknown", code)
+}
+
+/** Next.js control flow (redirect, notFound/forbidden/unauthorized, dynamic-usage bailout) travels as errors with these digests. */
+const NEXT_CONTROL_FLOW_DIGESTS = ["NEXT_REDIRECT", "NEXT_HTTP_ERROR_FALLBACK", "NEXT_NOT_FOUND", "DYNAMIC_SERVER_USAGE"]
+
+/** The /profile seed is an optimisation: a failed read leaves the view to its own client read. Logged by kind only
+ * (no ids, emails or messages); Next's control flow, such as a redirect from requireAuth (sign-in, two-step), still applies. */
+export function reportProfileSeedFailure(error: unknown): undefined {
+  const digest = error && typeof error === "object" && "digest" in error ? String((error as { digest: unknown }).digest) : ""
+  if (NEXT_CONTROL_FLOW_DIGESTS.some(prefix => digest.startsWith(prefix))) throw error
+  const code = error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code).slice(0, 40) : ""
+  console.warn("profile seed read failed; the view reads it on the client", error instanceof Error ? error.name : "unknown", code)
+  return undefined
 }
 
 function query(params: Record<string, string | string[] | undefined>) {
@@ -66,11 +81,17 @@ export async function StudentWorkspacePage({ path, searchParams, views }: { path
   if (account?.disabledAt) return <AccountUnavailable />
   // After the identity and disabled-account gates these reads are independent. Explore also gets the
   // public directory (the same loader /api/workspace serves) so its first paint is not an empty list.
-  const [initialData, profile, launchClubs, initialDirectory] = await Promise.all([
+  // Profile reads the student's own record through the same action its view calls (same requireAuth
+  // identity, same shape), so the first paint is the profile, not a skeleton. A failed read is left to
+  // the view's own client read, exactly as before.
+  const [initialData, profile, launchClubs, initialDirectory, initialProfile] = await Promise.all([
     getStudentDashboardData().catch(e => { console.error(e); return null }),
     current ? current.studentProfile : prisma.studentProfile.findUnique({ where: { userId: user.id }, select: { id: true } }),
     getCachedLaunchClubs(),
     route.view === "explore" ? getClubDirectory() : undefined,
+    // The seed names the account the profile belongs to; anything but this viewer's own profile is not seeded.
+    // readAt lets the view revalidate a seed replayed later (back/forward from the router cache).
+    route.view === "student-profile" ? getStudentProfile().then(({ profile }) => profile && profile.userId === user.id ? { userId: profile.userId, profile, readAt: Date.now() } : undefined, reportProfileSeedFailure) : undefined,
   ])
-  return <AppShell launchClubs={launchClubs} initialView={route.view} initialSession={user} initialData={initialData} hasProfile={!!profile} initialDirectory={initialDirectory} serverNow={Date.now()} views={views} />
+  return <AppShell launchClubs={launchClubs} initialView={route.view} initialSession={user} initialData={initialData} hasProfile={!!profile} initialDirectory={initialDirectory} initialProfile={initialProfile} searchAccelerated={typesenseSearchConfigured()} serverNow={Date.now()} views={views} />
 }
