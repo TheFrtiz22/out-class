@@ -74,7 +74,7 @@ export function SchoolRequestForm() {
       <div hidden aria-hidden="true"><label>Website<Input name="website" tabIndex={-1} autoComplete="off" maxLength={200} /></label></div>
     </fieldset>
     <p id="request-contact-note" className="text-sm leading-6 text-muted-foreground">Your contact details will be shared with OutClass administrators to review your request and follow up. A request does not approve your university or create an account. <Link href="/privacy" prefetch={false} className="underline underline-offset-2">Privacy Policy</Link></p>
-    <TurnstileWidget action="school-request" onToken={setTurnstileToken} resetKey={turnstileReset} />
+    <TurnstileWidget action="school-request" onToken={setTurnstileToken} resetKey={turnstileReset} deferUntilInteraction />
     {error && <div ref={errorSummary} tabIndex={-1} role="alert" className="oc-request-error"><p>{error}</p><span>Your details are still here. You can try again.</span></div>}
     <Button className="oc-request-submit" type="submit" disabled={busy} loading={busy}>Submit school request</Button>
     <p className="oc-public-note" role="status">{busy ? "Saving your school request…" : "No account needed. Just an interest in what’s next."}</p>

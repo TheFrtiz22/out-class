@@ -6,7 +6,12 @@ name: Database migrations
 # bound to the "production" GitHub environment and reads only its MIGRATION_DATABASE_URL secret (an
 # operator connection: direct or session mode, not the transaction pooler). Protect that environment with
 # Required reviewers so every run waits for an owner's approval. See docs/database-deployment.md.
-run-name: "Migrate production from ${{ inputs.ref }}${{ inputs.dry_run && ' (dry run)' || '' }}"
+#
+# The ref must be a commit already on main. The owner's usual order (dry run, apply, then merge) applies
+# from a PR branch first, so `allow_unmerged` lets that run proceed: the first job, which holds no secret
+# and needs no approval, prints the exact commit and its prisma/migrations diff against main before the
+# production job asks for approval. The production job checks out that exact commit, not the ref again.
+run-name: "Migrate production from ${{ inputs.ref }}${{ inputs.dry_run && ' (dry run)' || '' }}${{ inputs.allow_unmerged && ' (UNMERGED)' || '' }}"
 
 on:
   workflow_dispatch:
@@ -20,6 +25,10 @@ on:
         description: Only list pending migrations; apply nothing
         type: boolean
         default: true
+      allow_unmerged:
+        description: Allow a commit that is not yet on main (dry run, apply, then merge); its migration diff is shown before approval
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,26 +38,103 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-ref:
+    # No environment and no secret: this runs before anyone approves, so the approver can read its output.
+    name: Commit to migrate from
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a commit on main
+        id: resolve
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+          ALLOW_UNMERGED: ${{ inputs.allow_unmerged }}
+        run: |
+          set -euo pipefail
+          # fetch-depth 0 already fetched every branch to refs/remotes/origin/*. No second fetch: without
+          # persisted credentials it would fail on a private repository.
+          git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || { echo "::error::origin/main is missing from the checkout."; exit 1; }
+          sha=""
+          for candidate in "refs/remotes/origin/$INPUT_REF" "refs/tags/$INPUT_REF" "$INPUT_REF"; do
+            if sha=$(git rev-parse --verify --quiet --end-of-options "$candidate^{commit}"); then break; fi
+            sha=""
+          done
+          if [ -z "$sha" ]; then
+            echo "::error::The ref does not resolve to a commit in this repository. Nothing was run against the database."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "$sha" refs/remotes/origin/main; then
+            echo "::notice::Commit $sha is on main."
+            { echo "### Migrating from $sha"; echo; echo "This commit is on main."; } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$ALLOW_UNMERGED" != "true" ]; then
+            echo "::error::Commit $sha is not on main. Merge it first, or rerun with allow_unmerged for the dry run, apply, then merge order. Nothing was run against the database."
+            exit 1
+          fi
+          base=$(git merge-base "$sha" refs/remotes/origin/main)
+          names=$(git diff --name-status --no-color "$base" "$sha" -- prisma/migrations)
+          diff=$(git diff --stat --no-color "$base" "$sha" -- prisma/migrations)
+          # Migrations already on main that this commit lacks: production may then hold history this commit does not.
+          missing=$(git diff --name-only --no-color --diff-filter=A "$sha" refs/remotes/origin/main -- prisma/migrations)
+          # Tooling the production job runs with the database credential: install, lockfile, workflow, guard.
+          tooling=$(git diff --stat --no-color "$base" "$sha" -- package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc .pnpmfile.cjs .github scripts/check-migration-path.cjs)
+          echo "::warning::UNMERGED COMMIT $sha is not on main. Approve only if these are the migrations you reviewed."
+          if [ -n "$tooling" ]; then
+            echo "::warning::UNMERGED COMMIT $sha CHANGES TOOLING (package.json, lockfile, workspace, .npmrc, .pnpmfile.cjs, .github or the migration-path guard). The production job will run that changed tooling with the production database credential. Review every file listed before approving."
+          fi
+          # File names come from the branch: stop workflow commands while they are printed.
+          token="unmerged-$(date +%s%N)"
+          echo "::stop-commands::$token"
+          echo "Migration changes from main (merge base $base) to $sha:"
+          echo "${names:-(no changes under prisma/migrations)}"
+          echo "${diff}"
+          if [ -n "$missing" ]; then echo "Migrations on main that this commit does not contain:"; echo "$missing"; fi
+          echo "Tooling changes from main (merge base $base) to $sha:"
+          echo "${tooling:-(none)}"
+          echo "::$token::"
+          {
+            echo "### WARNING: migrating from an unmerged commit"
+            echo
+            echo "Commit \`$sha\` is not on main (merge base \`$base\`). Approve the production job only if these are the migrations you reviewed:"
+            echo
+            echo '```'
+            echo "${names:-(no changes under prisma/migrations)}"
+            echo "${diff}"
+            if [ -n "$missing" ]; then echo; echo "On main but not in this commit:"; echo "$missing"; fi
+            echo '```'
+            echo
+            if [ -n "$tooling" ]; then
+              echo "**WARNING: this commit changes tooling that the production job runs with the production database credential.** Review each file before approving:"
+            else
+              echo "Tooling (package.json, lockfile, workspace, .npmrc, .pnpmfile.cjs, .github, migration-path guard): unchanged from main."
+            fi
+            echo
+            echo '```'
+            echo "${tooling:-(none)}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   migrate:
+    needs: verify-ref
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
-    env:
-      DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
-      DRY_RUN: ${{ inputs.dry_run }}
     steps:
-      - name: Require the environment's migration secret
-        run: |
-          if [ -z "$DATABASE_URL" ]; then
-            echo "::error::MIGRATION_DATABASE_URL is not set on the production environment."
-            exit 1
-          fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ inputs.ref }}
+          # The exact commit verified above, so a branch that moves after the check is not picked up.
+          ref: ${{ needs.verify-ref.outputs.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: "pnpm"
@@ -57,6 +143,8 @@ jobs:
       - name: Prisma is the only migration history
         run: node scripts/check-migration-path.cjs
       - name: Pending migrations
+        env:
+          DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
         # `migrate status` exits 1 both for pending migrations (expected here) and for real failures:
         # no connection, bad credentials, failed or divergent history. Only the first may pass.
         run: |
@@ -74,7 +162,11 @@ jobs:
           exit 1
       - name: Apply migrations
         if: ${{ !inputs.dry_run }}
+        env:
+          DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
         run: pnpm exec prisma migrate deploy
       - name: Confirm the history is current
         if: ${{ !inputs.dry_run }}
+        env:
+          DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
         run: pnpm exec prisma migrate status
