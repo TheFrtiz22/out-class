@@ -78,10 +78,31 @@ test('a lost response then "already submitted": submitted, with exactly one serv
     assert.equal(count(fixture, '/submit'), 2, 'one commit whose response was lost, one retry refused as already submitted')
     await expect(page.getByText('Your application was submitted successfully.')).toBeVisible()
     await expect.poll(() => fixture.reads()).toBe(reads + 1)
+    assert.equal(fixture.receiptReads(), 1, 'success came from reading the stored receipt, once')
     // Later re-renders (layout changes, time passing) do not read again.
     for (const width of [900, 1200, 1000]) { await page.setViewportSize({ width, height: 800 }); await page.clock.runFor(3_000) }
     assert.equal(fixture.reads(), reads + 1)
     assert.equal(await page.getByRole('alert').count(), 0)
+    assert.deepEqual(errors, [])
+  } finally { await context.close(); await fixture.close() }
+})
+
+test('a save whose receipt does not match is not called saved until a check finds a matching one', async () => {
+  const fixture = await startFixture({ tamperReceipts: true })
+  const { context, page, errors } = await open(fixture)
+  try {
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click()
+    await expect(page.getByText(/Checking save/)).toBeVisible()
+    assert.equal(await page.getByText('Draft saved to your account.').count(), 0)
+    // Still no match: the check says so and saves nothing.
+    const writes = fixture.writes.length
+    await page.getByRole('button', { name: 'Check again', exact: true }).click()
+    await expect(page.getByText(/Still checking/)).toBeVisible()
+    fixture.honest()
+    await page.getByRole('button', { name: 'Check again', exact: true }).click()
+    await expect(page.getByText('Draft saved to your account.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Check again', exact: true })).toHaveCount(0)
+    assert.equal(fixture.writes.length, writes, 'checking again only reads')
     assert.deepEqual(errors, [])
   } finally { await context.close(); await fixture.close() }
 })

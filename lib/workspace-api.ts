@@ -118,6 +118,7 @@ export const startClubApplication = adapt(directory.startClubApplication, "start
 
 export const saveApplicationDraft = adapt(apps.saveApplicationDraft, "saveApplicationDraft")
 export const submitApplication = adapt(apps.submitApplication, "submitApplication")
+export const getApplicationReceipt = adapt(apps.getApplicationReceipt, "getApplicationReceipt")
 export const getStudentProfile = adapt(profile.getStudentProfile, "getStudentProfile")
 // The student's own, private club-interest survey (never read or written in Demo Mode).
 export const getMyInterestSurvey = adapt(interestSurvey.getMyInterestSurvey, "getMyInterestSurvey")

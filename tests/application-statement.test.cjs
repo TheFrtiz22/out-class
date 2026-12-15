@@ -2,6 +2,7 @@
 // 20261130120000_application_single_statement_save): result-code mapping, the fallback to the
 // interactive path, and how actions/applications.ts chooses between them. The database side
 // runs in tests/application-single-statement-native.test.cjs.
+const { splitReceipt } = require('./helpers/application-receipt.cjs')
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -123,7 +124,7 @@ function harness({ statement, allowed = true, status = 'DRAFTING' } = {}) {
 test('a written statement is the whole save: no interactive transaction', async () => {
   const { api, seen } = harness({ statement: () => [{ result: 'OK', application_id: 'app' }] })
   const saved = await api.submitApplication(input)
-  assert.deepEqual(saved.data, { success: true, applicationId: 'app' })
+  assert.deepEqual(splitReceipt(saved.data), { success: true, applicationId: 'app' })
   assert.deepEqual([seen.statements, seen.interactive], [1, 0])
   // The early read's facts go to the statement for its re-checks under the locks.
   const [studentId, club, school, submit, , requirement, profile, questions, round, application, checkCycle, cycle] = seen.last

@@ -9,12 +9,14 @@ const { bundle } = require('./browser-bundle.cjs')
 // checks: 'busy' (the returned WRITE_TIMEOUT refusal, nothing written), 'busy-elsewhere' (busy, while
 // another tab submits meanwhile), 'already' (another tab already submitted: "already submitted"),
 // 'lost' (written, then a 500 as when the response is lost), 'refused' (a non-busy refusal), anything
-// else or none: written normally. Any write after a committed submit answers "already submitted", as
+// else or none: written normally. Every save and submit answers with a receipt of the stored answers
+// (lib/application-receipt.ts), and /receipt reads it; tamperReceipts makes every digest wrong until honest(). Any write after a committed submit answers "already submitted", as
 // the server does. Page hooks for the checks: window.__authority (the auth epoch; replacing it is what
 // a token refresh does), window.__sessionUser (the session's user id: another id = a different
 // account signed in, null = signed out), window.__seal() (explicit sign-out), window.__unmount().
-async function startFixture({ baseline = false, baselineRef = 'aca0c8e6520a880b67113d720465a14a15361ea2', submitPlan = [], savePlan = [] } = {}) {
-  let reads = 0
+async function startFixture({ baseline = false, baselineRef = 'aca0c8e6520a880b67113d720465a14a15361ea2', submitPlan = [], savePlan = [], tamperReceipts = false } = {}) {
+  let tamper = tamperReceipts
+  let reads = 0, receiptReads = 0
   let answers = [{ questionId: 'essay', response: 'I enjoy bringing curious people together.' }], submitted = false
   const writes = []
   const entry = `
@@ -35,7 +37,7 @@ root.render(<ProductShell mode="apply" sections={personalRailSections()} active=
     '@/contexts/demo-context': `exports.useDemoMode=()=>({isDemoEnabled:false,ready:true});`,
     '@/contexts/organization-invitations-context': `exports.useOrganizationInvitations=()=>({invitations:[],loading:false});`,
     '@/lib/application-state': `const noop=()=>{};const state={notifications:[],durableUnread:0,syncApplications:noop,clearApplicationFocus:noop,focusApplication:noop,syncApplicationBookings:noop,syncTaskNotifications:noop,syncDurableNotifications:noop};exports.useApplicationState=()=>state;`,
-    '@/lib/workspace-api': `const call=async(path,input)=>{const r=await fetch(path,input?{method:'POST',body:JSON.stringify(input)}:undefined);const data=await r.json();if(data&&data.refusal)throw Object.assign(Error(data.refusal.error),{userFacing:true,code:data.refusal.code});if(!r.ok)throw Error(data.error);return data};exports.getStudentApplications=()=>call('/applications');exports.saveApplicationDraft=input=>call('/save',input);exports.submitApplication=input=>call('/submit',input);exports.getTaskNotifications=async()=>[];exports.uploadProfileFile=async()=>({reference:'https://example.test/document.pdf'});`,
+    '@/lib/workspace-api': `const call=async(path,input)=>{const r=await fetch(path,input?{method:'POST',body:JSON.stringify(input)}:undefined);const data=await r.json();if(data&&data.refusal)throw Object.assign(Error(data.refusal.error),{userFacing:true,code:data.refusal.code});if(!r.ok)throw Error(data.error);return data};exports.getStudentApplications=()=>call('/applications');exports.saveApplicationDraft=input=>call('/save',input);exports.submitApplication=input=>call('/submit',input);exports.getApplicationReceipt=input=>call('/receipt',input);exports.getTaskNotifications=async()=>[];exports.uploadProfileFile=async()=>({reference:'https://example.test/document.pdf'});`,
     '@/lib/workspace-read': `exports.getDurableNotifications=async()=>({items:[],unread:0});`,
     '@/actions/communications': `exports.getDurableNotifications=async()=>({items:[],unread:0});`,
     '@/utils/supabase/client': `exports.createClient=()=>({auth:{signOut:async()=>{}}});`,
@@ -54,6 +56,9 @@ root.render(<ProductShell mode="apply" sections={personalRailSections()} active=
     if (req.url.startsWith('/api/')) return res.end('{}')
     if (req.url === '/applications') reads++
     if (req.url === '/applications') return res.end(JSON.stringify([{ id:'writing-application',clubId:'writing-club',status:submitted?'SUBMITTED':'DRAFTING',answers,submittedAt:submitted?new Date():null,club:{name:'Campus Consulting Group',logoUrl:'/fixture-logo.svg',color:'#142D45',marketing:{},applicationOpen:!new URL('http://fixture'+(req.headers.referer?.split('127.0.0.1')[1]?.replace(/^:\d+/,'')||'/')).searchParams.has('closed'),testRequirement:'SAT',pipelineRounds:[],questions:[{id:'essay',prompt:'Why would you like to join Campus Consulting Group?',type:'ESSAY',required:true,wordLimit:100},{id:'team',prompt:'Which team interests you?',type:'MULTIPLE_CHOICE',required:true,options:['Strategy','Community'],wordLimit:null},{id:'short',prompt:'Tell us about a project you enjoyed.',type:'SHORT_ANSWER',required:false,wordLimit:null}]}}]))
+    // A receipt as the server gives it (lib/application-receipt.ts): the digest of the stored answers' key.
+    const receipt=()=>({submissionId:'writing-application',serverTime:new Date().toISOString(),digest:tamper?'sha256:'+'0'.repeat(64):'sha256:'+require('node:crypto').createHash('sha256').update(JSON.stringify(answers.filter(a=>a.response!=='').map(a=>[a.questionId,a.response]).sort((a,b)=>a[0].localeCompare(b[0])))).digest('hex')})
+    if (req.url === '/receipt') { receiptReads++; return res.end(JSON.stringify({status:submitted?'SUBMITTED':'DRAFTING',receipt:receipt()})) }
     if (req.url === '/save' || req.url === '/submit') {
       let body='';for await(const chunk of req)body+=chunk
       const input=JSON.parse(body);writes.push({path:req.url,...input})
@@ -66,7 +71,7 @@ root.render(<ProductShell mode="apply" sections={personalRailSections()} active=
       if(step==='refused')return refuse('Applications are closed for this club. Your saved draft is retained.','ACTION_REFUSED')
       answers=input.answers;submitted=req.url==='/submit'
       if(step==='lost'){res.statusCode=500;return res.end(JSON.stringify({error:'An unexpected response was received from the server.'}))}
-      return res.end('{}')
+      return res.end(JSON.stringify({success:true,applicationId:'writing-application',receipt:receipt()}))
     }
     if (req.url === '/fixture.js') { res.setHeader('Content-Type','text/javascript'); return res.end(script) }
     if (req.url === '/fixture-logo.svg') {res.setHeader('Content-Type','image/svg+xml');return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><path fill="white" d="M20 20h60v15H35v30h45v15H20z"/></svg>')}
@@ -74,6 +79,6 @@ root.render(<ProductShell mode="apply" sections={personalRailSections()} active=
     res.end(`<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>OutClass application writing fixture</title><style>${css}:root{--font-dm-sans:Arial;--font-source-sans-3:Arial;--font-libre-caslon-text:Georgia}</style></head><body><div id="root"></div><script src="/fixture.js"></script></body></html>`)
   })
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
-  return {url:`http://127.0.0.1:${server.address().port}/?applicationId=writing-application`,writes,reads:()=>reads,answers:()=>answers,close:()=>new Promise(resolve=>server.close(resolve))}
+  return {url:`http://127.0.0.1:${server.address().port}/?applicationId=writing-application`,writes,reads:()=>reads,receiptReads:()=>receiptReads,honest:()=>{tamper=false},answers:()=>answers,close:()=>new Promise(resolve=>server.close(resolve))}
 }
 module.exports={startFixture}

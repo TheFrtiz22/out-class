@@ -5,8 +5,9 @@ import { AutosaveStatus } from "@/components/ui/autosave-status"
 import { useAuth } from "@/contexts/auth-context"
 import { useDemoMode } from "@/contexts/demo-context"
 import { applicationAnswersKey, isAlreadySubmittedRefusal, normalizeApplicationAttachments } from "@/lib/student-applications"
-import { BUSY_RETRY_POLICY, isBusyRetryAborted, retryWhileBusy } from "@/lib/busy-retry"
-import { autosaveSealed } from "@/lib/autosave-store"
+import { BUSY_RETRY_POLICY, busyRetryClass, isBusyRetryAborted, retryWhileBusy } from "@/lib/busy-retry"
+import { autosaveSealed, createDraftStore, validDraftOwner } from "@/lib/autosave-store"
+import { compareToken, receiptMatches } from "@/lib/application-receipt"
 import { QuestionField } from "@/components/applications/question-field"
 import { applicationAvailability } from "@/lib/club-settings"
 import { meetsTestRequirement, testRequirementLabels } from "@/lib/test-scores"
@@ -15,6 +16,7 @@ import { validPhone } from "@/lib/phone"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Check } from "@/components/icons"
 import {
+  getApplicationReceipt,
   saveApplicationDraft,
   submitApplication,
   type getStudentApplications,
@@ -37,6 +39,13 @@ function storedForm(questions: Parameters<typeof normalizeApplicationAttachments
 }
 
 export type StudentApplication = Awaited<ReturnType<typeof getStudentApplications>>[number]
+
+/** Shown when OutClass has not yet confirmed that the answers on screen are the ones it stored. */
+export const CHECKING_SUBMISSION_MESSAGE = "Checking submission. OutClass hasn’t confirmed these answers yet, so they’re kept on this device. Check again in a moment, or reload to see what was stored."
+/** A save whose receipt does not match the answers sent: nothing on screen is called saved. */
+const SAVE_UNCONFIRMED_MESSAGE = "Checking save. OutClass hasn’t confirmed these answers yet, so they’re kept on this device."
+/** "Check again" ran and still found no matching receipt. */
+const STILL_CHECKING_MESSAGE = "Still checking. OutClass hasn’t confirmed these answers yet, so they’re still kept on this device. Check again in a moment, or reload to see what was stored."
 export function ApplicationForm({
   application,
   onSaved,
@@ -89,24 +98,59 @@ export function ApplicationForm({
   const [error, setError] = useState("")
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [confirm, setConfirm] = useState(false)
+  // Set while a save or submit is not yet confirmed by a matching receipt ("Checking submission").
+  const [unconfirmed, setUnconfirmed] = useState<"submit" | "save" | null>(null)
   const answers = questions.map((question) => ({
     questionId: question.id,
     response: responses[question.id] || "",
   }))
+  const draftIdentity = `${demo.isDemoEnabled ? "demo:" : ""}${user?.id}:application:${application.id}`
+  const draftOwner = demo.isDemoEnabled ? null : user?.id
+  /** Keeps the answers on screen in this device's draft store until a receipt confirms them. Its
+   * baseline matches no server state, so reopening never applies it silently: the editor offers it
+   * as a conflict unless the stored answers already equal it (lib/autosave-store.ts recoveryDecision). */
+  const keptWriter = useRef<string | null>(null)
+  const statusRef = useRef<HTMLParagraphElement>(null)
+  function localCopyStore() {
+    return validDraftOwner(draftOwner) ? createDraftStore({ owner: draftOwner, identity: draftIdentity, persistence: "device" }) : null
+  }
+  function keepLocalCopy(value: Record<string, string>) {
+    try {
+      const store = localCopyStore()
+      if (!store) return
+      keptWriter.current = keptWriter.current ?? crypto.randomUUID()
+      store.write({ value, baseline: "", writer: keptWriter.current, at: Date.now() })
+    } catch { /* Storage unavailable: the answers stay on screen. */ }
+  }
+  /** Once a receipt confirms the answers, the copy kept while unconfirmed is no longer needed. */
+  function dropLocalCopy() {
+    if (!keptWriter.current) return
+    try { localCopyStore()?.clear(keptWriter.current) } catch { /* Ignore. */ }
+    keptWriter.current = null
+  }
   const autosave = useAutosave({
-    identity: `${demo.isDemoEnabled ? "demo:" : ""}${user?.id}:application:${application.id}`, owner: demo.isDemoEnabled ? null : user?.id,
+    identity: draftIdentity, owner: draftOwner,
     value: responses, restore: setResponses,
     save: async snapshot => {
       const savedAnswers = questions.map(q => ({ questionId: q.id, response: snapshot[q.id] || "" }))
       // A busy server is retried quietly; the status keeps showing "Saving" meanwhile. After unmount
       // (the lifetime is aborted) the last flush gets one attempt; a failure keeps the local copy.
       const shared = explicit.current
-      await retryWhileBusy(() => saveApplicationDraft({ clubId: application.clubId, answers: savedAnswers, expectedAnswers: expected.current }), {
+      const token = await compareToken(expected.current)
+      const result = await retryWhileBusy(() => saveApplicationDraft({ clubId: application.clubId, answers: savedAnswers, expectedAnswers: token }), {
         signal: lifetime.current?.signal, canSend: sendGuard(), deadline: shared?.deadline,
         onRetry: () => explicit.current?.onRetry(),
       })
       // The server stores links normalized (a trailing slash, an added https://), so compare against that form.
-      expected.current = applicationAnswersKey(storedForm(questions, savedAnswers))
+      const storedAnswers = storedForm(questions, savedAnswers)
+      // Saved only when the receipt shows these answers were stored; a failure keeps the local copy.
+      if (!await receiptMatches(result?.receipt, storedAnswers, application.id)) {
+        // The server did write something: compare the next save against what it stored, so the
+        // next edit is not refused as a change from another tab.
+        if (typeof result?.receipt?.digest === "string") expected.current = result.receipt.digest
+        throw new Error(SAVE_UNCONFIRMED_MESSAGE)
+      }
+      expected.current = applicationAnswersKey(storedAnswers)
       onSaved(false, savedAnswers)
     },
   })
@@ -147,8 +191,19 @@ export function ApplicationForm({
     setBusy(true)
     setError("")
     setMessage("")
+    setUnconfirmed(null)
     const signal = lifetime.current?.signal
     let committedEarlier = false
+    // Set once an attempt fails in a way that may have committed (no answer, or a server error), so
+    // a later failure is checked against the stored receipt instead of being shown as "not saved".
+    let uncertain = false
+    const local = storedForm(questions, answers)
+    const unconfirmedNow = () => {
+      keepLocalCopy(responses)
+      setUnconfirmed(final ? "submit" : "save")
+      setConfirm(false)
+      setMessage(final ? CHECKING_SUBMISSION_MESSAGE : SAVE_UNCONFIRMED_MESSAGE)
+    }
     const onRetry = () => {
       setRetrying(true)
       if (!final) setMessage("Busy. Still saving…")
@@ -158,21 +213,40 @@ export function ApplicationForm({
     try {
       await autosave.flush()
       // Busy (a surge) is retried with backoff for up to about 2.5 minutes. A submit retry refused
-      // as "already submitted" means an earlier attempt committed: that is this submission's success.
-      await retryWhileBusy(() => (final ? submitApplication : saveApplicationDraft)({
-        clubId: application.clubId,
-        answers,
-        expectedAnswers: expected.current,
-      }), {
+      // as "already submitted" means some submission committed, not necessarily these answers: it is
+      // confirmed below by reading the stored application's receipt.
+      const token = await compareToken(expected.current)
+      const result = await retryWhileBusy(async () => {
+        try {
+          return await (final ? submitApplication : saveApplicationDraft)({ clubId: application.clubId, answers, expectedAnswers: token })
+        } catch (cause) {
+          const kind = busyRetryClass(cause, typeof navigator === "undefined" ? undefined : navigator.onLine)
+          if (kind === "network" || kind === "server") uncertain = true
+          throw cause
+        }
+      }, {
         signal, onRetry, deadline, canSend: sendGuard(),
         recover: final ? error => isAlreadySubmittedRefusal(error) ? (committedEarlier = true, { value: undefined }) : null : undefined,
       })
+      if (!await confirmed(final, committedEarlier ? null : result?.receipt, local)) return unconfirmedNow()
+      dropLocalCopy()
       await autosave.reset()
       setConfirm(false)
       setMessage(final ? "Application submitted." : "Draft saved to your account.")
       onSaved(final, answers, committedEarlier ? { confirm: true } : undefined)
     } catch (cause) {
       if (isBusyRetryAborted(cause)) return
+      // An earlier attempt may have committed: only a matching stored receipt can say what happened.
+      if (uncertain) {
+        if (await confirmed(final, null, local)) {
+          dropLocalCopy()
+          await autosave.reset().catch(() => undefined)
+          setConfirm(false)
+          setMessage(final ? "Application submitted." : "Draft saved to your account.")
+          onSaved(final, answers, { confirm: true })
+        } else unconfirmedNow()
+        return
+      }
       setMessage("")
       setError(userMessage(cause, "We couldn’t save your application. Your responses are still here. Please try again."))
       setConfirm(false)
@@ -182,6 +256,43 @@ export function ApplicationForm({
         setBusy(false)
         setRetrying(false)
       }
+    }
+  }
+  /** True when a receipt shows `local` is what is stored: the call's own receipt, or else (its answer
+   * never arrived) the stored application's receipt, read now. A failed read is not a confirmation. */
+  async function confirmed(final: boolean, receipt: Parameters<typeof receiptMatches>[0], local: { questionId: string; response: string }[]) {
+    if (await receiptMatches(receipt, local, application.id)) return true
+    try {
+      const stored = await getApplicationReceipt({ clubId: application.clubId })
+      // A submission may already have moved on (interviewing, a decision); a draft save must still be a draft.
+      const statusFits = final ? !!stored.status && stored.status !== "DRAFTING" : stored.status === "DRAFTING"
+      return statusFits && await receiptMatches(stored.receipt, local, application.id)
+    } catch {
+      return false
+    }
+  }
+  /** "Check again" while unconfirmed: a matching stored receipt finishes the save or submission. */
+  async function checkAgain() {
+    if (busy || !unconfirmed) return
+    const final = unconfirmed === "submit"
+    setBusy(true)
+    setError("")
+    try {
+      const local = storedForm(questions, answers)
+      if (await confirmed(final, null, local)) {
+        setUnconfirmed(null)
+        dropLocalCopy()
+        expected.current = applicationAnswersKey(local)
+        await autosave.reset().catch(() => undefined)
+        setMessage(final ? "Application submitted." : "Draft saved to your account.")
+        onSaved(final, answers, { confirm: final })
+        // The button goes away: keep focus on the result.
+        statusRef.current?.focus()
+      } else {
+        setMessage(STILL_CHECKING_MESSAGE)
+      }
+    } finally {
+      setBusy(false)
     }
   }
   async function upload(id: string, file?: File) {
@@ -240,7 +351,8 @@ export function ApplicationForm({
           {!!Object.keys(errors).length && <ul className="mt-2 list-disc pl-5">{questions.filter(question => errors[question.id]).map(question => <li key={question.id}><a className="underline" href={`#answer-${question.id}`} onClick={event => { event.preventDefault(); document.getElementById(`answer-${question.id}`)?.focus() }}>{question.prompt}: {errors[question.id]}</a></li>)}</ul>}
         </div>
       )}
-      <p role="status" aria-atomic="true" className={message ? "text-sm" : "sr-only"}>{message}</p>
+      <p ref={statusRef} tabIndex={-1} role="status" aria-atomic="true" className={message ? "text-sm" : "sr-only"}>{message}</p>
+      {unconfirmed && <Button type="button" variant="outline" disabled={busy} onClick={() => void checkAgain()}>Check again</Button>}
       <form onSubmit={review} noValidate className="oc-writing-questions">
         {closed && <p role="status" className="text-sm text-muted-foreground">Applications are closed. You can still save your draft.</p>}
         <fieldset disabled={busy} className="min-w-0 space-y-5">

@@ -126,6 +126,19 @@ test('exact budget boundary: a retry whose wait ends exactly at the deadline run
   assert.equal(calls, 3, 'waits of 750 and 1500 fit in 2250 ms; the third would not')
 })
 
+test('a wait that ends past the deadline starts no retry, as when the device sleeps through the wait', async () => {
+  const { retryWhileBusy } = retry()
+  const busy = refusal('WRITE_TIMEOUT')
+  let t = 0, calls = 0
+  // The wait was planned to fit (750 ms of a 150 s budget), but the clock moved 160 s while it ran.
+  await assert.rejects(retryWhileBusy(async () => { calls++; throw busy }, { now: () => t, sleep: async ms => { t += ms + 160_000 }, random: () => 0.5 }), error => error === busy)
+  assert.equal(calls, 1, 'no attempt after the deadline')
+  // A wait that ends inside the deadline still retries.
+  t = 0; calls = 0
+  assert.equal(await retryWhileBusy(async () => { if (++calls === 1) throw busy; return 'ok' }, { now: () => t, sleep: async ms => { t += ms }, random: () => 0.5 }), 'ok')
+  assert.equal(calls, 2)
+})
+
 test('onRetry is never called for a final error, nor when the server-error cap ends the retries', async () => {
   const { retryWhileBusy } = retry()
   const seen = []
