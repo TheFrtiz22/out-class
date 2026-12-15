@@ -12,6 +12,7 @@ import {
 } from "@/lib/platform-console";
 import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { prisma } from "@/utils/prisma";
+import { reopenPublishedEventOnVisibleChange, studentVisibleMeetingFields } from "@/lib/meeting-publication";
 import { requirePlatformAdmin } from "@/utils/platform-admin";
 import { adminActionResult } from "@/lib/admin-failure";
 import { readDemoTemplate } from "@/lib/demo/validate";
@@ -693,19 +694,21 @@ async function changePlatformResourceCommand(input: unknown, reason: string) {
           ...values,
           audience: values.isPublic ? "RECRUITMENT" : "MEMBERS",
         };
-        if (
-          id &&
-          !(await tx.meeting.findFirst({ where: { id, clubId: data.clubId } }))
-        )
-          throw new Error("Meeting unavailable.");
+        const before = id
+          ? await tx.meeting.findFirst({ where: { id, clubId: data.clubId }, select: studentVisibleMeetingFields })
+          : null;
+        if (id && !before) throw new Error("Meeting unavailable.");
         const record = id
           ? await tx.meeting.update({
               where: { id },
               data: { ...fields, revision: { increment: 1 } },
             })
           : await tx.meeting.create({ data: fields });
-        if (id)
+        if (id) {
           await tx.meetingCheckInToken.deleteMany({ where: { meetingId: id } });
+          // Same rule as the meeting editor: a change students see needs approval again.
+          await reopenPublishedEventOnVisibleChange(tx, id, before, fields);
+        }
         targetId = record.id;
         break;
       }

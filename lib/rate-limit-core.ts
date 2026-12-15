@@ -22,6 +22,8 @@ export const RATE_LIMITS = {
   clubExports: { name: "club-exports", limit: 10, windowMs: 10 * minute },
   // Each import fetches an outside page and up to two images, so keep it to a handful per account.
   clubWebsiteImport: { name: "club-website-import", limit: 20, windowMs: 10 * minute },
+  // Each resumé read runs the PDF worker and the layout reader, so keep it to a handful per account.
+  resumeImport: { name: "resume-import", limit: 10, windowMs: 10 * minute },
   // Generous: a 200-person check-in can put every phone behind one campus network address.
   shortLinks: { name: "short-links", limit: 600, windowMs: minute },
   clubAssets: { name: "club-assets", limit: 300, windowMs: minute },

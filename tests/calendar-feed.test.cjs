@@ -193,3 +193,9 @@ test('actions: support view-as cannot create or disable the student\'s link and 
   await own.mod.disableCalendarFeed()
   assert.deepEqual(own.writes.map(w => w[0]), ['upsert', 'audit', 'deleteMany', 'audit'])
 })
+
+test('the calendar name is RFC 5545 TEXT: backslash, semicolon, comma and line breaks are escaped', () => {
+  const ics = calendarFeedFile('Clubs; Events, A\\B\nNext', [])
+  assert.ok(ics.includes('\r\nX-WR-CALNAME:Clubs\\; Events\\, A\\\\B\\nNext\r\n'), ics)
+  assert.equal(require('node:fs').readFileSync('utils/calendar.ts', 'utf8').includes('generateIcsContent'), false, 'the unused unescaped .ics builder stays removed')
+})

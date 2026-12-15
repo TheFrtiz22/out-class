@@ -30,7 +30,7 @@ export function PersonalClubs({ section }: { section: PersonalSection }) {
   const member = memberships.find(m => m.clubId === selected) || memberships[0]
   if (loading) return <LoadingState label="Loading your clubs…" layout="cards" rows={3} />
   if (!member) return <div className="oc-workspace-stack">{/* Invitations can create a first membership, so they show without one (Settings → Organizations redirects here). */}{section === "clubs" && <OrganizationOwnershipRequests enabled includeDismissed />}<EmptyState align="start" tone="outlined" title="You haven’t joined any clubs yet" description="Clubs appear here once you’re a member. An acceptance doesn’t make you a member on its own." action={<Button asChild variant="outline"><Link href="/explore">Explore clubs <ArrowRight size={16} aria-hidden="true" /></Link></Button>} /></div>
-  if (section !== "meetings" && section !== "tasks") return <div className="oc-personal-clubs space-y-7"><div className="flex flex-wrap gap-4 text-sm"><Link href="/clubs/tasks" className="inline-flex min-h-11 items-center underline underline-offset-4">Your tasks across clubs</Link></div><OrganizationOwnershipRequests enabled includeDismissed /><ul className="oc-membership-grid">{memberships.map(m => <MembershipRow key={m.id} member={m} />)}</ul><FindOrClaimClub /></div>
+  if (section !== "meetings" && section !== "tasks") return <div className="oc-personal-clubs space-y-7"><div className="flex flex-wrap gap-4 text-sm"><Link href="/clubs/tasks" className="inline-flex min-h-11 items-center underline underline-offset-4">Your tasks across clubs</Link></div><ul className="oc-membership-grid">{memberships.map(m => <MembershipRow key={m.id} member={m} />)}</ul>{/* After the grid: its invitation check (a placeholder that usually collapses to nothing) never moves the cards. */}<OrganizationOwnershipRequests enabled includeDismissed /><FindOrClaimClub /></div>
   // Meetings and Tasks cover every club by default; the club filter is optional.
   const clubFilter = memberships.length > 1 ? <PillSelect label="Filter by club" allLabel="All clubs" size="compact" active={!!selected} value={selected} onChange={value => { if (canLeaveWorkspace()) setSelected(value) }} options={memberships.map(m => ({ value: m.clubId, label: m.club.name }))} /> : null
   // One meeting list for every club the person belongs to, so its filters appear once; each row names its club.
@@ -69,7 +69,8 @@ function MembershipRow({ member }: { member: ExtendedMembership }) {
   useEffect(() => {
     let current = true
     setData(null); setFailed(false)
-    getClubWorkspaceOverview(clubId).then(value => { if (current) setData(value) }).catch(() => { if (current) setFailed(true) })
+    // The "club" projection is the part this card draws (next meeting and own work); the recruiting reads are skipped.
+    getClubWorkspaceOverview(clubId, "club").then(value => { if (current) setData(value) }).catch(() => { if (current) setFailed(true) })
     return () => { current = false }
   }, [clubId, retry])
   const task = data?.work[0]?.task
@@ -78,7 +79,8 @@ function MembershipRow({ member }: { member: ExtendedMembership }) {
   const taskFirst = task && (!meeting || (task.dueAt && +new Date(task.dueAt) <= +new Date(meeting.date)))
   return <li className="oc-membership-card"><article>
     <div className="flex items-start gap-4"><ClubLogo clubId={clubId} logoUrl={member.club.logoUrl} marketing={member.club.marketing} text={clubMonogram(member.club.name)} color={member.club.color || DEFAULT_CLUB_COLOR} size="lg" /><div className="min-w-0 flex-1"><h2 className="oc-section-heading break-words">{member.club.name}</h2><p className="mt-2 text-xs text-muted-foreground">{membershipRoleLabel(member)}{member.title && member.title !== "Member" && member.title !== membershipRoleLabel(member) ? ` · ${member.title}` : ""}</p></div></div>
-    <div className="mt-5 border-t pt-4 text-sm leading-7">
+    {/* The minimum height (1px rule + 1rem padding + 3rem) holds the usual two-line status, so the loading line's swap for it does not move the link below. */}
+    <div className="mt-5 min-h-[calc(4rem+1px)] border-t pt-4 text-sm leading-7">
       {failed ? <div role="status" className="flex flex-wrap items-center gap-2"><p className="text-muted-foreground">Couldn’t load the next item.</p><Button variant="ghost" size="sm" onClick={() => setRetry(n => n + 1)}>Retry</Button></div> : !data ? <LoadingState label="Loading club activity…" layout="inline" /> : taskFirst && task ? <><p className="text-xs text-muted-foreground">Your next task{task.dueAt ? ` · ${+new Date(task.dueAt) < Date.now() ? "Overdue" : "Due"} ${memberDate(task.dueAt, timeZone)}` : " · No due date"}</p><p className="mt-1 break-words font-medium">{task.title}</p></> : meeting ? <><p className="text-xs text-muted-foreground">Next meeting · {memberDate(meeting.date, timeZone)}</p><p className="mt-1 break-words font-medium">{meeting.title}</p></> : <p className="text-muted-foreground">No upcoming meeting or outstanding personal work.</p>}
     </div>
     <Link href={clubWorkspaceHref(clubId)} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-sm text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">{hasWorkspace(member) ? "Open club workspace" : "Open member workspace"}<ArrowRight size={16} aria-hidden="true" /><span className="sr-only"> · {member.club.name}</span></Link>

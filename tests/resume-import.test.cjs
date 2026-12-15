@@ -13,7 +13,8 @@ const owner = '123e4567-e89b-12d3-a456-426614174000';
 const fixture = fs.readFileSync('tests/fixtures/resume-import/representative.pdf');
 const text = fs.readFileSync('tests/fixtures/resume-import/representative.txt', 'utf8');
 function form(bytes = fixture, type = 'application/pdf', name = 'resume.pdf') { const f = new FormData(); f.set('file', new Blob([bytes], { type }), name); return f; }
-function harness({ deny = false, parse = async () => text, fail = false } = {}) {
+function harness({ deny = false, parse = async () => text, fail = false, limited = false } = {}) {
+  const limits = [];
   let current = { userId: owner, firstName: 'Existing', lastName: 'Student', major: 'Math', gradYear: 2027, gpa: 3.5, satScore: null, actScore: null, resumeUrl: owner + '/old.pdf', bio: 'Historical', headshotUrl: 'https://fixture.invalid/photo.png', experiences: [{ id: 'existing', title: 'Research Assistant', subtitle: 'Economics Lab', period: '2025 - Present' }] }, writes = [], uploads = [];
   const profile = {
     findUnique: async ({ where }) => { assert.equal(where.userId, owner); return structuredClone(current); },
@@ -26,8 +27,9 @@ function harness({ deny = false, parse = async () => text, fail = false } = {}) 
     '@/lib/resume-pdf': { extractPdfText: parse },
     '@/actions/storage': { uploadProfileFile: async input => { assert.deepEqual([...input.keys()].sort(), ['file', 'kind']); assert.equal(input.get('kind'), 'resume'); uploads.push(input); return { reference: owner + '/new.pdf' }; } },
     'next/cache': { revalidatePath() {} },
+    '@/lib/rate-limit-action': { limitAction: async (policy, { userId }) => { limits.push([policy.name, policy.limit, policy.windowMs, userId]); return { ok: !limited }; } },
   });
-  return { api, current: () => current, writes, uploads, baseline: () => contract.importBaseline(current) };
+  return { api, current: () => current, writes, uploads, limits, baseline: () => contract.importBaseline(current) };
 }
 test('real bounded PDF worker extracts representative text; deterministic proposal uses only canonical fields', async () => {
   const extracted = await pdf.extractPdfText(fixture), proposal = contract.extractResumeProposal(extracted);
@@ -190,4 +192,46 @@ test('sign-up reading authenticates, never stores the file or writes a profile, 
 test('an all-capitals organization ("NASA") stays inside its experience section', () => {
   const proposal = contract.extractResumeProposal(['Riley Example', 'Experience', 'Software Engineering Intern', 'NASA', '2025 - Present', 'Research Aide', 'IBM', '2024 - 2025', 'Skills', 'Python'].join('\n'));
   assert.deepEqual(proposal.experiences.map(e => [e.title, e.subtitle, e.period]), [['Software Engineering Intern', 'NASA', '2025 - Present'], ['Research Aide', 'IBM', '2024 - 2025']]);
+});
+
+test('resumé reading is rate limited per account before the file is read', async () => {
+  const open = harness();
+  assert.equal((await open.api.prepareResumeImport(form())).ok, true);
+  assert.equal((await open.api.readResumeForOnboarding(form())).ok, true);
+  assert.deepEqual(open.limits, [['resume-import', 10, 10 * 60 * 1000, owner], ['resume-import', 10, 10 * 60 * 1000, owner]]);
+  let parsed = 0;
+  const limited = harness({ limited: true, parse: async () => { parsed++; return text; } });
+  for (const call of [limited.api.prepareResumeImport, limited.api.readResumeForOnboarding]) {
+    const result = await call(form());
+    assert.deepEqual(result, { ok: false, code: 'RATE_LIMITED', message: 'Too many requests. Please wait a moment and try again.' });
+  }
+  assert.equal(parsed, 0); assert.equal(limited.uploads.length, 0); assert.equal(limited.writes.length, 0);
+});
+
+test('long or hostile lines are read in bounded time, and ordinary layouts parse as before', () => {
+  const shapes = {
+    'one long line': 'x'.repeat(59_000) + ' 2024',
+    'spaces before a year': 'A' + ' '.repeat(59_000) + 'x 2024',
+    'letters, spaces and a comma': 'a  '.repeat(19_900) + ', VA',
+    'dashes': 'A' + '-'.repeat(59_000) + 'B',
+    'GPA then spaces': 'GPA' + ' '.repeat(59_000) + 'x',
+    'expected then spaces': 'expected' + ' '.repeat(59_000) + 'x',
+    'word characters': 'a'.repeat(59_000) + '.linkedin.com',
+  };
+  for (const [label, line] of Object.entries(shapes)) for (const section of ['EXPERIENCE', 'EDUCATION']) {
+    const input = `Jordan Avery\n${section}\n${line}`.slice(0, contract.MAX_RESUME_TEXT);
+    // Best of three, so a busy CI machine does not fail a bounded parse; the unbounded one took seconds.
+    let best = Infinity;
+    for (let attempt = 0; attempt < 3 && best >= 200; attempt++) { const started = performance.now(); contract.extractResumeProposal(input); best = Math.min(best, performance.now() - started); }
+    assert.ok(best < 200, `${label} in ${section} took ${Math.round(best)} ms`);
+  }
+  const proposal = contract.extractResumeProposal(['Jordan Avery', 'jordan@virginia.edu  linkedin.com/in/jordan-avery', 'EDUCATION', 'University of Virginia   Charlottesville, VA', 'B.S. in Computer Science   May 2027', 'EXPERIENCE', 'Acme Corp   Charlottesville, VA', 'Software Engineering Intern   June 2025 – Aug 2025', 'Research Assistant, Policy Lab   Fall 2024 - present', 'Remote Team   Remote', 'Data Analyst   ' + ' '.repeat(40) + 'May 2024'].join('\n'));
+  const value = field => proposal.fields.find(f => f.field === field).value;
+  assert.equal(value('linkedinUrl'), 'https://www.linkedin.com/in/jordan-avery');
+  assert.equal(value('major'), 'Computer Science'); assert.equal(value('gradYear'), '2027');
+  assert.deepEqual(proposal.experiences, [
+    { title: 'Software Engineering Intern', subtitle: 'Acme Corp', period: 'June 2025 – Aug 2025' },
+    { title: 'Research Assistant', subtitle: 'Policy Lab', period: 'Fall 2024 - present' },
+    { title: 'Data Analyst', subtitle: 'Remote Team', period: 'May 2024' },
+  ]);
 });

@@ -42,4 +42,4 @@ export function calendarFeedFile(name: string, events: readonly FeedEvent[], now
   lines.push("END:VCALENDAR")
   return lines.join("\r\n") + "\r\n"
 }
-function feedEscape(value: string) { return value.replace(/\\/g, "\\\\").replace(/\r\n|\r|\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\;") }
+function feedEscape(value: string) { return value.replace(/\\/g, "\\\\").replace(/\r\n|\r|\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;") }
