@@ -7,10 +7,12 @@ import { privateFlyerStorage } from "@/utils/event-flyer-storage";
 import { auditSupportAction } from "@/utils/support-audit";
 import { z } from "zod";
 import { resolveViewerSchool } from "@/utils/school-scope";
+import { SANDBOXED_FILE_POLICY } from "@/lib/csp";
 const headers = {
   "Cache-Control": "private, no-store, max-age=0",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
+  'Content-Security-Policy': SANDBOXED_FILE_POLICY,
 };
 /** Stream private bytes; never issue a public or reusable signed Storage URL. */
 export async function GET(request: Request) {

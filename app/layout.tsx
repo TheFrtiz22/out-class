@@ -31,7 +31,8 @@ const libreCaslonText = localFont({
   display: "swap",
   preload: false,
   fallback: ["serif"],
-  adjustFontFallback: false,
+  // A size-adjusted local Times New Roman face stands in until Caslon arrives, so the swap barely moves text (CLS).
+  adjustFontFallback: "Times New Roman",
 })
 
 // Local variable faces keep interface typography consistent without a build-time font fetch.

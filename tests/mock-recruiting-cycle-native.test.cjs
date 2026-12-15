@@ -1,7 +1,8 @@
 const {unwrapActions,refused}=require('./helpers/action-result.cjs');
 // Mock recruiting cycle, end to end, on the disposable native PostgreSQL of the
 // security runner (scripts/run-disposable-postgres.cjs security). 50 synthetic
-// applicants (fake names, @example.test addresses) go through one club's full cycle:
+// applicants (fake names; school addresses that exist only in this database, as real
+// accounts are school accounts and a student applies only at their own school) go through one club's full cycle:
 // apply -> anonymous round-1 review -> advance or reject -> interview booking ->
 // live voting on the finalists -> finalization and decision release -> offers
 // accepted -> roster CSV export. Every stage drives the real server actions, route
@@ -97,7 +98,9 @@ test('mock recruiting cycle: 50 synthetic applicants from application to roster 
   const okRoom = r => { assert.equal(r.ok, true, JSON.stringify(r)); return r.result; };
 
   const tag = randomUUID().slice(0, 8);
-  const person = async label => operator.user.create({ data: { email: `mock-${label}-${tag}@example.test` } });
+  // The launch school's domain, like every real account (sign-up accepts no other): the account's school
+  // comes from it (utils/school-scope.ts), and an account with no school can apply nowhere. Nothing is emailed here.
+  const person = async label => operator.user.create({ data: { email: `mock-${label}-${tag}@virginia.edu` } });
   const timings = {};
   let broken = false;
   const stage = (name, fn) => t.test(name, { skip: broken && 'an earlier stage failed' }, async st => {

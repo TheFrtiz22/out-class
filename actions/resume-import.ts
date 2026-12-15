@@ -9,8 +9,14 @@ import { UserFacingError, unwrapAction } from "@/lib/action-result"
 import { revalidatePath } from "next/cache"
 import { applyGraduationYearChange, SUPPORT_YEAR_CHANGE_MESSAGE } from "@/utils/graduation"
 import { boundedSafeParse } from "@/lib/bounded-input"
+import { limitAction } from "@/lib/rate-limit-action"
+import { RATE_LIMIT_MESSAGE, RATE_LIMITS } from "@/lib/rate-limit"
 
 const failure = (code: string, message: string) => ({ ok: false as const, code, message })
+/** Reading a resumé runs the PDF worker, so both readers share one per-account budget. */
+async function overResumeLimit(userId: string) {
+  return !(await limitAction(RATE_LIMITS.resumeImport, { userId })).ok
+}
 
 const INVALID_PDF = "INVALID_PDF"
 /** The one PDF in the form, checked for size, name and signature. Throws a message written for the person. */
@@ -38,7 +44,8 @@ function importFailure(error: unknown) {
  * it, by the onboarding form's own upload when they finish.
  */
 export async function readResumeForOnboarding(input: FormData) {
-  await requireAuth()
+  const { user } = await requireAuth()
+  if (await overResumeLimit(user.id)) return failure("RATE_LIMITED", RATE_LIMIT_MESSAGE)
   try {
     const { bytes } = await readResumeFile(input)
     return { ok: true as const, proposal: extractResumeProposal(await extractPdfText(bytes)) }
@@ -47,6 +54,7 @@ export async function readResumeForOnboarding(input: FormData) {
 
 export async function prepareResumeImport(input: FormData) {
   const { user } = await requireAuth()
+  if (await overResumeLimit(user.id)) return failure("RATE_LIMITED", RATE_LIMIT_MESSAGE)
   try {
     const { file, bytes } = await readResumeFile(input)
     const profile = await prisma.studentProfile.findUnique({ where: { userId: user.id }, include: { experiences: true } })

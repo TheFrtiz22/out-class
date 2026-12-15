@@ -64,6 +64,7 @@ export async function importClubWebsite(input: string, { request }: { request?: 
     name: extracted.name, tagline: extracted.tagline, description: extracted.description, color: extracted.color,
     website, email: extracted.email, instagram: extracted.instagram, linkedin: extracted.linkedin, links: extracted.links,
     commitment: extracted.commitment, logo, banner,
+    ...(extracted.truncated ? { truncated: true } : {}),
   }
   const found = [result.name, result.tagline, result.description, result.email, result.instagram, result.linkedin, result.commitment, result.logo, result.banner, result.links.length].filter(Boolean).length
   if (!found) throw new ActionError("OutClass couldn't find club details on that page. It may load its content in the browser. Fill in the profile by hand.", "WEBSITE_EMPTY")

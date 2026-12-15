@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { RosterImportRow, RosterRowStatus } from "@prisma/client";
 import { prisma, type AppTransactionClient } from "@/utils/prisma";
 import { requireClubPermission } from "@/utils/auth";
+import { auditSupportAction } from "@/utils/support-audit";
 import { hasPermission } from "@/lib/permissions";
 import { onboardingIdentifierPattern } from "@/lib/platform-organization-onboarding";
 import { parseRosterCsv, validateRosterRows, rosterSummary, ROSTER_MAX_BYTES, ROSTER_MAX_ROWS, type RosterInputRow, type RosterRow } from "@/lib/roster-csv";
@@ -68,6 +69,9 @@ async function previewRosterImportCommand(input: unknown) {
   const { user } = await requireClubPermission(data.clubId, ["members.manage"]);
   const inputs = parseRosterCsv(data.csv);
   const fileHash = createHash("sha256").update(data.csv).digest("hex");
+  // Row outcomes are written with raw statements, which pass the ORM's support audit by. One record per
+  // step, before the transaction takes its locks; a support session that cannot be audited stops here.
+  await auditSupportAction("platform.impersonation.roster-import", data.clubId);
   return prisma.$transaction(async tx => {
     const config = await authorize(tx, data.clubId, user.id);
     const existing = await tx.rosterImport.findUnique({ where: { clubId_idempotencyKey: { clubId: data.clubId, idempotencyKey: data.requestId } }, include: { rows: { orderBy: { rowNumber: "asc" } } } });
@@ -192,6 +196,7 @@ async function confirmRosterImportCommand(importId: string) {
   z.string().uuid().parse(importId);
   const hint = await prisma.rosterImport.findUniqueOrThrow({ where: { id: importId } });
   const { user } = await requireClubPermission(hint.clubId, ["members.manage"]);
+  await auditSupportAction("platform.impersonation.roster-import", importId);
   return prisma.$transaction(async tx => {
     const config = await authorize(tx, hint.clubId, user.id);
     const record = await tx.rosterImport.findUniqueOrThrow({ where: { id: importId }, include: { rows: { orderBy: { rowNumber: "asc" } } } });
