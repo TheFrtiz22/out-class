@@ -193,7 +193,7 @@ test('school hosts: <key>.out-class.net names a school; www, the apex and previe
   assert.equal(schoolOrigin(SCHOOLS.tech), 'https://tech.out-class.net')
 })
 
-test('viewer school: the account school wins over the host; then the host school; then the launch school', async () => {
+test('viewer school: the account school wins over the host; signed out, the host school, then the launch school', async () => {
   const resolve = async ({ host, userId = null, user = null, emailSchool = null, schools = [SCHOOLS.uva, SCHOOLS.tech].map(s => ({ ...s, active: true })), platformView = null, viewCookie = !!platformView, mobile = false }) => {
     const prisma = {
       user: { findUnique: async ({ where }) => (where.id === userId ? user : null) },
@@ -229,8 +229,15 @@ test('viewer school: the account school wins over the host; then the host school
     assert.deepEqual(await resolve({ host: 'uva.out-class.net', userId: 'u1', user: techStudent }), SCHOOLS.tech)
     // No verified identity yet: the school that claims the account's email domain.
     assert.deepEqual(await resolve({ host: 'www.out-class.net', userId: 'u2', user: { email: 'new@tech.edu', schoolIdentities: [] }, emailSchool: { domain: 'tech.edu', school: SCHOOLS.tech } }), SCHOOLS.tech)
-    // No school at all: the host decides.
-    assert.deepEqual(await resolve({ host: 'tech.out-class.net', userId: 'u3', user: { email: 'x@example.com', schoolIdentities: [] } }), SCHOOLS.tech)
+    // Signed in with no school at all: no school's clubs, whatever the host (the host only names the page).
+    for (const host of ['tech.out-class.net', 'www.out-class.net', 'uva.out-class.net']) {
+      const none = await resolve({ host, userId: 'u3', user: { email: 'x@example.com', schoolIdentities: [] } })
+      assert.equal(none.id, 'inactive:no-school', host)
+      for (const school of Object.values(SCHOOLS)) assert.notEqual(none.id, school.id, host)
+    }
+    assert.equal((await resolve({ host: 'tech.out-class.net', userId: 'u3', user: { email: 'x@example.com', schoolIdentities: [] } })).key, SCHOOLS.tech.key)
+    // A session whose account row is missing is treated the same way.
+    assert.equal((await resolve({ host: 'tech.out-class.net', userId: 'u4', user: null })).id, 'inactive:no-school')
     // A support session scopes to the target account, not the administrator.
     assert.deepEqual(await resolve({ host: 'www.out-class.net', userId: 'target', user: techStudent, platformView: { targetUserId: 'target' } }), SCHOOLS.tech)
     // A junk or expired view-as cookie falls back to the signed-in account's school, never the host's.
@@ -274,7 +281,7 @@ const realScope = ({ host, signedInUser = null, prisma = null }) => load('utils/
   '@/utils/mobile-request': { mobileRequest: () => undefined },
 })
 
-test('a write holding a transaction reads the account school, host fallback included, through that transaction', async () => {
+test('a write holding a transaction reads the account school through that transaction; no school is never the host school', async () => {
   // A room of visitors checking in must not each wait for a second pooled connection (actions/meetings.ts).
   const shared = new Proxy({}, { get: (_, model) => ({ findUnique: async () => assert.fail(`shared client read ${String(model)}`), findFirst: async () => assert.fail(`shared client read ${String(model)}`) }) })
   const reads = []
@@ -284,7 +291,8 @@ test('a write holding a transaction reads the account school, host fallback incl
     school: { findUnique: async ({ where }) => { reads.push(`school:${where.key}`); return { ...SCHOOLS.tech, name: 'TECH', active: true } } },
   }
   const scope = realScope({ host: 'tech.out-class.net', prisma: shared })
-  assert.deepEqual(await scope.resolveAccountSchool('visitor', tx), { id: SCHOOLS.tech.id, key: SCHOOLS.tech.key, name: 'TECH' })
+  // The visitor has no school: the host names the page, but its school is not the account's.
+  assert.deepEqual(await scope.resolveAccountSchool('visitor', tx), { id: 'inactive:no-school', key: SCHOOLS.tech.key, name: 'TECH' })
   assert.deepEqual(reads, ['user', 'schoolIdentifierType', 'school:tech'])
 })
 

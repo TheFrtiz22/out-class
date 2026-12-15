@@ -14,8 +14,18 @@ type Profile = Parameters<typeof alumniDetailsDraft>[0] & { graduatedAt?: Date |
 /** Profile → After graduation: edit employer, role and the alumni choices once graduation is confirmed or the student is alumni. */
 export function AlumniDetailsPanel({ profile }: { profile: Profile }) {
   const { user, refreshUser } = useAuth()
-  const [saved, setSaved] = useState(() => alumniDetailsDraft(profile))
+  const fromProfile = alumniDetailsDraft(profile)
+  // The last details the profile prop carried. When a newer read replaces the profile (e.g. /profile's quiet read after
+  // a stale seed), the shown values follow it, and an open draft keeps what the student changed but takes the newer
+  // value for every field they left alone, so saving one field never writes older values back over the others.
+  const [fromProps, setFromProps] = useState(fromProfile)
+  const [saved, setSaved] = useState(fromProfile)
   const [draft, setDraft] = useState<AlumniDetailsDraft | null>(null)
+  if (!sameAlumniDetails(fromProps, fromProfile)) {
+    setFromProps(fromProfile)
+    setSaved(fromProfile)
+    if (draft) setDraft(rebaseAlumniDraft(draft, saved, fromProfile))
+  }
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [status, setStatus] = useState("")
   if (!profile?.graduationConfirmedAt && !isAlumniProfile(profile)) return null
   const readOnly = !!user?.impersonating
@@ -42,4 +52,13 @@ export function AlumniDetailsPanel({ profile }: { profile: Profile }) {
     <p role="status" className="sr-only">{status}</p>
     {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
   </Panel>
+}
+
+const ALUMNI_FIELDS = ["employer", "role", "showInAlumniList", "shareEmployer"] as const
+export const sameAlumniDetails = (a: AlumniDetailsDraft, b: AlumniDetailsDraft) => ALUMNI_FIELDS.every(key => a[key] === b[key])
+/** An open draft after the saved details changed underneath it: fields the student edited stay theirs, the rest take the newer value. */
+export function rebaseAlumniDraft(draft: AlumniDetailsDraft, before: AlumniDetailsDraft, after: AlumniDetailsDraft): AlumniDetailsDraft {
+  const next = { ...draft } as Record<keyof AlumniDetailsDraft, unknown>
+  for (const key of ALUMNI_FIELDS) if (draft[key] === before[key]) next[key] = after[key]
+  return next as AlumniDetailsDraft
 }

@@ -16,4 +16,6 @@ export type ImportedClubProfile = {
   commitment: string
   logo: ImportedImage | null
   banner: ImportedImage | null
+  /** The page was longer than OutClass reads; details further down may be missing. */
+  truncated?: boolean
 }

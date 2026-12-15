@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const ts=require('typescript');
 const clubId='00000000-0000-4000-8000-000000000001',importId='00000000-0000-4000-8000-000000000002';
-function setup() {
+function setup({support=false}={}) {
   const state={allowed:true,member:{isOwner:true,status:'ACTIVE',permissions:[]},identities:[],users:[],members:[],invitations:[],record:null,audits:[],writes:[],actor:'manager'};
   const config={id:'computing',key:'computing_id',schoolId:'school-uva',normalization:'TRIM_LOWERCASE',validationRegex:'^[a-z0-9]+$',verification:'EMAIL_LOCAL_PART',emailDomain:'virginia.edu',school:{key:'uva',active:true}};
   const tx={
@@ -22,7 +22,7 @@ function setup() {
   const cache={};function load(file) {
     file=path.resolve(file);if(cache[file])return cache[file].exports;const mod={exports:{}};cache[file]=mod;
     const compiled=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-    new Function('require','module','exports',compiled)(name=>name==='@/utils/prisma'?{prisma}:name==='@/utils/auth'?{requireClubPermission:async(id,permissions)=>{assert.equal(id,clubId);assert.deepEqual(permissions,['members.manage']);if(!state.allowed)throw Error('Denied');return{user:{id:state.actor}};}}:name.startsWith('@/')?load(name.slice(2)+'.ts'):require(name),mod,mod.exports);return mod.exports;
+    new Function('require','module','exports',compiled)(name=>name==='@/utils/prisma'?{prisma}:support&&name==='@/utils/support-audit'?{auditSupportAction:async(action,target)=>{if(state.auditFails)throw Error('Impersonation expired or unavailable. Exit impersonation to continue.');state.writes.push(`support-audit:${action}:${target}`);}}:name==='@/utils/auth'?{requireClubPermission:async(id,permissions)=>{assert.equal(id,clubId);assert.deepEqual(permissions,['members.manage']);if(!state.allowed)throw Error('Denied');return{user:{id:state.actor}};}}:name.startsWith('@/')?load(name.slice(2)+'.ts'):require(name),mod,mod.exports);return mod.exports;
   }
   return{state,api:unwrapActions(load('actions/roster-import.ts')),config};
 }
@@ -121,4 +121,20 @@ test('an existing account is associated through the audit row while its identity
   assert.equal(result.created,1);assert.equal(h.state.record.rows[0].matchedUserId,'john');assert.equal(h.state.identities[0].userId,undefined);
   assert.equal(h.state.invitations[1].clubId,clubId);assert.equal(h.state.invitations[1].requestedRole,'MEMBER');assert.equal(h.state.invitations[0].clubId,'different-club');
   await assert.rejects(h.api.previewRosterImport(input({csv:'name,computing_id,role\nJohn,jms8xy,OWNER'})),/Unsupported column/);
+});
+
+test('under support view-as, each preview and confirm step is audited once before its transaction; an audit failure writes nothing',async()=>{
+  const h=setup({support:true});
+  await h.api.previewRosterImport(input({csv:'name,year,computing_id\nJohn Smith,2028,jms8xy\nBad Id,2028,!!\nSarah Lee,,sl3ab'}));
+  assert.equal(h.state.writes[0],`support-audit:platform.impersonation.roster-import:${clubId}`);
+  const steps=[];let result;do{const before=h.state.writes.length;result=await h.api.confirmRosterImport(importId);steps.push(h.state.writes.slice(before));}while(!result.completed);
+  for(const step of steps){
+    assert.equal(step[0],`support-audit:platform.impersonation.roster-import:${importId}`,'audited before any write of the step');
+    assert.equal(step.filter(w=>w.startsWith('support-audit:')).length,1,'one audit row per step, not one per batch');
+  }
+  assert.ok(steps.flat().includes('row-batch'),'the step wrote rows with a raw statement');
+  // Fails closed: an expired support session stops the step before any write.
+  const closed=setup({support:true});closed.state.auditFails=true;
+  const refusal=await closed.api.previewRosterImport(input()).catch(error=>({ok:false,error}));
+  assert.equal(refusal.ok,false);assert.deepEqual(closed.state.writes,[]);
 });
