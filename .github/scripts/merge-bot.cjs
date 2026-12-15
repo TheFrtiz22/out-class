@@ -30,6 +30,11 @@ const PROTECTED_PATHS = [
   // CI, agents and repo instructions
   /^\.github\//,
   /^\.claude\//,
+  /^\.vscode\//,
+  /^\.cursor\//,
+  /^\.devin\//,
+  /^\.agents\//,
+  /^\.openai\//,
   /^docs\/agent-ops\//,
   /^CLAUDE\.md$/,
   /^AGENTS\.md$/,
@@ -55,6 +60,12 @@ const PROTECTED_PATHS = [
   /^app\/api\/auth\//,
   /^app\/api\/internal\//,
   /^app\/auth\//,
+  // Web push signing keys and delivery
+  /^lib\/web-push\.ts$/,
+  // Native release configuration and the code the web and native apps share
+  /^mobile\/app\.config\.ts$/,
+  /^mobile\/eas\.json$/,
+  /^packages\//,
 ]
 
 function protectedFiles(files) {

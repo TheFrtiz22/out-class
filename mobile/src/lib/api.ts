@@ -162,12 +162,6 @@ export function errorMessage(error: unknown, fallback = GENERIC_MESSAGE): string
 /** A session token for a media request; a hung or failed Keychain read sends the request without one. */
 const mediaToken = () => accessToken().catch(() => null);
 
-/** An authenticated URL for private media the web serves through its own routes (photos, resumes). */
-export async function authorizedSource(path: string): Promise<{ uri: string; headers?: Record<string, string> }> {
-  const token = await mediaToken();
-  return { uri: new URL(path, config.apiUrl).toString(), headers: token ? { Authorization: `Bearer ${token}` } : undefined };
-}
-
 export type MediaKind = "profile-photos" | "resumes" | "application-attachments" | "club-assets" | "decision-letter-assets" | "interview-resumes" | "recruiting-resumes";
 
 /**

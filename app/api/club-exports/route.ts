@@ -17,7 +17,18 @@ const query = z.object({ clubId: z.string().uuid(), kind: z.enum(clubExportKinds
 class ExportFeatureOff extends Error {}
 const privateHeaders = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" }
 
+/**
+ * An export is a download the leader starts from an OutClass page (same-origin) or by opening the
+ * address directly (none). A request another site starts is refused before any read or audit row.
+ * Browsers that send no Fetch Metadata are let through; the session cookie's SameSite rule still applies.
+ */
+function startedByOutClass(request: Request) {
+  const site = request.headers.get("sec-fetch-site")
+  return site === null || site === "same-origin" || site === "none"
+}
+
 export async function GET(request: Request) {
+  if (!startedByOutClass(request)) return new Response("Start the export from OutClass.", { status: 403, headers: privateHeaders })
   const params = new URL(request.url).searchParams
   const input = query.safeParse({ clubId: params.get("clubId"), kind: params.get("kind"),
     roundId: params.get("roundId") ?? undefined, eventId: params.get("eventId") ?? undefined })

@@ -151,7 +151,7 @@ function MeetingEditor({
 }: {
   clubId: string;
   meeting?: Meeting;
-  onSaved: () => void;
+  onSaved: (result: { returnedForApproval: boolean }) => void;
   onCancel: () => void;
 }) {
   const [busy, setBusy] = useState(false),
@@ -179,7 +179,7 @@ function MeetingEditor({
           const input = meetingInputSchema.safeParse({ ...fields, id: meeting?.id, clubId, resources, revision: meeting?.revision ?? 0, endDate: fields.endDate || null });
           if (!input.success) throw new UserFacingError(input.error.issues[0].message);
           await draftSave.flush();
-          await saveMeeting({
+          const saved = await saveMeeting({
             id: meeting?.id,
             clubId,
             title: fields.title,
@@ -202,7 +202,7 @@ function MeetingEditor({
             setFields(current=>({...current,title:"",description:"",location:"",agenda:"",recap:""}));
             setResources([]);
           }
-          onSaved();
+          onSaved({ returnedForApproval: !!saved?.returnedForApproval });
         } catch (error) {
           setFailed(true);
           setMessage(
@@ -367,9 +367,11 @@ function MeetingEditor({
   );
 }
 /** `headerAction` is the page's own link (All meetings), placed in the title row rather than above it. */
+export const MEETING_APPROVAL_NOTICE = "Saved. Changes go to OutClass for approval before they show on Events on Grounds.";
 export function MeetingDetail({ id, onUpdated, headerAction }: { id: string; onUpdated?: () => void; headerAction?: ReactNode }) {
   const timeZone = useTimeZone();
   const [meeting, setMeeting] = useState<Meeting | null>(null),
+    [approvalNotice, setApprovalNotice] = useState(""),
     [error, setError] = useState(""),
     [refresh, setRefresh] = useState(0);
   const { user } = useAuth();
@@ -405,6 +407,7 @@ export function MeetingDetail({ id, onUpdated, headerAction }: { id: string; onU
   return (
     <article className="max-w-[var(--oc-content-width)] space-y-6">
       <header className="space-y-3 border-b pb-5">
+        {approvalNotice && <p role="status" className="text-sm">{approvalNotice}</p>}
         <p className="text-sm text-muted-foreground">
           {meeting.club.name} ·{" "}
           {meeting.audience === "MEMBERS"
@@ -412,7 +415,7 @@ export function MeetingDetail({ id, onUpdated, headerAction }: { id: string; onU
             : "Recruitment / Interest"}
         </p>
         {/* Managers edit from the title row, not from the bottom of a long page. */}
-        <PageHeader title={meeting.title} action={headerAction || canManage ? <div className="flex flex-wrap items-center gap-3">{headerAction}{canManage && <ActionWorkflow showCloseAction={false} title="Edit meeting" description="Update the meeting details, agenda, recap, or shared resources." trigger="Edit meeting">{done => <MeetingEditor key={meeting.revision} clubId={meeting.clubId} meeting={meeting} onCancel={done} onSaved={() => { done(); setRefresh(v => v + 1); onUpdated?.() }} />}</ActionWorkflow>}</div> : undefined} />
+        <PageHeader title={meeting.title} action={headerAction || canManage ? <div className="flex flex-wrap items-center gap-3">{headerAction}{canManage && <ActionWorkflow showCloseAction={false} title="Edit meeting" description="Update the meeting details, agenda, recap, or shared resources." trigger="Edit meeting">{done => <MeetingEditor key={meeting.revision} clubId={meeting.clubId} meeting={meeting} onCancel={done} onSaved={result => { done(); setApprovalNotice(result.returnedForApproval ? MEETING_APPROVAL_NOTICE : ""); setRefresh(v => v + 1); onUpdated?.() }} />}</ActionWorkflow>}</div> : undefined} />
         <p className="text-sm font-medium">
           {formatDateTime(meeting.date, timeZone, { day: "weekday", zone: "short" })}
           {meeting.endDate &&

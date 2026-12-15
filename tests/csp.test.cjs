@@ -270,7 +270,7 @@ test('requests without the document policy never forward a client-sent policy or
 test('routes with their own sandboxed policy keep it as the only Content-Security-Policy', async () => {
   const { middleware } = loadMiddleware()
   assert.equal(csp.SANDBOXED_FILE_POLICY, "default-src 'none'; sandbox; frame-ancestors 'self'")
-  for (const [path, file] of [['/api/club-assets', 'app/api/club-assets/route.ts'], ['/api/decision-letter-assets', 'app/api/decision-letter-assets/route.ts']]) {
+  for (const [path, file] of [['/api/club-assets', 'app/api/club-assets/route.ts'], ['/api/decision-letter-assets', 'app/api/decision-letter-assets/route.ts'], ['/api/event-flyers', 'app/api/event-flyers/route.ts']]) {
     assert.equal(csp.routeSetsOwnCsp(path), true, path)
     const response = await middleware(new NextRequest(`https://outclass.example${path}?reference=x`))
     assert.equal(response.headers.get('content-security-policy'), null, `${path}: middleware leaves the route's header alone`)

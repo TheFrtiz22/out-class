@@ -26,7 +26,6 @@ jest.mock("~/lib/api", () => {
       get: jest.fn((operation: string, input?: unknown) => resolveFixture("GET", operation, input)),
       post: jest.fn((operation: string, input?: unknown) => resolveFixture("POST", operation, input)),
     },
-    authorizedSource: jest.fn(async (path: string) => ({ uri: `https://out-class.test${path}` })),
     mediaSource: jest.fn(async (kind: string) => ({ uri: `https://out-class.test/media/${kind}` })),
   };
 });

@@ -1,0 +1,34 @@
+# Secret scan configuration for the PR secrets-scan job (.github/workflows/secrets-scan.yml).
+# Default gitleaks rules plus narrow allowlists: exact test fixtures, values public by design, and
+# SHA hashes in generated evidence files. Never allowlist a real secret here: rotate it instead.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public values and exact test fixtures"
+regexes = [
+  # Supabase publishable keys are shipped to every browser and app by design (not sb_secret_ keys).
+  '''^sb_publishable_[A-Za-z0-9_-]+$''',
+  # Fixed fake values in tests and the staging authorization probe.
+  '''^pkce_0123456789abcdefABCDEF$''',
+  '''^sb_secret_(example|value|x)$''',
+  '''^test-unsubscribe-secret-0123456789abcdef$''',
+  '''^4f9c2e1a-0b2c-4d1e-8f00-123456789abc$''',
+  '''^(abcdef0123456789){4}$''',
+  '''^tBHItJI5svbpez7KI4CCXg$''',
+  # Unsigned JWTs whose signature segment is literally "signature" / "sig" (base64), used as forged tokens.
+  '''^eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.(c2lnbmF0dXJl|c2ln)$''',
+]
+
+[[allowlists]]
+description = "SHA-1/SHA-256 file hashes in generated performance evidence (generic-api-key rule only)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^docs/performance/.*\.json$''',
+]
+regexes = [
+  '''^[0-9a-f]{40}$''',
+  '''^[0-9a-f]{64}$''',
+]
