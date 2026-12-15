@@ -49,7 +49,8 @@ before(async () => {
   await student.action('actions/tutorials.ts', 'saveTutorial', [{ experience: 'student', action: 'skip', step: 0 }])
   const manifest = JSON.parse(fs.readFileSync(path.join(config.buildDir, 'server/server-reference-manifest.json')))
   const id = name => Object.entries(manifest.node).find(([, v]) => actionSourceMatches(v.filename, 'actions/applications.ts') && v.exportedName === name)?.[0]
-  actionIds = { save: id('saveApplicationDraft'), submit: id('submitApplication') }
+  // The receipt read is part of the contract under test, so its absence fails the tests that use it, not this setup.
+  actionIds = { save: id('saveApplicationDraft'), submit: id('submitApplication'), receipt: id('getApplicationReceipt') }
   assert.ok(actionIds.save && actionIds.submit, 'both application actions are in the production manifest')
 })
 after(async () => { await browser?.close(); await db?.$disconnect() })
@@ -71,24 +72,32 @@ const stored = applicationId => db.applicationAnswer.findMany({ where: { applica
 /**
  * A phone-sized page on the application, with every Server Action call to the two application
  * actions passed through `plan(kind, n)` ("save" | "submit", n counted from 1 per kind):
- * "pass" sends it, "drop" never sends it (a network failure), "lose" sends it and drops the response.
- * `offline()` then fails every later request to the app, page reads included.
+ * "pass" sends it, "drop" never sends it (a network failure), "lose" sends it and drops the response,
+ * "tamper" sends it and changes every receipt digest in the response (the stored answers are untouched).
+ * The receipt read ("receipt") goes through the same plan. `bodies.receipt` holds each receipt-read
+ * response as the page received it. `offline()` then fails every later request to the app, page reads included.
  */
 async function phone(applicationId, { clock = false, plan = () => 'pass' } = {}) {
   const context = await browser.newContext(PHONE)
   await context.addCookies([...student.cookies].map(([name, value]) => ({ name, value, url: config.appUrl })))
-  const counts = { save: 0, submit: 0 }, state = { offline: false }
+  const counts = { save: 0, submit: 0, receipt: 0 }, bodies = { receipt: [] }, state = { offline: false }
   await context.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url())
     if (url.origin !== new URL(config.appUrl).origin) return route.continue()
     const action = request.method() === 'POST' ? request.headers()['next-action'] : undefined
-    const kind = action === actionIds.save ? 'save' : action === actionIds.submit ? 'submit' : null
+    const kind = action === actionIds.save ? 'save' : action === actionIds.submit ? 'submit' : action && action === actionIds.receipt ? 'receipt' : null
     if (!kind) return state.offline && !url.pathname.startsWith('/_next/static/') ? route.abort('failed') : route.continue()
     const step = state.offline ? 'drop' : plan(kind, ++counts[kind])
     if (state.offline) counts[kind]++
     if (step === 'drop') return route.abort('failed')
     if (step === 'lose') { await route.fetch(); return route.abort('failed') }
-    return route.continue()
+    if (step !== 'tamper' && kind !== 'receipt') return route.continue()
+    const response = await route.fetch()
+    let body = await response.text()
+    if (step === 'tamper') body = body.replace(/sha256:[0-9a-f]{64}/g, 'sha256:' + '0'.repeat(64))
+    if (kind === 'receipt') bodies.receipt.push(body)
+    const headers = Object.fromEntries(Object.entries(response.headers()).filter(([name]) => !['content-length', 'content-encoding'].includes(name)))
+    return route.fulfill({ status: response.status(), headers, body })
   })
   const page = await context.newPage()
   if (clock) { await page.addInitScript(() => { Math.random = () => 0.5 }); await page.clock.install() }
@@ -96,7 +105,7 @@ async function phone(applicationId, { clock = false, plan = () => 'pass' } = {})
   await page.getByRole('textbox', { name: 'Receipt question 1', exact: true }).waitFor()
   // Fake time stands still from here: each backoff wait runs only when the test advances it.
   if (clock) await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
-  return { context, page, counts, offline: () => { state.offline = true } }
+  return { context, page, counts, bodies, offline: () => { state.offline = true } }
 }
 const answerBox = (page, n = 1) => page.getByRole('textbox', { name: `Receipt question ${n}`, exact: true })
 async function submit(page) {
@@ -114,12 +123,23 @@ test('save and submit return a receipt: submission ID, server time and the store
     const [{ now }] = await db.$queryRaw`SELECT now() AS now`
     assert.equal(result.applicationId, applicationId)
     assert.ok(result.receipt, `${name} returns a receipt`)
-    assert.equal(typeof result.receipt.submissionId, 'string')
-    assert.ok(result.receipt.submissionId.length > 0)
+    assert.equal(result.receipt.submissionId, applicationId, `${name} receipt names this application`)
     const serverTime = Date.parse(result.receipt.serverTime)
     assert.ok(Number.isFinite(serverTime) && Math.abs(serverTime - now.getTime()) < 60_000, `${name} receipt carries the server's time`)
     assert.equal(result.receipt.digest, digestOf(await stored(applicationId)), `${name} receipt digest matches what PostgreSQL stored`)
   }
+  // The receipt read returns the stored application's receipt, and only the caller's own.
+  const read = await student.action('actions/applications.ts', 'getApplicationReceipt', [{ clubId: club.id }])
+  assert.equal(read.status, 'SUBMITTED')
+  assert.deepEqual([read.receipt.submissionId, read.receipt.digest], [applicationId, digestOf(await stored(applicationId))])
+  const other = await openClub()
+  await db.applicationAnswer.deleteMany({ where: { applicationId: other.applicationId } })
+  await db.application.delete({ where: { id: other.applicationId } })
+  assert.deepEqual(await student.action('actions/applications.ts', 'getApplicationReceipt', [{ clubId: other.club.id }]), { status: null, receipt: null }, 'no application, no receipt')
+  const stranger = new Actor(config)
+  await stranger.signUp('Receipt Stranger', 'rstranger' + suffix, 2028)
+  await stranger.profile('Receipt Stranger', 2028)
+  assert.deepEqual(await stranger.action('actions/applications.ts', 'getApplicationReceipt', [{ clubId: club.id }]), { status: null, receipt: null }, 'another student reads nothing of this application')
 })
 
 test('submit success needs a receipt matching this window\'s answers, with two windows open', { skip, timeout: 180_000 }, async () => {
@@ -150,12 +170,6 @@ test('submit success needs a receipt matching this window\'s answers, with two w
 test('an interrupted submit is confirmed by a matching receipt before success shows', { skip, timeout: 180_000 }, async () => {
   const { applicationId } = await openClub()
   const a = await phone(applicationId, { clock: true, plan: (kind, n) => kind === 'submit' && n === 1 ? 'lose' : 'pass' })
-  const receipts = []
-  a.page.on('response', async response => {
-    const url = new URL(response.url())
-    if (url.origin !== new URL(config.appUrl).origin || url.pathname.startsWith('/_next/static/')) return
-    try { receipts.push(await response.text()) } catch { /* aborted or no body */ }
-  })
   try {
     await answerBox(a.page).fill('Answer for the interrupted submit.')
     await submit(a.page)
@@ -165,7 +179,7 @@ test('an interrupted submit is confirmed by a matching receipt before success sh
     await a.page.clock.runFor(wait(1))
     await expect(a.page.getByText(SUCCESS)).toBeVisible({ timeout: 15_000 })
     const digest = digestOf(await stored(applicationId))
-    assert.ok(receipts.some(body => body.includes(digest)), 'the page received a receipt carrying the stored answers digest before showing success')
+    assert.ok(a.bodies.receipt.some(body => body.includes(digest)), 'the page read the stored receipt, carrying the stored answers digest, before showing success')
   } finally { await a.context.close() }
 })
 
@@ -216,6 +230,20 @@ test('save retries keep to their deadline across device sleep', { skip, timeout:
   } finally { await a.context.close() }
 })
 
+test('a receipt that does not match the answers on screen never shows success', { skip, timeout: 180_000 }, async () => {
+  const { applicationId } = await openClub()
+  const a = await phone(applicationId, { plan: kind => kind === 'save' ? 'pass' : 'tamper' })
+  try {
+    await answerBox(a.page).fill('Answer with a mismatched receipt.')
+    await a.page.getByRole('status').filter({ hasText: /^Saved$/ }).waitFor({ timeout: 30_000 })
+    await submit(a.page)
+    await expect.poll(async () => (await db.application.findUnique({ where: { id: applicationId } })).status).toBe('SUBMITTED')
+    await expect(a.page.getByText(CHECKING)).toBeVisible({ timeout: 15_000 })
+    await expect(a.page.getByText(SUCCESS)).toHaveCount(0)
+    assert.ok(await keptLocally(a.page, 'Answer with a mismatched receipt.'), 'the local copy is kept')
+  } finally { await a.context.close() }
+})
+
 test('a full-length draft (300,000 characters) saves and submits', { skip, timeout: 300_000 }, async () => {
   const { applicationId, questions } = await openClub(3)
   const a = await phone(applicationId)
@@ -232,7 +260,7 @@ test('a full-length draft (300,000 characters) saves and submits', { skip, timeo
     const done = a.page.getByRole('region', { name: 'Submitted responses' })
     const refused = a.page.getByRole('alert').filter({ has: a.page.locator('p') })
     await done.or(refused).first().waitFor({ timeout: 60_000 })
-    assert.ok(await done.isVisible(), `submitted, not refused: ${await refused.allTextContents()}`)
+    assert.ok(await done.isVisible(), `submitted, not refused: ${[...await refused.allTextContents(), ...await a.page.getByRole('status').allTextContents()].join(' | ')}`)
     assert.equal((await db.application.findUnique({ where: { id: applicationId } })).status, 'SUBMITTED')
     assert.equal(digestOf(await stored(applicationId)), digestOf(questions.map((q, i) => ({ questionId: q.id, response: texts[i] }))))
   } finally { await a.context.close() }
