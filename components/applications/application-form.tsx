@@ -267,10 +267,13 @@ export function ApplicationForm({
           onSaved(final, answers, { confirm: true })
           return
         }
-        // A plain refusal on the last attempt (closed, another tab, a sign-in change) means nothing of
-        // these answers committed after all: show it, and keep the local copy until it is resolved.
-        if (busyRetryClass(cause, typeof navigator === "undefined" ? undefined : navigator.onLine) !== "final") return unconfirmedNow()
-        keepLocalCopy(responses)
+        // Not confirmed: "Checking" and the local copy. When the last attempt was a plain refusal
+        // (closed, another tab, a sign-in change), show that refusal too, so its reason is not hidden.
+        unconfirmedNow()
+        if (busyRetryClass(cause, typeof navigator === "undefined" ? undefined : navigator.onLine) === "final") {
+          setError(userMessage(cause, "We couldn’t save your application. Your responses are still here. Please try again."))
+        }
+        return
       }
       setMessage("")
       setError(userMessage(cause, "We couldn’t save your application. Your responses are still here. Please try again."))

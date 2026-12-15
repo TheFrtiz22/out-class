@@ -123,7 +123,7 @@ test('refusals that are not busy are shown after one attempt: closed, already su
   }
 })
 
-test('a server error then a plain refusal shows the refusal, not "Checking", once the stored receipt does not match', async () => {
+test('a server error then a plain refusal shows "Checking submission" and the refusal, once the stored receipt does not match', async () => {
   const fixture = await startFixture({ submitPlan: ['error', 'refused'] })
   const { context, page, errors } = await openSubmit(fixture)
   try {
@@ -132,7 +132,7 @@ test('a server error then a plain refusal shows the refusal, not "Checking", onc
     await expect(page.getByRole('alert')).toHaveText(/Applications are closed for this club/)
     assert.equal(count(fixture, '/submit'), 2)
     assert.equal(fixture.receiptReads(), 1, 'the stored receipt was read once before showing the refusal')
-    assert.equal(await page.getByText(/Checking submission/).count(), 0)
+    await expect(page.getByText(/Checking submission/)).toBeVisible()
     assert.equal(await page.getByText('Application submitted.').count(), 0)
     assert.ok(await page.locator('textarea').count() > 0, 'the form and responses stay')
     assert.deepEqual(errors, [])
