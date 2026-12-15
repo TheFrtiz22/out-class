@@ -130,6 +130,9 @@ test('submit success needs a receipt matching this window\'s answers, with two w
     await answerBox(a.page).fill('Answer typed in window A.')
     await submit(a.page)
     await expect.poll(() => a.counts.submit).toBe(1)
+    // Window A's draft reached the server before its submit; window B opens it fresh.
+    assert.equal((await stored(applicationId))[0].response, 'Answer typed in window A.')
+    await b.page.reload()
     await expect(answerBox(b.page)).toHaveValue('Answer typed in window A.')
     await answerBox(b.page).fill('Answer typed in window B.')
     await submit(b.page)
@@ -225,7 +228,11 @@ test('a full-length draft (300,000 characters) saves and submits', { skip, timeo
     const saved = await stored(applicationId)
     assert.equal(saved.reduce((sum, row) => sum + row.response.length, 0), 300_000, 'the whole draft is stored')
     await submit(a.page)
-    await a.page.getByRole('region', { name: 'Submitted responses' }).waitFor({ timeout: 60_000 })
+    // Either the submitted view or a refusal; a refusal's text is the failure message.
+    const done = a.page.getByRole('region', { name: 'Submitted responses' })
+    const refused = a.page.getByRole('alert').filter({ has: a.page.locator('p') })
+    await done.or(refused).first().waitFor({ timeout: 60_000 })
+    assert.ok(await done.isVisible(), `submitted, not refused: ${await refused.allTextContents()}`)
     assert.equal((await db.application.findUnique({ where: { id: applicationId } })).status, 'SUBMITTED')
     assert.equal(digestOf(await stored(applicationId)), digestOf(questions.map((q, i) => ({ questionId: q.id, response: texts[i] }))))
   } finally { await a.context.close() }
