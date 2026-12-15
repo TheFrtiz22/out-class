@@ -10,13 +10,17 @@ import { cspNonce } from "@/utils/csp-nonce"
 const description = "OutClass is building infrastructure for college club recruitment, beginning at the University of Virginia. Learn who it is for and why it exists."
 export const metadata = publicPageMetadata("About", description, "/about")
 const structuredData = publicPageStructuredData("About OutClass", description, "/about", "AboutPage")
+// The photo is cropped to cover a portrait frame (4 / 4.6 on desktop, 5 / 4 below 800px), so it is drawn about 1.53x
+// (desktop) or 1.07x (narrow) wider than its frame. Desktop frame: the hero's 1fr column of a 1120px page (~467px) or
+// ~42vw below that width. These sizes name the drawn width, so the browser requests neither a far larger nor a soft file.
+const ABOUT_HERO_SIZES = "(max-width: 800px) min(100vw, 600px), (max-width: 1280px) 64vw, 720px"
 
 export default async function AboutPage() {
   const nonce = await cspNonce()
   return (
     <PublicInformationPage className="oc-editorial-page oc-about-page" eyebrow="About OutClass" title="Club recruitment, without the scattered forms and spreadsheets." introduction="OutClass is being built by UVA students to make it easier to discover organizations, apply, schedule interviews, and keep track of what happens next."
       heroActions={<div className="oc-public-actions"><Button asChild size="lg"><Link prefetch={false} href="/signup">Create your profile</Link></Button><a className="oc-public-text-link" href="#why-outclass">Why we’re building it</a></div>}
-      heroAside={<figure className="oc-about-hero-photo oc-public-glass"><div className="oc-about-hero-image"><Image src="/images/campus/colonnade-1600.webp" alt="A brick-arched colonnade on the University of Virginia Lawn" width={1600} height={1200} sizes="(max-width: 800px) 100vw, 45vw" priority /></div><figcaption><span>Beginning on Grounds</span><span>Charlottesville, Virginia</span></figcaption></figure>}>
+      heroAside={<figure className="oc-about-hero-photo oc-public-glass"><div className="oc-about-hero-image"><Image src="/images/campus/colonnade-1600.webp" alt="A brick-arched colonnade on the University of Virginia Lawn" width={1600} height={1200} sizes={ABOUT_HERO_SIZES} priority /></div><figcaption><span>Beginning on Grounds</span><span>Charlottesville, Virginia</span></figcaption></figure>}>
       <script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <SectionReveal id="why-outclass" className="oc-public-section oc-editorial-split oc-about-problem" aria-labelledby="why-title">
         <div><p className="oc-public-kicker">01 / Why this exists</p><h2 id="why-title" data-motion="text">Club recruitment is scattered.</h2></div>

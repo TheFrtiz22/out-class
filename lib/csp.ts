@@ -29,7 +29,7 @@ export const FRAME_ANCESTORS_POLICY = "frame-ancestors 'self'"
  * stricter value is the only Content-Security-Policy the browser receives.
  */
 export const SANDBOXED_FILE_POLICY = "default-src 'none'; sandbox; frame-ancestors 'self'"
-const OWN_CSP_ROUTES = new Set(["/api/club-assets", "/api/decision-letter-assets"])
+const OWN_CSP_ROUTES = new Set(["/api/club-assets", "/api/decision-letter-assets", "/api/event-flyers"])
 export function routeSetsOwnCsp(pathname: string) {
   return OWN_CSP_ROUTES.has(pathname)
 }
