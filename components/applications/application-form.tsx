@@ -253,7 +253,9 @@ export function ApplicationForm({
       setMessage(final ? "Application submitted." : "Draft saved to your account.")
       onSaved(final, answers, committedEarlier ? { confirm: true } : undefined)
     } catch (cause) {
-      if (isBusyRetryAborted(cause) || finished) return
+      if (isBusyRetryAborted(cause)) return
+      // Already confirmed and shown as saved: a later throw (from onSaved) must not confirm again.
+      if (finished) return
       // An earlier attempt may have committed: only a matching stored receipt can say what happened.
       if (uncertain) {
         if (await confirmed(final, null, local)) {
