@@ -37,7 +37,7 @@ function readStagingImportConfig(filename){
  assert.equal(path.resolve(config.buildDir),path.resolve(__dirname,'../../.next-publish'));
  return config;
 }
-async function confirmationMessage(config,email,subject=/Verify your UVA email/){
+async function confirmationMessage(config,email,subject=/^Welcome to OutClass\. Your code is \d{6}$/){
  for(let attempt=0;attempt<30;attempt++){
   const list=await(await fetch(config.status.MAILPIT_URL+'/api/v1/messages?limit=100')).json();
   const match=list.messages.find(m=>m.To.some(to=>to.Address===email)&&subject.test(m.Subject));
