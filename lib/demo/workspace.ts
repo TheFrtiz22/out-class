@@ -90,9 +90,9 @@ async function persist(input: Parameters<typeof apps.saveApplicationDraft>[0], s
       app.status = "SUBMITTED"
       app.submittedAt = new Date()
     }
-    return app.answers.map(({ questionId, response }) => ({ questionId, response }))
+    return { id: app.id, answers: app.answers.map(({ questionId, response }) => ({ questionId, response })) }
   })
-  return { success: true, applicationId, receipt: await applicationReceipt(applicationId, stored) }
+  return { success: true, applicationId, receipt: await applicationReceipt(stored.id, stored.answers) }
 }
 export const getApplicationReceipt: Demo<"getApplicationReceipt"> = async (input) => {
   const { clubId } = applicationInputSchema.pick({ clubId: true }).parse(input), s = demoStore.get()
