@@ -68,6 +68,27 @@ const periodOnly = new RegExp(String.raw`^${PERIOD}$`, "i")
 const bulletLine = /^[•▪◦●○■□➢►✓*·\-–—]\s*/
 /** "Charlottesville, VA", "Remote" in a right-hand column. */
 const locationColumn = /\s{2,}(?:[\p{L}.' -]+,\s*(?:[A-Z]{2}|[\p{L} ]+)|Remote|Hybrid)$/u
+/**
+ * Title, date and place lines are short; a longer line is a description and is never read as one.
+ * Together with a cheap check of the line's ending, this keeps the two patterns above from
+ * backtracking across long lines.
+ */
+const MAX_LAYOUT_LINE = 300
+/** Only "two or more" spaces is ever significant, so long whitespace runs are shortened before matching. */
+const shortenSpaceRuns = (value: string) => value.replace(/\s{17,}/g, run => run.includes("\n") ? "\n" : " ".repeat(16))
+const endsLikePeriod = /(?:(?:19|20)\d{2}|present|current|now)\)?$/i
+const endsLikeLocation = /^\s*(?:[A-Z]{2}|[\p{L} ]+)$/u
+function periodAtEnd(line: string): RegExpExecArray | null {
+  if (line.length > MAX_LAYOUT_LINE || !endsLikePeriod.test(line)) return null
+  return trailingPeriod.exec(line)
+}
+function withoutLocation(line: string): string {
+  if (line.length > MAX_LAYOUT_LINE) return line
+  // The pattern ends in "Remote", "Hybrid" or ", <place>" after the line's last comma.
+  const comma = line.lastIndexOf(",")
+  if (!/(?:Remote|Hybrid)$/.test(line) && !(comma >= 0 && endsLikeLocation.test(line.slice(comma + 1)))) return line
+  return line.replace(locationColumn, "")
+}
 const ROLE = /\b(?:intern|assistant|member|delegate|president|vice president|captain|analyst|representative|lead|leader|chair|chairperson|director|engineer|developer|researcher|volunteer|tutor|coordinator|officer|treasurer|secretary|founder|co-founder|manager|associate|fellow|consultant|ambassador|mentor|instructor|counselor|editor|writer|designer|head|organizer|staff|scholar|apprentice|cashier|server|lifeguard|tester)s?\b/i
 type SectionKind = "education" | "experience" | "other"
 const SECTION_KEYWORDS: [SectionKind, RegExp][] = [
@@ -105,7 +126,8 @@ function splitRoleAndOrg(text: string): { title: string; subtitle: string } | nu
 export function extractResumeProposal(text: string): ResumeExtraction {
   if (text.length > MAX_RESUME_TEXT) throw Error("The PDF contains too much text. Choose a shorter resumé.")
   if (text.replace(/[^\p{L}\p{N}]/gu, "").length < 20) throw Error("No meaningful text was found. Scanned/image-only PDFs are not supported; upload a text-based PDF.")
-  const lines = text.split(/\r?\n/).map(v => v.replace(/[ \t]/g, "  ").replace(/\s+$/, "").replace(/^\s+/, "")).filter(Boolean)
+  text = shortenSpaceRuns(text)
+  const lines = text.split(/\r?\n/).map(v => v.replace(/[ \t]/g, "  ").trimEnd().trimStart()).filter(Boolean)
   const fields: ResumeExtraction["fields"] = resumeFields.map(field => ({ field, status: "missing", value: null, note: "Not found. Your existing value will stay unchanged." }))
   const numeric = (field: ResumeField) => ["gradYear", "gpa", "satScore", "actScore"].includes(field)
   function propose(field: ResumeField, values: string[], uncertain = false, note?: string) {
@@ -137,7 +159,7 @@ export function extractResumeProposal(text: string): ResumeExtraction {
 
   // Contact details live in the header, above the first section.
   const headerText = header.join("\n")
-  const linkedin = matches(/((?:https?:\/\/)?(?:[\w-]+\.)?linkedin\.com\/in\/[A-Za-z0-9_%-]{2,100})\/?/gi, text).map(v => `https://www.linkedin.com/in/${v.replace(/^.*\/in\//i, "")}`)
+  const linkedin = matches(/(linkedin\.com\/in\/[A-Za-z0-9_%-]{2,100})\/?/gi, text).map(v => `https://www.linkedin.com/in/${v.replace(/^.*\/in\//i, "")}`)
   propose("linkedinUrl", linkedin, false, "Review before accepting.")
   const phones = matches(/(?:^|[^\d+])((?:\+?1[\s.-]?)?\(?[2-9]\d{2}\)?[\s.-]?[2-9]\d{2}[\s.-]?\d{4})(?!\d)/g, headerText).flatMap(v => { try { return [formatPhone(normalizePhone(v))] } catch { return [] } })
   propose("phone", phones, false, "Shared only with clubs that accept you. Review before accepting.")
@@ -147,7 +169,7 @@ export function extractResumeProposal(text: string): ResumeExtraction {
   const degree = /\b(?:Bachelor(?:'s|’s)?(?:\s+of\s+(?:Science|Arts|Engineering|Applied Science|Business Administration|Fine Arts|Music|Architecture|Science in Engineering))?|B\.\s?S\.(?:\s?E\.)?|B\.\s?A\.|BSE|B\.?S\.?|B\.?A\.?|BBA|B\.\s?Eng\.?)(?:\s*\([A-Z.]{2,8}\))?(?:\s*,\s*|\s+in\s+|\s*:\s*|\s+)(\p{Lu}[^,;|(\n]{1,120})/gu
   const majorValues = [
     ...matches(/\b(?:intended\s+)?major\s*:\s*([^\n|;]{1,200})/gi),
-    ...matches(degree, educationText).map(v => clean(v.split(/\s{2,}|\s+[—–-]\s+|,?\s+minor\b|\s+(?:expected|anticipated)\b/i)[0].replace(trailingPeriod, "$1"))),
+    ...matches(degree, educationText).map(v => { const part = v.split(/\s{2,}|\s+[—–-]\s+|,?\s+minor\b|\s+(?:expected|anticipated)\b/i)[0]; return clean(periodAtEnd(part)?.[1] ?? part) }),
   ].map(clean).filter(v => v && v.length <= 200 && !/^(?:in|of|degree|candidate)$/i.test(v))
   propose("major", majorValues)
   const highSchools = [
@@ -159,7 +181,7 @@ export function extractResumeProposal(text: string): ResumeExtraction {
   // A lone date beside a university or degree line (not a range, not high school) is when that degree ends.
   const datedYears = education.flatMap(line => {
     if (/high school/i.test(line) || !/universit|college|institute|school of|bachelor|\bB\.?\s?[AS]\b|degree|candidate/i.test(line)) return []
-    const m = trailingPeriod.exec(line)
+    const m = periodAtEnd(line)
     return m && !new RegExp(DASH, "i").test(m[2].replace(/^(?:expected|anticipated)\s+/i, "")) ? [m[2].slice(-4)] : []
   })
   if (labelledYears.length) propose("gradYear", labelledYears)
@@ -182,11 +204,12 @@ export function extractResumeProposal(text: string): ResumeExtraction {
   for (let i = 0; i < lines.length; i++) {
     if (kinds[i] !== "experience" || isHeading[i]) { pending = []; continue }
     const line = lines[i]
-    if (bulletLine.test(line)) { pending = []; continue }
+    // A bullet or a long line is a description, never a title, organization or period.
+    if (bulletLine.test(line) || line.length > MAX_LAYOUT_LINE) { pending = []; continue }
     const pipes = line.split(/\s*[|•]\s*/)
     if (pipes.length === 3 && /\b(?:19|20)\d{2}\b/.test(pipes[2])) { add(pipes[0], pipes[1], pipes[2]); pending = []; continue }
-    const dated = trailingPeriod.exec(line)
-    const body = clean((dated ? dated[1] : line).replace(locationColumn, ""))
+    const dated = periodAtEnd(line)
+    const body = clean(withoutLocation(dated ? dated[1] : line))
     // A sentence (a description without a bullet) is never a title or an organization.
     if (body.split(" ").length > 12) { pending = []; continue }
     if (!dated) { pending.push(body); if (pending.length > 2) pending.shift(); continue }
@@ -208,8 +231,8 @@ export function extractResumeProposal(text: string): ResumeExtraction {
     }
     // "Organization   Dates" then "Title" on the next line.
     const next = lines[i + 1]
-    if (next && kinds[i + 1] === "experience" && !isHeading[i + 1] && !bulletLine.test(next) && !trailingPeriod.test(next)) {
-      const nextBody = clean(next.replace(locationColumn, ""))
+    if (next && next.length <= MAX_LAYOUT_LINE && kinds[i + 1] === "experience" && !isHeading[i + 1] && !bulletLine.test(next) && !periodAtEnd(next)) {
+      const nextBody = clean(withoutLocation(next))
       const swap = ROLE.test(body) && !ROLE.test(nextBody)
       add(swap ? body : nextBody, swap ? nextBody : body, period); i++
     }

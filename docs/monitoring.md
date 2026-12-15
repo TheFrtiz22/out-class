@@ -12,6 +12,7 @@ Status (2026-11-11): the health endpoint is in the code. Sentry has **no uptime 
 | Error, or no answer within 2 seconds | 503 | `{ "ok": false, "version": "..." }`, plus `Retry-After: 30` |
 
 - Responses are `Cache-Control: no-store` and `noindex`. The CDN never serves a cached "up".
+- Each server instance reuses one database check for 5 seconds (a check still running is shared), so a burst of probes costs one `SELECT 1`. A status can therefore lag the database by up to 5 seconds.
 - The body never contains hostnames, error text or timings. A failure logs one fixed line, `health: database check failed`, with no cause, because Prisma errors can name the database host.
 - Middleware returns it before any session refresh, cookie handling or redirect, whatever cookies the request carries. No rate limiting applies to it. If Vercel WAF rate-limit rules are added later, add an exception for `/api/health`.
 - Maintenance mode applies only to product pages, so health stays 200 while maintenance mode is on.

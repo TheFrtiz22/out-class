@@ -30,6 +30,51 @@ test('health returns 200 with the version after SELECT 1, uncached', async t => 
   assert.match(response.headers.get('cache-control'), /no-store/)
 })
 
+test('health reuses one database check for 5 seconds, then checks again', async t => {
+  let queries = 0, now = 1_000_000
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(console, 'error', () => {})
+  let up = true
+  const health = route(async () => { queries++; if (!up) throw new Error('down'); return [] })
+  const burst = await Promise.all(Array.from({ length: 20 }, () => health.GET()))
+  assert.equal(queries, 1, 'a burst of probes shares one query, including one still running')
+  assert.ok(burst.every(response => response.status === 200))
+  now += 4999; up = false
+  assert.equal((await health.GET()).status, 200, 'still the reused result'); assert.equal(queries, 1)
+  now += 1
+  assert.equal((await health.GET()).status, 503, 'a new check after 5 seconds'); assert.equal(queries, 2)
+  assert.equal((await health.GET()).status, 503); assert.equal(queries, 2)
+  assert.equal(console.error.mock.callCount(), 1, 'one log line per failed check, not per probe')
+  now += 5000; up = true
+  assert.equal((await health.GET()).status, 200); assert.equal(queries, 3)
+})
+
+test('a hung query gives 503 at the timeout, and a probe within 5 seconds does not start a second query', async t => {
+  t.mock.method(console, 'error', () => {})
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
+  let queries = 0
+  const health = route(() => { queries++; return new Promise(() => {}) })
+  const first = health.GET()
+  await Promise.resolve()
+  t.mock.timers.tick(2000)
+  assert.equal((await first).status, 503)
+  t.mock.timers.tick(2000)
+  const second = await health.GET()
+  assert.equal(second.status, 503); assert.equal(queries, 1, 'the hung check is reused, not repeated')
+  t.mock.timers.tick(1000)
+  const third = health.GET()
+  await Promise.resolve()
+  assert.equal(queries, 2, 'after 5 seconds a new check starts')
+  t.mock.timers.tick(2000)
+  assert.equal((await third).status, 503)
+})
+
+test('a synchronously throwing query client still answers 503', async t => {
+  t.mock.method(console, 'error', () => {})
+  const response = await route(() => { throw new Error('client not ready') }).GET()
+  assert.equal(response.status, 503)
+})
+
 test('health returns 503 without leaking the database error', async t => {
   const logged = []
   t.mock.method(console, 'error', (...args) => logged.push(args.join(' ')))

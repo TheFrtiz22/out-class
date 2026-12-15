@@ -54,9 +54,23 @@ function route({ deny = false, denyInTx = false, features = on } = {}) {
     '@/utils/auth': { requireClubPermission: async (id, perms) => { state.checks.push(['request', id, perms]); if (deny) throw new Error('denied'); return { user: { id: 'u1' }, membership: member } } },
     '@/lib/club-transaction-authorization': { authorizeClubTransaction: async (_tx, id, user, perms, opts) => { state.checks.push(['tx', id, user, perms, opts]); if (denyInTx) throw new Error('changed'); return member } },
   })
-  state.get = q => mod.GET(new Request(`https://out-class.net/api/club-exports?${q}`))
+  state.get = (q, headers = {}) => mod.GET(new Request(`https://out-class.net/api/club-exports?${q}`, { headers }))
   return state
 }
+
+test('an export another site starts is refused before any check, read or audit; the OutClass link still works', async () => {
+  for (const site of ['cross-site', 'same-site']) {
+    const s = route()
+    const res = await s.get(`clubId=${clubId}&kind=roster`, { 'sec-fetch-site': site })
+    assert.equal(res.status, 403, site); assert.equal(res.headers.get('cache-control'), 'private, no-store')
+    assert.deepEqual(s.checks, []); assert.deepEqual(s.audits, []); assert.doesNotMatch(await res.text(), /virginia\.edu/)
+  }
+  for (const headers of [{ 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' }, { 'sec-fetch-site': 'none' }, {}]) {
+    const s = route()
+    const res = await s.get(`clubId=${clubId}&kind=roster`, headers)
+    assert.equal(res.status, 200, JSON.stringify(headers)); assert.equal(s.audits.length, 1)
+  }
+})
 
 test('roster export: authorized twice, audited, private headers, injection-safe', async () => {
   const s = route()
