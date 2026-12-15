@@ -266,3 +266,16 @@ Resource: `InterviewPanelAssignment` (per applicant and round), written only by 
 | Logged-out / expired session | deny at `requireAuth` | deny | none | existing `requireAuth` contract (not re-tested here) |
 
 Untested cells: none at unit level (fake-transaction harness). Not proven against disposable Postgres (no Docker on this machine): CI disposable-integration must confirm. UI visibility (owners only, identified round, not own application, not already gradable) is a convenience, not the boundary.
+
+## 2026-12-15 · O-07 · Application receipt read (branch `test/application-receipt`)
+
+Resource: `getApplicationReceipt({ clubId })` (`actions/applications.ts`), a new read of the caller's own application: its status and a receipt (application id, server time, a SHA-256 digest of the stored answers). It returns no answer text. Scope comes from the session (`requireAuth` → `currentApplication(prisma, user.id, clubId)`); the only input is a club id, validated by the same schema as save and submit. Save and submit now also return a receipt of what they stored; their own checks are unchanged.
+
+| Actor | Read a receipt for a club | Test |
+|---|---|---|
+| Student with an application to that club | allow: own status and receipt | `tests/application-receipt-e2e.test.cjs` test 1 (real Auth and PostgreSQL) |
+| Student with no application to that club | allow, empty: status and receipt null | same, test 1 |
+| Another student (an application exists for someone else) | allow, empty: status and receipt null, nothing of the other application | same, test 1 |
+| Logged-out / expired session | deny at `requireAuth` | existing `requireAuth` contract (not re-tested here) |
+
+Untested cells: none on the P0 path. The form treats a receipt as a confirmation only when its application id is the one on screen.

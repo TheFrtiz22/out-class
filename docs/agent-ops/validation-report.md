@@ -2,6 +2,14 @@
 
 Appended by `outclass-release-check`. Newest first.
 
+## 2026-12-15 O-07 application receipts (PR #749)
+
+- Tests first: `tests/application-receipt-e2e.test.cjs` adds 7 tests to the `--application-writing` runner (real local Supabase Auth, PostgreSQL with every migration, production build, Chromium at 390x844). Cases: receipt contract and receipt read, two windows, a lost response, a failed receipt read, device sleep past the retry deadline, a receipt that does not match, a 300,000-character draft. On main's behaviour all 7 failed in CI (three runs); each failure was on the behaviour under test, not the setup.
+- Fix: save and submit return a receipt (application id, server time, SHA-256 digest of the stored answers); a new read returns the caller's own receipt. The form calls a save or submit done only when a receipt matches the answers on screen; otherwise it shows "Checking submission" (or "Checking save"), keeps a local copy and offers Check again. A retry whose wait ends past its deadline is not sent. Demo Mode returns the same receipt shape. No migration; no change to auth, Storage or CSP.
+- CI on the fix: Applicant workflow / application-writing 8/8 pass, 0 skipped; validate, Integration infrastructure coverage, Native PostgreSQL / security and / transactions, mobile, CodeQL, gitleaks, dependency-audit: pass. Local: typecheck and lint clean; the five touched unit files 57/57; mock browser tests run in CI only (the local Chromium download is refused).
+- Reviewers: failure-path (first pass) found a committed submit whose retries then failed could show an error; fixed. Second pass, two medium (a plain refusal after an uncertain attempt; an autosave with a mismatched receipt) and one low (a second confirmation if a callback threw); fixed, with mock browser tests; recheck found nothing blocking. Test-gap: conflicting-window test and a unit comparison fixed; nothing blocking. authz: receipt-read checks added (own, none, another student); matrix row added. nextjs: status check, crypto guard, Check again focus and message; fixed.
+- Not covered (follow-ups): link-normalized answers in the real-stack test; the next save after a mismatched receipt on the real stack; Demo Mode receipts; the kept copy cleared after success and offered again after reload; the receipt read has no timeout; the autosave status line still shows its generic retry text beside "Checking save".
+
 ## 2026-11-28 DB-OWN-2 operator-owned tables (PR #715, draft, not merged, nothing applied)
 
 - Replaces #200 (closed). Migration `20261205120000_postgres_owned_tables`, ordered after #714's `20261127000000`, which merged to main as d3001125 on 2026-11-28 (code only; its migration is not applied).

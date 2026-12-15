@@ -21,6 +21,7 @@ import type { z } from "zod"
 import { boundedParse } from "@/lib/bounded-input"
 import { ActionError, actionResult } from "@/lib/action-result"
 import { PHONE_REQUIRED_MESSAGE, validPhone } from "@/lib/phone"
+import { applicationReceipt } from "@/lib/application-receipt"
 
 /**
  * The save contract's compare token: the saved answers' key itself (the web form), or
@@ -105,7 +106,7 @@ async function prepareApplication(db: ApplicationReader, userId: string, schoolI
  * interactive path must decide instead: an input changed between the read and the locks, or the
  * function is not installed yet (code may deploy before migration 20261130120000).
  */
-async function saveInOneStatement(userId: string, schoolId: string, parsed: ApplicationInput, submit: boolean): Promise<string | null> {
+async function saveInOneStatement(userId: string, schoolId: string, parsed: ApplicationInput, submit: boolean): Promise<{ applicationId: string; answers: { questionId: string; response: string }[] } | null> {
   const { retryTransactionConflict } = await import("@/utils/club-write-transaction")
   const now = new Date()
   await assertClubNotSuspended(prisma, parsed.clubId)
@@ -125,7 +126,7 @@ async function saveInOneStatement(userId: string, schoolId: string, parsed: Appl
   }
   // A deadlock victim was rolled back whole, so one re-run is safe, as on the interactive path.
   const outcome = await retryTransactionConflict(() => runApplicationStatement(prisma, input), { attempts: 2 })
-  return outcome.kind === "written" ? outcome.applicationId : null
+  return outcome.kind === "written" ? { applicationId: outcome.applicationId, answers: plan.answers } : null
 }
 
 async function persistApplication(input: ApplicationInput, submit: boolean) {
@@ -145,10 +146,12 @@ async function persistApplication(input: ApplicationInput, submit: boolean) {
     const saved = applicationStatementEnabled() && await singleStatementWriteAllowed()
       ? await saveInOneStatement(user.id, school.id, parsed, submit)
       : null
+    // The answers this call stored, for the receipt; set by whichever path wrote them.
+    let written: { questionId: string; response: string }[] = saved?.answers ?? []
     // PostgreSQL rolls a deadlock or serialization victim back whole, so one short jittered
     // re-run is safe: it re-takes the student lock and finds any application a racing tab
     // committed, so it never creates a second one. Timeouts are not retried (see below).
-    const applicationId = saved ?? await retryTransactionConflict(() => clubWriteTransaction(async (tx) => {
+    const applicationId = saved?.applicationId ?? await retryTransactionConflict(() => clubWriteTransaction(async (tx) => {
       // FOR SHARE (not FOR UPDATE) on the club: leader configuration changes,
       // decisions and suspension still serialize against this save, but different
       // students' autosaves no longer queue behind one club-wide lock. The student
@@ -158,6 +161,7 @@ async function persistApplication(input: ApplicationInput, submit: boolean) {
       await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`
       // Under both locks: profile, alumni gate, club, answers, round, cycle and the other-tab check.
       const { answers, firstRound, existing, activeCycle, current } = await prepareApplication(tx, user.id, school.id, parsed, submit, new Date())
+      written = answers
       const cycle = submit && !existing?.recruitmentCycleId && activeCycle ? { recruitmentCycleId: activeCycle.id } : {}
       const transition = submit
         ? { status: "SUBMITTED" as const, roundId: firstRound.id, submittedAt: new Date(), ...cycle }
@@ -195,7 +199,9 @@ async function persistApplication(input: ApplicationInput, submit: boolean) {
     // the mobile API) is a dynamic per-request read and no unstable_cache entry holds application
     // data. Revalidating would only re-render the calling page inside this response and, with
     // "/" + "layout", expire every shared cache (directory, site notices, launch clubs) app-wide.
-    return { success: true, applicationId }
+    // The receipt is computed from the rows this call wrote (or found already equal), so the
+    // browser can compare it with the answers on its screen before it reports success.
+    return { success: true, applicationId, receipt: await applicationReceipt(applicationId, written) }
   } catch (error) {
     // Contention is returned with the shared write-contention wording (lib/write-contention.ts),
     // not thrown, so production keeps the message and the draft stays in the form.
@@ -220,6 +226,23 @@ export async function submitApplication(data: z.infer<typeof applicationInputSch
 }
 export async function saveApplicationDraft(data: z.infer<typeof applicationInputSchema>) {
   return actionResult(() => persistApplication(data, false), "saveApplicationDraft")
+}
+
+const receiptInputSchema = applicationInputSchema.pick({ clubId: true })
+/**
+ * The receipt of the signed-in student's current application to a club, read from what is stored now:
+ * how the form confirms a save or submit whose own answer it never received. Only the caller's own
+ * application is read; no application gives null.
+ */
+export async function getApplicationReceipt(data: z.infer<typeof receiptInputSchema>) {
+  return actionResult(async () => {
+    const { user } = await requireAuth()
+    const { clubId } = boundedParse(receiptInputSchema, data)
+    const application = await currentApplication(prisma, user.id, clubId)
+    if (!application) return { status: null, receipt: null }
+    const stored = await prisma.applicationAnswer.findMany({ where: { applicationId: application.id }, select: { questionId: true, response: true } })
+    return { status: application.status, receipt: await applicationReceipt(application.id, stored) }
+  }, "getApplicationReceipt")
 }
 
 export async function getStudentApplications() {

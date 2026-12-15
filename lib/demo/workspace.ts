@@ -41,6 +41,7 @@ import type * as profile from "@/actions/profile"
 import { demoStore, demoMember, demoUser, joinedApplication, studentApplications, demoDirectory, demoDashboard, demoNotifications, presentDemoMeeting, } from "./store"
 import { readVotingDisplay } from "@/lib/voting-presentation"
 import { normalizeProfileFieldVisibility, restrictApplicationProfile, sameProfileFieldVisibility, saveProfileFieldVisibilityInput } from "@/lib/profile-field-visibility"
+import { applicationReceipt, keyDigest } from "@/lib/application-receipt"
 import { applicationInputSchema, applicationAnswersKey, answerErrors, normalizeApplicationAttachments, assertApplicationAttachmentOwnership } from "@/lib/student-applications"
 import { genderValues, profileSectionSchema } from "@/lib/student-profile"
 import * as api from "@/lib/workspace-api"
@@ -71,10 +72,15 @@ async function persist(input: Parameters<typeof apps.saveApplicationDraft>[0], s
   const errors = answerErrors(club.questions, parsed.answers, submit)
   if (Object.keys(errors).length) throw new Error(Object.values(errors)[0])
   const { applicationId } = await api.startClubApplication(parsed.clubId)
-  return demoStore.mutate((next) => {
+  // The form may send the stored answers' key itself or its `sha256:` digest (lib/application-receipt.ts).
+  const before = applicationAnswersKey(demoStore.get().applications.find((a) => a.id === applicationId)?.answers ?? [])
+  const beforeDigest = parsed.expectedAnswers?.startsWith("sha256:") ? await keyDigest(before) : null
+  const stored = demoStore.mutate((next) => {
     const app = next.applications.find((a) => a.id === applicationId)!
     if (app.status !== "DRAFTING") throw new Error("Application already submitted.")
-    if (parsed.expectedAnswers !== undefined && applicationAnswersKey(app.answers) !== parsed.expectedAnswers && applicationAnswersKey(app.answers) !== applicationAnswersKey(parsed.answers)) throw Error("This application changed in another tab.")
+    const current = applicationAnswersKey(app.answers)
+    const matches = current === parsed.expectedAnswers || (current === before && beforeDigest === parsed.expectedAnswers)
+    if (parsed.expectedAnswers !== undefined && !matches && current !== applicationAnswersKey(parsed.answers)) throw Error("This application changed in another tab.")
     app.answers = parsed.answers.map((answer, i) => ({
       ...answer,
       id: `${app.id}-answer-${i}`,
@@ -84,8 +90,15 @@ async function persist(input: Parameters<typeof apps.saveApplicationDraft>[0], s
       app.status = "SUBMITTED"
       app.submittedAt = new Date()
     }
-    return { success: true, applicationId }
+    return { id: app.id, answers: app.answers.map(({ questionId, response }) => ({ questionId, response })) }
   })
+  return { success: true, applicationId, receipt: await applicationReceipt(stored.id, stored.answers) }
+}
+export const getApplicationReceipt: Demo<"getApplicationReceipt"> = async (input) => {
+  const { clubId } = applicationInputSchema.pick({ clubId: true }).parse(input), s = demoStore.get()
+  const app = s.perspective.role === "student" ? s.applications.find((a) => a.studentId === s.students[0].id && a.clubId === clubId) : undefined
+  if (!app) return { status: null, receipt: null }
+  return { status: app.status, receipt: await applicationReceipt(app.id, app.answers) }
 }
 function demoMeetingAccess(id: string) {
   const s=demoStore.get(), meeting=s.meetings.find(m=>m.id===id), membership=s.memberships.find(m=>m.clubId===meeting?.clubId&&m.userId===demoUser().id)
