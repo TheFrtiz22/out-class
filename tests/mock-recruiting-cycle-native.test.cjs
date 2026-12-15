@@ -295,18 +295,21 @@ test('mock recruiting cycle: 50 synthetic applicants from application to roster 
     assert.equal(plan.changes.filter(c => c.toStatus === 'ACCEPTED').length, ADMITTED);
     okRoom(await as(leader, () => voting.finalizeLiveVotingRoom({ ...scope, mapping, guard: plan.guard, revision: plan.revision, requestId: randomUUID(), confirmed: true })));
     const rows = await operator.application.findMany({ where: { id: { in: finalists.map(a => a.applicationId) } } });
-    assert.deepEqual(new Set(rows.filter(r => r.status === 'ACCEPTED').map(r => r.id)), accept);
-    assert.equal(rows.filter(r => r.status === 'REJECTED').length, FINALISTS - ADMITTED);
-    // Finalization defers applicant communication until it is explicitly released.
+    // Finalization stages each outcome and changes nothing applicants can see until Send.
+    assert.equal(rows.filter(r => ['ACCEPTED', 'REJECTED'].includes(r.status)).length, 0);
+    const staged = await operator.stagedDecision.findMany({ where: { applicationId: { in: finalists.map(a => a.applicationId) } } });
+    assert.deepEqual(new Set(staged.filter(r => r.targetStatus === 'ACCEPTED').map(r => r.applicationId)), accept);
+    assert.equal(staged.filter(r => r.targetStatus === 'REJECTED').length, FINALISTS - ADMITTED);
     assert.equal(await operator.userNotification.count({ where: { clubId: club.id, type: 'DECISION' } }), APPLICANTS - FINALISTS);
     assert.equal(await operator.decisionLetter.count({ where: { applicationId: { in: finalists.map(a => a.applicationId) } } }), 0);
-    assert.equal(await operator.clubInvitation.count({ where: { clubId: club.id, status: 'PENDING' } }), ADMITTED);
+    assert.equal(await operator.clubInvitation.count({ where: { clubId: club.id, status: 'PENDING' } }), 0);
     st.diagnostic(`ballots ${FINALISTS * VOTERS}, admitted ${ADMITTED}`);
   });
 
   await stage('6. decisions released: one letter, notification and queued email per applicant', async st => {
     const released = await as(leader, () => voting.sendLiveVotingNotifications({ clubId: club.id, sessionId, requestId: randomUUID(), confirmed: true }));
-    assert.equal(released.sent, FINALISTS);
+    assert.equal(released.ok, true, JSON.stringify(released));
+    assert.equal(released.data.sent, FINALISTS);
     const rows = await operator.application.findMany({ where: { clubId: club.id }, include: { decisionLetters: true } });
     for (const row of rows) {
       assert.ok(['ACCEPTED', 'REJECTED'].includes(row.status)); assert.equal(row.decisionVersion, 1);

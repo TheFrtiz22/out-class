@@ -51,6 +51,7 @@ function exportRoute(profileFieldVisibility) {
     club: { findUniqueOrThrow: async () => ({ name: 'Test Club', profileFieldVisibility }) },
     application: { findMany: async () => [{ id: id(10), roundId, status: 'IN_REVIEW', studentId: id(11), submittedAt: new Date('2026-10-01T00:00:00Z'), recruitmentCycle: { name: 'Fall' }, round: { anonymousReview: false }, student: { email: 'ada@virginia.edu', studentProfile: { firstName: 'Ada', lastName: 'Lee', computingId: 'al9x', major: 'Mathematics', gradYear: 2028, transferStudent: false, gpa: 3.9, satScore: 1500, actScore: 34 } }, evaluations: [], interviewAssignments: [] }] },
     applicantRecusal: { findMany: async () => [] },
+    stagedDecision: { findMany: async () => [] },
     pipelineRound: { findMany: async () => [{ id: roundId, name: 'Review' }] },
     // Roster read, or the applicant export's member lookup (where.userId); Ada is not a member there.
     clubMember: { findMany: async q => q.where.userId ? [] : [{ title: null, cohort: null, isOwner: false, accessRole: 'MEMBER', role: 'GENERAL_MEMBER', interviewOffices: [], user: { email: 'ada@virginia.edu', studentProfile: { firstName: 'Ada', lastName: 'Lee', gradYear: 2028, computingId: 'al9x' }, applications: [] } }] },
@@ -72,7 +73,7 @@ test('applicant CSV leaves out the columns for fields the club hides, on the ser
   assert.match(shown.split('\n')[0], /^\uFEFF?First name,Last name,Grad year,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,/)
   assert.match(shown, /Ada,Lee,2028,/)
   const hidden = await exportRoute({ major: false, academicYear: false })('applicants')
-  assert.match(hidden.split('\n')[0], /^\uFEFF?First name,Last name,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Submitted,Average score,Reviews submitted\r?$/)
+  assert.match(hidden.split('\n')[0], /^\uFEFF?First name,Last name,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Decision not sent,Submitted,Average score,Reviews submitted\r?$/)
   // The applicant export never carries a Major column; class year is dropped when hidden.
   for (const csv of [shown, hidden]) assert.doesNotMatch(csv, /Mathematics|Major/)
   assert.doesNotMatch(hidden, /Grad year|2028/)
