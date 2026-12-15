@@ -134,6 +134,9 @@ export async function retryWhileBusy<T>(attempt: (number: number) => Promise<T>,
       onRetry?.({ retry: number, delayMs, kind })
       await sleep(delayMs, signal)
       if (signal?.aborted) throw new BusyRetryAbortedError(error)
+      // The wait can end long after it was due (a device that slept through it), so the deadline is
+      // checked again before the next attempt starts.
+      if (now() > deadline) throw error
     }
   }
 }

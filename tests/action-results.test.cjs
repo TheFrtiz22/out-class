@@ -4,6 +4,7 @@
 const { test } = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), ts = require('typescript'), { clubWriteMock } = require('./helpers/club-write-mock.cjs');
 const { UVA, schoolScope } = require('./helpers/school-scope.cjs');
+const { splitReceipt } = require('./helpers/application-receipt.cjs');
 
 function loader(mocks) {
   const cache = new Map();
@@ -70,7 +71,8 @@ test('an answer over the length limit is a message the student can act on, for d
 
 test('application success is wrapped and unexpected errors still throw', async () => {
   const saved = await applications().submitApplication(input);
-  assert.deepEqual(saved, { $action: 'outclass.action/v1', ok: true, data: { success: true, applicationId: 'app' } });
+  // The success carries the receipt the form confirms against (lib/application-receipt.ts).
+  assert.deepEqual({ ...saved, data: splitReceipt(saved.data) }, { $action: 'outclass.action/v1', ok: true, data: { success: true, applicationId: 'app' } });
   const prismaFailure = Object.assign(new Error('\nInvalid `prisma.club.findUnique()` invocation: connection refused'), { code: 'P1001' });
   await assert.rejects(applications({ failure: prismaFailure }).saveApplicationDraft(input), error => error === prismaFailure);
 });

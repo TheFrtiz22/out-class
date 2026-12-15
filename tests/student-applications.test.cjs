@@ -1,4 +1,5 @@
 const {unwrapActions}=require('./helpers/action-result.cjs');
+const { splitReceipt } = require('./helpers/application-receipt.cjs')
 const {clubWriteMock}=require('./helpers/club-write-mock.cjs');
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
@@ -92,7 +93,7 @@ test('submission requires profile and validated responses before writing', async
 })
 test('submission transitions once to the first round and saves exact answers', async () => {
   const { submitApplication, calls } = setup()
-  assert.deepEqual(await submitApplication({ clubId, answers: [{ questionId, response: 'My answer' }] }), { success: true, applicationId: 'app' })
+  assert.deepEqual(splitReceipt(await submitApplication({ clubId, answers: [{ questionId, response: 'My answer' }] }), [{ questionId, response: 'My answer' }]), { success: true, applicationId: 'app' })
   const update = calls.find(([name]) => name === 'update')[1]
   assert.equal(update.data.status, 'SUBMITTED')
   assert.equal(update.data.roundId, 'first-round')
@@ -152,9 +153,9 @@ test('submission requires a phone number on the profile; drafts still save witho
     const missing = setup({ profile: { id: 'profile', phone } })
     await assert.rejects(missing.submitApplication(body), /Add a phone number to your profile before submitting/)
     assert.equal(missing.calls.some(call => call[0] === 'update'), false)
-    assert.deepEqual(await setup({ profile: { id: 'profile', phone } }).saveApplicationDraft(body), { success: true, applicationId: 'app' })
+    assert.deepEqual(splitReceipt(await setup({ profile: { id: 'profile', phone } }).saveApplicationDraft(body), body.answers), { success: true, applicationId: 'app' })
   }
-  assert.deepEqual(await setup({ profile: { id: 'profile', phone: '+442079460958' } }).submitApplication(body), { success: true, applicationId: 'app' })
+  assert.deepEqual(splitReceipt(await setup({ profile: { id: 'profile', phone: '+442079460958' } }).submitApplication(body), body.answers), { success: true, applicationId: 'app' })
 })
 
 test('short answers: the server refuses submission over the club character limit before any write; drafts save up to the maximum', async () => {
@@ -170,7 +171,7 @@ test('short answers: the server refuses submission over the club character limit
   await assert.rejects(huge.saveApplicationDraft({ clubId, answers: [{ questionId, response: 'x'.repeat(501) }] }), /within 500 characters/)
   assert.equal(huge.calls.some(([name]) => name === 'answers'), false)
   const ok = setup({ questions: [short] })
-  assert.deepEqual(await ok.submitApplication({ clubId, answers: [{ questionId, response: 'Sam' }] }), { success: true, applicationId: 'app' })
+  assert.deepEqual(splitReceipt(await ok.submitApplication({ clubId, answers: [{ questionId, response: 'Sam' }] }), [{ questionId, response: 'Sam' }]), { success: true, applicationId: 'app' })
 })
 
 // Apply surge (perf/apply-surge): no app-wide cache wipe, one short retry for a rolled-back
