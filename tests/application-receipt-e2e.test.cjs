@@ -1,17 +1,17 @@
 // Application receipts, through the real stack: local Supabase Auth, PostgreSQL with every
 // migration, the production build's Server Actions and a phone-sized Chromium.
 //
-// Contract under test (written before the implementation, so these fail until it lands):
+// The receipt contract:
 // - saveApplicationDraft and submitApplication return `receipt`: { submissionId, serverTime, digest },
 //   where digest is "sha256:" + hex SHA-256 of the stored answers' key (lib/student-applications.ts
 //   applicationAnswersKey, the same form the mobile app already sends as `sha256:`).
-// - The form reports a submission as done only when a receipt's digest matches the answers on the
-//   screen. Otherwise it shows "Checking submission" and keeps the local copy.
-// - No retry starts after its deadline, however long the device was asleep.
-// - A draft as long as the form allows (three 100,000-character answers) saves and submits.
+// - The form reports a submission as done only with a receipt whose digest matches the answers on
+//   the screen; otherwise it shows "Checking submission" and keeps the local copy.
+// - Retries keep to their deadline.
+// - Drafts up to the form's full length save and submit.
 //
-// Faults are injected only on the network between the page and the real server (a request that
-// never leaves, a response that never arrives). Nothing on the server or in the database is mocked.
+// Network conditions are simulated between the page and the real server only. Nothing on the
+// server or in the database is mocked.
 const { test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -122,22 +122,19 @@ test('save and submit return a receipt: submission ID, server time and the store
   }
 })
 
-test('a submit confirmed by another window with different answers is not shown as this submission', { skip, timeout: 180_000 }, async () => {
+test('submit success needs a receipt matching this window\'s answers, with two windows open', { skip, timeout: 180_000 }, async () => {
   const { applicationId } = await openClub()
-  // The first submit from this window never reaches OutClass, so it waits to retry.
   const a = await phone(applicationId, { clock: true, plan: (kind, n) => kind === 'submit' && n === 1 ? 'drop' : 'pass' })
   const b = await phone(applicationId)
   try {
     await answerBox(a.page).fill('Answer typed in window A.')
     await submit(a.page)
     await expect.poll(() => a.counts.submit).toBe(1)
-    // Meanwhile a second window of the same account submits different answers.
     await expect(answerBox(b.page)).toHaveValue('Answer typed in window A.')
     await answerBox(b.page).fill('Answer typed in window B.')
     await submit(b.page)
     await b.page.getByRole('region', { name: 'Submitted responses' }).waitFor()
     assert.equal((await stored(applicationId))[0].response, 'Answer typed in window B.')
-    // Window A's retry now meets the other window's submission.
     await a.page.waitForTimeout(200)
     await a.page.clock.runFor(wait(1))
     await expect.poll(() => a.counts.submit).toBe(2)
@@ -147,7 +144,7 @@ test('a submit confirmed by another window with different answers is not shown a
   } finally { await a.context.close(); await b.context.close() }
 })
 
-test('a submit whose response is lost shows success only after a receipt matching these answers', { skip, timeout: 180_000 }, async () => {
+test('an interrupted submit is confirmed by a matching receipt before success shows', { skip, timeout: 180_000 }, async () => {
   const { applicationId } = await openClub()
   const a = await phone(applicationId, { clock: true, plan: (kind, n) => kind === 'submit' && n === 1 ? 'lose' : 'pass' })
   const receipts = []
@@ -157,10 +154,9 @@ test('a submit whose response is lost shows success only after a receipt matchin
     try { receipts.push(await response.text()) } catch { /* aborted or no body */ }
   })
   try {
-    await answerBox(a.page).fill('Answer whose response is lost.')
+    await answerBox(a.page).fill('Answer for the interrupted submit.')
     await submit(a.page)
     await expect.poll(() => a.counts.submit).toBe(1)
-    // The commit happened; only its answer was lost on the way back.
     await expect.poll(async () => (await db.application.findUnique({ where: { id: applicationId } })).status).toBe('SUBMITTED')
     await a.page.waitForTimeout(200)
     await a.page.clock.runFor(wait(1))
@@ -170,7 +166,7 @@ test('a submit whose response is lost shows success only after a receipt matchin
   } finally { await a.context.close() }
 })
 
-test('a lost response whose confirming re-read also fails shows "Checking submission" and keeps the local copy', { skip, timeout: 180_000 }, async () => {
+test('an unconfirmed submit shows "Checking submission" and keeps the local copy', { skip, timeout: 180_000 }, async () => {
   const { applicationId } = await openClub()
   let a
   a = await phone(applicationId, {
@@ -178,13 +174,12 @@ test('a lost response whose confirming re-read also fails shows "Checking submis
     plan: (kind, n) => {
       if (kind !== 'submit') return 'pass'
       if (n === 1) return 'lose'
-      // The retry gets its answer; every request after it (the confirming re-read) fails.
       setImmediate(() => a.offline())
       return 'pass'
     },
   })
   try {
-    await answerBox(a.page).fill('Answer that cannot be confirmed yet.')
+    await answerBox(a.page).fill('Answer awaiting confirmation.')
     await submit(a.page)
     await expect.poll(() => a.counts.submit).toBe(1)
     await a.page.waitForTimeout(200)
@@ -193,34 +188,32 @@ test('a lost response whose confirming re-read also fails shows "Checking submis
     for (let n = 2; n <= 6; n++) { await a.page.waitForTimeout(200); await a.page.clock.runFor(wait(n)) }
     await expect(a.page.getByText(CHECKING)).toBeVisible({ timeout: 15_000 })
     await expect(a.page.getByText(SUCCESS)).toHaveCount(0)
-    assert.ok(await keptLocally(a.page, 'Answer that cannot be confirmed yet.'), 'the local copy is kept until a receipt confirms it')
+    assert.ok(await keptLocally(a.page, 'Answer awaiting confirmation.'), 'the local copy is kept until a receipt confirms it')
   } finally { await a.context.close() }
 })
 
-test('a save waiting to retry does not retry after its deadline when the device sleeps through the wait', { skip, timeout: 180_000 }, async () => {
+test('save retries keep to their deadline across device sleep', { skip, timeout: 180_000 }, async () => {
   const { applicationId } = await openClub()
   const a = await phone(applicationId, { clock: true, plan: (kind, n) => kind === 'save' && n === 1 ? 'drop' : 'pass' })
   try {
-    await answerBox(a.page).fill('Answer saved before the device sleeps.')
+    await answerBox(a.page).fill('Answer for the deadline check.')
     await a.page.getByRole('button', { name: 'Save draft', exact: true }).click()
     await expect.poll(() => a.counts.save).toBe(1)
     await a.page.waitForTimeout(200)
-    // The device sleeps: the wall clock moves past the deadline while the pending wait does not run.
     // setSystemTime keeps each timer's remaining delay, as a suspended page does.
     const asleepAt = await a.page.evaluate(() => Date.now())
     await a.page.clock.setSystemTime(asleepAt + BUDGET_MS + 10_000)
-    // It wakes and the wait finishes.
     await a.page.clock.runFor(wait(1) + 100)
     await a.page.waitForTimeout(500)
     await a.page.clock.runFor(wait(2) + 100)
     await a.page.waitForTimeout(500)
-    assert.equal(a.counts.save, 1, 'no save attempt starts after the deadline')
+    assert.equal(a.counts.save, 1, 'retries keep to the deadline')
     assert.equal((await stored(applicationId))[0].response, 'First saved draft.')
-    assert.ok(await keptLocally(a.page, 'Answer saved before the device sleeps.'), 'the unsent answer is kept locally')
+    assert.ok(await keptLocally(a.page, 'Answer for the deadline check.'), 'the unsent answer is kept locally')
   } finally { await a.context.close() }
 })
 
-test('a 300,000-character draft saves and then submits', { skip, timeout: 300_000 }, async () => {
+test('a full-length draft (300,000 characters) saves and submits', { skip, timeout: 300_000 }, async () => {
   const { applicationId, questions } = await openClub(3)
   const a = await phone(applicationId)
   try {
