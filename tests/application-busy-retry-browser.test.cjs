@@ -123,6 +123,41 @@ test('refusals that are not busy are shown after one attempt: closed, already su
   }
 })
 
+test('a server error then a plain refusal shows the refusal, not "Checking", once the stored receipt does not match', async () => {
+  const fixture = await startFixture({ submitPlan: ['error', 'refused'] })
+  const { context, page, errors } = await openSubmit(fixture)
+  try {
+    await submitButton(page).click()
+    await after_(fixture, page, '/submit', 1)
+    await expect(page.getByRole('alert')).toHaveText(/Applications are closed for this club/)
+    assert.equal(count(fixture, '/submit'), 2)
+    assert.equal(fixture.receiptReads(), 1, 'the stored receipt was read once before showing the refusal')
+    assert.equal(await page.getByText(/Checking submission/).count(), 0)
+    assert.equal(await page.getByText('Application submitted.').count(), 0)
+    assert.ok(await page.locator('textarea').count() > 0, 'the form and responses stay')
+    assert.deepEqual(errors, [])
+  } finally { await context.close(); await fixture.close() }
+})
+
+test('an autosave whose receipt does not match shows "Checking save", and Submit sends nothing until a check confirms it', async () => {
+  const fixture = await startFixture({ tamperReceipts: true })
+  const { context, page, errors } = await openSubmit(fixture)
+  try {
+    // Leaving the field for the dialog flushed the autosave, and its receipt did not match.
+    await expect(page.getByText(/Checking save/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Check again', exact: true })).toBeVisible()
+    await submitButton(page).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByText(/Checking save/)).toBeVisible()
+    assert.equal(count(fixture, '/submit'), 0, 'no submit on top of an unconfirmed save')
+    assert.equal(await page.getByText(/We couldn.t save your application/).count(), 0)
+    fixture.honest()
+    await page.getByRole('button', { name: 'Check again', exact: true }).click()
+    await expect(page.getByText('Draft saved to your account.')).toBeVisible()
+    assert.deepEqual(errors, [])
+  } finally { await context.close(); await fixture.close() }
+})
+
 test('a token refresh for the same account mid-retry does not stop it: the submit continues and succeeds', async () => {
   const fixture = await startFixture({ submitPlan: ['busy', 'busy'] })
   const { context, page, errors } = await openSubmit(fixture)

@@ -44,6 +44,10 @@ export type StudentApplication = Awaited<ReturnType<typeof getStudentApplication
 export const CHECKING_SUBMISSION_MESSAGE = "Checking submission. OutClass hasn’t confirmed these answers yet, so they’re kept on this device. Check again in a moment, or reload to see what was stored."
 /** A save whose receipt does not match the answers sent: nothing on screen is called saved. */
 const SAVE_UNCONFIRMED_MESSAGE = "Checking save. OutClass hasn’t confirmed these answers yet, so they’re kept on this device."
+/** An autosave whose receipt does not show the answers it sent; the form already shows "Checking save". */
+class UnconfirmedSave extends Error {
+  constructor() { super(SAVE_UNCONFIRMED_MESSAGE) }
+}
 /** "Check again" ran and still found no matching receipt. */
 const STILL_CHECKING_MESSAGE = "Still checking. OutClass hasn’t confirmed these answers yet, so they’re still kept on this device. Check again in a moment, or reload to see what was stored."
 export function ApplicationForm({
@@ -148,7 +152,11 @@ export function ApplicationForm({
         // The server did write something: compare the next save against what it stored, so the
         // next edit is not refused as a change from another tab.
         if (typeof result?.receipt?.digest === "string") expected.current = result.receipt.digest
-        throw new Error(SAVE_UNCONFIRMED_MESSAGE)
+        // Show the same "Checking save" state and Check again as an explicit save, and keep the copy.
+        keepLocalCopy(snapshot)
+        setUnconfirmed("save")
+        setMessage(SAVE_UNCONFIRMED_MESSAGE)
+        throw new UnconfirmedSave()
       }
       expected.current = applicationAnswersKey(storedAnswers)
       onSaved(false, savedAnswers)
@@ -210,8 +218,17 @@ export function ApplicationForm({
     }
     const deadline = Date.now() + BUSY_RETRY_POLICY.budgetMs
     explicit.current = { deadline, onRetry }
+    // Set once these answers are confirmed and shown as saved, so a later throw cannot confirm them twice.
+    let finished = false
     try {
-      await autosave.flush()
+      try {
+        await autosave.flush()
+      } catch (cause) {
+        // The autosave stored something other than these answers: it already shows "Checking save"
+        // with Check again. Nothing new is sent until a check confirms what is stored.
+        if (cause instanceof UnconfirmedSave) { setConfirm(false); return }
+        throw cause
+      }
       // Busy (a surge) is retried with backoff for up to about 2.5 minutes. A submit retry refused
       // as "already submitted" means some submission committed, not necessarily these answers: it is
       // confirmed below by reading the stored application's receipt.
@@ -229,23 +246,29 @@ export function ApplicationForm({
         recover: final ? error => isAlreadySubmittedRefusal(error) ? (committedEarlier = true, { value: undefined }) : null : undefined,
       })
       if (!await confirmed(final, committedEarlier ? null : result?.receipt, local)) return unconfirmedNow()
+      finished = true
       dropLocalCopy()
-      await autosave.reset()
+      await autosave.reset().catch(() => undefined)
       setConfirm(false)
       setMessage(final ? "Application submitted." : "Draft saved to your account.")
       onSaved(final, answers, committedEarlier ? { confirm: true } : undefined)
     } catch (cause) {
-      if (isBusyRetryAborted(cause)) return
+      if (isBusyRetryAborted(cause) || finished) return
       // An earlier attempt may have committed: only a matching stored receipt can say what happened.
       if (uncertain) {
         if (await confirmed(final, null, local)) {
+          finished = true
           dropLocalCopy()
           await autosave.reset().catch(() => undefined)
           setConfirm(false)
           setMessage(final ? "Application submitted." : "Draft saved to your account.")
           onSaved(final, answers, { confirm: true })
-        } else unconfirmedNow()
-        return
+          return
+        }
+        // A plain refusal on the last attempt (closed, another tab, a sign-in change) means nothing of
+        // these answers committed after all: show it, and keep the local copy until it is resolved.
+        if (busyRetryClass(cause, typeof navigator === "undefined" ? undefined : navigator.onLine) !== "final") return unconfirmedNow()
+        keepLocalCopy(responses)
       }
       setMessage("")
       setError(userMessage(cause, "We couldn’t save your application. Your responses are still here. Please try again."))

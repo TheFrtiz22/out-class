@@ -8,7 +8,7 @@ const { bundle } = require('./browser-bundle.cjs')
 // submitPlan / savePlan (optional): how successive /submit or /save calls answer, for the busy-retry
 // checks: 'busy' (the returned WRITE_TIMEOUT refusal, nothing written), 'busy-elsewhere' (busy, while
 // another tab submits meanwhile), 'already' (another tab already submitted: "already submitted"),
-// 'lost' (written, then a 500 as when the response is lost), 'refused' (a non-busy refusal), anything
+// 'lost' (written, then a 500 as when the response is lost), 'error' (a 500 with nothing written), 'refused' (a non-busy refusal), anything
 // else or none: written normally. Every save and submit answers with a receipt of the stored answers
 // (lib/application-receipt.ts), and /receipt reads it; tamperReceipts makes every digest wrong until honest(). Any write after a committed submit answers "already submitted", as
 // the server does. Page hooks for the checks: window.__authority (the auth epoch; replacing it is what
@@ -68,6 +68,7 @@ root.render(<ProductShell mode="apply" sections={personalRailSections()} active=
       if(step==='busy-elsewhere'){submitted=true;return refuse('This is taking longer than usual. Try again in a moment.','WRITE_TIMEOUT')}
       if(step==='already')return refuse('This application has already been submitted. Reload to see its current status.','ACTION_REFUSED')
       if(step==='busy')return refuse('This is taking longer than usual. Try again in a moment.','WRITE_TIMEOUT')
+      if(step==='error'){res.statusCode=500;return res.end(JSON.stringify({error:'An unexpected response was received from the server.'}))}
       if(step==='refused')return refuse('Applications are closed for this club. Your saved draft is retained.','ACTION_REFUSED')
       answers=input.answers;submitted=req.url==='/submit'
       if(step==='lost'){res.statusCode=500;return res.end(JSON.stringify({error:'An unexpected response was received from the server.'}))}
