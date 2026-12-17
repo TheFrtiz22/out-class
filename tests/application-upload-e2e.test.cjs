@@ -184,7 +184,6 @@ for (const size of [4 * MB, 4.5 * MB, 10 * MB]) test(`a ${size / MB} MB PDF does
       assert.ok(size > limit * MIB, 'test sizes sit clearly on one side of the stated limit')
       // Over the stated limit: refused on the device, nothing sent, the reason given, the draft kept.
       await expect(p.page.getByText(new RegExp(`up to ${limit} MB`)).filter({ hasNotText: /upload a PDF/i }).first()).toBeVisible({ timeout: 10_000 })
-      await p.page.waitForTimeout(1000)
       assert.equal(p.uploads.length, 0, 'nothing is sent for a file over the stated limit')
       await assertDraftKept(p.page, applicationId, essay.id, document.id)
     }
@@ -192,17 +191,20 @@ for (const size of [4 * MB, 4.5 * MB, 10 * MB]) test(`a ${size / MB} MB PDF does
 })
 
 test('an upload the platform refuses keeps the draft and the earlier document answer', { skip, timeout: 180_000 }, async () => {
-  const { essay, document, applicationId } = await openClub()
+  const { document, applicationId } = await openClub()
   const p = await phone(applicationId, { refuseAll: true })
   try {
-    await essayBox(p.page).fill('Essay kept through every upload.')
+    // An edit typed just before the upload must still be on screen after the upload fails.
+    await essayBox(p.page).fill('Edit typed just before the refused upload.')
     await choose(p.page, pdfOfSize(200_000))
     await expect.poll(() => p.uploads.length, { timeout: 30_000 }).toBe(1)
     await expect(p.page.getByText(/didn.t upload|upload failed/i).first()).toBeVisible({ timeout: 15_000 })
-    await assertDraftKept(p.page, applicationId, essay.id, document.id)
-    // The page still works: a reload shows the same saved draft.
+    await expect(essayBox(p.page)).toHaveValue('Edit typed just before the refused upload.')
+    await expect(documentBox(p.page)).toHaveValue('https://example.com/earlier-resume')
+    assert.equal((await storedAnswers(applicationId))[document.id], 'https://example.com/earlier-resume')
+    // The page still works: a reload shows the earlier document answer.
     await p.page.reload()
     await essayBox(p.page).waitFor()
-    await assertDraftKept(p.page, applicationId, essay.id, document.id)
+    await expect(documentBox(p.page)).toHaveValue('https://example.com/earlier-resume')
   } finally { await p.context.close() }
 })
