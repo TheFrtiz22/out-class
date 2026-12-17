@@ -28,11 +28,22 @@ test('CSV quoting and spreadsheet formula injection protection', () => {
 test('export permissions require every listed capability', () => {
   assert.equal(canExport({ isOwner: true }, 'applicants'), true)
   assert.equal(canExport({ permissions: ['recruitment.manage'] }, 'applicants'), false)
-  assert.equal(canExport({ permissions: ['recruitment.manage', 'applicants.identify'] }, 'applicants'), true)
-  assert.equal(canExport({ permissions: ['members.manage'] }, 'roster'), true)
-  assert.equal(canExport({ permissions: ['members.manage'], status: 'REMOVED' }, 'roster'), false)
-  assert.equal(canExport({ permissions: ['meetings.attendance'] }, 'attendance'), true)
+  assert.equal(canExport({ permissions: ['data.export', 'recruitment.manage', 'applicants.identify'] }, 'applicants'), true)
+  assert.equal(canExport({ permissions: ['data.export', 'members.manage'] }, 'roster'), true)
+  assert.equal(canExport({ permissions: ['data.export', 'members.manage'], status: 'REMOVED' }, 'roster'), false)
+  assert.equal(canExport({ permissions: ['data.export', 'meetings.attendance'] }, 'attendance'), true)
   assert.equal(canExport(null, 'attendance'), false)
+})
+
+test('export is a granted permission: viewing the data on screen is not enough', () => {
+  // Members who could export before Dec 17, 2026 keep their view access but lose export until granted.
+  assert.equal(canExport({ permissions: ['recruitment.manage', 'applicants.identify'] }, 'applicants'), false)
+  assert.equal(canExport({ permissions: ['members.manage'] }, 'roster'), false)
+  assert.equal(canExport({ permissions: ['meetings.attendance'] }, 'attendance'), false)
+  assert.equal(canExport({ permissions: ['meetings.attendance'] }, 'rsvps'), false)
+  // And data.export alone never reveals data its holder cannot already see.
+  for (const kind of ['applicants', 'roster', 'attendance', 'rsvps']) assert.equal(canExport({ permissions: ['data.export'] }, kind), false)
+  assert.equal(canExport({ permissions: ['data.export', 'recruitment.manage'] }, 'applicants'), false)
 })
 
 // The real server switch reader, with the server-only marker stubbed.
@@ -113,7 +124,7 @@ test('CSV guard also covers tab/CR prefixes, embedded newlines and the BOM', () 
 })
 
 test('RSVP export needs attendance capability; filters only attach to the kind they narrow', () => {
-  assert.equal(canExport({ permissions: ['meetings.attendance'] }, 'rsvps'), true)
+  assert.equal(canExport({ permissions: ['data.export', 'meetings.attendance'] }, 'rsvps'), true)
   assert.equal(canExport({ permissions: ['meetings.manage'] }, 'rsvps'), false)
   assert.equal(canExport({ permissions: ['recruitment.manage', 'applicants.identify'] }, 'rsvps'), false)
   const round = '00000000-0000-4000-8000-0000000000aa'
@@ -190,7 +201,7 @@ test('a filter on the wrong kind or a malformed filter is rejected before any re
 })
 
 test('RSVP export: club-scoped, event filter, anonymous applicants masked, audited', async () => {
-  const s = harness({ [clubId]: { permissions: ['meetings.attendance'] } }, { rsvps: [
+  const s = harness({ [clubId]: { permissions: ['data.export', 'meetings.attendance'] } }, { rsvps: [
     { createdAt: new Date('2026-11-01T15:00:00Z'), event: { title: '=Info session', date: new Date('2026-11-05T22:00:00Z') }, user: person('Ada', 'Lee', 'ada@virginia.edu') },
     { createdAt: new Date('2026-11-02T15:00:00Z'), event: { title: '=Info session', date: new Date('2026-11-05T22:00:00Z') }, user: person('Hidden', 'Person', 'hidden@virginia.edu', 1) },
   ] })
@@ -212,7 +223,7 @@ test('RSVP export: club-scoped, event filter, anonymous applicants masked, audit
 })
 
 test('attendance export masks applicants in anonymous review, like the attendance screen', async () => {
-  const s = harness({ [clubId]: { permissions: ['meetings.attendance'] } }, { attendance: [
+  const s = harness({ [clubId]: { permissions: ['data.export', 'meetings.attendance'] } }, { attendance: [
     { checkedInAt: new Date('2026-11-03T23:00:00Z'), event: { title: 'GBM', date: new Date('2026-11-03T22:00:00Z') }, student: person('Hidden', 'Person', 'hidden@virginia.edu', 1) },
   ] })
   const body = await (await s.get(`clubId=${clubId}&kind=attendance`)).text()
@@ -231,7 +242,7 @@ function application(id, { anonymous = false, studentId = 's-' + id, evaluations
 
 test('applicant export: per round, anonymous round hides names, no notes/votes/resume columns, scores only when visible', async () => {
   const evals = [{ interviewerId: 'm2', roundId: roundA, submittedAt: new Date(), score: 4 }]
-  const recruiter = { permissions: ['recruitment.manage', 'applicants.identify'] }
+  const recruiter = { permissions: ['data.export', 'recruitment.manage', 'applicants.identify'] }
   const s = harness({ [clubId]: recruiter }, { rounds: [{ id: roundA, name: 'First round' }], members: [{ userId: 's-x1', title: null, isOwner: false, accessRole: 'ADMIN', role: 'GENERAL_MEMBER', interviewOffices: [] }],
     applications: [application('x1', { evaluations: evals }), application('x2', { anonymous: true, evaluations: evals })] })
   const res = await s.get(`clubId=${clubId}&kind=applicants&roundId=${roundA}`)
@@ -256,7 +267,7 @@ test('applicant export: per round, anonymous round hides names, no notes/votes/r
 test('roster: pilot column order, exec derived from role data, cycle from accepted application else cohort', async () => {
   const m = (over) => ({ title: null, cohort: null, isOwner: false, accessRole: 'MEMBER', role: 'GENERAL_MEMBER', interviewOffices: [],
     user: { email: 'f@virginia.edu', studentProfile: { firstName: 'F', lastName: 'L', gradYear: 2027, computingId: 'fl1' }, applications: [] }, ...over })
-  const s = harness({ [clubId]: { permissions: ['members.manage'] } }, { members: [
+  const s = harness({ [clubId]: { permissions: ['data.export', 'members.manage'] } }, { members: [
     m({ title: 'VP of Recruitment', accessRole: 'RECRUITING_ADMIN', user: { email: 'vp@virginia.edu', studentProfile: { firstName: 'Vee', lastName: 'Pee', gradYear: 2027, computingId: 'vp9' }, applications: [{ recruitmentCycle: { name: 'Spring 2026' } }] } }),
     m({ isOwner: true, accessRole: 'OWNER' }),
     m({ interviewOffices: ['BOARD'] }),
@@ -280,7 +291,7 @@ test('roster: pilot column order, exec derived from role data, cycle from accept
 })
 
 const csvLines = async res => (await res.text()).replace(/^﻿/, '').trim().split('\r\n')
-const closingReader = { permissions: ['recruitment.manage', 'applicants.identify'], interviewOffices: ['BOARD'] }
+const closingReader = { permissions: ['data.export', 'recruitment.manage', 'applicants.identify'], interviewOffices: ['BOARD'] }
 const scored = [{ interviewerId: 'm2', roundId: roundA, submittedAt: new Date(), score: 4 }, { interviewerId: 'm3', roundId: roundA, submittedAt: new Date(), score: 2 }]
 
 test('recusal blanks score cells for that applicant only; the row and name stay', async () => {
@@ -319,7 +330,7 @@ test('clubs that hide class year get no Grad year column in roster or applicants
 })
 
 test('attendance export with an event filter scopes the query and records the event in the audit', async () => {
-  const s = harness({ [clubId]: { permissions: ['meetings.attendance'] } }, { attendance: [] })
+  const s = harness({ [clubId]: { permissions: ['data.export', 'meetings.attendance'] } }, { attendance: [] })
   assert.deepEqual(await csvLines(await s.get(`clubId=${clubId}&kind=attendance&eventId=${eventA}`)), ['Meeting,Meeting date,First name,Last name,Email,Checked in'])
   assert.deepEqual(s.queries.eventAttendance.where, { event: { clubId }, eventId: eventA })
   assert.deepEqual(s.audits, [{ actorId: 'u1', action: 'club.export.attendance', targetId: clubId, clubId, details: { rows: 0, eventId: eventA } }])
@@ -344,7 +355,7 @@ test('support view-as export writes a support audit with admin actor, target use
 })
 
 // ---- csvExport pilot switch (PR #273 registry; default off) ----
-const kinds = [['applicants', { permissions: ['recruitment.manage', 'applicants.identify'] }], ['roster', { permissions: ['members.manage'] }], ['attendance', { permissions: ['meetings.attendance'] }], ['rsvps', { permissions: ['meetings.attendance'] }]]
+const kinds = [['applicants', { permissions: ['data.export', 'recruitment.manage', 'applicants.identify'] }], ['roster', { permissions: ['data.export', 'members.manage'] }], ['attendance', { permissions: ['data.export', 'meetings.attendance'] }], ['rsvps', { permissions: ['data.export', 'meetings.attendance'] }]]
 const sample = { rounds: [{ id: roundA, name: 'R1' }], applications: [application('x1')],
   members: [{ title: null, cohort: null, isOwner: false, accessRole: 'MEMBER', role: 'GENERAL_MEMBER', interviewOffices: [], user: { email: 'f@virginia.edu', studentProfile: { firstName: 'F', lastName: 'L', gradYear: 2027, computingId: 'fl1' }, applications: [] } }],
   attendance: [{ checkedInAt: new Date(), event: { title: 'GBM', date: new Date() }, student: person('Ada', 'Lee', 'ada@virginia.edu') }],
@@ -442,4 +453,16 @@ test('switch state reaches the UI only through the account\'s own memberships, n
   assert.doesNotMatch(src.slice(src.indexOf('export const accountClubSelect'), src.indexOf('} as const')), /features/)
   assert.match(src, /memberships: \{\n    where: \{ status: "ACTIVE" \},\n    include: \{ club: \{ select: accountMembershipClubSelect \} \}/)
   assert.match(src, /applications: \{\n    omit: \{ anonymousReviewText: true \},\n    include: \{ club: \{ select: accountClubSelect \} \}/)
+})
+
+test('route: viewing the data without the granted data.export permission is refused before any read or audit', async () => {
+  const viewOnly = { applicants: ['recruitment.manage', 'applicants.identify'], roster: ['members.manage'], attendance: ['meetings.attendance'], rsvps: ['meetings.attendance'] }
+  for (const [kind, permissions] of Object.entries(viewOnly)) {
+    const s = harness({ [clubId]: { permissions } }, sample)
+    const res = await s.get(`clubId=${clubId}&kind=${kind}`)
+    assert.equal(res.status, 403, kind)
+    assert.equal(res.headers.get('content-disposition'), null)
+    assert.deepEqual(Object.keys(s.queries), [], 'no export query ran')
+    assert.equal(s.audits.length, 0)
+  }
 })
