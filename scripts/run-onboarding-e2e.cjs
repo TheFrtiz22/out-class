@@ -110,6 +110,7 @@ async function ready(url,headers={}){
  const image=command('docker',['inspect',mailContainer,'--format','{{.Config.Image}}']).trim();assertImage(image);
  command('docker',['stop',mailContainer]);command('docker',['rm',mailContainer]);
  command('docker',['run','-d','--name',mailContainer,'--network',`supabase_network_${projectId}`,'-p',`127.0.0.1:${portPrefix}24:8025`,'-p',`127.0.0.1:${portPrefix}25:1025`,'-v',`${path.join(root,'mailpit-cert.pem')}:/tmp/mailpit-cert.pem:ro`,'-v',`${path.join(root,'mailpit-key.pem')}:/tmp/mailpit-key.pem:ro`,'--label',`com.supabase.cli.project=${projectId}`,image,'--smtp-tls-cert','/tmp/mailpit-cert.pem','--smtp-tls-key','/tmp/mailpit-key.pem','--smtp-auth-accept-any','--smtp-auth-allow-insecure']);
+ forwardEndUserAddresses(authContainer);
  command('docker',['cp',path.join(root,'mailpit-cert.pem'),`${authContainer}:/usr/local/share/ca-certificates/outclass-e2e.crt`]);
  logged('docker',['exec','-u','root',authContainer,'update-ca-certificates'],'auth-ca.log');command('docker',['restart',authContainer]);
  await ready(status.API_URL+'/auth/v1/settings',{apikey:status.PUBLISHABLE_KEY});
@@ -132,7 +133,7 @@ async function ready(url,headers={}){
  // ending with the attacker pass (writes test-results/attacker-pass.json),
  // including settings/navigation and real built PDF import (which needs the
  // ui-fixture.json written by onboarding). Keep files serialized.
- const onboardingTests=['tests/onboarding-e2e.test.cjs','tests/student-paths-e2e.test.cjs','tests/focus-frame-e2e.test.cjs','tests/account-data-e2e.test.cjs','tests/session-revocation-e2e.test.cjs','tests/signup-privacy-e2e.test.cjs','tests/student-claim-e2e.test.cjs','tests/share-card-production-e2e.test.cjs'];
+ const onboardingTests=['tests/onboarding-e2e.test.cjs','tests/student-paths-e2e.test.cjs','tests/focus-frame-e2e.test.cjs','tests/account-data-e2e.test.cjs','tests/session-revocation-e2e.test.cjs','tests/signup-privacy-e2e.test.cjs','tests/student-claim-e2e.test.cjs','tests/share-card-production-e2e.test.cjs','tests/signup-address-e2e.test.cjs'];
  const testFiles=dashboards?['tests/operational-dashboards-e2e.test.cjs']:process.argv.includes('--application-writing')?['tests/application-writing-e2e.test.cjs','tests/application-receipt-e2e.test.cjs']:
    process.argv.includes('--a11y')?['tests/accessibility/authenticated.test.cjs']:
    process.argv.includes('--club-integration')?[...onboardingTests,'tests/settings-navigation-e2e.test.cjs','tests/clock-skew-hydration-e2e.test.cjs','tests/resume-import-runtime.test.cjs','tests/attacker-pass-e2e.test.cjs']:
@@ -178,4 +179,33 @@ async function ready(url,headers={}){
   if(result.status===0)for(const name of ['config.json','server.pid','mailpit-key.pem','mailpit-cert.pem'])fs.rmSync(path.join(root,name),{force:true});
  }
 });
+// Hosted projects count Auth's per-address limits by the visitor's address once "IP address forwarding"
+// is on (Authentication > Rate Limits) and the server sends Sb-Forwarded-For with a secret key. The CLI
+// has no config.toml key for it, so recreate the disposable Auth container with the same switch.
+function forwardEndUserAddresses(container){
+ const [info]=JSON.parse(command('docker',['inspect',container]));
+ const flag='GOTRUE_SECURITY_SB_FORWARDED_FOR_ENABLED=true';
+ if(info.Config.Env.includes(flag))return;
+ if(info.Config.Labels?.['com.supabase.cli.project']!==projectId)throw Error('Refusing to recreate a container outside the disposable project');
+ const networks=Object.entries(info.NetworkSettings.Networks||{});if(networks.length!==1)throw Error('Unexpected Auth container networks');
+ const [network,{Aliases:aliases=[]}]=networks;
+ const args=['run','-d','--name',container,'--network',network];
+ for(const alias of aliases||[])if(alias!==info.Config.Hostname)args.push('--network-alias',alias);
+ for(const value of [...info.Config.Env.filter(value=>!value.startsWith('GOTRUE_SECURITY_SB_FORWARDED_FOR_ENABLED=')),flag])args.push('-e',value);
+ for(const [key,value] of Object.entries(info.Config.Labels||{}))args.push('--label',`${key}=${value}`);
+ for(const bind of info.HostConfig.Binds||[])args.push('-v',bind);
+ for(const host of info.HostConfig.ExtraHosts||[])args.push('--add-host',host);
+ if(info.HostConfig.RestartPolicy?.Name&&info.HostConfig.RestartPolicy.Name!=='no')args.push('--restart',info.HostConfig.RestartPolicy.Name);
+ const health=info.Config.Healthcheck;
+ if(health?.Test?.[0]==='CMD'||health?.Test?.[0]==='CMD-SHELL'){
+  args.push('--health-cmd',health.Test[0]==='CMD-SHELL'?health.Test[1]:health.Test.slice(1).join(' '));
+  for(const [key,flagName] of [['Interval','--health-interval'],['Timeout','--health-timeout'],['StartPeriod','--health-start-period']])if(health[key])args.push(flagName,`${Math.round(health[key]/1e6)}ms`);
+  if(health.Retries)args.push('--health-retries',String(health.Retries));
+ }
+ const entrypoint=info.Config.Entrypoint||[];if(entrypoint.length)args.push('--entrypoint',entrypoint[0]);
+ args.push(info.Config.Image,...entrypoint.slice(1),...(info.Config.Cmd||[]));
+ command('docker',['stop',container]);command('docker',['rm',container]);command('docker',args);
+ const [after]=JSON.parse(command('docker',['inspect',container]));
+ if(!after.Config.Env.includes(flag))throw Error('Disposable Auth container did not keep address forwarding');
+}
 function assertImage(image){require('../tests/helpers/local-mailpit-image.cjs').assertMailpitImage(image);}
