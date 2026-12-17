@@ -1,0 +1,167 @@
+import { ActionError } from "@/lib/action-result"
+import { parseCsvRecords } from "@/lib/csv"
+import { applicationStatusLabel } from "@/lib/application-status"
+import { canStage, resolveStagedTarget, stagedLabel, type StageRound, type StagedOutcome, type StagedTarget } from "@/lib/staged-decisions"
+import { wordCount } from "@/lib/student-applications"
+
+/**
+ * Decision sheet: a round-trip CSV for clubs that decide part of their process outside OutClass
+ * (a show-of-hands vote, a shared spreadsheet). A leader downloads the sheet, fills in Outcome
+ * (and an optional Note), and uploads it. Valid rows become staged decisions, exactly as if each
+ * one had been marked on the review board: nothing reaches applicants until Decide › Send.
+ * Pure rules shared by the export, the server actions and the tests.
+ */
+export const DECISION_SHEET_MAX_BYTES = 1024 * 1024
+export const DECISION_SHEET_MAX_ROWS = 1000
+/** Same limits as an additional observation, where an imported note is saved. */
+export const DECISION_NOTE_MAX_WORDS = 50
+export const DECISION_NOTE_MAX_CHARS = 3000
+/** interactionContext of an additional observation created from a sheet's Note column. */
+export const DECISION_NOTE_CONTEXT = "Decision sheet"
+
+export const DECISION_SHEET_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Status", "Outcome", "Note"] as const
+/** The words a club writes in the Outcome column. Round moves stay on the review board. */
+export const decisionSheetOutcomes: Record<string, Exclude<StagedOutcome, "ROUND">> = {
+  advance: "ADVANCE", hold: "HOLD", reject: "REJECT", waitlist: "WAITLIST", accept: "ACCEPT",
+}
+export const decisionSheetOutcomeWords = "Advance, Hold, Reject, Waitlist or Accept"
+
+export type DecisionSheetInputRow = {
+  rowNumber: number; outclassId: string; computingId: string
+  round: string; status: string; outcome: string; note: string
+}
+type Column = Exclude<keyof DecisionSheetInputRow, "rowNumber">
+const aliases: Record<string, Column> = {
+  outclassid: "outclassId", applicationid: "outclassId",
+  computingid: "computingId",
+  round: "round", currentround: "round",
+  status: "status", currentstatus: "status",
+  outcome: "outcome", decision: "outcome",
+  note: "note", notes: "note",
+}
+
+/** Reads a decision sheet. Columns it doesn't know (names, a club's own tally columns) are ignored. */
+export function parseDecisionSheet(text: string): DecisionSheetInputRow[] {
+  const records = parseCsvRecords(text, { maxBytes: DECISION_SHEET_MAX_BYTES, maxRows: DECISION_SHEET_MAX_ROWS, maxColumns: 40,
+    tooManyColumns: "The sheet has too many columns. Keep the columns from the downloaded decision sheet." })
+  const headers = records.shift()
+  if (!headers) throw new ActionError("The sheet is empty.")
+  const columns = headers.map(header => aliases[header.trim().toLowerCase().replace(/[ _-]/g, "")] ?? null)
+  const known = columns.filter((column): column is Column => column !== null)
+  if (new Set(known).size !== known.length) throw new ActionError("The sheet has the same column twice. Keep one of each.")
+  if (!known.includes("outcome")) throw new ActionError("The sheet needs an Outcome column. Download the decision sheet to start from the right columns.")
+  if (!known.includes("outclassId") && !known.includes("computingId")) throw new ActionError("The sheet needs an OutClass ID or Computing ID column to match applicants.")
+  if (!records.length) throw new ActionError("The sheet has no applicant rows.")
+  return records.map((values, index) => {
+    const row: DecisionSheetInputRow = { rowNumber: index + 2, outclassId: "", computingId: "", round: "", status: "", outcome: "", note: "" }
+    columns.forEach((column, i) => { if (column) row[column] = (values[i] ?? "").trim() })
+    return row
+  })
+}
+
+export type DecisionSheetCandidate = {
+  id: string; status: string; roundId: string; roundName: string
+  /** Blind round: matched by OutClass ID only, and shown by its anonymous label. */
+  anonymous: boolean; label: string
+  computingId: string | null; studentId: string; hasCycle: boolean
+}
+export type DecisionSheetContext = {
+  candidates: readonly DecisionSheetCandidate[]
+  /** Active rounds, as resolveStagedTarget expects. */
+  rounds: readonly StageRound[]
+  importerUserId: string
+  /** Applications the importer has stepped out of reviewing. */
+  recused: ReadonlySet<string>
+  /** Applications that already have a staged decision (it will be replaced). */
+  staged: ReadonlySet<string>
+  /** Saving a note needs the additional-observation permissions (review + identified access). */
+  canSaveNotes: boolean
+}
+export type DecisionSheetRowStatus = "READY" | "SKIPPED" | "INVALID" | "NOT_FOUND" | "DUPLICATE" | "CHANGED" | "FINAL" | "NOT_ALLOWED"
+export type DecisionSheetPreviewRow = {
+  rowNumber: number; status: DecisionSheetRowStatus; message: string; warnings: string[]
+  applicationId: string | null; applicant: string
+  outcome: Exclude<StagedOutcome, "ROUND"> | null; decision: string
+  target: StagedTarget | null; expectedStatus: string | null; expectedRoundId: string | null
+  /** Saved as an additional observation; null when there is none or it can't be saved. */
+  note: string | null
+}
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/** Matches each row to one application and decides what the upload would stage. Nothing is written. */
+export function classifyDecisionSheet(rows: readonly DecisionSheetInputRow[], ctx: DecisionSheetContext): DecisionSheetPreviewRow[] {
+  const byId = new Map(ctx.candidates.map(candidate => [candidate.id.toLowerCase(), candidate]))
+  const byComputingId = new Map<string, DecisionSheetCandidate[]>()
+  // Applicants in blind rounds are never matched by identity, so a computing ID can't reveal them.
+  for (const candidate of ctx.candidates) if (!candidate.anonymous && candidate.computingId) {
+    const key = candidate.computingId.toLowerCase()
+    byComputingId.set(key, [...(byComputingId.get(key) ?? []), candidate])
+  }
+  const result = rows.map((row): DecisionSheetPreviewRow => {
+    const out: DecisionSheetPreviewRow = { rowNumber: row.rowNumber, status: "READY", message: "", warnings: [], applicationId: null,
+      applicant: row.outclassId || row.computingId || `Row ${row.rowNumber}`, outcome: null, decision: "", target: null, expectedStatus: null, expectedRoundId: null, note: null }
+    const fail = (status: DecisionSheetRowStatus, message: string) => ({ ...out, status, message })
+    let candidate: DecisionSheetCandidate | undefined
+    if (row.outclassId) {
+      if (!uuidPattern.test(row.outclassId)) return fail("NOT_FOUND", "This OutClass ID isn't one of this club's applicants.")
+      candidate = byId.get(row.outclassId.toLowerCase())
+      if (!candidate) return fail("NOT_FOUND", "This OutClass ID isn't one of this club's applicants.")
+      if (row.computingId && (candidate.anonymous || !candidate.computingId || !same(candidate.computingId, row.computingId)))
+        return fail("INVALID", "The OutClass ID and Computing ID point to different applicants.")
+    } else if (row.computingId) {
+      const matches = byComputingId.get(row.computingId.trim().toLowerCase()) ?? []
+      if (!matches.length) return fail("NOT_FOUND", "No applicant with this computing ID. Applicants in blind rounds can only be matched by OutClass ID.")
+      if (matches.length > 1) return fail("INVALID", "This computing ID has more than one application here. Use the OutClass ID column.")
+      candidate = matches[0]
+    } else return fail("INVALID", "Add an OutClass ID or Computing ID.")
+    out.applicationId = candidate.id
+    out.applicant = candidate.label
+    if (!row.outcome) return fail("SKIPPED", "No outcome")
+    const outcome = decisionSheetOutcomes[row.outcome.toLowerCase()]
+    if (!outcome) return fail("INVALID", `Outcome must be ${decisionSheetOutcomeWords}.`)
+    out.outcome = outcome
+    if (candidate.studentId === ctx.importerUserId) return fail("NOT_ALLOWED", "You can't decide your own application.")
+    if (ctx.recused.has(candidate.id)) return fail("NOT_ALLOWED", "You've stepped out of reviewing this applicant.")
+    if (!canStage(candidate.status)) return fail("FINAL", `Already ${applicationStatusLabel(candidate.status).toLowerCase()}. Final decisions are corrected from the applicant menu.`)
+    // The sheet's Round and Status columns record where the applicant stood at download.
+    if ((row.round && !same(row.round, candidate.roundName)) || (row.status && !same(row.status, applicationStatusLabel(candidate.status))))
+      return fail("CHANGED", `Moved since the sheet was downloaded: now ${candidate.roundName} · ${applicationStatusLabel(candidate.status)}.`)
+    try { out.target = resolveStagedTarget(candidate, ctx.rounds, outcome) }
+    catch (error) { return fail("INVALID", error instanceof Error ? error.message : "This outcome can't be staged.") }
+    out.decision = stagedLabel({ outcome, ...out.target }, ctx.rounds)
+    out.expectedStatus = candidate.status
+    out.expectedRoundId = candidate.roundId
+    if (row.note) {
+      if (wordCount(row.note) > DECISION_NOTE_MAX_WORDS || row.note.length > DECISION_NOTE_MAX_CHARS) return fail("INVALID", `Keep the note to ${DECISION_NOTE_MAX_WORDS} words or fewer.`)
+      if (candidate.anonymous) out.warnings.push("Note not saved: notes can't be added in a blind round.")
+      else if (!candidate.hasCycle) out.warnings.push("Note not saved: this application isn't in a recruitment cycle.")
+      else if (!ctx.canSaveNotes) out.warnings.push("Note not saved: saving notes needs “Review applications”.")
+      else out.note = row.note
+    }
+    if (ctx.staged.has(candidate.id)) out.warnings.push("Replaces the decision already staged for this applicant.")
+    return out
+  })
+  // An applicant listed twice is ambiguous: neither row is staged.
+  const counts = new Map<string, number>()
+  for (const row of result) if (row.applicationId && row.status !== "NOT_FOUND") counts.set(row.applicationId, (counts.get(row.applicationId) ?? 0) + 1)
+  return result.map(row => row.applicationId && (counts.get(row.applicationId) ?? 0) > 1 && row.status !== "NOT_FOUND"
+    ? { ...row, status: "DUPLICATE", message: "This applicant is on the sheet more than once. Keep one row.", target: null, note: null } : row)
+}
+
+export type DecisionSheetSummary = { ready: number; skipped: number; problems: number; notes: number }
+export function decisionSheetSummary(rows: readonly DecisionSheetPreviewRow[]): DecisionSheetSummary {
+  return {
+    ready: rows.filter(row => row.status === "READY").length,
+    skipped: rows.filter(row => row.status === "SKIPPED").length,
+    problems: rows.filter(row => row.status !== "READY" && row.status !== "SKIPPED").length,
+    notes: rows.filter(row => row.status === "READY" && row.note).length,
+  }
+}
+
+/** What confirm must find again: the staged rows and their notes, in row order. A different result
+ * means the club's applicants changed after the preview, and the leader reviews it again. */
+export function decisionSheetPlanKey(rows: readonly DecisionSheetPreviewRow[]) {
+  return JSON.stringify(rows.filter(row => row.status === "READY").map(row => [row.rowNumber, row.applicationId, row.outcome, row.target?.targetStatus, row.target?.targetRoundId, row.note]))
+}

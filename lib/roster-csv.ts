@@ -1,4 +1,5 @@
 import { ActionError } from "@/lib/action-result";
+import { parseCsvRecords } from "@/lib/csv";
 import { normalizeSchoolIdentifier } from "@/lib/club-onboarding";
 import { graduationYearRange, isSupportedGraduationYear } from "@/lib/graduation-years";
 
@@ -14,39 +15,8 @@ export type RosterRow = {
 
 /** Strict comma-separated CSV, including escaped quotes and quoted newlines. */
 export function parseRosterCsv(text: string): RosterInputRow[] {
-  if (new TextEncoder().encode(text).length > ROSTER_MAX_BYTES) throw new ActionError("CSV must be 1 MB or smaller.");
-  if (text.includes("\0")) throw new ActionError("CSV contains unsupported binary content.");
-  if (/\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)) throw new ActionError("CSV contains malformed encoding. Export it as UTF-8 CSV again.");
-  text = text.replace(/^\uFEFF/, "");
-  const records: string[][] = [];
-  let record: string[] = [], cell = "", state: "plain" | "quoted" | "closed" = "plain";
-  function finishCell() {
-    record.push(cell); cell = ""; state = "plain";
-    if (record.length > 3) throw new ActionError("CSV must contain only name, year, and computing_id columns.");
-  }
-  function finishRecord() {
-    finishCell();
-    if (record.length > 1 || record.some(value => value.trim())) records.push(record);
-    record = [];
-    if (records.length > ROSTER_MAX_ROWS + 1) throw new ActionError(`CSV cannot exceed ${ROSTER_MAX_ROWS} data rows.`);
-  }
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    if (state === "quoted") {
-      if (char === '"') {
-        if (text[i + 1] === '"') { cell += '"'; i++; } else state = "closed";
-      } else cell += char;
-    } else if (char === ",") finishCell();
-    else if (char === "\r" || char === "\n") { finishRecord(); if (char === "\r" && text[i + 1] === "\n") i++; }
-    else if (char === '"' && state === "plain" && cell === "") state = "quoted";
-    else {
-      if (state === "closed" || char === '"') throw new ActionError("Malformed CSV quoting. Export the file as comma-separated CSV again.");
-      cell += char;
-    }
-    if (cell.length > 2000) throw new ActionError("CSV cells cannot exceed 2,000 characters.");
-  }
-  if (state === "quoted") throw new ActionError("CSV contains an unclosed quoted field.");
-  if (cell || record.length || state === "closed") finishRecord();
+  const records = parseCsvRecords(text, { maxBytes: ROSTER_MAX_BYTES, maxRows: ROSTER_MAX_ROWS, maxColumns: 3,
+    tooManyColumns: "CSV must contain only name, year, and computing_id columns." });
   const headers = records.shift();
   if (!headers) throw new ActionError("CSV is empty.");
   const aliases: Record<string, keyof RosterInputRow> = { name: "name", fullname: "name", year: "year", graduationyear: "year", gradyear: "year", computingid: "computing_id" };

@@ -1,0 +1,225 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const ts = require('typescript')
+function load(file, mocks = {}) {
+  const mod = { exports: {} }
+  new Function('require', 'module', 'exports', ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText)(n => n in mocks ? mocks[n] : n.startsWith('@/lib/') ? load(n.replace('@/', '') + '.ts', mocks) : require(n), mod, mod.exports)
+  return mod.exports
+}
+const sheet = load('lib/decision-sheet.ts')
+const { parseDecisionSheet, classifyDecisionSheet, decisionSheetSummary, decisionSheetPlanKey, DECISION_SHEET_HEADER } = sheet
+const { toCsv } = load('lib/csv.ts')
+
+const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const rounds = [
+  { id: id(901), name: 'Application', order: 1, type: 'APPLICATION_REVIEW' },
+  { id: id(902), name: 'Interview', order: 2, type: 'INTERVIEW' },
+  { id: id(903), name: 'Final vote', order: 3, type: 'VOTE' },
+]
+const candidate = (n, over = {}) => ({ id: id(n), status: 'IN_REVIEW', roundId: id(903), roundName: 'Final vote', anonymous: false,
+  label: `Student ${n}`, computingId: `ab${n}c`, studentId: `student-${n}`, hasCycle: true, ...over })
+const ctx = (candidates, over = {}) => ({ candidates, rounds, importerUserId: 'importer', recused: new Set(), staged: new Set(), canSaveNotes: true, ...over })
+const csv = rows => toCsv([...DECISION_SHEET_HEADER], rows)
+const row = (n, outcome, note = '', over = {}) => [id(n), `ab${n}c`, 'First', 'Last', over.round ?? 'Final vote', over.status ?? 'In review', outcome, note]
+
+test('the exported header round-trips: download, fill in Outcome, upload', () => {
+  const rows = parseDecisionSheet(csv([row(1, 'Accept'), row(2, 'reject'), row(3, '')]))
+  assert.deepEqual(rows.map(r => [r.rowNumber, r.outclassId, r.computingId, r.outcome]), [[2, id(1), 'ab1c', 'Accept'], [3, id(2), 'ab2c', 'reject'], [4, id(3), 'ab3c', '']])
+  const out = classifyDecisionSheet(rows, ctx([candidate(1), candidate(2), candidate(3)]))
+  assert.deepEqual(out.map(r => [r.status, r.outcome, r.decision]), [['READY', 'ACCEPT', 'Accept'], ['READY', 'REJECT', 'Reject'], ['SKIPPED', null, '']])
+  assert.deepEqual(decisionSheetSummary(out), { ready: 2, skipped: 1, problems: 0, notes: 0 })
+})
+
+test('a club\'s own sheet: extra columns ignored, Decision/Notes aliases, computing ID alone matches', () => {
+  const text = 'Name,computing_id,Pass votes,Decision,Notes\r\nAda Lee,AB1C,12,Advance,12 pass / 3 not pass\r\n'
+  const [r] = parseDecisionSheet(text)
+  assert.equal(r.computingId, 'AB1C'); assert.equal(r.outcome, 'Advance'); assert.equal(r.note, '12 pass / 3 not pass')
+  const [out] = classifyDecisionSheet([r], ctx([candidate(1, { roundId: id(901), roundName: 'Application' })]))
+  assert.equal(out.status, 'READY')
+  assert.deepEqual(out.target, { targetStatus: 'INTERVIEWING', targetRoundId: id(902) }, 'Advance into an interview round invites, like the board')
+  assert.equal(out.decision, 'Advance to Interview')
+  assert.equal(out.note, '12 pass / 3 not pass')
+})
+
+test('header problems are explained', () => {
+  assert.throws(() => parseDecisionSheet('Name,Computing ID\r\nA,ab1c\r\n'), /Outcome column/)
+  assert.throws(() => parseDecisionSheet('Name,Outcome\r\nA,Accept\r\n'), /OutClass ID or Computing ID/)
+  assert.throws(() => parseDecisionSheet('Outcome,Decision,Computing ID\r\nAccept,Accept,ab1c\r\n'), /same column twice/)
+  assert.throws(() => parseDecisionSheet('Outcome,Computing ID\r\n'), /no applicant rows/)
+  assert.throws(() => parseDecisionSheet(''), /empty/)
+})
+
+test('blind rounds: never matched or revealed by computing ID; OutClass ID works and shows the anonymous label', () => {
+  const blind = candidate(7, { anonymous: true, computingId: null, label: 'Applicant 0000000007' })
+  const byComputing = classifyDecisionSheet(parseDecisionSheet('Computing ID,Outcome\r\nab7c,Accept\r\n'), ctx([blind]))[0]
+  assert.equal(byComputing.status, 'NOT_FOUND')
+  assert.equal(byComputing.applicationId, null)
+  assert.doesNotMatch(byComputing.message, /blind round\b.*this/i)
+  const byId = classifyDecisionSheet(parseDecisionSheet(`OutClass ID,Outcome,Note\r\n${id(7)},Accept,strong\r\n`), ctx([blind]))[0]
+  assert.equal(byId.status, 'READY'); assert.equal(byId.applicant, 'Applicant 0000000007')
+  assert.equal(byId.note, null, 'no note is saved in a blind round'); assert.match(byId.warnings[0], /blind round/)
+  const mismatch = classifyDecisionSheet(parseDecisionSheet(`OutClass ID,Computing ID,Outcome\r\n${id(7)},ab7c,Accept\r\n`), ctx([blind]))[0]
+  assert.equal(mismatch.status, 'INVALID', 'pairing a blind ID with a computing ID confirms nothing')
+})
+
+test('rows that must not be staged', () => {
+  const c = [candidate(1), candidate(2, { status: 'ACCEPTED' }), candidate(3, { studentId: 'importer' }), candidate(4), candidate(5), candidate(6)]
+  const out = classifyDecisionSheet(parseDecisionSheet(csv([
+    row(1, 'Maybe'), row(2, 'Reject'), row(3, 'Accept'), row(4, 'Accept'), row(5, 'Accept', '', { round: 'Interview' }), row(6, 'Accept', '', { status: 'Submitted' }),
+  ]) + `${id(99)},,,,,,Accept,\r\nnot-an-id,,,,,,Accept,\r\n,,,,,,Accept,\r\n`), ctx(c, { recused: new Set([id(4)]) }))
+  assert.deepEqual(out.map(r => r.status), ['INVALID', 'FINAL', 'NOT_ALLOWED', 'NOT_ALLOWED', 'CHANGED', 'CHANGED', 'NOT_FOUND', 'NOT_FOUND', 'INVALID'])
+  assert.match(out[0].message, /Advance, Hold, Reject, Waitlist or Accept/)
+  assert.match(out[4].message, /now Final vote · In review/)
+  assert.ok(out.every(r => r.status === 'READY' || r.target === null))
+  assert.deepEqual(decisionSheetSummary(out), { ready: 0, skipped: 0, problems: 9, notes: 0 })
+})
+
+test('an applicant listed twice is not staged at all', () => {
+  const out = classifyDecisionSheet(parseDecisionSheet(csv([row(1, 'Accept'), row(2, 'Accept'), row(1, 'Reject')])), ctx([candidate(1), candidate(2)]))
+  assert.deepEqual(out.map(r => r.status), ['DUPLICATE', 'READY', 'DUPLICATE'])
+})
+
+test('staging rules match the board: waitlisted applicants and invalid moves', () => {
+  const out = classifyDecisionSheet(parseDecisionSheet(csv([row(1, 'Waitlist', '', { status: 'Waitlisted' }), row(2, 'Advance', '', { status: 'Waitlisted' }), row(3, 'Hold')])),
+    ctx([candidate(1, { status: 'WAITLISTED' }), candidate(2, { status: 'WAITLISTED' }), candidate(3)]))
+  assert.equal(out[0].status, 'INVALID'); assert.match(out[0].message, /already waitlisted/)
+  assert.deepEqual([out[1].status, out[1].target], ['READY', { targetStatus: 'ACCEPTED', targetRoundId: null }])
+  assert.deepEqual([out[2].status, out[2].decision], ['READY', 'Hold'])
+})
+
+test('notes: word limit, permission and cycle; replacing an existing staged decision is flagged', () => {
+  const long = Array.from({ length: 51 }, () => 'word').join(' ')
+  const out = classifyDecisionSheet(parseDecisionSheet(csv([row(1, 'Accept', long), row(2, 'Accept', 'ok'), row(3, 'Accept', 'ok')])),
+    ctx([candidate(1), candidate(2, { hasCycle: false }), candidate(3)], { staged: new Set([id(3)]) }))
+  assert.equal(out[0].status, 'INVALID'); assert.match(out[0].message, /50 words/)
+  assert.deepEqual([out[1].status, out[1].note], ['READY', null]); assert.match(out[1].warnings[0], /recruitment cycle/)
+  assert.deepEqual([out[2].note, out[2].warnings], ['ok', ['Replaces the decision already staged for this applicant.']])
+  const noReview = classifyDecisionSheet(parseDecisionSheet(csv([row(1, 'Accept', 'ok')])), ctx([candidate(1)], { canSaveNotes: false }))[0]
+  assert.deepEqual([noReview.status, noReview.note], ['READY', null]); assert.match(noReview.warnings[0], /Review applications/)
+})
+
+test('the plan key changes when anything that would be staged changes', () => {
+  const rows = parseDecisionSheet(csv([row(1, 'Advance'), row(2, 'Reject')]))
+  const a = decisionSheetPlanKey(classifyDecisionSheet(rows, ctx([candidate(1), candidate(2)])))
+  assert.equal(a, decisionSheetPlanKey(classifyDecisionSheet(rows, ctx([candidate(1), candidate(2)]))))
+  assert.notEqual(a, decisionSheetPlanKey(classifyDecisionSheet(rows, ctx([candidate(1, { roundId: id(902), roundName: 'Interview', status: 'INTERVIEWING' }), candidate(2)]))))
+  assert.notEqual(a, decisionSheetPlanKey(classifyDecisionSheet(rows, ctx([candidate(1), candidate(2, { status: 'ACCEPTED' })]))))
+})
+
+test('upload limits and malformed files', () => {
+  assert.throws(() => parseDecisionSheet('Outcome,Computing ID\r\n"Accept,ab1c\r\n'), /unclosed/)
+  const big = 'Outcome,Computing ID\r\n' + Array.from({ length: 1001 }, () => 'Accept,ab1c').join('\r\n')
+  assert.throws(() => parseDecisionSheet(big), /1000 data rows/)
+})
+
+// ---- export: the decision-sheet kind, through the real route ----
+test('decision-sheet export: needs data.export plus decision access, gives pending applicants with blank Outcome and Note', async () => {
+  const { canExport, clubExportHref } = load('lib/club-exports-access.ts')
+  assert.equal(canExport({ permissions: ['data.export', 'decisions.manage', 'applicants.identify'] }, 'decision-sheet'), true)
+  assert.equal(canExport({ permissions: ['decisions.manage', 'applicants.identify'] }, 'decision-sheet'), false)
+  assert.equal(canExport({ permissions: ['data.export', 'recruitment.manage', 'applicants.identify'] }, 'decision-sheet'), false)
+  assert.equal(clubExportHref(id(1), 'decision-sheet', id(903)), `/api/club-exports?clubId=${id(1)}&kind=decision-sheet&roundId=${id(903)}`)
+
+  const { decisionSheetExport } = load('lib/club-exports.ts')
+  const app = (n, over = {}) => ({ id: id(n), roundId: id(903), status: 'IN_REVIEW', studentId: `s${n}`, round: { anonymousReview: false }, evaluations: [],
+    student: { email: `ab${n}c@virginia.edu`, studentProfile: { firstName: 'Ada', lastName: `Lee${n}`, gradYear: 2028, computingId: `ab${n}c`, major: 'Econ', scholarStatus: null } }, ...over })
+  let where
+  const tx = {
+    application: { findMany: async q => { where = q.where; return [app(1), app(2, { round: { anonymousReview: true } })] } },
+    pipelineRound: { findMany: async () => rounds },
+  }
+  const table = await decisionSheetExport(tx, id(500), { id: 'm1', userId: 'u1', isOwner: true, status: 'ACTIVE' }, id(903))
+  assert.deepEqual(where, { clubId: id(500), status: { in: ['SUBMITTED', 'IN_REVIEW', 'INTERVIEWING', 'WAITLISTED'] }, roundId: id(903) })
+  assert.deepEqual(table.header, [...DECISION_SHEET_HEADER])
+  assert.deepEqual(table.rows[0], [id(1), 'ab1c', 'Ada', 'Lee1', 'Final vote', 'In review', '', ''])
+  assert.equal(table.rows[1][0], id(2)); assert.equal(table.rows[1][1], '', 'no computing ID in a blind round')
+  assert.equal(table.rows[1][2], 'Applicant'); assert.doesNotMatch(String(table.rows[1][3]), /Lee/)
+  // And it parses straight back in.
+  const back = parseDecisionSheet(toCsv(table.header, table.rows))
+  assert.deepEqual(back.map(r => [r.outclassId, r.round, r.status, r.outcome]), [[id(1), 'Final vote', 'In review', ''], [id(2), 'Final vote', 'In review', '']])
+})
+
+// ---- server actions: preview reads only; confirm re-checks, stages, saves notes, audits ----
+function actions({ features = { csvExport: true }, apps = [], staged = [], recused = [], existingNote = null, member = { id: 'm1', isOwner: true, status: 'ACTIVE' }, deny = false } = {}) {
+  const state = { upserts: [], audits: [], observations: [], locks: 0, checks: [] }
+  const tx = {
+    club: { findUnique: async () => ({ features }) },
+    application: { findMany: async q => apps.filter(a => q.where.id?.in ? q.where.id.in.includes(a.id) : true) },
+    pipelineRound: { findMany: async () => rounds },
+    applicantRecusal: { findMany: async () => recused.map(applicationId => ({ applicationId })) },
+    stagedDecision: { findMany: async () => staged.map(applicationId => ({ applicationId })), upsert: async q => { state.upserts.push(q) } },
+    applicantObservation: { findFirst: async () => existingNote, create: async q => { state.observations.push(q.data) } },
+    auditLog: { findFirst: async () => null, create: async q => { state.audits.push(q.data) } },
+    $queryRaw: async () => { state.locks++ },
+  }
+  const mod = load('actions/decision-sheet.ts', {
+    'next/cache': { revalidatePath() {} },
+    'server-only': {},
+    '@/utils/club-features': load('utils/club-features.ts', { 'server-only': {} }),
+    '@/utils/support-audit': { auditSupportAction: async () => {} },
+    '@/utils/prisma': { prisma: { $transaction: async fn => fn(tx) } },
+    '@/utils/club-write-transaction': { clubWriteTransaction: async fn => fn(tx) },
+    '@/utils/auth': { requireClubPermission: async (clubId, perms) => { state.checks.push(perms); if (deny) throw new Error('denied'); return { user: { id: 'importer' } } } },
+    '@/lib/club-transaction-authorization': { authorizeClubTransaction: async (_tx, _c, _u, perms, opts) => { state.checks.push([perms, opts]); return member } },
+  })
+  return { ...mod, state }
+}
+const dbApp = (n, over = {}) => ({ id: id(n), status: 'IN_REVIEW', roundId: id(903), studentId: `s${n}`, recruitmentCycleId: 'cycle', round: { name: 'Final vote', anonymousReview: false },
+  student: { studentProfile: { firstName: 'Ada', lastName: `Lee${n}`, computingId: `ab${n}c` } }, ...over })
+const upload = rows => ({ clubId: id(500), filename: 'vote.csv', csv: csv(rows) })
+
+test('preview: decision access required, nothing written; switch off refuses', async () => {
+  const a = actions({ apps: [dbApp(1), dbApp(2)] })
+  const res = await a.previewDecisionSheet(upload([row(1, 'Accept', 'great'), row(2, '')]))
+  assert.equal(res.ok, true)
+  assert.deepEqual(a.state.checks[0], ['decisions.manage', 'applicants.identify'])
+  assert.deepEqual(res.data.summary, { ready: 1, skipped: 1, problems: 0, notes: 1 })
+  assert.equal(res.data.rows[0].applicant, 'Ada Lee1')
+  assert.deepEqual([a.state.upserts.length, a.state.audits.length, a.state.observations.length, a.state.locks], [0, 0, 0, 0])
+  const off = actions({ features: null, apps: [dbApp(1)] })
+  const refused = await off.previewDecisionSheet(upload([row(1, 'Accept')]))
+  assert.equal(refused.ok, false); assert.match(refused.error, /aren't turned on/)
+})
+
+test('confirm: stages ready rows like the board, saves the note once, audits the import', async () => {
+  const a = actions({ apps: [dbApp(1), dbApp(2), dbApp(3, { status: 'REJECTED' })] })
+  const file = upload([row(1, 'Accept', '12 pass / 3 not pass'), row(2, 'Hold'), row(3, 'Accept', '', { status: 'Not selected' })])
+  const preview = (await a.previewDecisionSheet(file)).data
+  const res = await a.confirmDecisionSheet({ ...file, planKey: preview.planKey })
+  assert.deepEqual(res.data, { staged: 2, notes: 1 })
+  assert.ok(a.state.locks >= 1, 'applications are locked before they are re-read')
+  assert.deepEqual(a.state.upserts.map(u => [u.where.applicationId, u.create.outcome, u.create.targetStatus, u.create.expectedStatus, u.create.expectedRoundId, u.create.stagedById]),
+    [[id(1), 'ACCEPT', 'ACCEPTED', 'IN_REVIEW', id(903), 'm1'], [id(2), 'HOLD', 'IN_REVIEW', 'IN_REVIEW', id(903), 'm1']])
+  assert.equal(a.state.observations.length, 1)
+  assert.deepEqual([a.state.observations[0].kind, a.state.observations[0].interactionContext, a.state.observations[0].body, a.state.observations[0].anonymousReview], ['ADDITIONAL', 'Decision sheet', '12 pass / 3 not pass', false])
+  const actions_ = a.state.audits.map(x => x.action)
+  assert.deepEqual(actions_.filter(x => x === 'recruitment.decision.staged').length, 2)
+  assert.equal(actions_.at(-1), 'recruitment.decision-sheet.import')
+  assert.deepEqual({ ...a.state.audits.at(-1).details, fileHash: 'h' }, { fileHash: 'h', filename: 'vote.csv', rows: 3, staged: 2, skipped: 0, problems: 1, notes: 1 })
+})
+
+test('confirm: refuses when anything changed since the preview, and stages nothing', async () => {
+  const before = actions({ apps: [dbApp(1)] })
+  const file = upload([row(1, 'Advance')])
+  const { planKey } = (await before.previewDecisionSheet(file)).data
+  const after = actions({ apps: [dbApp(1, { status: 'INTERVIEWING', roundId: id(902), round: { name: 'Interview', anonymousReview: false } })] })
+  const res = await after.confirmDecisionSheet({ ...file, planKey })
+  assert.equal(res.ok, false); assert.match(res.error, /changed since the preview/)
+  assert.deepEqual([after.state.upserts.length, after.state.audits.length], [0, 0])
+})
+
+test('confirm: the same note from the same leader is not saved twice', async () => {
+  const a = actions({ apps: [dbApp(1)], existingNote: { id: 'old' } })
+  const file = upload([row(1, 'Accept', 'same note')])
+  const { planKey } = (await a.previewDecisionSheet(file)).data
+  const res = await a.confirmDecisionSheet({ ...file, planKey })
+  assert.deepEqual(res.data, { staged: 1, notes: 0 })
+  assert.equal(a.state.observations.length, 0)
+})
+
+test('without decision access nothing is read', async () => {
+  const a = actions({ deny: true, apps: [dbApp(1)] })
+  await assert.rejects(a.previewDecisionSheet(upload([row(1, 'Accept')])), /denied/)
+  assert.equal(a.state.checks.length, 1, 'refused at the request check, before any transaction')
+})

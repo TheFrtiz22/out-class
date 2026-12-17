@@ -2,7 +2,7 @@ import { z } from "zod"
 import { prisma } from "@/utils/prisma"
 import { requireClubPermission } from "@/utils/auth"
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization"
-import { applicantExport, attendanceExport, rosterExport, rsvpExport } from "@/lib/club-exports"
+import { applicantExport, attendanceExport, decisionSheetExport, rosterExport, rsvpExport } from "@/lib/club-exports"
 import { clubExportFilter, clubExportKinds, clubExportPermissions } from "@/lib/club-exports-access"
 import { csvFilename, toCsv } from "@/lib/csv"
 import { normalizeProfileFieldVisibility } from "@/lib/profile-field-visibility"
@@ -54,6 +54,7 @@ export async function GET(request: Request) {
       const profileFields = normalizeProfileFieldVisibility(club.profileFieldVisibility)
       // Every builder scopes by clubId itself; a round or event from another club yields no rows.
       const table = kind === "applicants" ? await applicantExport(tx, clubId, member, profileFields, roundId)
+        : kind === "decision-sheet" ? await decisionSheetExport(tx, clubId, member, roundId)
         : kind === "roster" ? await rosterExport(tx, clubId, profileFields)
         : kind === "rsvps" ? await rsvpExport(tx, clubId, eventId) : await attendanceExport(tx, clubId, eventId)
       await tx.auditLog.create({ data: { actorId: user.id, action: `club.export.${kind}`, targetId: clubId, clubId,
