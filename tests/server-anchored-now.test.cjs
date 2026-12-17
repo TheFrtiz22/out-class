@@ -4,6 +4,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ts = require('typescript');
 
+// A fresh lib/server-clock.ts per harness, so offsets never carry between tests.
+function serverClockModule() {
+  const m = { exports: {} };
+  new Function('require', 'module', 'exports', ts.transpileModule(fs.readFileSync('lib/server-clock.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(require, m, m.exports);
+  return m.exports;
+}
+
 function load() {
   const state = { device: 0, hydrating: true, timers: [] };
   let slots = [], index = 0;
@@ -19,7 +26,7 @@ function load() {
   // The shared minute clock (FE-4): ticks reach every subscriber; a subscription reads the time at once.
   const minuteClock = { subscribe(fn) { state.timers.push(fn); fn(); return () => { state.timers = state.timers.filter(t => t !== fn) } } };
   new Function('require', 'module', 'exports', ts.transpileModule(fs.readFileSync('hooks/use-server-now.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(
-    name => name === 'react' ? react : name === '@/lib/minute-clock' ? { minuteClock } : require(name), mod, mod.exports);
+    name => name === 'react' ? react : name === '@/lib/minute-clock' ? { minuteClock } : name === '@/lib/server-clock' ? serverClockModule() : require(name), mod, mod.exports);
   return {
     state,
     mount(serverNow) { slots = []; index = 0; state.timers = []; return withClock(() => mod.exports.useServerAnchoredNow(serverNow)) },

@@ -9,7 +9,8 @@ import { BUSY_RETRY_POLICY, busyRetryClass, isBusyRetryAborted, retryWhileBusy }
 import { autosaveSealed, createDraftStore, validDraftOwner } from "@/lib/autosave-store"
 import { compareToken, receiptMatches } from "@/lib/application-receipt"
 import { QuestionField } from "@/components/applications/question-field"
-import { applicationAvailability } from "@/lib/club-settings"
+import { deadlinePassed } from "@/lib/server-clock"
+import { useServerAnchoredNow } from "@/hooks/use-server-now"
 import { meetsTestRequirement, testRequirementLabels } from "@/lib/test-scores"
 import { validPhone } from "@/lib/phone"
 
@@ -65,7 +66,10 @@ export function ApplicationForm({
   onDirty: (dirty: boolean) => void
   onProfile: () => void
 }) {
-  const closed = !applicationAvailability(application.club)
+  // Open or closed by the server's clock (lib/server-clock.ts), not this device's; re-checked every minute.
+  // The server still decides on submit, after its locks, so a submit at the boundary gets its answer.
+  const now = useServerAnchoredNow()
+  const closed = application.club.applicationOpen === false || deadlinePassed(application.club.applicationDeadline, now)
   const questions = application.club.questions
   const [responses, setResponses] = useState<Record<string, string>>(() =>
     Object.fromEntries(application.answers.map((answer) => [answer.questionId, answer.response])),

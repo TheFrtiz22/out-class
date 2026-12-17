@@ -20,6 +20,7 @@ import { WorkspaceLoading } from "@/components/workspace-loading"
 import { resolveStudentView, sectionForStudentView, canonicalStudentParams } from "@/lib/student-navigation"
 import { STUDENT_HOME, studentPath, studentRouteForPath } from "@/lib/navigation"
 import { Button } from "@/components/ui/button"
+import { useServerAnchoredNow } from "@/hooks/use-server-now"
 import type { ExploreDirectory } from "@/components/views/explore-view"
 import type { ProfileSeed } from "@/components/views/unified-student-profile-view"
 
@@ -90,6 +91,9 @@ export type AppShellProps = { launchClubs?: import("@/lib/launch-clubs").LaunchC
 
 export function AppShell({ launchClubs = [], initialView = "landing", embedded = false, initialSession = null, initialData: realInitialData = null, hasProfile = false, initialAuthRole, initialDirectory, initialProfile, searchAccelerated, serverNow, views }: AppShellProps) {
   const demo = useDemoMode()
+  // The server's render time, read as the page hydrates, sets this device's server clock for every view,
+  // so deadlines open on any view show open or closed by the server's time (lib/server-clock.ts).
+  useServerAnchoredNow(serverNow, false)
   const View = { ...lazyStudentViews, ...views }
   // The server-read directory seeds only the first Explore mount; later visits read it fresh.
   const [directorySeed, setDirectorySeed] = useState(initialDirectory)

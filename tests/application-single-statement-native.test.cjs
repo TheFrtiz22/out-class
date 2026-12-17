@@ -174,7 +174,7 @@ test('application saves run as one statement with the interactive path\'s refusa
       const draft = await operator.application.findFirst({ where: { studentId: f.student.id, clubId: f.club.id } });
       return {
         studentId: f.student.id, clubId: f.club.id, schoolId: f.club.schoolId, submit: true, now,
-        testRequirement: null, profile: { alumni: false, phone: '+14345550123', sat: null, act: null },
+        testRequirement: f.club.testRequirement, profile: { alumni: false, phone: '+14345550123', sat: null, act: null },
         questions: [{ id: f.question.id, type: f.question.type, required: f.question.required, options: f.question.options, wordLimit: f.question.wordLimit, characterLimit: f.question.characterLimit ?? null, showIf: f.question.showIf ?? null }],
         roundId: f.round.id, applicationId: draft.id, checkCycle: true, cycleId: f.cycle.id, expectedAnswers: null,
         answers: [{ questionId: f.question.id, response: 'Final' }],
@@ -187,7 +187,7 @@ test('application saves run as one statement with the interactive path\'s refusa
       const outcome = await statementLib.runApplicationStatement(operator, await statementInput(f, at)).then(value => ({ ok: true, value }), error => ({ ok: false, error: String(error?.message || error) }));
       const app = await operator.application.findFirst({ where: { studentId: f.student.id }, include: { answers: true } });
       if (accepted) {
-        assert.equal(outcome.ok, true, `${label}: ${JSON.stringify(outcome)}`); assert.equal(outcome.value.kind, 'written', label);
+        assert.equal(outcome.ok, true, `${label}: ${JSON.stringify(outcome)}`); assert.equal(outcome.value.kind, 'written', `${label}: ${JSON.stringify(outcome.value)}`);
         assert.equal(app.status, 'SUBMITTED', label); assert.deepEqual(app.answers.map(a => a.response), ['Final'], label);
       } else {
         assert.equal(outcome.ok, false, label); assert.match(outcome.error, /Applications are closed/, label);

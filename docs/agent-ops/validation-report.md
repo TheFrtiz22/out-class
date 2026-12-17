@@ -638,3 +638,11 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 - Cause (from the code, not reproduced): `contentPainted` waits for server-rendered content only, so the test could append its unsaved marker and click before React hydrated the pill. A click then is a plain link, and hydration can drop a node added to the page.
 - Change: `shellInteractive` waits until every workspace link has its click handler and the main content area is hydrated, then two frames; each subtest calls it after the first paint. The prompt assertion now says whether the page navigated, the marker was gone, or a save was in flight.
 - Checked here: helper loads, eslint clean; test-gap and nextjs review found nothing blocking. Browser run: CI only (no browser or Docker in the agent workspace).
+
+## 2026-12-17 O-09 application deadlines follow the server's clock (#755)
+
+- Before: the application form, the drafts list and the leader's Recruiting countdown read the device's clock, so a phone 6 minutes fast showed a club closed while the server still took submissions, and a phone 6 minutes slow showed it open after closing.
+- Tests first (b513498, CI on a real PostgreSQL with every migration): `application-deadline-clock-e2e` phone 6 minutes fast and 6 minutes slow both failed on main; the case where a submit reaches the server after closing passed (the server already decided). The native boundary subtest's first version gave the statement a test requirement the club did not have; corrected.
+- Fix: `lib/server-clock.ts` keeps the closest server reading (the app shell's render time on hydration, the Recruiting overview's read time); the form and draft card close only by that clock, never by the device clock alone. The server still decides on submit after its locks.
+- Checked here (no repo install; global TypeScript): `server-clock` 5/5, `server-anchored-now`, `minute-clock` pass; other local failures are the same on main (packages not installed). Full suite, typecheck, lint, build and browser runs: CI.
+- Not covered: the mobile app's Explore deadline (pilot is web only).
