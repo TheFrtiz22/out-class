@@ -188,8 +188,9 @@ function forwardEndUserAddresses(container){
  if(info.Config.Env.includes(flag))return;
  if(info.Config.Labels?.['com.supabase.cli.project']!==projectId)throw Error('Refusing to recreate a container outside the disposable project');
  const networks=Object.entries(info.NetworkSettings.Networks||{});if(networks.length!==1)throw Error('Unexpected Auth container networks');
- const [network,{Aliases:aliases=[]}]=networks;
+ const [[network,{Aliases:aliases}]]=networks;
  const args=['run','-d','--name',container,'--network',network];
+ for(const [port,bindings] of Object.entries(info.HostConfig.PortBindings||{}))for(const binding of bindings||[])args.push('-p',`${binding.HostIp?binding.HostIp+':':''}${binding.HostPort}:${port}`);
  for(const alias of aliases||[])if(alias!==info.Config.Hostname)args.push('--network-alias',alias);
  for(const value of [...info.Config.Env.filter(value=>!value.startsWith('GOTRUE_SECURITY_SB_FORWARDED_FOR_ENABLED=')),flag])args.push('-e',value);
  for(const [key,value] of Object.entries(info.Config.Labels||{}))args.push('--label',`${key}=${value}`);
