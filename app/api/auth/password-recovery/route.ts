@@ -12,6 +12,7 @@ import { authRedirectOrigin } from "@/lib/site-origin";
 import { RATE_LIMITS, limitRequest } from "@/lib/rate-limit";
 import { passwordIssue } from "@/lib/password-policy";
 import { completePasswordReset } from "@/lib/password-reset-complete";
+import { PASSWORD_RETRY_COOKIE, openPasswordRetry, passwordRetryAvailable, passwordRetryCookieOptions, sealPasswordRetry } from "@/lib/auth-password-retry";
 
 const reply = (body: object, status = 200) =>
   NextResponse.json(body, {
@@ -120,5 +121,14 @@ export async function POST(request: NextRequest) {
     return reply({ message: recoveryConfirmation });
   }
   if (!reset.success) return reply({ error: "Invalid request." }, 400);
-  const completed = await completePasswordReset(client, reset.data, url);
-  return reply(completed.body, completed.status);}
+  // A password Auth refused earlier in this browser kept this link's session in a sealed cookie.
+  const cookie = PASSWORD_RETRY_COOKIE.reset;
+  const retained = openPasswordRetry("reset", reset.data.tokenHash, request.cookies.get(cookie)?.value);
+  const completed = await completePasswordReset(client, reset.data, url, { retained, keepOnRefusal: passwordRetryAvailable("reset") });
+  const response = reply(completed.body, completed.status);
+  const secure = request.nextUrl.protocol === "https:";
+  const sealed = completed.retain ? sealPasswordRetry("reset", reset.data.tokenHash, completed.retain) : null;
+  if (sealed) response.cookies.set(cookie, sealed, passwordRetryCookieOptions(secure));
+  else if (request.cookies.has(cookie)) response.cookies.set(cookie, "", passwordRetryCookieOptions(secure, 0));
+  return response;
+}

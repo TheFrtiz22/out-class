@@ -1,10 +1,23 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@supabase/supabase-js";
 import { isUvaEmail } from "@/lib/auth";
+import { providerPasswordIssue } from "@/lib/provider-password-error";
+import type { RetainedSession } from "@/lib/auth-password-retry";
 
 /** The checked reset input: lib/password-recovery.ts passwordReset, without the confirmation. */
 export type PasswordResetInput = { tokenHash: string; password: string; authenticatorCode?: string };
-export type PasswordResetResult = { status: number; body: { message?: string; error?: string; needsNewLink?: true } };
+export type PasswordResetResult = {
+  status: number;
+  body: { message?: string; error?: string; needsNewLink?: true };
+  /** Set when Auth refused the password and the caller asked to keep the link's session for another try. */
+  retain?: RetainedSession;
+};
+/**
+ * `retained` is the session kept from this same link after an earlier refusal (the token itself is
+ * already used). `keepOnRefusal` asks to keep the session when Auth refuses the password; only a
+ * caller that can store it privately for the same browser (the website's sealed cookie) sets it.
+ */
+export type PasswordResetOptions = { retained?: RetainedSession | null; keepOnRefusal?: boolean };
 
 const result = (body: PasswordResetResult["body"], status = 200): PasswordResetResult => ({ status, body });
 
@@ -21,12 +34,15 @@ export async function completePasswordReset(
   client: SupabaseClient,
   input: PasswordResetInput,
   url: string,
+  options: PasswordResetOptions = {},
 ): Promise<PasswordResetResult> {
   try {
-    const { data, error } = await client.auth.verifyOtp({
-      token_hash: input.tokenHash,
-      type: "recovery",
-    });
+    const { data, error } = options.retained
+      ? await resumeRetained(client, options.retained)
+      : await client.auth.verifyOtp({
+          token_hash: input.tokenHash,
+          type: "recovery",
+        });
     if (
       error ||
       !data.session ||
@@ -72,7 +88,15 @@ export async function completePasswordReset(
       password: input.password,
     });
     if (updated.error) {
+      // A password Auth refuses (breached, missing a kind of character, the current one) leaves the
+      // link's session usable for another try when the caller can keep it for this browser.
+      const issue = providerPasswordIssue(updated.error);
+      if (issue && options.keepOnRefusal) {
+        const kept = (await client.auth.getSession()).data.session;
+        if (kept) return { ...result({ error: issue }, 400), retain: { userId: data.user.id, access_token: kept.access_token, refresh_token: kept.refresh_token } };
+      }
       await client.auth.signOut({ scope: "local" });
+      if (issue) return result({ error: `${issue} Request a new link to try again.`, needsNewLink: true }, 400);
       if (updated.error.code === "insufficient_aal")
         return result(
           {
@@ -141,4 +165,13 @@ export async function completePasswordReset(
     );
   }
 
+}
+
+/** Resumes the session kept from this link. Only the session's own verified user counts. */
+async function resumeRetained(client: SupabaseClient, retained: RetainedSession) {
+  const set = await client.auth.setSession({ access_token: retained.access_token, refresh_token: retained.refresh_token });
+  const user = set.data.user;
+  if (set.error || !set.data.session || !user || user.id !== retained.userId)
+    return { data: { session: null, user: null }, error: set.error ?? new Error("Kept session unavailable.") };
+  return { data: { session: set.data.session, user }, error: null };
 }
