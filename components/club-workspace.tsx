@@ -19,6 +19,7 @@ const ScreeningDashboardView = dynamic(() => import("@/components/views/screenin
 import { HomeAnnouncements } from "@/components/club-home/home-announcements";
 import type { ViewId } from "@/lib/views";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { serverClock } from "@/lib/server-clock";
 import { useRevalidate } from "@/hooks/use-revalidate";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
@@ -193,6 +194,10 @@ export function ClubWorkspace({
   ]);
   const data = cache[overviewView];
   const current = data?.scope === scope && data.value.club.id === clubId ? data.value : null;
+  // The overview's read time is a server time: the Recruiting countdown then runs on the server's clock.
+  // Demo data is dated by this device, so it is not a reading.
+  const overviewReadAt = demo.isDemoEnabled ? null : current?.operations?.asOf;
+  useEffect(() => { if (overviewReadAt) serverClock.observe(overviewReadAt) }, [overviewReadAt]);
   // Overview has no Refresh button: it reloads after mutations elsewhere and when the person returns.
   useRevalidate(() => setRetry(n => n + 1), { enabled: needsOverview && !!current, events: OVERVIEW_EVENTS, scopes: OVERVIEW_SCOPES });
   const mode = section === "recruitment" ? "recruiting" : "club";

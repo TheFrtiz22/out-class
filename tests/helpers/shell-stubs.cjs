@@ -8,4 +8,6 @@ module.exports = {
   '@/components/admin/use-admin-reports-badge': { useAdminReportsBadge: () => 0 },
   // The viewer's saved time zone comes from the signed-in session; harnesses read campus time.
   '@/contexts/time-zone': { useTimeZone: () => 'America/New_York' },
+  // The shell takes its server time reading once mounted; harnesses render on the device clock.
+  '@/hooks/use-server-now': { useServerAnchoredNow: (serverNow) => serverNow ?? Date.now() },
 }
