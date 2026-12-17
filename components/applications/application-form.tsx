@@ -27,6 +27,7 @@ import { answerErrors, wordCount, characterCount, shortAnswerLimit, applicationR
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { REQUEST_UPLOAD_MAX_BYTES, REQUEST_UPLOAD_MAX_LABEL } from "@/lib/upload-limits"
 import {
   Dialog,
   DialogContent,
@@ -360,10 +361,10 @@ export function ApplicationForm({
   }
   async function upload(id: string, file?: File) {
     if (!file) return
-    if (!["application/pdf", "application/octet-stream", ""].includes(file.type) || file.size > 10 * 1024 * 1024) {
+    if (!["application/pdf", "application/octet-stream", ""].includes(file.type) || file.size > REQUEST_UPLOAD_MAX_BYTES) {
       setErrors((current) => ({
         ...current,
-        [id]: "Choose a PDF up to 10 MB, or add a document link.",
+        [id]: `Choose a PDF up to ${REQUEST_UPLOAD_MAX_LABEL}, or add a document link.`,
       }))
       setError("The selected document could not be uploaded.")
       return
@@ -466,7 +467,7 @@ export function ApplicationForm({
               {question.type === "FILE_UPLOAD" && (
                 <div className="space-y-2">
                   <Label htmlFor={`upload-${question.id}`} className="text-control">
-                    Or upload a PDF (up to 10 MB)
+                    Or upload a PDF (up to {REQUEST_UPLOAD_MAX_LABEL})
                   </Label>
                   <Input
                     id={`upload-${question.id}`}

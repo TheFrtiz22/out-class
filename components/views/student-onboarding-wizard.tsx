@@ -53,6 +53,7 @@ import {
   type WizardData,
 } from "@/lib/onboarding-schemas"
 import { Panel } from "@/components/ui/panel"
+import { REQUEST_UPLOAD_MAX_BYTES, REQUEST_UPLOAD_MAX_LABEL } from "@/lib/upload-limits"
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -74,7 +75,7 @@ const GraduationYearSelect = dynamic(() => loadGraduationYearSelect().then(modul
 // The optional interest survey (last step) loads in its own chunk once the profile is saved.
 const loadInterestSurveyForm = () => import("@/components/interests/interest-survey-form")
 const InterestSurveyForm = dynamic(() => loadInterestSurveyForm().then(module => module.InterestSurveyForm), { loading: () => <div aria-hidden="true" className="h-72 w-full" /> })
-const MAX_RESUME_SIZE = 10 * 1024 * 1024 // 10 MB
+const MAX_RESUME_SIZE = REQUEST_UPLOAD_MAX_BYTES
 
 // ─── Progress Bar ─────────────────────────────────────────────────────────────
 
@@ -171,7 +172,7 @@ function ResumeDropZone({
     <div
       role="button"
       tabIndex={0}
-      aria-label="Drag & drop your resume here, or press Enter to upload. PDF up to 10 MB."
+      aria-label={`Drag & drop your resume here, or press Enter to upload. PDF up to ${REQUEST_UPLOAD_MAX_LABEL}.`}
       onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); inputRef.current?.click() } }}
       onDragOver={(e) => {
         e.preventDefault()
@@ -192,7 +193,7 @@ function ResumeDropZone({
       <p className="text-sm font-medium text-foreground">
         Drag & drop your resume here
       </p>
-      <p className="text-xs text-muted-foreground">PDF only, up to 10 MB</p>
+      <p className="text-xs text-muted-foreground">PDF only, up to {REQUEST_UPLOAD_MAX_LABEL}</p>
       <input
         ref={inputRef}
         type="file"
@@ -371,7 +372,7 @@ export function StudentOnboardingWizard({
   const [resumeFill, setResumeFill] = useState({ busy: false, message: "" })
   async function fillFromResume(file?: File) {
     if (!file || resumeFill.busy || loading) return
-    if (file.size > MAX_RESUME_SIZE) { setResumeFill({ busy: false, message: "Choose a PDF up to 10 MB." }); return }
+    if (file.size > MAX_RESUME_SIZE) { setResumeFill({ busy: false, message: `Choose a PDF up to ${REQUEST_UPLOAD_MAX_LABEL}.` }); return }
     setResumeFill({ busy: true, message: "" })
     try {
       const form = new FormData(); form.set("file", file)
@@ -436,7 +437,7 @@ export function StudentOnboardingWizard({
 
   const handleResumeFile = useCallback((f: File) => {
     if (f.size > MAX_RESUME_SIZE) {
-      setGlobalError("Resume must be under 10 MB")
+      setGlobalError(`Choose a PDF up to ${REQUEST_UPLOAD_MAX_LABEL}.`)
       return
     }
     if (!["application/pdf", "application/octet-stream", ""].includes(f.type)) {

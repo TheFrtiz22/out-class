@@ -38,6 +38,7 @@ import { unwrapped } from "@/lib/action-result"
 import { deadlineInputValue, resolveDeadline } from "@/lib/application-deadline"
 import { useTimeZone } from "@/contexts/time-zone"
 import { wallTimeZoneName } from "@/lib/wall-time"
+import { REQUEST_UPLOAD_MAX_LABEL } from "@/lib/upload-limits"
 const saveApplicationSettings = unwrapped(saveApplicationSettingsAction)
 /** The deadline is shown and entered in the editor's saved time zone (never the browser's) and stored in UTC. */
 const localDate = (date: Date | string | null, zone: string) => deadlineInputValue(date, zone);
@@ -434,7 +435,7 @@ export function ApplicationBuilderView({
                   )}
                   {q.type === "FILE_UPLOAD" && (
                     <p className="text-xs text-muted-foreground">
-                      Students can upload a PDF up to 10 MB or provide a
+                      Students can upload a PDF up to {REQUEST_UPLOAD_MAX_LABEL} or provide a
                       document link. Use their shared profile for a resumé.
                     </p>
                   )}
