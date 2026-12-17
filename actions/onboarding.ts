@@ -58,6 +58,8 @@ export async function registerStudent(input: unknown, turnstileToken?: unknown, 
       return { error: "Account registration is temporarily unavailable. Contact OutClass support." }
     }
     if (captchaFailed(error)) return { error: turnstileMessage("rejected") }
+    // A revoked or mismatched secret key would otherwise only show students a generic error.
+    if (forwarded && (error?.status === 401 || error?.status === 403)) console.warn("Sign-up Auth call refused the server key", { status: error.status, code: error.code })
     if (error) {
       // Provider versions/settings can use either this documented error or an
       // obfuscated user. Neither is an account-existence signal for the caller.

@@ -126,6 +126,11 @@ test('a secret-key Auth call is always verified by OutClass, even when Supabase 
   assert.equal(sent.length, 2)
   // Unconfigured: no check, and no token is handed to a call that would not check it.
   assert.deepEqual(await t.authTurnstile('tok', { action: 'signup', verifier: 'outclass', env: {}, fetcher }), { ok: true, captcha: {} })
+  // But if Supabase was meant to verify and OutClass has no keys, the secret-key call fails closed.
+  const warn = console.warn; console.warn = () => {}
+  try { assert.deepEqual(await t.authTurnstile('tok', { action: 'signup', verifier: 'outclass', env: { TURNSTILE_AUTH_ENFORCED_BY_SUPABASE: '1' }, fetcher }), { ok: false, reason: 'unavailable' }) } finally { console.warn = warn }
+  assert.deepEqual(await t.authTurnstile('tok', { action: 'signup', env: { TURNSTILE_AUTH_ENFORCED_BY_SUPABASE: '1' }, fetcher }), { ok: true, captcha: { captchaToken: 'tok' } })
+  assert.equal(sent.length, 2)
 })
 
 test('every Supabase Auth call that sends email or checks a password carries the token', () => {

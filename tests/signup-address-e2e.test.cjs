@@ -31,7 +31,8 @@ test('sign-up passes each student address to Supabase Auth',{skip:!filename,time
  });
 
  await t.test('Auth counts sign-ups from one shared address against that address',async()=>{
-  const prefix=`address.shared.${run}.`,address='203.0.113.77',results=[];
+  // A fresh shared address per run keeps OutClass's own hourly allowance out of a local rerun.
+  const prefix=`address.shared.${run}.`,address=`203.0.113.${1+Math.floor(Math.random()*254)}`,results=[];
   for(let n=0;n<ATTEMPTS;n++)results.push(await register(`${prefix}${n}@virginia.edu`,address));
   const accepted=results.filter(result=>result.authenticated===false&&!result.error).length;
   const byAuth=results.filter(result=>result.error===AUTH_LIMIT_MESSAGE).length;
