@@ -60,7 +60,7 @@ export function DecisionSheetImporter({ clubId, decideHref, onImported }: { club
   const pages = Math.ceil(rows.length / PAGE)
   return <section className="space-y-4" aria-label="Upload decision sheet" aria-busy={busy} data-saving={busy} data-unsaved={!!preview && !result}>
     {!result && <>
-      <p className="text-sm text-muted-foreground">Fill in Outcome on the downloaded sheet ({decisionSheetOutcomeWords}), then upload it here. Each row becomes a staged decision. Nothing reaches applicants until you send from Decide.</p>
+      <p className="text-sm text-muted-foreground">Fill in the Outcome column of the downloaded sheet ({decisionSheetOutcomeWords}) and upload it here. You’ll see every row before anything is staged.</p>
       <label className="block space-y-2"><span className="text-sm">Choose the filled-in sheet (CSV)</span>
         <Input type="file" accept=".csv,text/csv" disabled={busy} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void load(file) }} /></label>
     </>}
@@ -71,10 +71,10 @@ export function DecisionSheetImporter({ clubId, decideHref, onImported }: { club
       {preview.alreadyImportedAt && <p className="text-sm text-muted-foreground">This file was already uploaded on {new Date(preview.alreadyImportedAt).toLocaleString()}. Uploading it again stages the same decisions again.</p>}
       <div className="min-w-0 overflow-hidden rounded-xl border"><table className={onboardingTable.table}>
         <caption className="sr-only">Decision sheet preview</caption>
-        <thead className={onboardingTable.head}><tr>{["Row", "Applicant", "Decision", "Status"].map(label => <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
+        <thead className={onboardingTable.head}><tr>{["Row", "Applicant", "Decision", "Status"].map(label => <th key={label} scope="col" className={label === "Row" ? "w-14 whitespace-nowrap p-2" : "p-2"}>{label}</th>)}</tr></thead>
         <tbody className={onboardingTable.body}>{rows.slice(page * PAGE, (page + 1) * PAGE).map(row => <tr key={row.rowNumber} className={onboardingTable.row}>
           <td data-label="Row" className={onboardingTable.cell}>{row.rowNumber}</td>
-          <td data-label="Applicant" className={onboardingTable.cell}>{row.applicant}</td>
+          <td data-label="Applicant" className={`${onboardingTable.cell} sm:min-w-36`}>{row.applicant}</td>
           <td data-label="Decision" className={onboardingTable.cell}>{row.decision || "—"}{row.note && <span className="block text-xs text-muted-foreground">Note: {row.note}</span>}</td>
           <td data-label="Status" className={onboardingTable.cell}><span className="font-medium">{statusLabels[row.status]}</span>
             {row.message && row.status !== "SKIPPED" && <span className="block text-xs text-muted-foreground">{row.message}</span>}
