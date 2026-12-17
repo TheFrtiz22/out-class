@@ -8,7 +8,8 @@ const ts = require('typescript');
 function serverClockModule() {
   const m = { exports: {} };
   new Function('require', 'module', 'exports', ts.transpileModule(fs.readFileSync('lib/server-clock.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(require, m, m.exports);
-  return m.exports;
+  // The harness fakes Date.now only, so the page's clock runs on it (a device whose clock is not corrected).
+  return { ...m.exports, serverClock: m.exports.createServerClock(() => Date.now()) };
 }
 
 function load() {

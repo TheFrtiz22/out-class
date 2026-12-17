@@ -72,9 +72,12 @@ test('a phone 6 minutes fast can still submit before the server\'s deadline', { 
     await page.goto(`${config.appUrl}/?workspace=student&view=tracker&section=applications`)
     const card = page.locator('li', { hasText: f.name })
     await card.waitFor()
-    assert.doesNotMatch(await card.innerText(), /Applications closed/, 'the draft card does not call an open club closed')
+    // The drafts list renders in the browser (read after hydration), so this is the client's judgment.
+    await expect(card).not.toContainText('Applications closed')
 
     await openApplication(page, f.applicationId)
+    // Judged by the server's clock (with no server time seen the form would stay open on any device).
+    await expect(page.locator('form[data-deadline-clock]')).toHaveAttribute('data-deadline-clock', 'server')
     await expect(page.getByText(CLOSED)).toHaveCount(0)
     await expect(submitButton(page)).toBeEnabled()
     await submitButton(page).click()
@@ -93,9 +96,10 @@ test('a phone 6 minutes slow sees applications closed once the server\'s deadlin
     await page.goto(`${config.appUrl}/?workspace=student&view=tracker&section=applications`)
     const card = page.locator('li', { hasText: f.name })
     await card.waitFor()
-    assert.match(await card.innerText(), /Applications closed/, 'the draft card says the club has closed')
+    await expect(card).toContainText('Applications closed')
 
     await openApplication(page, f.applicationId)
+    await expect(page.locator('form[data-deadline-clock]')).toHaveAttribute('data-deadline-clock', 'server')
     await expect(page.getByText(CLOSED).first()).toBeVisible()
     await expect(submitButton(page)).toBeDisabled()
     assert.equal(await status(f.applicationId), 'DRAFTING')

@@ -9,7 +9,7 @@ import { BUSY_RETRY_POLICY, busyRetryClass, isBusyRetryAborted, retryWhileBusy }
 import { autosaveSealed, createDraftStore, validDraftOwner } from "@/lib/autosave-store"
 import { compareToken, receiptMatches } from "@/lib/application-receipt"
 import { QuestionField } from "@/components/applications/question-field"
-import { deadlinePassed } from "@/lib/server-clock"
+import { deadlinePassed, serverClock } from "@/lib/server-clock"
 import { useServerAnchoredNow } from "@/hooks/use-server-now"
 import { meetsTestRequirement, testRequirementLabels } from "@/lib/test-scores"
 import { validPhone } from "@/lib/phone"
@@ -385,7 +385,8 @@ export function ApplicationForm({
       )}
       <p ref={statusRef} tabIndex={-1} role="status" aria-atomic="true" className={message ? "text-sm" : "sr-only"}>{message}</p>
       {unconfirmed && <Button type="button" variant="outline" disabled={busy} onClick={() => void checkAgain()}>Check again</Button>}
-      <form onSubmit={review} noValidate className="oc-writing-questions">
+      {/* data-deadline-clock: which clock judged open or closed (tests read it; "device" means no server time was seen, so nothing closes). */}
+      <form onSubmit={review} noValidate className="oc-writing-questions" data-deadline-clock={serverClock.known() ? "server" : "device"}>
         {closed && <p role="status" className="text-sm text-muted-foreground">Applications are closed. You can still save your draft.</p>}
         <fieldset disabled={busy} className="min-w-0 space-y-5">
           {shown.map((question, index) => (

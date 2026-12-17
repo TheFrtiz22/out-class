@@ -25,6 +25,19 @@ test('a device clock 6 minutes fast or slow reads the server time once a reading
   }
 });
 
+test('a device clock corrected mid-session keeps the server time, so nothing closes early', () => {
+  const { createServerClock, deadlinePassed } = load();
+  let wall = 1_000_000 - 6 * MIN, steady = 50; // a phone 6 minutes slow
+  const clock = createServerClock(() => wall, () => steady);
+  clock.observe(1_000_000);
+  wall += 6 * MIN; // the phone's clock is set right; the steady clock does not jump
+  assert.equal(clock.now(), 1_000_000);
+  assert.equal(clock.offset(), 0);
+  assert.equal(deadlinePassed(new Date(1_030_000), clock.now(), clock.known()), false, '30 s before closing is still open');
+  steady += 30_000; wall += 30_000;
+  assert.equal(deadlinePassed(new Date(1_030_000), clock.now(), clock.known()), true, 'closed at the server deadline');
+});
+
 test('the closest reading wins: a later, slower-delivered reading does not pull the clock back', () => {
   const { createServerClock } = load();
   let device = 0;

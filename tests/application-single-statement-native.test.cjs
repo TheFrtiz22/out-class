@@ -202,23 +202,26 @@ test('application saves run as one statement with the interactive path\'s refusa
       let taken; const ready = new Promise(resolve => { taken = resolve; });
       const done = operator.$transaction(async tx => {
         await tx.$queryRaw`SELECT id FROM "Club" WHERE id = ${clubId} FOR UPDATE`;
-        taken(); await sleep(1500);
+        taken(); await sleep(2000);
       }, { timeout: 10000, maxWait: 5000 });
       return { ready, done };
     };
     for (const [path, statementOff] of [['one statement', false], ['interactive', true]]) {
-      for (const [label, closesIn, accepted] of [['closes during the wait', 600, false], ['control: closes later', 60 * second, true]]) {
+      for (const [label, closesIn, accepted] of [['closes during the wait', 800, false], ['control: closes later', 60 * second, true]]) {
         const f = await setup();
         await f.call(() => applications.saveApplicationDraft(f.input('Draft')));
         await operator.club.update({ where: { id: f.club.id }, data: { applicationDeadline: new Date(Date.now() + closesIn) } });
         const lock = holdClub(f.club.id);
         await lock.ready;
         if (statementOff) process.env.OUTCLASS_APPLY_SINGLE_STATEMENT = 'off';
-        let result;
+        let result; const started = Date.now();
         try { result = await track(() => f.call(() => applications.submitApplication(f.input('Final')))); } finally { delete process.env.OUTCLASS_APPLY_SINGLE_STATEMENT; }
         await lock.done;
         const app = await operator.application.findFirst({ where: { studentId: f.student.id }, include: { answers: true } });
         const name = `${path}, ${label}`;
+        // The submit really waited on the lock (an early refusal before closing would prove nothing), on the path named.
+        assert.ok(Date.now() - started >= 1200, `${name}: waited ${Date.now() - started} ms`);
+        assert.equal(statementOff ? result.interactive : result.statement, true, `${name}: ran on the ${path} path`);
         if (accepted) {
           assert.equal(result.ok, true, `${name}: ${JSON.stringify(result)}`);
           assert.equal(app.status, 'SUBMITTED', name);
