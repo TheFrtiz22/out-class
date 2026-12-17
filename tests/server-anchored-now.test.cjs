@@ -64,3 +64,12 @@ test('FE-4: the hook subscribes to the shared minute clock instead of owning a t
   assert.match(source, /minuteClock\.subscribe\(/);
   assert.match(source, /if \(!enabled\) return/);
 });
+
+test('a page React renders on the client (hydration discarded) still takes the server reading once mounted', () => {
+  const h = load(); h.state.hydrating = false; h.state.device = server - 6 * 60_000;
+  h.mount(server); // first render: no reading yet, the device clock
+  h.tick(60_000);
+  assert.equal(h.render(server), server + 60_000, 'after mount the server time, not the device clock 6 minutes slow');
+  h.state.device += 30 * 60_000;
+  assert.equal(h.mount(server), server + 31 * 60_000, 'a later mount with the stale render time keeps the closest reading');
+});

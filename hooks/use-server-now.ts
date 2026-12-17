@@ -26,6 +26,10 @@ export function useServerAnchoredNow(serverNow?: number, enabled = true) {
     if (typeof window !== "undefined") serverClock.observe(serverNow)
     return serverNow
   })
+  // Also a reading once mounted: if hydration is discarded (React then renders the page on the client) the
+  // first reading above never happens. Seen later than it was sent, it never puts the server ahead, and a
+  // stale replay (router cache) reads as further behind than the closest reading, so it is ignored.
+  useEffect(() => { if (serverNow !== undefined) serverClock.observe(serverNow) }, [serverNow])
   useEffect(() => {
     if (!enabled) return
     const tick = () => setNow(serverClock.now())
