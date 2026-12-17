@@ -32,7 +32,14 @@ test("item 4: a draft for a closed club is never promoted as work to finish", ()
   assert.equal(nextHomeAction(apps.filter(a => a.id === "closed"), [], new Date(now)).kind, "explore")
   // Home's Needs-you card and the management card use the same predicate.
   assert.match(read("components/views/student-dashboard-view.tsx"), /const drafts = applications\.filter\(app => app\.draft && !app\.intakeClosed/)
-  assert.match(read("components/applications/application-management-card.tsx"), /const closed = applicationIntakeClosed\(/)
+  // The card reads the deadline against the server clock (the same closed-or-past rule), so a fast device cannot close it early.
+  const card = read("components/applications/application-management-card.tsx")
+  assert.match(card, /const closed = app\.club\.applicationOpen === false \|\| deadlinePassed\(due, now \?\? serverClock\.now\(\)\)/)
+  assert.match(card, /const due = recruitmentDeadline\(/)
+  const { deadlinePassed } = loadComponent("lib/server-clock.ts")
+  assert.equal(deadlinePassed("2026-11-11T12:00:00Z", now, true), true)
+  assert.equal(deadlinePassed("2026-11-13T12:00:00Z", now, true), false)
+  assert.equal(deadlinePassed(null, now, true), false)
 })
 
 test("items 3 and 8: count labels name what they count, with the shared pluralize", () => {
