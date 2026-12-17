@@ -243,6 +243,7 @@ test('flag unset: registerStudent runs siteverify first and never reaches signUp
       '@/lib/auth-email': { authEmailError: () => 'email error' },
     '@/lib/legal-versions': { checkClickwrap: () => ({ ok: true }) },
       '@/lib/turnstile': t,
+      '@/utils/admin-elevation': { forwardedAuthClient: () => { throw Error('sign-up is not forwarded without an address and a secret key') } },
       '@/utils/supabase/server': { createClient: async () => ({ auth: { signUp: async () => { signUps++; return {} }, signOut: async () => {} } }) },
     })
     const account = { firstName: 'Test', lastName: 'Student', email: 'test@virginia.edu', password: 'a-valid-password' }
