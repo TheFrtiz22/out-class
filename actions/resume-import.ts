@@ -11,6 +11,7 @@ import { applyGraduationYearChange, SUPPORT_YEAR_CHANGE_MESSAGE } from "@/utils/
 import { boundedSafeParse } from "@/lib/bounded-input"
 import { limitAction } from "@/lib/rate-limit-action"
 import { RATE_LIMIT_MESSAGE, RATE_LIMITS } from "@/lib/rate-limit"
+import { REQUEST_UPLOAD_MAX_BYTES, REQUEST_UPLOAD_MAX_LABEL } from "@/lib/upload-limits"
 
 const failure = (code: string, message: string) => ({ ok: false as const, code, message })
 /** Reading a resumé runs the PDF worker, so both readers share one per-account budget. */
@@ -24,7 +25,7 @@ async function readResumeFile(input: FormData) {
   if (input.getAll("file").length !== 1 || Array.from(input.keys()).some(k => k !== "file")) throw Error("Choose only a PDF file; storage paths and owners cannot be supplied.")
   const file = input.get("file")
   if (!file || typeof file === "string" || !file.size) throw Error("Choose a PDF resumé.")
-  if (file.size > 10 * 1024 * 1024) throw Error("Choose a PDF up to 10 MB.")
+  if (file.size > REQUEST_UPLOAD_MAX_BYTES) throw Error(`Choose a PDF up to ${REQUEST_UPLOAD_MAX_LABEL}.`)
   if (!/\.pdf$/i.test(file.name)) throw Error("Choose a PDF file.")
   const bytes = new Uint8Array(await file.arrayBuffer())
   try { validateProfileFile(bytes, file.type, "resume") } catch { throw Error(INVALID_PDF) }

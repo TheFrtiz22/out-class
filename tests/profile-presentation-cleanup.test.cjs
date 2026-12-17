@@ -26,6 +26,9 @@ test('PDF/image validation examines bytes, accepts generic PDF MIME, and enforce
   assert.throws(()=>profile.validateProfileFile(Buffer.from('not a PDF'),'application/pdf','resume'));
   assert.throws(()=>profile.validateProfileFile(pdf,'image/png','resume'));
   assert.throws(()=>profile.validateProfileFile(new Uint8Array(10*1024*1024+1),'application/pdf','resume'));
+  // A resumé stored before the 4 MB upload limit (up to 10 MB) must still validate when it is read back.
+  const stored=new Uint8Array(6*1024*1024);stored.set([37,80,68,70,45]);
+  assert.equal(profile.validateProfileFile(stored,'application/pdf','resume'),'application/pdf');
   assert.throws(()=>profile.validateProfileFile(new Uint8Array(),'application/pdf','resume'));
   assert.equal(profile.validateProfileFile(Uint8Array.from([137,80,78,71,13,10,26,10]),'image/png','headshot'),'image/png');
   assert.throws(()=>profile.validateProfileFile(Buffer.from('<svg/>'),'image/svg+xml','headshot'));
