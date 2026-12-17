@@ -119,5 +119,7 @@ test('a save from a page opened before the form changed is refused, kept on the 
     await page.getByRole('button', { name: 'Reload to compare', exact: true }).click()
     await page.getByRole('textbox', { name: REWORDED, exact: true }).waitFor()
     await expect(page.locator('[data-form-changes]')).toContainText(`Earlier question: ${EARLIER}`)
+    // What the student typed after the refusal is kept on the device and is what the comparison shows.
+    await expect(page.locator('[data-form-changes]')).toContainText(`Your answer: ${typed}`)
   } finally { await context.close() }
 })

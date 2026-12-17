@@ -310,9 +310,15 @@ model ApplicationQuestion {
   characterLimit Int?
 
   answers ApplicationAnswer[]
+  /// The answered question this one replaced when its prompt was rewritten (actions/club-settings.ts).
+  /// Trigger "ApplicationQuestion_answered_guard": an answered question never changes what it asks.
+  replacesId String?
+  replaces   ApplicationQuestion?  @relation("QuestionReplacement", fields: [replacesId], references: [id], onDelete: SetNull)
+  replacedBy ApplicationQuestion[] @relation("QuestionReplacement")
 
   @@index([clubId], map: "ApplicationQuestion_clubId_idx")
   @@index([clubId, archivedAt, order])
+  @@index([replacesId])
 }
 
 enum QuestionType {
@@ -349,6 +355,8 @@ model Application {
   status              AppStatus            @default(DRAFTING)
 
   submittedAt DateTime?
+  /// The form version (lib/application-form-version.ts) this draft or submission was last saved against.
+  formVersion String?
 
   answers     ApplicationAnswer[]
   evaluations Evaluation[]

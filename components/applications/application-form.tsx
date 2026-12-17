@@ -4,7 +4,7 @@ import { useAutosave } from "@/hooks/use-autosave"
 import { AutosaveStatus } from "@/components/ui/autosave-status"
 import { useAuth } from "@/contexts/auth-context"
 import { useDemoMode } from "@/contexts/demo-context"
-import { applicationAnswersKey, isAlreadySubmittedRefusal, normalizeApplicationAttachments } from "@/lib/student-applications"
+import { applicationAnswersKey, isAlreadySubmittedRefusal, isFormChangedRefusal, normalizeApplicationAttachments } from "@/lib/student-applications"
 import { BUSY_RETRY_POLICY, busyRetryClass, isBusyRetryAborted, retryWhileBusy } from "@/lib/busy-retry"
 import { autosaveSealed, createDraftStore, validDraftOwner } from "@/lib/autosave-store"
 import { compareToken, receiptMatches } from "@/lib/application-receipt"
@@ -67,9 +67,18 @@ export function ApplicationForm({
 }) {
   const closed = !applicationAvailability(application.club)
   const questions = application.club.questions
+  // The form version this screen shows; a save made against another one is refused (FORM_CHANGED).
+  const formVersion = application.club.formVersion
+  const [reviewed, setReviewed] = useState(false)
+  // Set when the server refused a save because the form changed after this page loaded.
+  const [formChanged, setFormChanged] = useState(false)
   const [responses, setResponses] = useState<Record<string, string>>(() =>
     Object.fromEntries(application.answers.map((answer) => [answer.questionId, answer.response])),
   )
+  // Questions this draft answered that were reworded since: the student compares before submitting.
+  // Text kept on this device for a reworded question (a save refused with FORM_CHANGED, then
+  // restored after the reload) is newer than the stored answer, so it is what the comparison shows.
+  const changes = application.status === "DRAFTING" ? formChangesWithLocalText(application.formChanges ?? [], questions, responses) : []
   const { user, currentSessionUserId } = useAuth()
   /** A send is allowed only while the account that began the save is still the one signed in here:
    * the browser session still belongs to the same user (another tab did not sign out or sign in as
@@ -141,9 +150,14 @@ export function ApplicationForm({
       // (the lifetime is aborted) the last flush gets one attempt; a failure keeps the local copy.
       const shared = explicit.current
       const token = await compareToken(expected.current)
-      const result = await retryWhileBusy(() => saveApplicationDraft({ clubId: application.clubId, answers: savedAnswers, expectedAnswers: token }), {
+      const result = await retryWhileBusy(() => saveApplicationDraft({ clubId: application.clubId, answers: savedAnswers, expectedAnswers: token, formVersion }), {
         signal: lifetime.current?.signal, canSend: sendGuard(), deadline: shared?.deadline,
         onRetry: () => explicit.current?.onRetry(),
+      }).catch(cause => {
+        // The club changed the form after this page loaded: nothing was saved. Keep the answers on
+        // this device and ask the student to reload and compare.
+        if (isFormChangedRefusal(cause)) { keepLocalCopy(snapshot); setFormChanged(true); setError(userMessage(cause, "This application form changed. Reload to compare before saving.")) }
+        throw cause
       })
       // The server stores links normalized (a trailing slash, an added https://), so compare against that form.
       const storedAnswers = storedForm(questions, savedAnswers)
@@ -235,7 +249,7 @@ export function ApplicationForm({
       const token = await compareToken(expected.current)
       const result = await retryWhileBusy(async () => {
         try {
-          return await (final ? submitApplication : saveApplicationDraft)({ clubId: application.clubId, answers, expectedAnswers: token })
+          return await (final ? submitApplication : saveApplicationDraft)({ clubId: application.clubId, answers, expectedAnswers: token, formVersion })
         } catch (cause) {
           const kind = busyRetryClass(cause, typeof navigator === "undefined" ? undefined : navigator.onLine)
           if (kind === "network" || kind === "server") uncertain = true
@@ -256,6 +270,15 @@ export function ApplicationForm({
       if (isBusyRetryAborted(cause)) return
       // Already confirmed and shown as saved: a later throw (from onSaved) must not confirm again.
       if (finished) return
+      // A plain refusal, so nothing was written: keep the answers on this device for the reload.
+      if (isFormChangedRefusal(cause)) {
+        keepLocalCopy(responses)
+        setFormChanged(true)
+        setConfirm(false)
+        setMessage("")
+        setError(userMessage(cause, "This application form changed. Reload to compare before saving."))
+        return
+      }
       // An earlier attempt may have committed: only a matching stored receipt can say what happened.
       if (uncertain) {
         if (await confirmed(final, null, local)) {
@@ -350,6 +373,11 @@ export function ApplicationForm({
   }
   function review(event: FormEvent) {
     event.preventDefault()
+    if (changes.length && !reviewed) {
+      setError("Review the questions that changed before you submit.")
+      document.getElementById("form-changes")?.focus()
+      return
+    }
     const validation = answerErrors(questions, answers, true)
     setErrors(validation)
     setError("")
@@ -380,6 +408,29 @@ export function ApplicationForm({
         </div>
       )}
       <p ref={statusRef} tabIndex={-1} role="status" aria-atomic="true" className={message ? "text-sm" : "sr-only"}>{message}</p>
+      {formChanged && <Button type="button" variant="outline" disabled={busy} onClick={() => window.location.reload()}>Reload to compare</Button>}
+      {!!changes.length && (
+        <section id="form-changes" tabIndex={-1} aria-labelledby="form-changes-title" data-form-changes className="space-y-3 rounded-md border p-4 text-sm">
+          <h2 id="form-changes-title" className="text-base font-medium">The club changed {changes.length === 1 ? "a question" : `${changes.length} questions`} since you last saved</h2>
+          <p className="text-muted-foreground">Your earlier answer is shown with the question it answered. Check it against the new wording before you submit.</p>
+          <ul className="space-y-3">
+            {changes.map(item => (
+              <li key={item.previous.questionId} data-form-change className="space-y-1">
+                <p><span className="text-muted-foreground">Earlier question: </span>{item.previous.prompt}</p>
+                <p className="whitespace-pre-wrap"><span className="text-muted-foreground">Your answer: </span>{item.previous.response || "(blank)"}</p>
+                <p><span className="text-muted-foreground">New question: </span>{item.current.prompt}</p>
+                {!responses[item.current.questionId] && !!item.previous.response && questions.some(q => q.id === item.current.questionId && (q.type === "ESSAY" || q.type === "SHORT_ANSWER")) && (
+                  <Button type="button" variant="link" className="h-auto px-0 py-1" disabled={busy} onClick={() => change(item.current.questionId, item.previous.response)}>Start from my earlier answer</Button>
+                )}
+              </li>
+            ))}
+          </ul>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={reviewed} disabled={busy} onChange={event => { setReviewed(event.target.checked); setError("") }} />
+            I’ve reviewed the changed {changes.length === 1 ? "question" : "questions"}
+          </label>
+        </section>
+      )}
       {unconfirmed && <Button type="button" variant="outline" disabled={busy} onClick={() => void checkAgain()}>Check again</Button>}
       <form onSubmit={review} noValidate className="oc-writing-questions">
         {closed && <p role="status" className="text-sm text-muted-foreground">Applications are closed. You can still save your draft.</p>}
@@ -456,7 +507,7 @@ export function ApplicationForm({
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" disabled={busy} onClick={() => void persist(false)}>Save draft</Button>
-            <Button type="submit" disabled={busy || closed}>
+            <Button type="submit" disabled={busy || closed || formChanged}>
               Review & submit
             </Button>
           </div>
@@ -515,4 +566,25 @@ function EssayWordCount({ words, limit }: { words: number; limit: number | null 
   const over = words - limit
   if (over > 0) return <span className="font-medium text-destructive" data-word-limit-over>{words} words · {over} over the {limit}-word limit. Shorten your answer to submit.</span>
   return <>{words} {words === 1 ? "word" : "words"} · {limit} maximum</>
+}
+
+type FormChangeItem = { kind: "replaced"; previous: { questionId: string; prompt: string; response: string }; current: { questionId: string; prompt: string } }
+/** The server's comparison, with text kept on this device for a replaced question in place of the
+ * stored answer, plus a comparison for such text when nothing was stored for that question yet. */
+export function formChangesWithLocalText(
+  stored: FormChangeItem[],
+  questions: { id: string; prompt: string; replaces?: { id: string; prompt: string } | null }[],
+  responses: Record<string, string>,
+): FormChangeItem[] {
+  const local = (id: string) => (Object.hasOwn(responses, id) ? responses[id] : undefined)
+  const shown = stored.map(item => {
+    const text = local(item.previous.questionId)
+    return text === undefined ? item : { ...item, previous: { ...item.previous, response: text } }
+  })
+  for (const q of questions) {
+    const text = q.replaces ? local(q.replaces.id) : undefined
+    if (!q.replaces || !text || shown.some(item => item.previous.questionId === q.replaces!.id)) continue
+    shown.push({ kind: "replaced", previous: { questionId: q.replaces.id, prompt: q.replaces.prompt, response: text }, current: { questionId: q.id, prompt: q.prompt } })
+  }
+  return shown
 }

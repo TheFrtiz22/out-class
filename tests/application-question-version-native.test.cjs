@@ -60,9 +60,7 @@ test('a question keeps the meaning it had when answered', { skip: !databaseUrl, 
   await t.test('editing an answered prompt creates a replacement question; an unanswered prompt is edited in place', async () => {
     const answered = essay('Why do you want to join?'), untouched = essay('Anything else?', { required: false });
     const f = await setup([answered, untouched]);
-    const form = await f.mine() ?? null;
     await f.apply(() => applications.saveApplicationDraft({ clubId: f.club.id, answers: [{ questionId: answered.id, response: 'To build things.' }] }));
-    assert.ok(form === null || form.club, 'the student can read the form');
 
     const result = await f.configure([{ ...answered, prompt: 'Why do you want to join, and what will you build?' }, { ...untouched, prompt: 'Anything else we should know?' }]);
     assert.ok(Array.isArray(result.questions), 'the settings save returns the saved questions, so the editor keeps their new ids');
@@ -196,5 +194,66 @@ test('a question keeps the meaning it had when answered', { skip: !databaseUrl, 
     const app = pipeline.applications.find(a => a.id === submitted.applicationId);
     assert.ok(app, 'the reviewer sees the application');
     assert.deepEqual(app.answers.map(a => [a.question.prompt, a.response]), [['Why us?', 'Because of the people.']], 'reviewers see the prompt the applicant answered');
+  });
+
+  await t.test('saving the draft again keeps the earlier answer until the student submits', async () => {
+    const q = essay('What is your favorite class?'), kept = essay('Your major?', { required: false });
+    const f = await setup([q, kept]);
+    await f.apply(() => applications.saveApplicationDraft({ clubId: f.club.id, answers: [{ questionId: q.id, response: 'Physics 1425' }, { questionId: kept.id, response: 'Physics' }] }));
+    const result = await f.configure([{ ...q, prompt: 'What class changed how you think?' }, kept]);
+    const replacement = result.questions[0];
+
+    // The reloaded form shows only the current questions' answers, and saves only those.
+    const opened = await f.mine();
+    assert.deepEqual(opened.answers.map(a => a.questionId).sort(), [kept.id], 'the draft lists answers to the current questions only');
+    const formVersion = opened.club.formVersion;
+    // Both the one-statement path and the interactive fallback must keep it: one save each way.
+    for (const response of ['Physics and math', 'Physics, math and art']) {
+      if (response !== 'Physics and math') process.env.OUTCLASS_APPLY_SINGLE_STATEMENT = 'off';
+      const saved = await f.apply(() => applications.saveApplicationDraft({ clubId: f.club.id, formVersion, answers: [{ questionId: replacement.id, response: '' }, { questionId: kept.id, response }] }));
+      assert.equal(saved.receipt.formVersion, formVersion);
+      const stored = (await f.stored()).answers.map(a => [a.questionId, a.response]).sort();
+      assert.deepEqual(stored, [[kept.id, response], [q.id, 'Physics 1425'], [replacement.id, '']].sort(), 'the earlier answer is still stored');
+      const draft = await f.mine();
+      assert.equal(draft.formChanges.length, 1, 'the comparison is still shown');
+      assert.equal(draft.formChanges[0].previous.response, 'Physics 1425');
+      const receipt = await f.apply(() => applications.getApplicationReceipt({ clubId: f.club.id }));
+      assert.equal(receipt.receipt.digest, saved.receipt.digest, 'the draft receipt covers the answers the form shows');
+      delete process.env.OUTCLASS_APPLY_SINGLE_STATEMENT;
+    }
+
+    // Submitting answers the current form; the earlier answer is not part of the submission.
+    const submitted = await f.apply(() => applications.submitApplication({ clubId: f.club.id, formVersion, answers: [{ questionId: replacement.id, response: 'Linear algebra' }, { questionId: kept.id, response: 'Physics' }] }));
+    const after = (await f.stored()).answers.map(a => [a.questionId, a.response]).sort();
+    assert.deepEqual(after, [[kept.id, 'Physics'], [replacement.id, 'Linear algebra']].sort(), 'the submission holds exactly the answers the student submitted');
+    const receipt = await f.apply(() => applications.getApplicationReceipt({ clubId: f.club.id }));
+    assert.equal(receipt.receipt.digest, submitted.receipt.digest);
+  });
+
+  await t.test('a replacement and an edit stay inside one club', async () => {
+    const mine = essay('Ours?'), theirs = essay('Theirs?');
+    const a = await setup([mine]);
+    const b = await setup([theirs]);
+    await assert.rejects(
+      operator.applicationQuestion.create({ data: { clubId: a.club.id, prompt: 'Borrowed', type: 'ESSAY', order: 5, replacesId: theirs.id } }),
+      /same club/i, 'a replacement cannot name another club\'s question');
+    await refused(a.configure([mine, { ...theirs, prompt: 'Taken over' }]), /replaced or removed|reload/i);
+    assert.equal((await operator.applicationQuestion.findUniqueOrThrow({ where: { id: theirs.id } })).prompt, 'Theirs?', 'the other club\'s question is untouched');
+    assert.equal(await operator.applicationQuestion.count({ where: { clubId: a.club.id } }), 1, 'nothing was added to this club');
+    void b;
+  });
+
+  await t.test('only the trigger runs the answered-question guard', async () => {
+    const rows = await operator.$queryRawUnsafe(`SELECT r AS role, has_function_privilege(r, 'public.outclass_answered_question_guard()', 'EXECUTE') AS allowed FROM unnest(ARRAY['anon','authenticated']) r`);
+    assert.deepEqual(Object.fromEntries(rows.map(r => [r.role, r.allowed])), { anon: false, authenticated: false });
+  });
+
+  await t.test('the database refuses changing the type, options or club of an answered question', async () => {
+    const q = essay('Pick one', { type: 'MULTIPLE_CHOICE', options: ['A', 'B'] });
+    const f = await setup([q]);
+    const other = await club({ applicationOpen: true });
+    await f.apply(() => applications.saveApplicationDraft({ clubId: f.club.id, answers: [{ questionId: q.id, response: 'A' }] }));
+    for (const data of [{ type: 'ESSAY' }, { options: ['A', 'C'] }, { clubId: other.id }])
+      await assert.rejects(operator.applicationQuestion.update({ where: { id: q.id }, data }), /answered question/i, `changing ${Object.keys(data)[0]} is refused`);
   });
 });

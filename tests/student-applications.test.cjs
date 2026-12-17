@@ -64,7 +64,10 @@ test('draft save is authenticated, conditional on draft state, and preserves sta
   assert.deepEqual(calls.find(([name]) => name === 'owner')[1].where, { studentId: 'student', clubId, status: { not: 'REJECTED' } })
   const update = calls.find(([name]) => name === 'update')[1]
   assert.deepEqual(update.where, { id: 'app', studentId: 'student', status: 'DRAFTING' })
-  assert.deepEqual(update.data, { status: 'DRAFTING' })
+  // The draft also records the form version it was written against (status is unchanged).
+  assert.deepEqual(Object.keys(update.data).sort(), ['formVersion', 'status'])
+  assert.equal(update.data.status, 'DRAFTING')
+  assert.match(update.data.formVersion, /^fv1:[0-9a-f]{64}$/)
 })
 test('draft save and repeat submission cannot overwrite submitted answers', async () => {
   for (const method of ['saveApplicationDraft', 'submitApplication']) {
@@ -192,7 +195,8 @@ function surge({ failures = [], stored = [], status = 'DRAFTING', existing = tru
       create: async () => { calls.push(['create']); return { id: 'new-app' } },
     },
     applicationAnswer: {
-      findMany: async () => stored,
+      // Stored rows of current (unarchived) questions, with the question relation when it is selected.
+      findMany: async ({ select } = {}) => select?.question ? stored.map(row => ({ ...row, question: { archivedAt: null } })) : stored,
       deleteMany: async () => calls.push(['delete']),
       createMany: async () => calls.push(['answers']),
     },
