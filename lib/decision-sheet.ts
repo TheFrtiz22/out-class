@@ -3,6 +3,7 @@ import { parseCsvRecords } from "@/lib/csv"
 import { applicationStatusLabel } from "@/lib/application-status"
 import { canStage, resolveStagedTarget, stagedLabel, type StageRound, type StagedOutcome, type StagedTarget } from "@/lib/staged-decisions"
 import { wordCount } from "@/lib/student-applications"
+import { userMessage } from "@/lib/user-message"
 
 /**
  * Decision sheet: a round-trip CSV for clubs that decide part of their process outside OutClass
@@ -40,6 +41,9 @@ const aliases: Record<string, Column> = {
   note: "note", notes: "note",
 }
 
+/** Undoes csvCell's formula protection (an apostrophe before = + - @), so a downloaded cell reads back as written. */
+const unprotect = (value: string) => /^'[=+\-@]/.test(value) ? value.slice(1) : value
+
 /** Reads a decision sheet. Columns it doesn't know (names, a club's own tally columns) are ignored. */
 export function parseDecisionSheet(text: string): DecisionSheetInputRow[] {
   const records = parseCsvRecords(text, { maxBytes: DECISION_SHEET_MAX_BYTES, maxRows: DECISION_SHEET_MAX_ROWS, maxColumns: 40,
@@ -54,7 +58,7 @@ export function parseDecisionSheet(text: string): DecisionSheetInputRow[] {
   if (!records.length) throw new ActionError("The sheet has no applicant rows.")
   return records.map((values, index) => {
     const row: DecisionSheetInputRow = { rowNumber: index + 2, outclassId: "", computingId: "", round: "", status: "", outcome: "", note: "" }
-    columns.forEach((column, i) => { if (column) row[column] = (values[i] ?? "").trim() })
+    columns.forEach((column, i) => { if (column) row[column] = unprotect((values[i] ?? "").trim()) })
     return row
   })
 }
@@ -129,7 +133,7 @@ export function classifyDecisionSheet(rows: readonly DecisionSheetInputRow[], ct
     if ((row.round && !same(row.round, candidate.roundName)) || (row.status && !same(row.status, applicationStatusLabel(candidate.status))))
       return fail("CHANGED", `Moved since the sheet was downloaded: now ${candidate.roundName} · ${applicationStatusLabel(candidate.status)}.`)
     try { out.target = resolveStagedTarget(candidate, ctx.rounds, outcome) }
-    catch (error) { return fail("INVALID", error instanceof Error ? error.message : "This outcome can't be staged.") }
+    catch (error) { return fail("INVALID", userMessage(error, "This outcome can't be staged.")) }
     out.decision = stagedLabel({ outcome, ...out.target }, ctx.rounds)
     out.expectedStatus = candidate.status
     out.expectedRoundId = candidate.roundId
@@ -163,5 +167,7 @@ export function decisionSheetSummary(rows: readonly DecisionSheetPreviewRow[]): 
 /** What confirm must find again: the staged rows and their notes, in row order. A different result
  * means the club's applicants changed after the preview, and the leader reviews it again. */
 export function decisionSheetPlanKey(rows: readonly DecisionSheetPreviewRow[]) {
-  return JSON.stringify(rows.filter(row => row.status === "READY").map(row => [row.rowNumber, row.applicationId, row.outcome, row.target?.targetStatus, row.target?.targetRoundId, row.note]))
+  // The state each decision is made against is part of the plan: a move or status change after the
+  // preview must send the leader back to it, even for a sheet without Round and Status columns.
+  return JSON.stringify(rows.filter(row => row.status === "READY").map(row => [row.rowNumber, row.applicationId, row.outcome, row.target?.targetStatus, row.target?.targetRoundId, row.expectedStatus, row.expectedRoundId, row.note]))
 }

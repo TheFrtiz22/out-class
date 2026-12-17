@@ -223,3 +223,22 @@ test('without decision access nothing is read', async () => {
   await assert.rejects(a.previewDecisionSheet(upload([row(1, 'Accept')])), /denied/)
   assert.equal(a.state.checks.length, 1, 'refused at the request check, before any transaction')
 })
+
+test('review fix: a round name the download protects with an apostrophe reads back unchanged', () => {
+  const plus = [{ id: id(904), name: '+1 Final', order: 4, type: 'VOTE' }]
+  const text = toCsv([...DECISION_SHEET_HEADER], [[id(1), 'ab1c', 'A', 'B', '+1 Final', 'In review', 'Accept', '=SUM(A1)']])
+  assert.match(text, /'\+1 Final/, 'the download keeps its formula protection')
+  const [r] = parseDecisionSheet(text)
+  assert.equal(r.round, '+1 Final'); assert.equal(r.note, '=SUM(A1)')
+  const [out] = classifyDecisionSheet([r], ctx([candidate(1, { roundId: id(904), roundName: '+1 Final' })], { rounds: [...rounds, ...plus] }))
+  assert.equal(out.status, 'READY')
+})
+
+test('review fix: a sheet without Round/Status columns still notices a move after the preview', () => {
+  const rows = parseDecisionSheet('Computing ID,Outcome\r\nab1c,Reject\r\n')
+  const before = decisionSheetPlanKey(classifyDecisionSheet(rows, ctx([candidate(1)])))
+  const moved = decisionSheetPlanKey(classifyDecisionSheet(rows, ctx([candidate(1, { roundId: id(902), roundName: 'Interview', status: 'INTERVIEWING' })])))
+  const statusOnly = decisionSheetPlanKey(classifyDecisionSheet(rows, ctx([candidate(1, { status: 'SUBMITTED' })])))
+  assert.notEqual(before, moved, 'Reject targets the same status either way, so the expected state must be in the key')
+  assert.notEqual(before, statusOnly)
+})
