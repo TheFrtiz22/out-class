@@ -195,6 +195,13 @@ export function ApplicationForm({
     onDirty(dirty)
     onBusy(busy)
   }, [dirty, busy, onDirty, onBusy])
+  /** Copies an earlier answer into the question that replaced it. When that text is the copy kept on
+   * this device (held while the form changed), the kept copy is settled first: while it is held,
+   * autosave puts back the loaded answers and would undo the copy. */
+  async function startFromEarlierAnswer(id: string, text: string) {
+    if (autosave.recovery) await autosave.discardRecovery?.()
+    change(id, text)
+  }
   function change(id: string, value: string) {
     setResponses((current) => ({ ...current, [id]: value }))
     setMessage("")
@@ -425,7 +432,7 @@ export function ApplicationForm({
                 <p className="whitespace-pre-wrap"><span className="text-muted-foreground">Your answer: </span>{item.previous.response || "(blank)"}</p>
                 <p><span className="text-muted-foreground">New question: </span>{item.current.prompt}</p>
                 {!responses[item.current.questionId] && !!item.previous.response && questions.some(q => q.id === item.current.questionId && (q.type === "ESSAY" || q.type === "SHORT_ANSWER")) && (
-                  <Button type="button" variant="link" className="h-auto px-0 py-1" disabled={busy} onClick={() => change(item.current.questionId, item.previous.response)}>Start from my earlier answer</Button>
+                  <Button type="button" variant="link" className="h-auto px-0 py-1" disabled={busy} onClick={() => void startFromEarlierAnswer(item.current.questionId, item.previous.response)}>Start from my earlier answer</Button>
                 )}
               </li>
             ))}

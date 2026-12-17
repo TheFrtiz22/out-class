@@ -316,10 +316,27 @@ export async function getStudentApplications() {
       club: {
         ...app.club,
         formVersion: applicationFormVersion(active),
-        questions: app.club.questions.filter(q => !q.archivedAt || app.status !== "DRAFTING" && app.answers.some(a => a.questionId === q.id)),
+        questions: app.status === "DRAFTING" ? active : submittedQuestions(app.club.questions, app.answers),
       },
     }
   })
+}
+
+/** What a submitted application lists under its responses: each question it answered, with the
+ * prompt it was answered under, and the current questions it left blank. A replacement of a question
+ * it answered is not listed, because the student never saw it (following replacements in turn). */
+function submittedQuestions<Q extends { id: string; archivedAt: Date | null; replacesId: string | null }>(questions: Q[], answers: { questionId: string }[]): Q[] {
+  const answered = new Set(answers.map(a => a.questionId))
+  const byId = new Map(questions.map(q => [q.id, q]))
+  const replacesAnswered = (q: Q) => {
+    let previous = q.replacesId ? byId.get(q.replacesId) : undefined
+    for (let hops = 0; previous && hops < questions.length; hops++) {
+      if (answered.has(previous.id)) return true
+      previous = previous.replacesId ? byId.get(previous.replacesId) : undefined
+    }
+    return false
+  }
+  return questions.filter(q => answered.has(q.id) || !q.archivedAt && !replacesAnswered(q))
 }
 
 export type FormChange = {

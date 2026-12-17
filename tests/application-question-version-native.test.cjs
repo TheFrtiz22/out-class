@@ -176,10 +176,11 @@ test('a question keeps the meaning it had when answered', { skip: !databaseUrl, 
 
   await t.test('the old receipt and the reviewer view keep the original prompt', async () => {
     const q = essay('Why us?');
-    const f = await setup([q]);
+    const skipped = essay('Anything else?', { required: false });
+    const f = await setup([q, skipped]);
     const submitted = await f.apply(() => applications.submitApplication({ clubId: f.club.id, answers: [{ questionId: q.id, response: 'Because of the people.' }] }));
     const receipt = await f.apply(() => applications.getApplicationReceipt({ clubId: f.club.id }));
-    await f.configure([{ ...q, prompt: 'Why this club and not another?' }]);
+    await f.configure([{ ...q, prompt: 'Why this club and not another?' }, skipped]);
 
     const later = await f.apply(() => applications.getApplicationReceipt({ clubId: f.club.id }));
     assert.equal(later.receipt.digest, submitted.receipt.digest, 'the receipt still proves the same stored answers');
@@ -189,6 +190,7 @@ test('a question keeps the meaning it had when answered', { skip: !databaseUrl, 
     const mine = await f.mine();
     const shown = mine.club.questions.find(x => x.id === q.id);
     assert.equal(shown?.prompt, 'Why us?', 'the student sees the prompt they answered');
+    assert.deepEqual(mine.club.questions.map(x => x.id), [q.id, skipped.id], 'the submitted responses list the question answered, not its unanswered replacement, and still the optional question left blank');
 
     const pipeline = await f.lead(() => crm.getClubPipeline(f.club.id));
     const app = pipeline.applications.find(a => a.id === submitted.applicationId);

@@ -121,5 +121,13 @@ test('a save from a page opened before the form changed is refused, kept on the 
     await expect(page.locator('[data-form-changes]')).toContainText(`Earlier question: ${EARLIER}`)
     // What the student typed after the refusal is kept on the device and is what the comparison shows.
     await expect(page.locator('[data-form-changes]')).toContainText(`Your answer: ${typed}`)
+
+    // Starting from that answer moves it into the reworded question, it stays there, and it is saved.
+    await page.getByRole('button', { name: 'Start from my earlier answer', exact: true }).click()
+    const field = page.getByRole('textbox', { name: REWORDED, exact: true })
+    await expect(field).toHaveValue(typed)
+    await page.waitForTimeout(2_000)
+    await expect(field).toHaveValue(typed)
+    await expect.poll(async () => (await stored(applicationId)).find(a => a.questionId !== question.id)?.response, { timeout: 30_000 }).toBe(typed)
   } finally { await context.close() }
 })
