@@ -75,10 +75,6 @@ export function ApplicationForm({
   const [responses, setResponses] = useState<Record<string, string>>(() =>
     Object.fromEntries(application.answers.map((answer) => [answer.questionId, answer.response])),
   )
-  // Questions this draft answered that were reworded since: the student compares before submitting.
-  // Text kept on this device for a reworded question (a save refused with FORM_CHANGED, then
-  // restored after the reload) is newer than the stored answer, so it is what the comparison shows.
-  const changes = application.status === "DRAFTING" ? formChangesWithLocalText(application.formChanges ?? [], questions, responses) : []
   const { user, currentSessionUserId } = useAuth()
   /** A send is allowed only while the account that began the save is still the one signed in here:
    * the browser session still belongs to the same user (another tab did not sign out or sign in as
@@ -176,6 +172,11 @@ export function ApplicationForm({
       onSaved(false, savedAnswers)
     },
   })
+  // Questions this draft answered that were reworded since: the student compares before submitting.
+  // Text kept on this device for a reworded question (a save refused with FORM_CHANGED, offered
+  // again after the reload) is newer than the stored answer, so it is what the comparison shows.
+  const deviceCopy = autosave.recovery && typeof autosave.recovery === "object" ? autosave.recovery as Record<string, string> : {}
+  const changes = application.status === "DRAFTING" ? formChangesWithLocalText(application.formChanges ?? [], questions, { ...deviceCopy, ...responses }) : []
   const missingProfile = !user?.profile
   const missingScores = !meetsTestRequirement(application.club.testRequirement, user?.profile ?? null)
   const missingPhone = !!user?.profile && !validPhone(user.profile.phone)
