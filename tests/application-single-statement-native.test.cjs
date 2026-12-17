@@ -161,6 +161,7 @@ test('application saves run as one statement with the interactive path\'s refusa
   await t.test('the server clock decides at the deadline: one second before, at and after closing, and after a lock wait', async () => {
     const statementLib = load('utils/application-statement.ts');
     const { applicationAvailability } = load('lib/club-settings.ts');
+    const { applicationFormVersion } = load('lib/application-form-version.ts');
     const second = 1000;
     // The interactive path's rule (actions/applications.ts prepareApplication): open strictly before the deadline.
     const deadline = new Date(Date.now() + 60 * second);
@@ -172,12 +173,14 @@ test('application saves run as one statement with the interactive path\'s refusa
     // so the given reading decides): one second before writes, at and after closing refuse and write nothing.
     const statementInput = async (f, now) => {
       const draft = await operator.application.findFirst({ where: { studentId: f.student.id, clubId: f.club.id } });
+      const questions = [{ id: f.question.id, prompt: f.question.prompt, type: f.question.type, required: f.question.required, options: f.question.options, wordLimit: f.question.wordLimit, characterLimit: f.question.characterLimit ?? null, showIf: f.question.showIf ?? null }];
       return {
         studentId: f.student.id, clubId: f.club.id, schoolId: f.club.schoolId, submit: true, now,
         testRequirement: f.club.testRequirement, profile: { alumni: false, phone: '+14345550123', sat: null, act: null },
-        questions: [{ id: f.question.id, type: f.question.type, required: f.question.required, options: f.question.options, wordLimit: f.question.wordLimit, characterLimit: f.question.characterLimit ?? null, showIf: f.question.showIf ?? null }],
+        questions,
         roundId: f.round.id, applicationId: draft.id, checkCycle: true, cycleId: f.cycle.id, expectedAnswers: null,
         answers: [{ questionId: f.question.id, response: 'Final' }],
+        formVersion: applicationFormVersion(questions),
       };
     };
     for (const [label, delta, accepted] of [['one second before', -second, true], ['at closing', 0, false], ['one second after', second, false]]) {
