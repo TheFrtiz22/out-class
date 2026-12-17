@@ -13,14 +13,15 @@ function characterGroups(message: string | undefined) {
   // "Password should contain at least one character of each: abc…xyzABC…XYZ, 0123456789"
   const list = message?.split(/each:\s*/)[1];
   if (!list) return null;
-  const names = list.split(/,\s*/).map((group) => {
+  // Groups are separated by ", "; the symbol group itself contains a bare comma.
+  const names = [...new Set(list.split(", ").map((group) => {
     const lower = /[a-z]/.test(group), upper = /[A-Z]/.test(group);
     if (lower && upper) return "one letter";
     if (lower) return "one lowercase letter";
     if (upper) return "one uppercase letter";
     if (/[0-9]/.test(group)) return "one number";
     return "one symbol";
-  });
+  }))];
   if (!names.length) return null;
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }

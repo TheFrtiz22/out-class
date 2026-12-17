@@ -12,7 +12,7 @@ import { authRedirectOrigin } from "@/lib/site-origin";
 import { RATE_LIMITS, limitRequest } from "@/lib/rate-limit";
 import { passwordIssue } from "@/lib/password-policy";
 import { completePasswordReset } from "@/lib/password-reset-complete";
-import { PASSWORD_RETRY_COOKIE, openPasswordRetry, passwordRetryAvailable, passwordRetryCookieOptions, sealPasswordRetry } from "@/lib/auth-password-retry";
+import { PASSWORD_RETRY_COOKIE, openPasswordRetry, passwordRetryAvailable, passwordRetryCookieOptions, passwordRetryMaxAge, sealPasswordRetry } from "@/lib/auth-password-retry";
 
 const reply = (body: object, status = 200) =>
   NextResponse.json(body, {
@@ -128,7 +128,7 @@ export async function POST(request: NextRequest) {
   const response = reply(completed.body, completed.status);
   const secure = request.nextUrl.protocol === "https:";
   const sealed = completed.retain ? sealPasswordRetry("reset", reset.data.tokenHash, completed.retain) : null;
-  if (sealed) response.cookies.set(cookie, sealed, passwordRetryCookieOptions(secure));
+  if (sealed) response.cookies.set(cookie, sealed, passwordRetryCookieOptions(secure, passwordRetryMaxAge(completed.retain?.exp)));
   else if (request.cookies.has(cookie)) response.cookies.set(cookie, "", passwordRetryCookieOptions(secure, 0));
   return response;
 }

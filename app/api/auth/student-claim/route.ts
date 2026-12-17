@@ -15,7 +15,7 @@ import { checkClickwrap, TERMS_ACCEPTANCE_REQUIRED } from "@/lib/legal-versions"
 import { recordTermsAcceptance } from "@/utils/terms-acceptance";
 import { RATE_LIMITS, limitRequest } from "@/lib/rate-limit";
 import { providerPasswordIssue } from "@/lib/provider-password-error";
-import { PASSWORD_RETRY_COOKIE, openPasswordRetry, passwordRetryCookieOptions, sealPasswordRetry } from "@/lib/auth-password-retry";
+import { PASSWORD_RETRY_COOKIE, openPasswordRetry, passwordRetryCookieOptions, passwordRetryMaxAge, sealPasswordRetry } from "@/lib/auth-password-retry";
 const schema = z.object({ email: z.string().trim().toLowerCase().email().refine(isUvaEmail), tokenHash: z.string().regex(/^[a-f0-9]{56,64}$/), password: newPasswordSchema, acceptTerms: z.boolean().optional(), termsVersion: z.string().max(40).optional(), privacyVersion: z.string().max(40).optional() }).strict();
 export async function POST(request: NextRequest) {
   if (!sameOriginRequest(request)) return NextResponse.json({ error: "Invalid origin." }, { status: 403 });
@@ -28,8 +28,11 @@ export async function POST(request: NextRequest) {
   const { turnstileToken, ...fields } = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {} as Record<string, unknown>;
   const check = await verifyTurnstile(turnstileToken, { action: "student-claim", remoteIp: turnstileRemoteIp(request.headers.get("x-forwarded-for")) });
   if (!check.ok) return NextResponse.json({ error: turnstileMessage(check.reason) }, { status: check.reason === "unavailable" ? 503 : 400, headers: { "Cache-Control": "no-store" } });
+  const secure = request.nextUrl.protocol === "https:";
+  // Set once a kept session was opened: any failure after that ends it, so a stale cookie never lingers.
+  let endRetry = false;
   try {
-    const jar = await cookies(), secure = request.nextUrl.protocol === "https:";
+    const jar = await cookies();
     if (jar.has(PLATFORM_VIEW_COOKIE)) throw Error("Return from impersonation before claiming an account.");
     const parsed = schema.safeParse(fields);
     if (!parsed.success) throw Error(passwordIssue(fields.password) ?? "Check your UVA email and open the invitation link again.");
@@ -57,6 +60,7 @@ export async function POST(request: NextRequest) {
     const retained = openPasswordRetry("claim", d.tokenHash, jar.get(PASSWORD_RETRY_COOKIE.claim)?.value);
     let user: { id: string };
     if (retained) {
+      endRetry = true;
       if (retained.userId !== account.id) throw Error(invalid);
       const claimed = await prisma.auditLog.findFirst({ where: { targetId: account.id, action: "student.invitation.claim" }, select: { id: true } });
       if (claimed) throw Error(invalid);
@@ -76,15 +80,15 @@ export async function POST(request: NextRequest) {
       // A password Auth refuses keeps the invitation usable in this browser for another try.
       const issue = providerPasswordIssue(changed.error);
       const kept = issue ? (await client.auth.getSession()).data.session : null;
-      const sealed = kept ? sealPasswordRetry("claim", d.tokenHash, { userId: user.id, access_token: kept.access_token, refresh_token: kept.refresh_token }) : null;
+      const sealed = kept ? sealPasswordRetry("claim", d.tokenHash, { userId: user.id, access_token: kept.access_token, refresh_token: kept.refresh_token, exp: retained?.exp }) : null;
       if (sealed) {
-        jar.set(PASSWORD_RETRY_COOKIE.claim, sealed, passwordRetryCookieOptions(secure));
+        jar.set(PASSWORD_RETRY_COOKIE.claim, sealed, passwordRetryCookieOptions(secure, passwordRetryMaxAge(retained?.exp)));
         return NextResponse.json({ error: issue }, { status: 400, headers: { "Cache-Control": "no-store" } });
       }
       await client.auth.signOut({ scope: "local" }).catch(() => undefined);
       throw Error(issue ? `${issue} Request a new invitation to try again.` : "Could not set your password. Request a new invitation.");
     }
-    if (retained) jar.set(PASSWORD_RETRY_COOKIE.claim, "", passwordRetryCookieOptions(secure, 0));
+    if (retained) { jar.set(PASSWORD_RETRY_COOKIE.claim, "", passwordRetryCookieOptions(secure, 0)); endRetry = false; }
     const session = (await client.auth.getSession()).data.session;
     if (!session) throw Error("Account claimed. Sign in with your new password.");
     await prisma.auditLog.create({ data: { actorId: user.id, action: "student.invitation.claim", targetId: user.id, details: { result: "success" } } });
@@ -94,5 +98,8 @@ export async function POST(request: NextRequest) {
     const attached = await normal.auth.setSession(session);
     if (attached.error) throw Error("Account claimed. Sign in with your new password.");
     return NextResponse.json({ success: true }, { headers: { "Cache-Control": "no-store" } });
-  } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Could not claim invitation." }, { status: 400, headers: { "Cache-Control": "no-store" } }); }
+  } catch (e) {
+    if (endRetry) (await cookies()).set(PASSWORD_RETRY_COOKIE.claim, "", passwordRetryCookieOptions(secure, 0));
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Could not claim invitation." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+  }
 }

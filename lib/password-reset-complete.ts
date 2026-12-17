@@ -57,7 +57,12 @@ export async function completePasswordReset(
         },
         400,
       );
-    if (input.authenticatorCode) {
+    // A kept session already passed its authenticator before the refusal; asking again would spend a
+    // code the form may still hold after it expired.
+    const alreadyAal2 = options.retained
+      ? (await client.auth.mfa.getAuthenticatorAssuranceLevel()).data?.currentLevel === "aal2"
+      : false;
+    if (input.authenticatorCode && !alreadyAal2) {
       // The recovery token establishes the account. Only its already verified
       // factor may upgrade this isolated recovery session; never enroll/remove
       // factors or borrow the visitor's normal login/Admin session.
@@ -93,7 +98,7 @@ export async function completePasswordReset(
       const issue = providerPasswordIssue(updated.error);
       if (issue && options.keepOnRefusal) {
         const kept = (await client.auth.getSession()).data.session;
-        if (kept) return { ...result({ error: issue }, 400), retain: { userId: data.user.id, access_token: kept.access_token, refresh_token: kept.refresh_token } };
+        if (kept) return { ...result({ error: issue }, 400), retain: { userId: data.user.id, access_token: kept.access_token, refresh_token: kept.refresh_token, exp: options.retained?.exp } };
       }
       await client.auth.signOut({ scope: "local" });
       if (issue) return result({ error: `${issue} Request a new link to try again.`, needsNewLink: true }, 400);

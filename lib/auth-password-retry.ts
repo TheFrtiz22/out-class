@@ -7,7 +7,8 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
  * came from and is cleared once a password is set.
  */
 export type PasswordRetryKind = "reset" | "claim";
-export type RetainedSession = { userId: string; access_token: string; refresh_token: string };
+/** `exp` is set once, when the first refusal seals the session; later refusals keep it, so the window never slides. */
+export type RetainedSession = { userId: string; access_token: string; refresh_token: string; exp?: number };
 
 export const PASSWORD_RETRY_COOKIE: Record<PasswordRetryKind, string> = {
   reset: "oc_reset_retry",
@@ -15,6 +16,8 @@ export const PASSWORD_RETRY_COOKIE: Record<PasswordRetryKind, string> = {
 };
 export const PASSWORD_RETRY_SECONDS = 15 * 60;
 export const PASSWORD_RETRY_PATH = "/api/auth";
+// Browsers drop cookies over about 4 KB without telling anyone; a longer seal falls back to a new link.
+const MAX_SEALED_LENGTH = 3800;
 
 function key(kind: PasswordRetryKind) {
   const secret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -27,14 +30,17 @@ const linkFingerprint = (kind: PasswordRetryKind, tokenHash: string) =>
 /** Whether a refused password can keep its link: sealing needs the server secret. */
 export const passwordRetryAvailable = (kind: PasswordRetryKind) => key(kind) !== null;
 
-/** The sealed cookie value, or null when no server secret is configured. */
+/** The sealed cookie value, or null when no server secret is configured or the seal would be too long. */
 export function sealPasswordRetry(kind: PasswordRetryKind, tokenHash: string, session: RetainedSession, now = Date.now()) {
   const k = key(kind);
   if (!k) return null;
-  const payload = JSON.stringify({ v: 1, link: linkFingerprint(kind, tokenHash), exp: now + PASSWORD_RETRY_SECONDS * 1000, ...session });
+  const exp = session.exp ?? now + PASSWORD_RETRY_SECONDS * 1000;
+  if (exp <= now) return null;
+  const payload = JSON.stringify({ v: 1, link: linkFingerprint(kind, tokenHash), userId: session.userId, access_token: session.access_token, refresh_token: session.refresh_token, exp });
   const nonce = randomBytes(12), cipher = createCipheriv("aes-256-gcm", k, nonce);
   const sealed = Buffer.concat([cipher.update(payload, "utf8"), cipher.final()]);
-  return Buffer.concat([nonce, cipher.getAuthTag(), sealed]).toString("base64url");
+  const value = Buffer.concat([nonce, cipher.getAuthTag(), sealed]).toString("base64url");
+  return value.length > MAX_SEALED_LENGTH ? null : value;
 }
 
 /** The kept session for this exact link, or null when the cookie is absent, altered, expired or from another link. */
@@ -49,11 +55,15 @@ export function openPasswordRetry(kind: PasswordRetryKind, tokenHash: string, va
     const data = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8"));
     if (data?.v !== 1 || data.link !== linkFingerprint(kind, tokenHash) || typeof data.exp !== "number" || data.exp <= now) return null;
     if (typeof data.userId !== "string" || typeof data.access_token !== "string" || typeof data.refresh_token !== "string") return null;
-    return { userId: data.userId, access_token: data.access_token, refresh_token: data.refresh_token };
+    return { userId: data.userId, access_token: data.access_token, refresh_token: data.refresh_token, exp: data.exp };
   } catch {
     return null;
   }
 }
+
+/** Cookie lifetime in seconds for a kept session that ends at `exp`. */
+export const passwordRetryMaxAge = (exp: number | undefined, now = Date.now()) =>
+  exp ? Math.max(0, Math.ceil((exp - now) / 1000)) : PASSWORD_RETRY_SECONDS;
 
 export function passwordRetryCookieOptions(secure: boolean, maxAge = PASSWORD_RETRY_SECONDS) {
   return { httpOnly: true, secure, sameSite: "strict" as const, path: PASSWORD_RETRY_PATH, maxAge };

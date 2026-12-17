@@ -9,7 +9,7 @@ const ts = require('typescript')
 
 const root = path.join(__dirname, '..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
-const REAL = new Set(['@/lib/password-reset-complete', '@/lib/password-recovery', '@/lib/password-policy', '@/lib/auth', '@/lib/action-result'])
+const REAL = new Set(['@/lib/password-reset-complete', '@/lib/provider-password-error', '@/lib/auth-password-retry', '@/lib/password-recovery', '@/lib/password-policy', '@/lib/auth', '@/lib/action-result'])
 
 function load(file, mocks) {
   const mod = { exports: {} }
