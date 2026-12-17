@@ -5,7 +5,6 @@ import { graduationYearSchemaFor } from "@/lib/graduation-years"
 import { z } from "zod"
 import { phoneSchema } from "@/lib/phone"
 import type { Experience, StudentProfile } from "@prisma/client"
-import { REQUEST_UPLOAD_MAX_BYTES, REQUEST_UPLOAD_MAX_LABEL } from "@/lib/upload-limits"
 
 export const genderValues = ["Male", "Female", "Other", "Prefer not to say"] as const
 export const pronounValues = ["He/Him", "She/Her", "They/Them", "Other"] as const
@@ -39,9 +38,12 @@ export const webUrlSchema = z.string().transform((value, ctx) => {
 })
 export const headshotUrlSchema = z.string().trim().refine(value => !!value && storagePathSchema.safeParse(value).success, "Use an uploaded OutClass profile photo")
 export const linkedinUrlSchema = webUrlSchema.refine(value => { try { return /(^|\.)linkedin\.com$/i.test(new URL(value).hostname) } catch { return false } }, "Use a LinkedIn URL")
+// Validates file bytes for uploads and for files already in Storage (interview pins, recruiter reads).
+// Its size ceiling is the stored-file limit; the smaller one-request upload limit (lib/upload-limits.ts)
+// is enforced at each upload entry point, so earlier uploads up to this size stay readable.
 export function validateProfileFile(bytes: Uint8Array, type: string, kind: 'resume' | 'headshot' | 'flyer') {
   if (!bytes.length) throw new ActionError("Choose a file")
-  if (bytes.length > REQUEST_UPLOAD_MAX_BYTES) throw new ActionError(kind === 'resume' ? `Choose a PDF up to ${REQUEST_UPLOAD_MAX_LABEL}` : `Choose an image up to ${REQUEST_UPLOAD_MAX_LABEL}`)
+  if (bytes.length > (kind === 'headshot' ? 5 : 10) * 1024 * 1024) throw new ActionError(kind === 'resume' ? "Choose a PDF up to 10 MB" : kind === 'flyer' ? "Choose an image up to 10 MB" : "Choose an image up to 5 MB")
   const starts = (signature: number[]) => signature.every((v, i) => bytes[i] === v)
   if (kind === 'resume') {
     if (!['application/pdf', 'application/octet-stream', ''].includes(type) || !starts([37,80,68,70,45])) throw new ActionError("Choose a valid PDF")

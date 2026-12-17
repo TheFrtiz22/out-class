@@ -32,12 +32,12 @@ test('editing existing fall-fold times preserves exact instants and off-quarter 
  const s=lib.eventSchedule(lib.newYorkInput(existing.date),lib.newYorkInput(existing.endDate),'custom',false,'',existing);
  assert.equal(s.date.toISOString(),existing.date);assert.equal(s.endDate.toISOString(),existing.endDate);
 });
-test('server validates actual image signatures and the one-request upload limit (4 MB)',()=>{
+test('server validates actual image signatures and 10 MB limit without changing profile limits',()=>{
  const {validateProfileFile}=load('lib/student-profile.ts');
- const bytes=new Uint8Array(4*1024*1024);bytes.set([137,80,78,71,13,10,26,10]);
+ const bytes=new Uint8Array(10*1024*1024);bytes.set([137,80,78,71,13,10,26,10]);
  assert.equal(validateProfileFile(bytes,'image/png','flyer'),'image/png');
- assert.equal(validateProfileFile(bytes,'image/png','headshot'),'image/png');
- for(const kind of['flyer','headshot'])assert.throws(()=>validateProfileFile(new Uint8Array(bytes.length+1),'image/png',kind),/up to 4 MB/);
+ assert.throws(()=>validateProfileFile(bytes,'image/png','headshot'),/5 MB/);
+ assert.throws(()=>validateProfileFile(new Uint8Array(bytes.length+1),'image/png','flyer'),/10 MB/);
  assert.throws(()=>validateProfileFile(bytes,'image/jpeg','flyer'),/JPEG/);
  assert.throws(()=>validateProfileFile(new TextEncoder().encode('<svg/>'),'image/png','flyer'),/JPEG/);
 });
