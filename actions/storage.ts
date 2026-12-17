@@ -8,6 +8,7 @@ import { storagePathSchema, validateProfileFile } from "@/lib/student-profile";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { recentObjectCount, UPLOAD_QUOTAS, uploadQuotaError, uploadWindowStart } from "@/lib/upload-quotas";
 import { ActionError, actionResult } from "@/lib/action-result";
+import { REQUEST_UPLOAD_MAX_BYTES, REQUEST_UPLOAD_MAX_LABEL } from "@/lib/upload-limits"
 
 /** The person sees a short message; operators need the step and Storage's own reason. No path, token or file content is logged. */
 function storageFailure(step: "bucket" | "list" | "sign" | "upload", bucket: string, cause: unknown, message: string): ActionError {
@@ -39,7 +40,7 @@ async function uploadProfileFileCommand(input: FormData) {
   const kind = z.enum(["resume", "headshot"]).parse(input.get("kind"));
   const file = input.get("file");
   if (!file || typeof file === "string" || !file.size) throw new ActionError("Choose a file");
-  if (file.size > (kind === "resume" ? 10 : 5) * 1024 * 1024) throw new ActionError("File is too large");
+  if (file.size > REQUEST_UPLOAD_MAX_BYTES) throw new ActionError(kind === "resume" ? `Choose a PDF up to ${REQUEST_UPLOAD_MAX_LABEL}` : `Choose an image up to ${REQUEST_UPLOAD_MAX_LABEL}`);
   fileNameSchema.parse(file.name);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const contentType = validateProfileFile(bytes, file.type, kind);
