@@ -10,10 +10,9 @@ export type PasswordRetryKind = "reset" | "claim";
 /** `exp` is set once, when the first refusal seals the session; later refusals keep it, so the window never slides. */
 export type RetainedSession = { userId: string; access_token: string; refresh_token: string; exp?: number };
 
-export const PASSWORD_RETRY_COOKIE: Record<PasswordRetryKind, string> = {
-  reset: "oc_reset_retry",
-  claim: "oc_claim_retry",
-};
+// Named constants so the cookie policy's source scan (tests/public-seo-legal.test.cjs) finds them.
+export const RESET_RETRY_COOKIE = "oc-reset-retry";
+export const CLAIM_RETRY_COOKIE = "oc-claim-retry";
 export const PASSWORD_RETRY_SECONDS = 15 * 60;
 export const PASSWORD_RETRY_PATH = "/api/auth";
 // Browsers drop cookies over about 4 KB without telling anyone; a longer seal falls back to a new link.
@@ -65,6 +64,6 @@ export function openPasswordRetry(kind: PasswordRetryKind, tokenHash: string, va
 export const passwordRetryMaxAge = (exp: number | undefined, now = Date.now()) =>
   exp ? Math.max(0, Math.ceil((exp - now) / 1000)) : PASSWORD_RETRY_SECONDS;
 
-export function passwordRetryCookieOptions(secure: boolean, maxAge = PASSWORD_RETRY_SECONDS) {
-  return { httpOnly: true, secure, sameSite: "strict" as const, path: PASSWORD_RETRY_PATH, maxAge };
+export function passwordRetryCookieOptions(maxAge = PASSWORD_RETRY_SECONDS) {
+  return { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict" as const, path: PASSWORD_RETRY_PATH, maxAge };
 }

@@ -78,8 +78,11 @@ test('without a server secret, or with a session too large for a cookie, nothing
 })
 
 test('the cookie stays HttpOnly, same-site and on the account routes', () => {
-  assert.deepEqual(retry.passwordRetryCookieOptions(true), { httpOnly: true, secure: true, sameSite: 'strict', path: '/api/auth', maxAge: retry.PASSWORD_RETRY_SECONDS })
-  assert.equal(retry.passwordRetryCookieOptions(false, 0).maxAge, 0)
+  const env = process.env.NODE_ENV
+  process.env.NODE_ENV = 'production'
+  try { assert.deepEqual(retry.passwordRetryCookieOptions(), { httpOnly: true, secure: true, sameSite: 'strict', path: '/api/auth', maxAge: retry.PASSWORD_RETRY_SECONDS }) }
+  finally { if (env === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = env }
+  assert.equal(retry.passwordRetryCookieOptions(0).maxAge, 0)
 })
 
 test("Auth's password refusals are named in our own words", () => {
