@@ -90,6 +90,7 @@ test('sign-up: the server refuses to create an account without the clickwrap, be
     const load = loader(common(jar(), {
       '@/utils/supabase/server': { createClient: async () => ({ auth: { signUp: async () => { providerCalls++; return { data: { user: { id: 'u1', identities: [{}] }, session: null }, error: null } }, signOut: async () => {} } }) },
       '@/lib/turnstile': { authTurnstile: async () => ({ ok: true, captcha: {} }), captchaFailed: () => false, turnstileMessage: r => r },
+      '@/utils/admin-elevation': { forwardedAuthClient: () => { throw Error('sign-up is not forwarded without an address and a secret key') } },
       '@/lib/auth-email': { authEmailError: () => 'error' },
     }))
     const { registerStudent } = load('actions/onboarding.ts')

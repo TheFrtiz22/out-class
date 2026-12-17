@@ -98,6 +98,7 @@ test('signup hands the token to Supabase Auth and reports a failed check without
     '@/lib/auth-email': { authEmailError: () => 'email error' },
     '@/lib/legal-versions': { checkClickwrap: () => ({ ok: true }) },
     '@/lib/turnstile': t,
+    '@/utils/admin-elevation': { forwardedAuthClient: () => { throw Error('sign-up is not forwarded without an address and a secret key') } },
     '@/utils/supabase/server': { createClient: async () => ({ auth: { signUp: async input => { calls.push(input); return result }, signOut: async () => {} } }) },
   })
   const account = { firstName: 'Test', lastName: 'Student', email: 'test@virginia.edu', password: 'a-valid-password' }
@@ -110,6 +111,26 @@ test('signup hands the token to Supabase Auth and reports a failed check without
     result = { data: { user: null, session: null }, error: { code: 'captcha_failed', status: 400, message: 'captcha protection: request disallowed' } }
     assert.deepEqual(await registerStudent(account, 'spent'), { error: t.turnstileMessage('rejected') })
   } finally { global.fetch = originalFetch }
+})
+
+test('a secret-key Auth call is always verified by OutClass, even when Supabase verifies browser calls', async () => {
+  const sent = []
+  const fetcher = async (url, init) => { sent.push(init.body.get('remoteip')); return { ok: true, status: 200, json: async () => ({ success: true, action: 'signup' }) } }
+  for (const flags of [env, { ...env, TURNSTILE_AUTH_ENFORCED_BY_SUPABASE: '1' }]) {
+    assert.deepEqual(await t.authTurnstile('tok', { action: 'signup', remoteIp: '198.51.100.7', verifier: 'outclass', env: flags, fetcher }), { ok: true, captcha: {} })
+    assert.deepEqual(await t.authTurnstile(undefined, { action: 'signup', verifier: 'outclass', env: flags, fetcher }), { ok: false, reason: 'missing' })
+  }
+  assert.deepEqual(sent, ['198.51.100.7', '198.51.100.7'], 'siteverify ran for each forwarded call')
+  // Without the switch Supabase stays the verifier, and the token is not spent here.
+  assert.deepEqual(await t.authTurnstile('tok', { action: 'signup', env: { ...env, TURNSTILE_AUTH_ENFORCED_BY_SUPABASE: '1' }, fetcher }), { ok: true, captcha: { captchaToken: 'tok' } })
+  assert.equal(sent.length, 2)
+  // Unconfigured: no check, and no token is handed to a call that would not check it.
+  assert.deepEqual(await t.authTurnstile('tok', { action: 'signup', verifier: 'outclass', env: {}, fetcher }), { ok: true, captcha: {} })
+  // But if Supabase was meant to verify and OutClass has no keys, the secret-key call fails closed.
+  const warn = console.warn; console.warn = () => {}
+  try { assert.deepEqual(await t.authTurnstile('tok', { action: 'signup', verifier: 'outclass', env: { TURNSTILE_AUTH_ENFORCED_BY_SUPABASE: '1' }, fetcher }), { ok: false, reason: 'unavailable' }) } finally { console.warn = warn }
+  assert.deepEqual(await t.authTurnstile('tok', { action: 'signup', env: { TURNSTILE_AUTH_ENFORCED_BY_SUPABASE: '1' }, fetcher }), { ok: true, captcha: { captchaToken: 'tok' } })
+  assert.equal(sent.length, 2)
 })
 
 test('every Supabase Auth call that sends email or checks a password carries the token', () => {
@@ -227,6 +248,7 @@ test('flag unset: registerStudent runs siteverify first and never reaches signUp
       '@/lib/auth-email': { authEmailError: () => 'email error' },
     '@/lib/legal-versions': { checkClickwrap: () => ({ ok: true }) },
       '@/lib/turnstile': t,
+      '@/utils/admin-elevation': { forwardedAuthClient: () => { throw Error('sign-up is not forwarded without an address and a secret key') } },
       '@/utils/supabase/server': { createClient: async () => ({ auth: { signUp: async () => { signUps++; return {} }, signOut: async () => {} } }) },
     })
     const account = { firstName: 'Test', lastName: 'Student', email: 'test@virginia.edu', password: 'a-valid-password' }
