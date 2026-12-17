@@ -165,6 +165,28 @@ test("provider password policy failures invalidate the consumed link without exp
   assert.deepEqual(h.calls.at(-1), ["signOut", { scope: "local" }]);
 });
 
+test("a refused password asks for a new link and ends the session when this browser cannot keep it", async () => {
+  const saved = process.env.SUPABASE_SECRET_KEY;
+  process.env.SUPABASE_SECRET_KEY = "test-secret";
+  try {
+    const h = harness({
+      updateUser: async () => ({ error: { code: "weak_password", message: "private", reasons: ["pwned"] } }),
+      // A session far larger than a cookie can hold cannot be sealed.
+      getSession: async () => ({ data: { session: { access_token: "x".repeat(6000), refresh_token: "r" } } }),
+    });
+    const response = await h.send(reset),
+      body = await response.json();
+    assert.equal(response.status, 400);
+    assert.equal(body.needsNewLink, true);
+    assert.match(body.error, /Request a new link to try again\.$/);
+    assert.equal(response.headers.get("set-cookie"), null);
+    assert.deepEqual(h.calls.at(-1), ["signOut", { scope: "local" }]);
+  } finally {
+    if (saved === undefined) delete process.env.SUPABASE_SECRET_KEY;
+    else process.env.SUPABASE_SECRET_KEY = saved;
+  }
+});
+
 test('MFA-protected recovery explains the assurance requirement and revokes the isolated session', async () => {
   const h = harness({ updateUser: async () => ({ error: { code: 'insufficient_aal', status: 401, message: 'private provider detail' } }) });
   const response = await h.send(reset), body = await response.json();

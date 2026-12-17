@@ -85,6 +85,10 @@ async function ready(url,headers={}){
  for(const [from,to] of [['54321',`${portPrefix}21`],['54322',`${portPrefix}22`],['54323',`${portPrefix}23`],['54324',`${portPrefix}24`],['54325',`${portPrefix}25`],['54327',`${portPrefix}27`],['54320',`${portPrefix}20`],['54329',`${portPrefix}29`],['http://127.0.0.1:3000',`http://127.0.0.1:${appPort}`],['https://127.0.0.1:3000',`http://127.0.0.1:${appPort}`]])config=config.replaceAll(from,to);
  config=config.replace(`# smtp_port = ${portPrefix}25`,`smtp_port = ${portPrefix}25`);
  const start=config.indexOf('[auth.email]'),end=config.indexOf('[auth.sms]',start);config=config.slice(0,start)+config.slice(start,end).replace('enable_confirmations = false','enable_confirmations = true')+config.slice(end);
+ // Supabase Auth refuses some passwords that OutClass's own rule accepts (hosted Auth checks breached
+ // passwords). Requiring letters and digits here makes the local Auth refuse such a password too.
+ if(!config.includes('password_requirements = ""'))throw Error('Expected the default Auth password requirements in supabase/config.toml');
+ config=config.replace('password_requirements = ""','password_requirements = "letters_digits"');
  const mfaStart=config.indexOf('[auth.mfa.totp]'),mfaEnd=config.indexOf('[auth.mfa.phone]',mfaStart);config=config.slice(0,mfaStart)+config.slice(mfaStart,mfaEnd).replace('enroll_enabled = false','enroll_enabled = true').replace('verify_enabled = false','verify_enabled = true')+config.slice(mfaEnd);
  if(!config.split("\n").includes(`project_id = "${projectId}"`))throw Error('Refusing to operate on a non-test Supabase project');
  const recovery='[auth.email.template.recovery]\nsubject = \"Reset your OutClass password\"\ncontent_path = \"./supabase/templates/recovery.html\"\n';
@@ -132,7 +136,7 @@ async function ready(url,headers={}){
  // ending with the attacker pass (writes test-results/attacker-pass.json),
  // including settings/navigation and real built PDF import (which needs the
  // ui-fixture.json written by onboarding). Keep files serialized.
- const onboardingTests=['tests/onboarding-e2e.test.cjs','tests/student-paths-e2e.test.cjs','tests/focus-frame-e2e.test.cjs','tests/account-data-e2e.test.cjs','tests/session-revocation-e2e.test.cjs','tests/signup-privacy-e2e.test.cjs','tests/student-claim-e2e.test.cjs','tests/share-card-production-e2e.test.cjs'];
+ const onboardingTests=['tests/onboarding-e2e.test.cjs','tests/student-paths-e2e.test.cjs','tests/focus-frame-e2e.test.cjs','tests/account-data-e2e.test.cjs','tests/session-revocation-e2e.test.cjs','tests/signup-privacy-e2e.test.cjs','tests/student-claim-e2e.test.cjs','tests/account-password-retry-e2e.test.cjs','tests/share-card-production-e2e.test.cjs'];
  const testFiles=dashboards?['tests/operational-dashboards-e2e.test.cjs']:process.argv.includes('--application-writing')?['tests/application-writing-e2e.test.cjs','tests/application-receipt-e2e.test.cjs','tests/application-deadline-clock-e2e.test.cjs','tests/application-upload-e2e.test.cjs','tests/application-form-changes-e2e.test.cjs']:
    process.argv.includes('--a11y')?['tests/accessibility/authenticated.test.cjs']:
    process.argv.includes('--club-integration')?[...onboardingTests,'tests/settings-navigation-e2e.test.cjs','tests/clock-skew-hydration-e2e.test.cjs','tests/resume-import-runtime.test.cjs','tests/attacker-pass-e2e.test.cjs']:

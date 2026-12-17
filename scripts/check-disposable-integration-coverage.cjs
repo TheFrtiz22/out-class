@@ -6,7 +6,7 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 
 const expected = [
-  "account-data-e2e", "admin-session-e2e", "admin-workspace-e2e",
+  "account-data-e2e", "account-password-retry-e2e", "admin-session-e2e", "admin-workspace-e2e",
   "availability-schedules-native", "campus-event-discovery-browser", "club-exports-native",
   "campus-event-discovery", "club-assets-e2e", "communication-schedules-e2e",
   "communication-schedules-native", "communications-e2e", "communications-native",
@@ -27,7 +27,7 @@ const expected = [
 ];
 const runners = {
   "scripts/run-onboarding-e2e.cjs": [
-    "account-data-e2e", "onboarding-e2e", "resume-import-runtime",
+    "account-data-e2e", "account-password-retry-e2e", "onboarding-e2e", "resume-import-runtime",
     "session-revocation-e2e", "settings-navigation-e2e", "clock-skew-hydration-e2e",
     "signup-privacy-e2e", "student-claim-e2e", "share-card-production-e2e",
     "attacker-pass-e2e",

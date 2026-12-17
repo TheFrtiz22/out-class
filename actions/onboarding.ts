@@ -5,6 +5,7 @@ import { cookies } from "next/headers"
 import { createClient } from "@/utils/supabase/server"
 import { registrationSchema } from "@/lib/onboarding-schemas"
 import { authEmailError } from "@/lib/auth-email"
+import { providerPasswordIssue } from "@/lib/provider-password-error"
 import { authTurnstile, captchaFailed, turnstileMessage } from "@/lib/turnstile"
 import { checkClickwrap } from "@/lib/legal-versions"
 import { RATE_LIMITS, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit"
@@ -55,7 +56,9 @@ export async function registerStudent(input: unknown, turnstileToken?: unknown, 
       // Provider versions/settings can use either this documented error or an
       // obfuscated user. Neither is an account-existence signal for the caller.
       if (error.code === "user_already_exists" && (error.status === 400 || error.status === 422)) return { authenticated: false }
-      return { error: authEmailError(error, "send") }
+      // Auth checks the password before it looks up the address, so naming its rule reveals nothing
+      // about whether an account exists.
+      return { error: providerPasswordIssue(error) ?? authEmailError(error, "send") }
     }
     if (data.user?.identities?.length === 0) return { authenticated: false }
     if (data.user?.email_confirmed_at) {
