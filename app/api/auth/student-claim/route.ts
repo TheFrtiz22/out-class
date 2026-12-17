@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
     // After Auth refused a password, this browser kept the invitation's session in a sealed cookie;
     // the one-use token itself is already spent and the account already shows as confirmed.
     const retained = openPasswordRetry("claim", d.tokenHash, jar.get(CLAIM_RETRY_COOKIE)?.value);
-    let user: { id: string };
+    let user: { id: string }, session: { access_token: string; refresh_token: string };
     if (retained) {
       endRetry = true;
       if (retained.userId !== account.id) throw Error(invalid);
@@ -65,20 +65,20 @@ export async function POST(request: NextRequest) {
       if (claimed) throw Error(invalid);
       const resumed = await client.auth.setSession({ access_token: retained.access_token, refresh_token: retained.refresh_token });
       if (resumed.error || !resumed.data.session || resumed.data.user?.id !== account.id || resumed.data.user.email?.toLowerCase() !== d.email) throw Error(invalid);
-      user = { id: account.id };
+      user = { id: account.id }; session = resumed.data.session;
     } else {
       const pending = await admin.auth.admin.getUserById(account.id);
       if (pending.error || pending.data.user?.id !== account.id || pending.data.user.email?.toLowerCase() !== d.email || !pending.data.user.invited_at || pending.data.user.email_confirmed_at) throw Error(invalid);
       const verified = await client.auth.verifyOtp({ token_hash: d.tokenHash, type: "invite" });
       if (verified.error || !verified.data.session || verified.data.user?.email?.toLowerCase() !== d.email) throw Error("Invitation expired, already claimed, or belongs to another address.");
-      user = { id: verified.data.user.id };
+      user = { id: verified.data.user.id }; session = verified.data.session;
     }
     if (user.id !== account.id) throw Error("Invitation identity unavailable.");
     const changed = await client.auth.updateUser({ password: d.password });
     if (changed.error) {
       // A password Auth refuses keeps the invitation usable in this browser for another try.
       const issue = providerPasswordIssue(changed.error);
-      const kept = issue ? (await client.auth.getSession()).data.session : null;
+      const kept = issue ? session : null;
       const sealed = kept ? sealPasswordRetry("claim", d.tokenHash, { userId: user.id, access_token: kept.access_token, refresh_token: kept.refresh_token, exp: retained?.exp }) : null;
       if (sealed) {
         jar.set(CLAIM_RETRY_COOKIE, sealed, passwordRetryCookieOptions(passwordRetryMaxAge(retained?.exp)));
@@ -88,8 +88,6 @@ export async function POST(request: NextRequest) {
       throw Error(issue ? `${issue} Request a new invitation to try again.` : "Could not set your password. Request a new invitation.");
     }
     if (retained) { jar.set(CLAIM_RETRY_COOKIE, "", passwordRetryCookieOptions(0)); endRetry = false; }
-    const session = (await client.auth.getSession()).data.session;
-    if (!session) throw Error("Account claimed. Sign in with your new password.");
     await prisma.auditLog.create({ data: { actorId: user.id, action: "student.invitation.claim", targetId: user.id, details: { result: "success" } } });
     // The claim already succeeded: a failed acceptance write must not strand the account without a
     // session. The one-time screen asks again on the next signed-in page.
