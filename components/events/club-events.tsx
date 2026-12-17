@@ -24,6 +24,7 @@ import { EventShareButton } from "@/components/share/event-share-button";
 import type { ClubAccess } from "@/lib/permissions";
 import { NativeSelect } from "@/components/ui/native-select"
 import { StatusMark, type StatusTone } from "@/components/ui/status-pill"
+import { REQUEST_UPLOAD_MAX_BYTES, REQUEST_UPLOAD_MAX_LABEL } from "@/lib/upload-limits"
 
 const eventStatusTones: Record<string, StatusTone> = { DRAFT: "neutral", PENDING: "active", PUBLISHED: "done", REJECTED: "neutral", CANCELLED: "neutral", ARCHIVED: "neutral" };
 /** The one status label on a managed event: the shared status mark, glyph and tone included. */
@@ -222,7 +223,7 @@ function EventEditor({
   }
   async function upload(file: File) {
     if (operation.current) return;
-    if (!file.size || file.size > 10 * 1024 * 1024 || !["image/png", "image/jpeg", "image/webp"].includes(file.type)) { setError("Choose a PNG, JPEG or WebP up to 10 MB."); return; }
+    if (!file.size || file.size > REQUEST_UPLOAD_MAX_BYTES || !["image/png", "image/jpeg", "image/webp"].includes(file.type)) { setError(`Choose a PNG, JPEG or WebP up to ${REQUEST_UPLOAD_MAX_LABEL}.`); return; }
     const current = await save(false, true);
     if (!current) { operation.current = false; setBusy(false); return; }
     setBusy(true); setUploading(true); setNotice("");
@@ -382,7 +383,7 @@ function EventEditor({
           {!useTemplate && saved?.flyerUrl && <Button type="button" variant="outline" disabled={busy} onClick={() => { setUseTemplate(true); setNotice("Flyer removed from this preview. Save the draft to apply."); }}>Remove uploaded flyer</Button>}
           <label className="rounded-xl border-2 border-dashed p-5" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const file = e.dataTransfer.files[0]; if (file && !busy && draftSave.ready && !draftSave.recovery) void upload(file); }}>
             Event flyer (optional)
-            <span className="block text-sm text-muted-foreground">Drop a PNG, JPEG or WebP here, or choose a file. Up to 10 MB.</span>
+            <span className="block text-sm text-muted-foreground">Drop a PNG, JPEG or WebP here, or choose a file. Up to {REQUEST_UPLOAD_MAX_LABEL}.</span>
             <Input
               type="file"
               accept="image/png,image/jpeg,image/webp"

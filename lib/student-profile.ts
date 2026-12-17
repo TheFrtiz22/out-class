@@ -5,6 +5,7 @@ import { graduationYearSchemaFor } from "@/lib/graduation-years"
 import { z } from "zod"
 import { phoneSchema } from "@/lib/phone"
 import type { Experience, StudentProfile } from "@prisma/client"
+import { REQUEST_UPLOAD_MAX_BYTES, REQUEST_UPLOAD_MAX_LABEL } from "@/lib/upload-limits"
 
 export const genderValues = ["Male", "Female", "Other", "Prefer not to say"] as const
 export const pronounValues = ["He/Him", "She/Her", "They/Them", "Other"] as const
@@ -40,7 +41,7 @@ export const headshotUrlSchema = z.string().trim().refine(value => !!value && st
 export const linkedinUrlSchema = webUrlSchema.refine(value => { try { return /(^|\.)linkedin\.com$/i.test(new URL(value).hostname) } catch { return false } }, "Use a LinkedIn URL")
 export function validateProfileFile(bytes: Uint8Array, type: string, kind: 'resume' | 'headshot' | 'flyer') {
   if (!bytes.length) throw new ActionError("Choose a file")
-  if (bytes.length > (kind === 'headshot' ? 5 : 10) * 1024 * 1024) throw new ActionError(kind === 'resume' ? "Choose a PDF up to 10 MB" : kind === 'flyer' ? "Choose an image up to 10 MB" : "Choose an image up to 5 MB")
+  if (bytes.length > REQUEST_UPLOAD_MAX_BYTES) throw new ActionError(kind === 'resume' ? `Choose a PDF up to ${REQUEST_UPLOAD_MAX_LABEL}` : `Choose an image up to ${REQUEST_UPLOAD_MAX_LABEL}`)
   const starts = (signature: number[]) => signature.every((v, i) => bytes[i] === v)
   if (kind === 'resume') {
     if (!['application/pdf', 'application/octet-stream', ''].includes(type) || !starts([37,80,68,70,45])) throw new ActionError("Choose a valid PDF")

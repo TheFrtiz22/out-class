@@ -26,7 +26,7 @@ test('isolated native database + Supabase: authorized flyers, replacement/remova
  assert.equal((await api.getPublicCampusEvent(event.id)).flyerUrl,null);
  actor=ids[1];await assert.rejects(()=>upload(form()),/denied/i);actor=ids[0];await assert.rejects(()=>upload(form(png,'image/png',randomUUID())),/denied/i);
  await assert.rejects(()=>upload(form(Buffer.from('<svg/>'))),/JPEG/);
- await assert.rejects(()=>upload(form(new Uint8Array(10485761))),/10 MB/);
+ await assert.rejects(()=>upload(form(new Uint8Array(4*1024*1024+1))),/up to 4 MB/);
  assert.ok((await anon.storage.from('event-flyers').upload(`${club.id}/${event.id}/denied.png`,png,{contentType:'image/png'})).error);
  assert.ok((await service.storage.from('event-flyers').upload('invalid.gif',png,{contentType:'image/gif'})).error);
  const result=await upload(form());event.revision=result.revision;
