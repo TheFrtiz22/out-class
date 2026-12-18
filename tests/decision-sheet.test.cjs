@@ -286,7 +286,7 @@ test('preview list: a sheet of only blank rows lists nothing, and a blank outcom
 test('preview on screen: fix rows above ready rows, no row per blank, one "left blank" line', () => {
   const React = require('react')
   const { renderToStaticMarkup } = require('react-dom/server')
-  const passthrough = tag => ({ asChild, variant, ...props }) => React.createElement(tag, props)
+  const passthrough = tag => function Passthrough({ asChild, variant, ...props }) { return React.createElement(tag, props) }
   const { DecisionSheetPreviewList } = load('components/decision-sheet-importer.tsx', {
     '@/actions/decision-sheet': { previewDecisionSheet: async () => ({}), confirmDecisionSheet: async () => ({}) },
     'next/link': passthrough('a'), '@/components/ui/button': { Button: passthrough('button') }, '@/components/ui/input': { Input: passthrough('input') },
@@ -322,7 +322,7 @@ test('preview on screen: the importer shows the list and the same counts at the 
 
   const React = require('react')
   const { renderToStaticMarkup } = require('react-dom/server')
-  const passthrough = tag => ({ asChild, variant, ...props }) => React.createElement(tag, props)
+  const passthrough = tag => function Passthrough({ asChild, variant, ...props }) { return React.createElement(tag, props) }
   const { DecisionSheetPreviewList } = load('components/decision-sheet-importer.tsx', {
     '@/actions/decision-sheet': { previewDecisionSheet: async () => ({}), confirmDecisionSheet: async () => ({}) },
     'next/link': passthrough('a'), '@/components/ui/button': { Button: passthrough('button') }, '@/components/ui/input': { Input: passthrough('input') },
