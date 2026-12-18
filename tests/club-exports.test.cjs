@@ -485,7 +485,7 @@ test('one workbook: every tab authorized, one snapshot, one audit row, an .xlsx 
   assert.equal(res.status, 200)
   assert.equal(res.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   assert.equal(res.headers.get('cache-control'), 'private, no-store')
-  assert.match(res.headers.get('content-disposition'), /attachment; filename="test-club-export-\d{4}-\d{2}-\d{2}\.xlsx"/)
+  assert.match(res.headers.get('content-disposition'), /^attachment; filename="Test Club - export - \d{4}-\d{2}-\d{2}\.xlsx"$/)
   const buf = Buffer.from(await res.arrayBuffer())
   assert.match(unzipEntry(buf, 'xl/workbook.xml'), /<sheet name="Roster" sheetId="1"[^>]*\/><sheet name="Attendance" sheetId="2"/)
   const roster = unzipEntry(buf, 'xl/worksheets/sheet1.xml')
