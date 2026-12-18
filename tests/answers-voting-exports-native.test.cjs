@@ -81,9 +81,12 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
     const session = await prisma.votingSession.create({ data: { clubId: clubA.id, roundId: r1.id, targetSize: 1, createdBy: leader.id, state: 'COMPLETED', currentPass: 1, endedAt: new Date(),
       candidates: { create: [{ applicationId: appAda.id, position: 0, expectedStatus: 'IN_REVIEW' }, { applicationId: appCal.id, position: 1, expectedStatus: 'IN_REVIEW' }] },
       participants: { create: voters.map(v => ({ memberId: v.id })) } } });
+    // A confirmed entry carries its whole timeline (VotingPassCandidate_live_state).
+    const opened = new Date(Date.now() - 60_000), closed = new Date(Date.now() - 30_000), at = new Date(Date.now() - 10_000);
+    const confirmed = confirmedDecision => ({ ballotState: 'CONFIRMED', openedAt: opened, closedAt: closed, confirmedDecision, confirmedBy: leader.id, confirmedAt: at });
     await prisma.votingPass.create({ data: { sessionId: session.id, number: 1, state: 'COMPLETED', candidates: { create: [
-      { applicationId: appAda.id, position: 0, ballotState: 'CONFIRMED', confirmedDecision: 'PASS' },
-      { applicationId: appCal.id, position: 1, ballotState: 'CONFIRMED', confirmedDecision: 'HOLD' }] } } });
+      { applicationId: appAda.id, position: 0, ...confirmed('PASS') },
+      { applicationId: appCal.id, position: 1, ...confirmed('HOLD') }] } } });
     const votes = [[appAda.id, 'PASS'], [appAda.id, 'PASS'], [appAda.id, 'NOT_PASS'], [appCal.id, 'HOLD'], [appCal.id, 'HOLD'], [appCal.id, 'PASS']];
     for (const [i, [applicationId, decision]] of votes.entries())
       await prisma.votingBallot.create({ data: { sessionId: session.id, passNumber: 1, applicationId, memberId: voters[i % 3].id, decision } });
