@@ -257,3 +257,26 @@ test('a mistyped outcome gets a "Did you mean" hint and is never staged', () => 
   assert.deepEqual(decisionSheetSummary(out), { ready: 1, skipped: 0, problems: 2, notes: 0 })
   assert.deepEqual(JSON.parse(decisionSheetPlanKey(out)).map(r => r[0]), [4], 'only the correctly spelled row is in the plan that confirm stages')
 })
+
+test('an Outcome cell naming a built-in object property is not an outcome', () => {
+  const words = ['constructor', '__proto__', 'toString', 'valueOf', 'hasOwnProperty']
+  const out = classifyDecisionSheet(parseDecisionSheet(csv(words.map((word, i) => row(i + 1, word)))), ctx(words.map((_, i) => candidate(i + 1))))
+  for (const r of out) {
+    assert.deepEqual([r.status, r.outcome, r.target, r.decision], ['INVALID', null, null, ''], `row ${r.rowNumber}`)
+    assert.equal(r.message, 'Outcome must be Advance, Hold, Reject, Waitlist or Accept.')
+  }
+  assert.deepEqual(decisionSheetSummary(out), { ready: 0, skipped: 0, problems: 5, notes: 0 })
+  assert.equal(decisionSheetPlanKey(out), '[]')
+  for (const word of words) assert.equal(sheet.suggestDecisionSheetOutcome(word), null, word)
+})
+
+test('a typo equally close to two outcomes gets no hint; hints stop at the length limits', () => {
+  const { suggestDecisionSheetOutcome } = sheet
+  assert.equal(suggestDecisionSheetOutcome('recept'), null, 'two edits from both Reject and Accept')
+  assert.equal(suggestDecisionSheetOutcome('recect'), 'Reject', 'one edit from Reject, three from Accept')
+  assert.equal(suggestDecisionSheetOutcome('ho'), null, 'under three letters')
+  assert.equal(suggestDecisionSheetOutcome('hol'), 'Hold', 'three letters, one edit')
+  assert.equal(suggestDecisionSheetOutcome('hxxd'), null, 'four letters, two edits')
+  assert.equal(suggestDecisionSheetOutcome('rexxct'), 'Reject', 'six letters, two edits')
+  assert.equal(suggestDecisionSheetOutcome('rexxxt'), null, 'three edits')
+})

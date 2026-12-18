@@ -49,7 +49,7 @@ export function suggestDecisionSheetOutcome(value: string): string | null {
   const typed = value.trim().toLowerCase()
   // One edit for short values, two for longer ones ("Rejected"); very short values are guesses.
   const allowed = typed.length >= 5 ? 2 : typed.length >= 3 ? 1 : 0
-  if (!allowed || typed in decisionSheetOutcomes) return null
+  if (!allowed || Object.hasOwn(decisionSheetOutcomes, typed)) return null
   const scored = Object.keys(decisionSheetOutcomes).map(word => ({ word, distance: editDistance(typed, word) })).sort((x, y) => x.distance - y.distance)
   const [best, next] = scored
   if (best.distance > allowed || next.distance === best.distance) return null
@@ -152,7 +152,9 @@ export function classifyDecisionSheet(rows: readonly DecisionSheetInputRow[], ct
     out.applicationId = candidate.id
     out.applicant = candidate.label
     if (!row.outcome) return fail("SKIPPED", "No outcome")
-    const outcome = decisionSheetOutcomes[row.outcome.toLowerCase()]
+    // Own keys only: "constructor" or "__proto__" in a cell must not read as an outcome.
+    const typedOutcome = row.outcome.toLowerCase()
+    const outcome = Object.hasOwn(decisionSheetOutcomes, typedOutcome) ? decisionSheetOutcomes[typedOutcome] : undefined
     if (!outcome) {
       const suggestion = suggestDecisionSheetOutcome(row.outcome)
       return fail("INVALID", `Outcome must be ${decisionSheetOutcomeWords}.${suggestion ? ` Did you mean ${suggestion}?` : ""}`)
