@@ -656,3 +656,8 @@ Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new des
 - Not run here: `decision-sheet-native` step 4b (needs the disposable PostgreSQL; skipped locally, 1 skip) and the full `pnpm run test`, which did not finish in the sandbox within 30 minutes. Both, with lint, build and migrations, are left to CI on the PR.
 - Reviewers (nextjs, test-gap): nothing blocking. Taken from their notes: the disabled checkbox is described by its "Out of date" chip for screen readers; the server list's flag is asserted against real PostgreSQL (round move and status-only change) together with what sending skips.
 - Known limit: staleness is read when the list loads. An applicant changed while Decide › Send is open stays ticked until the next reload; sending still skips it and says so.
+## DECISION-SHEET-HINT (PR #765, 906e941f, 2026-12-18)
+- `node --test tests/decision-sheet.test.cjs`: 19 pass, 0 fail, 0 skipped.
+- Related files (`decision-sheet`, `decision-sheet-native`, `club-exports`, roster import): 72 tests, 71 pass, 1 skipped (native PostgreSQL test, runs in CI's transactions job).
+- `tsc --noEmit`: clean. eslint on `lib/decision-sheet.ts` and `tests/decision-sheet.test.cjs`: clean.
+- Not completed in the cloud sandbox: full `pnpm run test` (browser test files stalled past 10 minutes and the run was stopped), `test:migrations`, full `lint`, `build`. Left to CI on the PR.
