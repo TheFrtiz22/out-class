@@ -283,3 +283,19 @@ test('a mistyped outcome gets a "Did you mean" hint and is never staged', () => 
   assert.deepEqual(decisionSheetSummary(out), { ready: 1, skipped: 0, problems: 2, notes: 0 })
   assert.deepEqual(JSON.parse(decisionSheetPlanKey(out)).map(r => r[0]), [4], 'only the correctly spelled row is in the plan that confirm stages')
 })
+
+test('Accept or Waitlist from an early round says which later rounds it skips; it never blocks staging', () => {
+  const inApp = { roundId: id(901), roundName: 'Application' }, inInterview = { roundId: id(902), roundName: 'Interview' }
+  const out = classifyDecisionSheet(parseDecisionSheet(csv([
+    row(1, 'Accept', '', { round: 'Application' }), row(2, 'Waitlist', '', { round: 'Interview' }), row(3, 'Accept'),
+    row(4, 'Advance', '', { round: 'Application' }), row(5, 'Reject', '', { round: 'Application' }), row(6, 'Hold', '', { round: 'Application' }),
+  ])), ctx([candidate(1, inApp), candidate(2, inInterview), candidate(3), candidate(4, inApp), candidate(5, inApp), candidate(6, inApp)]))
+  assert.deepEqual(out.map(r => r.status), ['READY', 'READY', 'READY', 'READY', 'READY', 'READY'])
+  assert.deepEqual(out[0].warnings, ['Skips 2 later rounds: Interview, Final vote.'])
+  assert.deepEqual(out[1].warnings, ['Skips 1 later round: Final vote.'])
+  // Last round, a normal advance, a rejection or a hold: nothing is skipped.
+  for (const r of out.slice(2)) assert.deepEqual(r.warnings, [], r.applicant)
+  // Listed before the replaces-a-staged-decision notice.
+  const both = classifyDecisionSheet(parseDecisionSheet(csv([row(1, 'Accept', '', { round: 'Application' })])), ctx([candidate(1, inApp)], { staged: new Set([id(1)]) }))[0]
+  assert.deepEqual(both.warnings, ['Skips 2 later rounds: Interview, Final vote.', 'Replaces the decision already staged for this applicant.'])
+})

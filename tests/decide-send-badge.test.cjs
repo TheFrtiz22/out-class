@@ -20,6 +20,6 @@ test("Send counts decisions saved during review as well as closed sessions", () 
 test("Decide reads the saved decisions for the selected round into the Send badge", () => {
   const page = fs.readFileSync("components/live-voting/decide-page.tsx", "utf8")
   assert.match(page, /useStagedDecisions\(clubId/, "the page loads saved decisions")
-  assert.match(page, /expectedRoundId === roundId/, "only the selected round's decisions are counted")
+  assert.match(page, /stagedToSend\(staged\.items\.values\(\), roundId\)/, "only the selected round's sendable decisions are counted")
   assert.match(page, /decideCounts\(rows \?\? \[\], stagedCount\)/, "the count includes them")
 })
