@@ -88,6 +88,11 @@ test('native decision sheet: download, fill in, preview and stage; blind rounds,
     assert.deepEqual(preview.data.rows.map(r => r.status), ['READY', 'READY', 'READY', 'NOT_FOUND', 'NOT_FOUND']);
     assert.match(preview.data.rows[2].applicant, /^Applicant [0-9A-F]{10}$/);
     assert.equal(preview.data.rows[2].note, null);
+    assert.match(preview.data.rows[4].message, /blind rounds/, 'club A has a blind round');
+    // Club B has no blind round: the same miss says nothing about blind rounds.
+    const previewB = await loader(prisma, otherLeader.id)('actions/decision-sheet.ts').previewDecisionSheet({ clubId: clubB.id, filename: 'b.csv', csv: filled([['', `hidden${tag}`, '', '', 'Accept', '']]) });
+    assert.equal(previewB.ok, true, previewB.error);
+    assert.equal(previewB.data.rows[0].message, 'No applicant with this computing ID.');
     assert.equal(await prisma.stagedDecision.count({ where: { clubId: clubA.id } }), 0, 'preview writes nothing');
 
     // 3. Confirm stages exactly the previewed rows; the note becomes an additional observation.

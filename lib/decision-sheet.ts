@@ -80,6 +80,8 @@ export type DecisionSheetContext = {
   staged: ReadonlySet<string>
   /** Saving a note needs the additional-observation permissions (review + identified access). */
   canSaveNotes: boolean
+  /** The club has a blind round, so an unmatched computing ID may belong to an applicant there. A club-level fact: it never depends on the row. */
+  hasBlindRound: boolean
 }
 export type DecisionSheetRowStatus = "READY" | "SKIPPED" | "INVALID" | "NOT_FOUND" | "DUPLICATE" | "CHANGED" | "FINAL" | "NOT_ALLOWED"
 export type DecisionSheetPreviewRow = {
@@ -116,7 +118,9 @@ export function classifyDecisionSheet(rows: readonly DecisionSheetInputRow[], ct
         return fail("INVALID", "The OutClass ID and Computing ID point to different applicants.")
     } else if (row.computingId) {
       const matches = byComputingId.get(row.computingId.trim().toLowerCase()) ?? []
-      if (!matches.length) return fail("NOT_FOUND", "No applicant with this computing ID. Applicants in blind rounds can only be matched by OutClass ID.")
+      if (!matches.length) return fail("NOT_FOUND", ctx.hasBlindRound
+        ? "No applicant with this computing ID. Applicants in blind rounds can only be matched by OutClass ID."
+        : "No applicant with this computing ID.")
       if (matches.length > 1) return fail("INVALID", "This computing ID has more than one application here. Use the OutClass ID column.")
       candidate = matches[0]
     } else return fail("INVALID", "Add an OutClass ID or Computing ID.")
