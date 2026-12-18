@@ -49,9 +49,8 @@ test('export is a granted permission: viewing the data on screen is not enough',
 // The real server switch reader, with the server-only marker stubbed.
 const clubFeatures = () => load('utils/club-features.ts', { 'server-only': {} })
 const on = { csvExport: true }
-function route({ deny = false, denyInTx = false, features = on } = {}) {
+function route({ deny = false, denyInTx = false, features = on, member = { id: 'm1', userId: 'u1', isOwner: true, status: 'ACTIVE' } } = {}) {
   const state = { audits: [], checks: [], featureReads: [] }
-  const member = { id: 'm1', userId: 'u1', isOwner: true, status: 'ACTIVE' }
   const tx = {
     club: { findUniqueOrThrow: async () => ({ name: 'Test Club' }), findUnique: async q => { state.featureReads.push(q); return { features } } },
     clubMember: { findMany: async q => { assert.deepEqual(q.where, { clubId, status: 'ACTIVE', alumniSince: null }); return [{ title: '=evil', cohort: null, isOwner: false, accessRole: 'MEMBER', role: 'GENERAL_MEMBER', interviewOffices: [], user: { email: 'ada@virginia.edu', studentProfile: { firstName: 'Ada', lastName: 'Lee', gradYear: 2028, computingId: 'al1x' }, applications: [] } }] } },
@@ -466,4 +465,60 @@ test('route: viewing the data without the granted data.export permission is refu
     assert.deepEqual(Object.keys(s.queries), [], 'no export query ran')
     assert.equal(s.audits.length, 0)
   }
+})
+
+// Reads one stored file out of a workbook (the writer deflates every entry).
+function unzipEntry(buf, name) {
+  for (let i = 0; i + 30 < buf.length;) {
+    if (buf.readUInt32LE(i) !== 0x04034b50) break
+    const size = buf.readUInt32LE(i + 18), nameLen = buf.readUInt16LE(i + 26), extra = buf.readUInt16LE(i + 28)
+    const entry = buf.subarray(i + 30, i + 30 + nameLen).toString('utf8'), start = i + 30 + nameLen + extra
+    if (entry === name) return require('node:zlib').inflateRawSync(buf.subarray(start, start + size)).toString('utf8')
+    i = start + size
+  }
+  return null
+}
+
+test('one workbook: every tab authorized, one snapshot, one audit row, an .xlsx attachment', async () => {
+  const s = route()
+  const res = await s.get(`clubId=${clubId}&format=xlsx&kinds=roster,attendance`)
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  assert.equal(res.headers.get('cache-control'), 'private, no-store')
+  assert.match(res.headers.get('content-disposition'), /attachment; filename="test-club-export-\d{4}-\d{2}-\d{2}\.xlsx"/)
+  const buf = Buffer.from(await res.arrayBuffer())
+  assert.match(unzipEntry(buf, 'xl/workbook.xml'), /<sheet name="Roster" sheetId="1"[^>]*\/><sheet name="Attendance" sheetId="2"/)
+  const roster = unzipEntry(buf, 'xl/worksheets/sheet1.xml')
+  assert.match(roster, /ada@virginia\.edu/)
+  assert.doesNotMatch(roster, /<f>/) // never a formula, so "=evil" stays text
+  assert.match(roster, /<t xml:space="preserve">=evil<\/t>/)
+  // Asked once for every permission the tabs need together, then re-checked in the snapshot.
+  assert.deepEqual(s.checks.map(c => c[0]), ['request', 'tx'])
+  assert.deepEqual(new Set(s.checks[0][2]), new Set(['data.export', 'members.manage', 'meetings.attendance']))
+  assert.deepEqual(s.audits, [{ actorId: 'u1', action: 'club.export.workbook', targetId: clubId, clubId, details: { kinds: ['roster', 'attendance'], rows: { roster: 1, attendance: 0 } } }])
+})
+
+test('a workbook with even one tab the leader cannot export is refused whole', async () => {
+  // Roster allowed, attendance not: nothing is built or audited.
+  const s = route({ member: { id: 'm1', userId: 'u1', status: 'ACTIVE', permissions: ['data.export', 'members.manage'] } })
+  const res = await s.get(`clubId=${clubId}&format=xlsx&kinds=roster,attendance`)
+  assert.equal(res.status, 403); assert.deepEqual(s.audits, []); assert.doesNotMatch(await res.text(), /virginia\.edu/)
+  for (const q of ['kinds=roster,roster', 'kinds=roster,essays', 'kinds=', 'kinds=roster&eventId=00000000-0000-4000-8000-0000000000aa', 'format=csv&kinds=roster']) {
+    const t = route()
+    const bad = await t.get(`clubId=${clubId}&${q.startsWith('format') ? q : 'format=xlsx&' + q}`)
+    assert.equal(bad.status, 400, q); assert.deepEqual(t.audits, [])
+  }
+  for (const opts of [{ deny: true }, { denyInTx: true }, { features: {} }]) {
+    const t = route(opts)
+    const res2 = await t.get(`clubId=${clubId}&format=xlsx&kinds=roster`)
+    assert.equal(res2.status, 403); assert.deepEqual(t.audits, [])
+  }
+})
+
+test('workbook links carry the round only when a chosen tab takes one', () => {
+  const { clubWorkbookHref, clubExportLabels } = load('lib/club-exports-access.ts')
+  const round = '00000000-0000-4000-8000-0000000000aa'
+  assert.equal(clubWorkbookHref(clubId, ['applicants', 'answers'], round), `/api/club-exports?clubId=${clubId}&format=xlsx&kinds=applicants%2Canswers&roundId=${round}`)
+  assert.equal(clubWorkbookHref(clubId, ['roster'], round), `/api/club-exports?clubId=${clubId}&format=xlsx&kinds=roster`)
+  assert.equal(clubExportLabels['decision-sheet'], 'Decision sheet')
 })
