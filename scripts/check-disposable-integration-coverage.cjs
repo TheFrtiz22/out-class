@@ -65,8 +65,8 @@ const gates = {
   "interview-booking-contention-native": ["OUTCLASS_CONTENTION_TEST_DATABASE_URL"],
 };
 const expectedSet = new Set(expected);
-assert.equal(expected.length, 52, "The inventory must track all 52 environment-gated top-level suites");
-assert.equal(expectedSet.size, expected.length, "Duplicate suite in the 52-test inventory");
+assert.equal(expected.length, 53, "The inventory must track all 53 environment-gated top-level suites");
+assert.equal(expectedSet.size, expected.length, "Duplicate suite in the 53-test inventory");
 const covered = new Set();
 for (const [runner, suites] of Object.entries(runners)) {
   const source = fs.readFileSync(runner, "utf8");
