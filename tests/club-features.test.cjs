@@ -201,5 +201,8 @@ test('every export link in the interface is hidden while the club\'s csvExport s
   for (const file of sources)
     assert.match(fs.readFileSync(file, 'utf8'), /isFeatureEnabled\([^)]*"csvExport"\)/, `${file} offers an export without checking the csvExport switch`)
   // The Applicants menu's own gate, not just any mention of the switch in the file.
-  assert.match(fs.readFileSync('components/views/leader-dashboard/live-leader-workspace.tsx', 'utf8'), /const exportable = [^\n]*isFeatureEnabled\(membership\.club\?\.features, "csvExport"\)/)
+  const workspace = fs.readFileSync('components/views/leader-dashboard/live-leader-workspace.tsx', 'utf8')
+  assert.match(workspace, /const csvOn = [^\n]*isFeatureEnabled\(membership\.club\?\.features, "csvExport"\)/)
+  // Every item in that menu that downloads or uploads a CSV starts from csvOn.
+  for (const gate of ['exportable', 'sheetDownload', 'sheetUpload']) assert.match(workspace, new RegExp(`const ${gate} = csvOn && `), gate)
 })
