@@ -243,6 +243,19 @@ test('review fix: a sheet without Round/Status columns still notices a move afte
   assert.notEqual(before, statusOnly)
 })
 
+test('a mistyped outcome gets a "Did you mean" hint and is never staged', () => {
+  const { suggestDecisionSheetOutcome } = sheet
+  for (const [typed, word] of [['Acept', 'Accept'], ['ACCPET', 'Accept'], ['advnce', 'Advance'], ['hodl', 'Hold'], ['Rejected', 'Reject'], [' waitlst ', 'Waitlist'], ['Waitlisted', 'Waitlist']])
+    assert.equal(suggestDecisionSheetOutcome(typed), word, typed)
+  for (const typed of ['Maybe', 'Yes', 'no', 'Pass', 'Deny', 'had', 'x', '', 'Move to Interview', 'Accept', 'hold'])
+    assert.equal(suggestDecisionSheetOutcome(typed), null, typed)
+
+  const out = classifyDecisionSheet(parseDecisionSheet(csv([row(1, 'Acept'), row(2, 'Maybe'), row(3, 'Accept')])), ctx([candidate(1), candidate(2), candidate(3)]))
+  assert.deepEqual(out.map(r => [r.status, r.outcome, r.target, r.decision]), [['INVALID', null, null, ''], ['INVALID', null, null, ''], ['READY', 'ACCEPT', { targetStatus: 'ACCEPTED', targetRoundId: null }, 'Accept']])
+  assert.equal(out[0].message, 'Outcome must be Advance, Hold, Reject, Waitlist or Accept. Did you mean Accept?')
+  assert.equal(out[1].message, 'Outcome must be Advance, Hold, Reject, Waitlist or Accept.', 'nothing close: only the allowed words')
+  assert.deepEqual(decisionSheetSummary(out), { ready: 1, skipped: 0, problems: 2, notes: 0 })
+  assert.deepEqual(JSON.parse(decisionSheetPlanKey(out)).map(r => r[0]), [4], 'only the correctly spelled row is in the plan that confirm stages')
 test('Accept or Waitlist from an early round says which later rounds it skips; it never blocks staging', () => {
   const inApp = { roundId: id(901), roundName: 'Application' }, inInterview = { roundId: id(902), roundName: 'Interview' }
   const out = classifyDecisionSheet(parseDecisionSheet(csv([

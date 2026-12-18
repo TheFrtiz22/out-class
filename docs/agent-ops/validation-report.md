@@ -650,3 +650,9 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 - Not covered: the mobile app's Explore deadline (pilot is web only). The leader Recruiting countdown has a source check only, no behavioral test (follow-up).
 
 Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new design, not from behavior. Nine harnesses that load `components/app-shell.tsx` with stubbed `@/` modules had no stub for `useServerAnchoredNow`; the shared `tests/helpers/shell-stubs.cjs` now provides one. The ui-audit item 4 check still asserts that a closed draft is never promoted, now against the card's server-clock rule, and adds direct `deadlinePassed` boundary checks.
+
+## DECISION-SHEET-HINT (PR #765, 906e941f, 2026-12-18)
+- `node --test tests/decision-sheet.test.cjs`: 19 pass, 0 fail, 0 skipped.
+- Related files (`decision-sheet`, `decision-sheet-native`, `club-exports`, roster import): 72 tests, 71 pass, 1 skipped (native PostgreSQL test, runs in CI's transactions job).
+- `tsc --noEmit`: clean. eslint on `lib/decision-sheet.ts` and `tests/decision-sheet.test.cjs`: clean.
+- Not completed in the cloud sandbox: full `pnpm run test` (browser test files stalled past 10 minutes and the run was stopped), `test:migrations`, full `lint`, `build`. Left to CI on the PR.
