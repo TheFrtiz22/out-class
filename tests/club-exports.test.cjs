@@ -423,20 +423,28 @@ test('suspended club with csvExport on keeps exporting (suspended-read allowed a
 })
 
 // UI: the real ClubExportLink rendered with stubbed auth/demo hooks.
-function renderLink({ features, demo = false, membership = { isOwner: true }, kind = 'roster', showNotice, user = true } = {}) {
+function renderLink({ features, demo = false, membership = { isOwner: true }, kind = 'roster', showNotice, user = true, ...props } = {}) {
   const React = require('react')
-  const Button = ({ children, asChild, variant, size, ...rest }) => asChild ? children : React.createElement('button', rest, children)
+  const Button = ({ children, asChild, variant, size, ...rest }) => asChild ? React.cloneElement(children, { 'data-variant': variant, 'data-size': size }) : React.createElement('button', rest, children)
   const { ClubExportLink } = load('components/club-export-link.tsx', {
     '@/components/icons': { Download: () => null },
     '@/components/ui/button': { Button },
     '@/contexts/demo-context': { useDemoMode: () => ({ isDemoEnabled: demo }) },
     '@/contexts/auth-context': { useAuth: () => ({ user: user ? { memberships: [{ clubId, club: { id: clubId, features } }, { clubId: otherClub, club: { id: otherClub, features: on } }] } : null }) },
   })
-  return require('react-dom/server').renderToStaticMarkup(React.createElement(ClubExportLink, { clubId, kind, membership, label: 'Export CSV', showNotice }))
+  return require('react-dom/server').renderToStaticMarkup(React.createElement(ClubExportLink, { clubId, kind, membership, label: 'Export CSV', showNotice, ...props }))
 }
 
+test('UI: in a list of rows the export link is a button that names its row and narrows to it', () => {
+  const html = renderLink({ features: on, kind: 'voting-results', filter: 'session-1', context: 'Final round', variant: 'outline' })
+  assert.match(html, /^<a href="\/api\/club-exports\?clubId=[^"]+&amp;kind=voting-results&amp;sessionId=session-1" download="" data-variant="outline" data-size="sm">Export CSV<span class="sr-only"> · Final round<\/span><\/a>$/)
+  // Elsewhere it is unchanged: the quiet variant, no hidden suffix.
+  assert.match(renderLink({ features: on }), /data-variant="ghost" data-size="sm">Export CSV<\/a>$/)
+  assert.equal(renderLink({ features: { csvExport: false }, kind: 'voting-results', filter: 'session-1', variant: 'outline' }), '')
+})
+
 test('UI: export link shown only when the club switch is on; off hides the control without a note', () => {
-  assert.match(renderLink({ features: on }), /<a href="\/api\/club-exports\?clubId=[^"]+&amp;kind=roster" download="">Export CSV<\/a>/)
+  assert.match(renderLink({ features: on }), /<a href="\/api\/club-exports\?clubId=[^"]+&amp;kind=roster" download=""[^>]*>Export CSV<\/a>/)
   for (const features of [undefined, null, {}, { csvExport: false }]) {
     const html = renderLink({ features })
     assert.equal(html, '', JSON.stringify(features))

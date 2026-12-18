@@ -18,9 +18,11 @@ const decide = load("lib/decide.ts")
 const product = load("lib/product-navigation.ts")
 const summary = load("lib/voting-target-summary.ts")
 // Renders Overview's own markup with its reads and Demo context stubbed (no effects run on the server render).
-function loadOverview() {
+function loadOverview({ demo = false, features = null } = {}) {
   const mocks = {
-    "@/contexts/demo-context": { useDemoMode: () => ({ isDemoEnabled: false, ready: false }) },
+    "@/contexts/demo-context": { useDemoMode: () => ({ isDemoEnabled: demo, ready: false }) },
+    // ClubExportLink reads the club's csvExport switch from the signed-in account's own membership.
+    "@/contexts/auth-context": { useAuth: () => ({ user: { memberships: [{ clubId: "c", club: { id: "c", features } }] } }) },
     "@/lib/voting-room-api": { getRoundTargetSummary: async () => { throw Error("not in tests") }, getRoundLetterCounts: async () => { throw Error("not in tests") } },
     "@/lib/workspace-api": { getDecisionTemplates: async () => { throw Error("not in tests") } },
     "@/lib/voting-room": { liveRoomPath: () => "/voting" },
@@ -38,7 +40,7 @@ function loadOverview() {
 const tabFor = (permissions, requested = null) => decide.decideTab(requested, product.decideAccess({ permissions }))
 
 test("Overview is the first Decide tab and the default for anyone who can open Decide", () => {
-  assert.deepEqual(decide.decideTabs.map(tab => [tab.id, tab.label]), [["overview", "Overview"], ["review", "Review"], ["voting", "Vote"], ["letters", "Send"]])
+  assert.deepEqual(decide.decideTabs.map(tab => [tab.id, tab.label]), [["overview", "Overview"], ["review", "Review"], ["voting", "Voting room"], ["letters", "Send"]])
   // decisions.view / decisions.start / decisions.vote each need applications.review (decideAccess).
   for (const p of ["decisions.view", "decisions.start", "decisions.vote"]) assert.equal(tabFor(["applications.review", p]), "overview", p)
   assert.equal(tabFor(["recruitment.manage"]), "overview")
@@ -241,10 +243,61 @@ test("the letters panel: an Open Send line when there is nothing else to show; n
   // Voters who can't send: no Send action anywhere; with a round, only the session counts.
   const voter = render(["applications.review", "decisions.vote"], "r")
   assert.doesNotMatch(voter, /Open Send|decisionTab=letters/)
-  assert.match(voter, /Open Vote/)
+  assert.match(voter, /Open Voting room/)
   assert.doesNotMatch(render(["applications.review", "decisions.vote"]), /Decision letters/)
   // Template readers keep the panel with Open Send.
   assert.match(render(["recruitment.manage"]), /Decision letters[\s\S]*Open Send/)
+})
+
+test("the step, its heading and every label that leads to it share one name: Voting room", () => {
+  const { TERMS } = load("lib/copy/terms.ts")
+  assert.equal(TERMS.votingRoom, "Voting room")
+  assert.equal(decide.decideSteps.find(step => step.id === "voting").label, TERMS.votingRoom)
+  // The step's own heading and the Overview card's link read from the same term.
+  assert.match(fs.readFileSync("components/live-voting/room-landing.tsx", "utf8"), /<h2 className="oc-section-heading">\{TERMS\.votingRoom\}<\/h2>/)
+  const overview = fs.readFileSync("components/live-voting/decide-overview.tsx", "utf8")
+  assert.match(overview, /<StepLink label=\{`Open \$\{TERMS\.votingRoom\}`\} href=\{stepHref\("voting"\)\} \/>/)
+  // Back and Next come from the step labels, so they follow: "Back to Voting room", "Next: Voting room".
+  const page = fs.readFileSync("components/live-voting/decide-page.tsx", "utf8")
+  assert.match(page, /backLabel=\{index > 0 \? `Back to \$\{steps\[index - 1\]\.label\}` : undefined\}/)
+  assert.match(page, /`Next: \$\{steps\[index \+ 1\]\?\.label\}`/)
+  // No screen in Decide still calls the step "Vote".
+  for (const source of [overview, page]) assert.doesNotMatch(source, /Open Vote\b|label: "Vote"|Vote step/)
+})
+
+test("Voting sessions card: Export results on each started session, the same download as the Voting room", () => {
+  const exporter = ["applications.review", "decisions.vote", "decisions.start", "decisions.manage", "applicants.identify", "data.export"]
+  const room = over => ({ id: "s-open", roundId: "r", roundName: "Final round", cycleId: "cy", applicantCount: 4, mode: "LIVE", state: "OPEN", view: "leader", meeting: null, ...over })
+  const rows = [room({}), room({ id: "s-paused", state: "PAUSED", meeting: { name: "Paused night", status: "SCHEDULED" } }), room({ id: "s-draft", state: "DRAFT" }), room({ id: "s-sched", state: "DRAFT", meeting: { status: "SCHEDULED" } })]
+  const render = ({ permissions = exporter, isOwner = false, ...options } = {}) => {
+    const member = { permissions, isOwner }
+    return renderToStaticMarkup(React.createElement(loadOverview({ features: { csvExport: true }, ...options }).DecideOverview, { clubId: "c", member, access: product.decideAccess(member), rows, failed: false, onRetry: () => {}, roundId: "r", stepHref: step => `/club/c/workspace?decisionTab=${step}` }))
+  }
+  const html = render()
+  const exports = [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*download=""[^>]*>(?:<svg[\s\S]*?<\/svg>)?Export results<span class="sr-only"> · ([^<]*)<\/span><\/a>/g)].map(m => [m[1], m[2]])
+  // Running and paused sessions have results; drafts (scheduled or not) have none. The href is the one the
+  // Voting room builds: the existing voting-results export for that one session.
+  const { clubExportHref } = load("lib/club-exports-access.ts")
+  assert.deepEqual(exports, [[clubExportHref("c", "voting-results", "s-open").replaceAll("&", "&amp;"), "Final round"], [clubExportHref("c", "voting-results", "s-paused").replaceAll("&", "&amp;"), "Paused night"]])
+  assert.equal(exports[0][0], "/api/club-exports?clubId=c&amp;kind=voting-results&amp;sessionId=s-open")
+  // The row keeps its own action beside it.
+  assert.equal((html.match(/>Resume<span class="sr-only"> · /g) ?? []).length, 2)
+  assert.equal((html.match(/>View details<span class="sr-only"> · /g) ?? []).length, 2)
+  // Same gates as the Voting room: the club's csvExport switch, the export permission set, never in Demo.
+  for (const [name, off] of [
+    ["switch off", render({ features: { csvExport: false } })], ["no features", render({ features: null })],
+    ["no data.export", render({ permissions: exporter.filter(p => p !== "data.export") })],
+    ["no decisions.manage", render({ permissions: exporter.filter(p => p !== "decisions.manage") })],
+    ["no applicants.identify", render({ permissions: exporter.filter(p => p !== "applicants.identify") })],
+    ["demo", render({ demo: true })],
+  ]) { assert.doesNotMatch(off, /Export results|club-exports/, name); assert.match(off, />Resume</, name) }
+  // Both screens offer it through the one gated link, for started sessions only, and neither builds its own href.
+  for (const file of ["components/live-voting/decide-overview.tsx", "components/live-voting/room-landing.tsx"]) {
+    const source = fs.readFileSync(file, "utf8")
+    assert.match(source, /votingSessionStarted\(r\)\s*&&\s*<ClubExportLink clubId=\{clubId\} kind="voting-results" membership=\{member\} label="Export results" filter=\{r\.id\} context=\{[^}]+\} variant="outline"\s*\/>/, file)
+    assert.doesNotMatch(source, /clubExportHref|vr-link[^"]*"[^>]*>Export results/, file)
+  }
+  for (const [state, started] of [["DRAFT", false], ["OPEN", true], ["PAUSED", true], ["COMPLETED", true]]) assert.equal(decide.votingSessionStarted({ state }), started, state)
 })
 
 test("Overview reuses the existing reads, Demo routing and permission gates", () => {
@@ -269,7 +322,7 @@ test("Overview reuses the existing reads, Demo routing and permission gates", ()
   assert.match(fs.readFileSync("actions/communications.ts", "utf8"), /getDecisionTemplates\(clubId:string\) \{\s*z\.string\(\)\.uuid\(\)\.parse\(clubId\);await requireClubPermission\(clubId,\['recruitment\.manage'\]\)/)
 })
 
-test("one grouping for the Vote badge, Overview and the Voting room lists: each room in exactly one group", () => {
+test("one grouping for the Voting room badge, Overview and the Voting room lists: each room in exactly one group", () => {
   const room = (over) => ({ roundId: "r", roundName: "R", applicantCount: 4, mode: "LIVE", state: "OPEN", meeting: null, ...over })
   const cases = [
     [room({}), "active"],
@@ -282,13 +335,13 @@ test("one grouping for the Vote badge, Overview and the Voting room lists: each 
     [room({ mode: "LEGACY", state: "OPEN" }), "past"],
   ]
   for (const [value, group] of cases) assert.equal(decide.votingSessionGroup(value), group, JSON.stringify(value))
-  // A round with one unscheduled draft room: badge 1, Overview lists it, and the Vote page lists it under "Not yet scheduled".
+  // A round with one unscheduled draft room: badge 1, Overview lists it, and the Voting room page lists it under "Not yet scheduled".
   const rooms = [room({ state: "DRAFT" }), room({ state: "COMPLETED" })]
   assert.equal(decide.decideCounts(rooms).voting, 1)
   assert.equal(rooms.filter(decide.overviewSessionGroup).length, 1)
   assert.equal(rooms.filter(r => decide.votingSessionGroup(r) === "draft").length, 1)
   const landing = fs.readFileSync("components/live-voting/room-landing.tsx", "utf8")
-  assert.match(landing, /votingSessionGroup\(r\)===kind/, "the Vote lists use the shared grouping")
+  assert.match(landing, /votingSessionGroup\(r\)===kind/, "the Voting room lists use the shared grouping")
   assert.match(landing, /draft:"Not yet scheduled"/)
   assert.doesNotMatch(landing, /No voting sessions available/)
 })

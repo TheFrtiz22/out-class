@@ -30,7 +30,7 @@ type Rooms = Awaited<ReturnType<typeof listLiveVotingRooms>>;
 
 const noRounds: never[] = [];
 /**
- * Decide: pick a round, see its Overview (the default tab), then Review, Vote and Send as ordered steps. The round
+ * Decide: pick a round, see its Overview (the default tab), then Review, Voting room and Send as ordered steps. The round
  * lives in the URL (`roundId`), as does the tab (`decisionTab`). Each step reuses the existing screen: the shared
  * applicant review (decisions are saved, not sent), the Voting room, and Send (saved decisions, letters, scheduled
  * sends). Board sessions are read-only history (FE-27).
@@ -95,7 +95,7 @@ export function DecidePage({ clubId, member }: { clubId: string; member: ClubAcc
     const count = counts?.[step];
     return count == null ? undefined : step === "voting" ? `${pluralize(count, "session")} to run` : `${pluralize(count, "applicant")} ready to send`;
   };
-  // Overview (the default tab) leads the stepper; Review, Vote and Send follow as ordered steps.
+  // Overview (the default tab) leads the stepper; Review, Voting room and Send follow as ordered steps.
   const steps = decideTabs.filter(step => decideTab(step.id, access) === step.id);
   const index = steps.findIndex(step => step.id === tab);
   const open = (step: DecideTab) => go(decisionsHref(clubId, step, search));
