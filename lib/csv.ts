@@ -1,3 +1,5 @@
+import { ActionError } from "@/lib/action-result"
+
 /** RFC 4180 CSV with spreadsheet formula-injection protection. A text cell that
  * begins with = + - @ (or a tab/CR) is prefixed with an apostrophe so Excel,
  * Numbers and Google Sheets show it as text instead of evaluating it. */
@@ -19,4 +21,45 @@ export function toCsv(header: readonly string[], rows: readonly (readonly CsvCel
 export function csvFilename(clubName: string, kind: string, now = new Date()) {
   const slug = clubName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "club"
   return `${slug}-${kind}-${now.toISOString().slice(0, 10)}.csv`
+}
+
+export type CsvReadLimits = { maxBytes: number; maxRows: number; maxColumns: number; tooManyColumns: string }
+
+/** Strict comma-separated CSV reader for uploads, including escaped quotes and quoted newlines.
+ * Returns every non-blank record, header first. Errors are user-facing ActionErrors. */
+export function parseCsvRecords(text: string, limits: CsvReadLimits): string[][] {
+  if (new TextEncoder().encode(text).length > limits.maxBytes) throw new ActionError(`CSV must be ${Math.round(limits.maxBytes / (1024 * 1024))} MB or smaller.`)
+  if (text.includes("\0")) throw new ActionError("CSV contains unsupported binary content.")
+  if (/\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)) throw new ActionError("CSV contains malformed encoding. Export it as UTF-8 CSV again.")
+  text = text.replace(/^\uFEFF/, "")
+  const records: string[][] = []
+  let record: string[] = [], cell = "", state: "plain" | "quoted" | "closed" = "plain"
+  function finishCell() {
+    record.push(cell); cell = ""; state = "plain"
+    if (record.length > limits.maxColumns) throw new ActionError(limits.tooManyColumns)
+  }
+  function finishRecord() {
+    finishCell()
+    if (record.length > 1 || record.some(value => value.trim())) records.push(record)
+    record = []
+    if (records.length > limits.maxRows + 1) throw new ActionError(`CSV cannot exceed ${limits.maxRows} data rows.`)
+  }
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]
+    if (state === "quoted") {
+      if (char === '"') {
+        if (text[i + 1] === '"') { cell += '"'; i++ } else state = "closed"
+      } else cell += char
+    } else if (char === ",") finishCell()
+    else if (char === "\r" || char === "\n") { finishRecord(); if (char === "\r" && text[i + 1] === "\n") i++ }
+    else if (char === '"' && state === "plain" && cell === "") state = "quoted"
+    else {
+      if (state === "closed" || char === '"') throw new ActionError("Malformed CSV quoting. Export the file as comma-separated CSV again.")
+      cell += char
+    }
+    if (cell.length > 2000) throw new ActionError("CSV cells cannot exceed 2,000 characters.")
+  }
+  if (state === "quoted") throw new ActionError("CSV contains an unclosed quoted field.")
+  if (cell || record.length || state === "closed") finishRecord()
+  return records
 }

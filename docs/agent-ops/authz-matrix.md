@@ -279,3 +279,16 @@ Resource: `getApplicationReceipt({ clubId })` (`actions/applications.ts`), a new
 | Logged-out / expired session | deny at `requireAuth` | existing `requireAuth` contract (not re-tested here) |
 
 Untested cells: none on the P0 path. The form treats a receipt as a confirmation only when its application id is the one on screen.
+## 2026-12-17 · DECISION-SHEET · Decision sheet download and upload (branch `recruiting/decision-sheet`)
+Resources: `GET /api/club-exports?kind=decision-sheet` (download) and `previewDecisionSheet` / `confirmDecisionSheet` (actions/decision-sheet.ts, upload). Download needs `data.export` + `decisions.manage` + `applicants.identify`; upload needs `decisions.manage` + `applicants.identify` (the staging capability, `decideCaps`). Both need the club's `csvExport` switch, read on the server. Upload writes staged decisions (same rules as `stageDecision`) and, for a note, an additional observation; nothing is sent.
+| Actor / case | Download | Upload preview | Upload confirm | Test |
+|---|---|---|---|---|
+| Owner, or member with the listed capabilities | allow, audited `club.export.decision-sheet` | allow, reads only | stages ready rows, audited per row + `recruitment.decision-sheet.import` | `decision-sheet.test`, `decision-sheet-native.test` |
+| Member without them / other club's leader | 403 | refused at `requireClubPermission`, nothing read | same | `decision-sheet.test`, `decision-sheet-native.test` |
+| `csvExport` off | 403 | refused, nothing staged | refused | `decision-sheet.test` |
+| Applicant in a blind round | OutClass ID + anonymous label only, no computing ID | matched by OutClass ID only; a computing ID never matches; no note saved | staged by OutClass ID; no note | `decision-sheet.test`, `decision-sheet-native.test` |
+| Importer's own application / recused applicant | row exported | `NOT_ALLOWED`, not staged, no note | same | `decision-sheet.test` |
+| Final decision (Accepted / Not selected) | not exported | `FINAL`, not staged | same | `decision-sheet.test`, native |
+| Another club's OutClass ID | never exported (club-scoped query) | `NOT_FOUND` | same | `decision-sheet-native.test` |
+| Applicant changed between preview and confirm | n/a | n/a | refused, nothing staged (plan key) | `decision-sheet.test`, native |
+| Note without “Review applications” or outside a cycle | n/a | warning, outcome still staged | outcome staged, no observation | `decision-sheet.test` |

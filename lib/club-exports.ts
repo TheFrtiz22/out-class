@@ -6,6 +6,8 @@ import { applicationStatusLabel } from "@/lib/application-status"
 import type { CsvCell } from "@/lib/csv"
 import { membershipRoleLabel } from "@/lib/copy/terms"
 import { defaultProfileFieldVisibility, restrictApplicationProfile, type ProfileFieldVisibility } from "@/lib/profile-field-visibility"
+import { DECISION_SHEET_HEADER } from "@/lib/decision-sheet"
+import { pendingDecisionStatuses } from "@/lib/staged-decisions"
 
 type Member = ClubAccess & { id: string; userId: string }
 export type ExportTable = { header: string[]; rows: CsvCell[][] }
@@ -89,6 +91,30 @@ export async function applicantExport(tx: AppTransactionClient, clubId: string, 
     ]
   })
   return { header, rows }
+}
+
+/** Decision sheet (lib/decision-sheet.ts): applicants still waiting for a decision, through the same
+ * privacy projection as the pipeline. A blind round shows only the OutClass ID and the anonymous
+ * label; Outcome and Note are left for the club to fill in. No scores, notes or votes. */
+export async function decisionSheetExport(tx: AppTransactionClient, clubId: string, member: Member, roundId?: string | null): Promise<ExportTable> {
+  const [apps, rounds] = await Promise.all([
+    tx.application.findMany({
+      where: { clubId, status: { in: [...pendingDecisionStatuses, "WAITLISTED"] }, ...(roundId ? { roundId } : {}) },
+      select: { ...pipelineSummarySelect,
+        student: { select: { ...pipelineSummarySelect.student.select, studentProfile: { select: { ...pipelineSummarySelect.student.select.studentProfile.select, computingId: true } } } } },
+      orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
+    }),
+    tx.pipelineRound.findMany({ where: { clubId }, select: { id: true, name: true } }),
+  ])
+  const roundName = new Map(rounds.map(round => [round.id, round.name]))
+  const rows = apps.map(app => {
+    const view = pipelineSummaryProjection(app, member)
+    const identified = view.studentId === app.studentId
+    const profile = view.student.studentProfile
+    return [app.id, identified ? app.student.studentProfile?.computingId ?? "" : "", profile?.firstName ?? "", profile?.lastName ?? "",
+      roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status), "", ""]
+  })
+  return { header: [...DECISION_SHEET_HEADER], rows }
 }
 
 /** Active members only: the pilot column set has no status column. */

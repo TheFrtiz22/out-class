@@ -1,17 +1,20 @@
 import { hasPermission, type ClubAccess, type ClubPermission } from "@/lib/permissions"
 
-export const clubExportKinds = ["applicants", "roster", "attendance", "rsvps"] as const
+export const clubExportKinds = ["applicants", "roster", "attendance", "rsvps", "decision-sheet"] as const
 export type ClubExportKind = (typeof clubExportKinds)[number]
 
-/** Every permission listed is required. Applicant exports need identified access,
- * the same pair that lets a leader move identified applicants between rounds.
- * Attendance and RSVPs use the capability that opens those lists on screen
- * (`meetingAttendance`, `getCampusEventRsvpDashboard`). */
+/** Every permission listed is required. Each export needs `data.export`, which a leader grants
+ * member by member (owners hold it), plus the capability that shows the same data on screen:
+ * identified applicant access (the pair that lets a leader move identified applicants between
+ * rounds), member management, or attendance (`meetingAttendance`, `getCampusEventRsvpDashboard`).
+ * So `data.export` alone never reveals data its holder could not already see. */
 export const clubExportPermissions: Record<ClubExportKind, ClubPermission[]> = {
-  applicants: ["recruitment.manage", "applicants.identify"],
-  roster: ["members.manage"],
-  attendance: ["meetings.attendance"],
-  rsvps: ["meetings.attendance"],
+  applicants: ["data.export", "recruitment.manage", "applicants.identify"],
+  roster: ["data.export", "members.manage"],
+  attendance: ["data.export", "meetings.attendance"],
+  rsvps: ["data.export", "meetings.attendance"],
+  // The people who can record decisions (actions/review-decisions.ts decideCaps), with export granted.
+  "decision-sheet": ["data.export", "decisions.manage", "applicants.identify"],
 }
 
 /** Optional narrowing filter each kind accepts: a recruiting round for applicants,
@@ -21,6 +24,7 @@ export const clubExportFilter: Record<ClubExportKind, "roundId" | "eventId" | nu
   roster: null,
   attendance: "eventId",
   rsvps: "eventId",
+  "decision-sheet": "roundId",
 }
 
 export function canExport(member: ClubAccess | null | undefined, kind: ClubExportKind) {
