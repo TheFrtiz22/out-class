@@ -656,3 +656,7 @@ Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new des
 - Related files (`decision-sheet`, `decision-sheet-native`, `club-exports`, roster import): 72 tests, 71 pass, 1 skipped (native PostgreSQL test, runs in CI's transactions job).
 - `tsc --noEmit`: clean. eslint on `lib/decision-sheet.ts` and `tests/decision-sheet.test.cjs`: clean.
 - Not completed in the cloud sandbox: full `pnpm run test` (browser test files stalled past 10 minutes and the run was stopped), `test:migrations`, full `lint`, `build`. Left to CI on the PR.
+
+## DECIDE-VOTING-ROOM-NAME (PR #773, 2026-12-18)
+- Local: `decide-overview`, `club-exports`, `club-features` 61 pass, 0 fail, 0 skipped; `nav-reorg-browser` 1/1 and three voting browser files 13/13 in Chromium; `tsc --noEmit` clean.
+- CI `validate` on 9fa48362: 3,827 tests, 3,712 pass, 4 fail, 111 skipped. The 4 failures were this PR's: `tests/voting-empty-ready-count.test.cjs` loads the Voting room page with stubbed modules and had no stub for `@/components/icons`, which the page now reaches through `ClubExportLink`. Stub added; the file passes 4/4 locally with the other files that load the page (44/44). All other checks on that commit passed or were skipped by their path filters.
