@@ -64,7 +64,7 @@ export function useStagedDecisions(clubId: string, { enabled, rounds, name }: { 
     begin(app.id)
     if (value) {
       const target = resolveStagedTarget(app, roundsRef.current, value.outcome, value.roundId)
-      put(app.id, { id: previous?.id ?? `pending-${app.id}`, applicationId: app.id, outcome: value.outcome, ...target, expectedStatus: app.status as StagedDecisionView["expectedStatus"], expectedRoundId: app.roundId, stagedBy: "You", stagedByMe: true, createdAt: previous?.createdAt ?? new Date().toISOString(),
+      put(app.id, { id: previous?.id ?? `pending-${app.id}`, applicationId: app.id, outcome: value.outcome, ...target, expectedStatus: app.status as StagedDecisionView["expectedStatus"], expectedRoundId: app.roundId, stale: false, stagedBy: "You", stagedByMe: true, createdAt: previous?.createdAt ?? new Date().toISOString(),
         applicant: previous?.applicant ?? nameRef.current?.(app.id) ?? "Applicant", roundName: roundsRef.current.find(round => round.id === app.roundId)?.name ?? "", targetRoundName: target.targetRoundId ? roundsRef.current.find(round => round.id === target.targetRoundId)?.name ?? null : null })
     } else put(app.id, undefined)
     try {

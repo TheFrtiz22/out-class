@@ -141,6 +141,23 @@ test('native decision sheet: download, fill in, preview and stage; blind rounds,
     assert.equal(await prisma.stagedDecision.count({ where: { clubId: clubA.id } }), 3);
     assert.equal(await prisma.applicantObservation.count({ where: { clubId: clubA.id } }), 1);
 
+    // 4c. Decide › Send reads staleness with the list, from the check sending skips on. A round move (Hidden)
+    // and a status-only change (Ben) after staging both mark the decision out of date; Ada's stays current.
+    const { listStagedDecisions, sendStagedDecisions } = load('actions/review-decisions.ts');
+    const staleByApp = async () => Object.fromEntries((await listStagedDecisions(clubA.id)).map(row => [row.applicationId, row.stale]));
+    assert.deepEqual(await staleByApp(), { [appAda.id]: false, [appBen.id]: false, [appHidden.id]: false });
+    await prisma.application.update({ where: { id: appHidden.id }, data: { roundId: r1.id } });
+    await prisma.application.update({ where: { id: appBen.id }, data: { status: 'IN_REVIEW' } });
+    assert.deepEqual(await staleByApp(), { [appAda.id]: false, [appBen.id]: true, [appHidden.id]: true });
+    const skipped = await sendStagedDecisions({ clubId: clubA.id, applicationIds: [appBen.id, appHidden.id], confirmed: true });
+    assert.equal(skipped.ok, true, skipped.error);
+    assert.equal(skipped.data.sent, 0, 'what the list marks out of date is what sending skips');
+    assert.deepEqual(skipped.data.stale.map(item => item.applicationId).sort(), [appBen.id, appHidden.id].sort());
+    assert.equal(await prisma.stagedDecision.count({ where: { clubId: clubA.id } }), 3, 'skipped decisions stay saved');
+    await prisma.application.update({ where: { id: appHidden.id }, data: { roundId: blind.id } });
+    await prisma.application.update({ where: { id: appBen.id }, data: { status: 'SUBMITTED' } });
+    assert.deepEqual(await staleByApp(), { [appAda.id]: false, [appBen.id]: false, [appHidden.id]: false });
+
     // 5. An applicant moved after the preview: confirm refuses and stages nothing new.
     await prisma.stagedDecision.deleteMany({ where: { clubId: clubA.id } });
     const fresh = await previewDecisionSheet(input);
