@@ -18,7 +18,7 @@ import {
 } from "@/lib/club-settings";
 import { QuestionField } from "@/components/applications/question-field";
 import { ConditionEditor } from "@/components/applications/condition-editor";
-import { withValidConditions } from "@/lib/club-settings";
+import { withReplacedIds, withValidConditions } from "@/lib/club-settings";
 import { SHORT_ANSWER_DEFAULT_CHARACTERS, SHORT_ANSWER_MAX_CHARACTERS, questionCondition, shortAnswerLimit, visibleQuestionIds } from "@/lib/student-applications";
 import { useAuth } from "@/contexts/auth-context";
 import { useDemoMode } from "@/contexts/demo-context";
@@ -153,9 +153,20 @@ export function ApplicationBuilderView({
       const result = await saveApplicationSettings(input);
       await draftSave.clear();
       setVersion(result.version);
-      setBaseline(snapshot);
+      // An answered question whose wording changed was saved as a replacement with a new id (the
+      // answered one keeps its wording for the students who answered it). The server returns the
+      // questions in the order they were sent, so the editor swaps each replaced id for its new one.
+      const replaced = new Map<string, string>();
+      if (result.questions?.length === input.questions.length)
+        input.questions.forEach((q, index) => { if (result.questions[index].id !== q.id) replaced.set(q.id, result.questions[index].id); });
+      if (replaced.size) {
+        setQuestions((items) => withReplacedIds(items, replaced));
+        setBaseline(JSON.stringify({ questions: withReplacedIds(questions, replaced), open, deadline }));
+      } else setBaseline(snapshot);
       setNotice(
-        "Application settings saved. Students now see this configuration.",
+        replaced.size
+          ? "Application settings saved. Students who already answered a reworded question keep the wording they answered; everyone else sees the new wording."
+          : "Application settings saved. Students now see this configuration.",
       );
     } catch (e) {
       setError(

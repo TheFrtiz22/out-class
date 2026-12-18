@@ -20,7 +20,7 @@ const expected = [
   "scheduler-polling-native", "scheduler-release-native",
   "session-revocation-e2e", "settings-navigation-e2e", "signup-privacy-e2e",
   "student-claim-e2e", "share-card-production-e2e", "clock-skew-hydration-e2e",
-  "application-submit-race-native", "application-single-statement-native", "invitation-accept-race-native",
+  "application-submit-race-native", "application-single-statement-native", "application-question-version-native", "invitation-accept-race-native",
   "meeting-check-in-race-native", "club-claim-race-native", "voting-ballot-race-native",
   "attacker-pass-e2e",
   "active-interview-navigation-e2e", "interview-booking-contention-native",
@@ -38,7 +38,7 @@ const runners = {
     "interview-collaboration-native", "interview-shared-timer-native", "interview-native-concurrency",
     "mock-recruiting-cycle-native", "onboarding-concurrency",
     "recruitment-cycle-start-native",
-    "application-submit-race-native", "application-single-statement-native", "invitation-accept-race-native",
+    "application-submit-race-native", "application-single-statement-native", "application-question-version-native", "invitation-accept-race-native",
     "meeting-check-in-race-native", "club-claim-race-native", "voting-ballot-race-native",
     "interview-booking-contention-native",
   ],
@@ -65,8 +65,8 @@ const gates = {
   "interview-booking-contention-native": ["OUTCLASS_CONTENTION_TEST_DATABASE_URL"],
 };
 const expectedSet = new Set(expected);
-assert.equal(expected.length, 51, "The inventory must track all 51 environment-gated top-level suites");
-assert.equal(expectedSet.size, expected.length, "Duplicate suite in the 51-test inventory");
+assert.equal(expected.length, 52, "The inventory must track all 52 environment-gated top-level suites");
+assert.equal(expectedSet.size, expected.length, "Duplicate suite in the 52-test inventory");
 const covered = new Set();
 for (const [runner, suites] of Object.entries(runners)) {
   const source = fs.readFileSync(runner, "utf8");

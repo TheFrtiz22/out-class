@@ -10,9 +10,20 @@ export const APPLICATION_ALREADY_SUBMITTED_MESSAGE = "This application has alrea
 export function isAlreadySubmittedRefusal(error: unknown) {
   return !!error && typeof error === "object" && (error as { userFacing?: unknown }).userFacing === true && (error as { message?: unknown }).message === APPLICATION_ALREADY_SUBMITTED_MESSAGE
 }
+/** A form version (lib/application-form-version.ts): "fv1:" and a SHA-256 in hex. */
+export const FORM_VERSION_PATTERN = /^fv1:[0-9a-f]{64}$/
+/** A save or submit named a form version other than the club's current one; nothing was written. */
+export const FORM_CHANGED_CODE = "FORM_CHANGED"
+export const FORM_CHANGED_MESSAGE = "This application form changed while you were working. Your responses are retained. Review the changes before saving again."
+/** The server's returned "form changed" refusal (unwrapped into a UserFacingError in the browser). */
+export function isFormChangedRefusal(error: unknown) {
+  return !!error && typeof error === "object" && (error as { userFacing?: unknown }).userFacing === true && (error as { code?: unknown }).code === FORM_CHANGED_CODE
+}
 export const applicationInputSchema = z.object({
   clubId: z.string().uuid(),
   expectedAnswers: z.string().max(300000).optional(),
+  /** The form version the student's screen showed; a different current version refuses the write. */
+  formVersion: z.string().regex(FORM_VERSION_PATTERN).optional(),
   answers: z
     .array(z.object({ questionId: z.string().uuid(), response: z.string().max(MAX_ANSWER_CHARACTERS) }))
     .max(200),
