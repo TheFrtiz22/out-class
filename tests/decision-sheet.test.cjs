@@ -256,6 +256,8 @@ test('a mistyped outcome gets a "Did you mean" hint and is never staged', () => 
   assert.equal(out[1].message, 'Outcome must be Advance, Hold, Reject, Waitlist or Accept.', 'nothing close: only the allowed words')
   assert.deepEqual(decisionSheetSummary(out), { ready: 1, skipped: 0, problems: 2, notes: 0 })
   assert.deepEqual(JSON.parse(decisionSheetPlanKey(out)).map(r => r[0]), [4], 'only the correctly spelled row is in the plan that confirm stages')
+})
+
 test('Accept or Waitlist from an early round says which later rounds it skips; it never blocks staging', () => {
   const inApp = { roundId: id(901), roundName: 'Application' }, inInterview = { roundId: id(902), roundName: 'Interview' }
   const out = classifyDecisionSheet(parseDecisionSheet(csv([
