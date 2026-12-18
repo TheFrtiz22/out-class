@@ -418,6 +418,7 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   // Decision sheet (lib/decision-sheet.ts): download needs export access; upload needs decision access only.
   const sheetDownload = csvOn && canExport(membership, "decision-sheet")
   const sheetUpload = csvOn && canDecide
+  const answersExportable = csvOn && canExport(membership, "answers")
   const settingsAllowed = canOpenRecruitingSettings(membership)
   const reviewButton = (canReview || canDecide) && !rejectedOnly && <Button disabled={busy} onClick={() => void startReview()}>{opening ? "Loading…" : decisionsOnly ? "Review applicants needing a decision" : "Review applicants"}</Button>
   const statusSelect = view !== "ranked" && !decisionsOnly && !rejectedOnly && <PillSelect label="Decision" prefix="Status" size="compact" className="oc-status-select" active={decisionGroup !== "all"} value={decisionGroup} onChange={value => setDecisionGroup(value as DecisionFilter)} options={decisionFilters.map(group => ({ value: group.id, label: `${group.label} (${group.id === "all" ? listData?.page.baseTotal ?? 0 : listData?.facets.decisions[group.id] ?? 0})` }))} />
@@ -482,10 +483,11 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
         {(scholar || scholarPrograms.length > 0) && !round && data?.rounds.some(r => r.anonymousReview) && <p className="text-xs text-muted-foreground">Applicants in blind rounds aren’t included.</p>}
       </div>}
         </FilterPopover>}
-        {!decisionsOnly && (exportable || sheetDownload || sheetUpload || settingsAllowed) && <DropdownMenu>
+        {!decisionsOnly && (exportable || answersExportable || sheetDownload || sheetUpload || settingsAllowed) && <DropdownMenu>
           <DropdownMenuTrigger asChild><IconButton ref={moreTools} variant="outline" aria-label="More applicant tools" title="More"><MoreHorizontal aria-hidden="true" /></IconButton></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-52">
             {exportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "applicants", round || null)} download><Download aria-hidden="true" />Export CSV</a></DropdownMenuItem>}
+            {answersExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "answers", round || null)} download><Download aria-hidden="true" />Export answers</a></DropdownMenuItem>}
             {sheetDownload && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "decision-sheet", round || null)} download><Download aria-hidden="true" />Download decision sheet</a></DropdownMenuItem>}
             {sheetUpload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetOpen(true))}><Upload aria-hidden="true" />Upload decision sheet</DropdownMenuItem>}
             {/* Recruiting settings open from the URL, so Back closes the drawer. Opening waits a frame for the menu to close. */}

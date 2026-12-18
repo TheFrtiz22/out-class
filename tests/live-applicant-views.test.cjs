@@ -119,8 +119,10 @@ test('one toolbar: view · status dropdown · search · sort · filters · ⋯ (
   const at = order.map(token => src.indexOf(token))
   assert.ok(at.every(i => i > 0), JSON.stringify(at))
   assert.deepEqual([...at].sort((a, b) => a - b), at)
-  const toolbar = src.slice(src.indexOf('oc-applicants-toolbar"'), src.indexOf('aria-label="More applicant tools"') + 1200)
+  // The whole ⋯ menu, up to its closing tag, so adding an item never pushes the others out of view.
+  const toolbar = src.slice(src.indexOf('oc-applicants-toolbar"'), src.indexOf('</DropdownMenu>', src.indexOf('aria-label="More applicant tools"')))
   assert.match(toolbar, /Export CSV/); assert.match(toolbar, /Recruiting settings/); assert.match(toolbar, /Grading categories/)
+  assert.match(toolbar, /Export answers/); assert.match(toolbar, /Download decision sheet/); assert.match(toolbar, /Upload decision sheet/)
   assert.match(src, /<PillSelect label="Decision" prefix="Status" size="compact" className="oc-status-select"/, 'status is one "Status: All ▾" dropdown with counts')
   assert.match(src, /label: `\$\{group\.label\} \(\$\{/)
   assert.match(src, /url\.searchParams\.set\("decision", value\)/, 'the status dropdown keeps ?decision=')

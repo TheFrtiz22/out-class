@@ -292,3 +292,15 @@ Resources: `GET /api/club-exports?kind=decision-sheet` (download) and `previewDe
 | Another club's OutClass ID | never exported (club-scoped query) | `NOT_FOUND` | same | `decision-sheet-native.test` |
 | Applicant changed between preview and confirm | n/a | n/a | refused, nothing staged (plan key) | `decision-sheet.test`, native |
 | Note without “Review applications” or outside a cycle | n/a | warning, outcome still staged | outcome staged, no observation | `decision-sheet.test` |
+## 2026-12-17 · EXPORTS-P3 · Answers and voting-results exports (branch `exports/answers-and-votes`)
+Resource: `GET /api/club-exports?kind=answers` (optional `roundId`) and `?kind=voting-results` (optional `sessionId`). Answers need `data.export` + `recruitment.manage` + `applicants.identify` (as the applicant export); voting results need `data.export` + `decisions.manage` + `applicants.identify`. Both need the club's `csvExport` switch, read on the server; both audited (`club.export.answers`, `club.export.voting-results`).
+| Case | Answers | Voting results | Test |
+|---|---|---|---|
+| Member without the listed capabilities / a voter / another club | 403, nothing read | 403; another club's session id yields no rows | `answers-voting-exports.test`, `answers-voting-exports-native.test` |
+| Applicant in a blind round | anonymous label, no computing ID, **no answers**, only the manager-reviewed anonymous summary (same as `anonymousApplication`) | anonymous label | both |
+| Member recused from an applicant | row and name kept, answers blank (as the pipeline detail) | n/a | `answers-voting-exports.test` |
+| Follow-up question the applicant can no longer see | left out (`visibleQuestionIds`) | n/a | `answers-voting-exports.test` |
+| Uploaded document | "Uploaded file (open in OutClass)", never the storage path or a link | n/a | both |
+| Ballots | n/a | counts only, and only once that applicant's ballot closed or the session ended; the query reads `decision` alone, never `memberId` | both |
+| (review fix) Board (legacy) session | n/a | outcomes from the session's rule or the leader's override once the pass completes; no per-choice counts, as on its screens | `answers-voting-exports.test`, native |
+| (review fix) Exporter is an applicant in the session | n/a | own row: never counts; no outcome unless they lead the session (`getLiveVotingRoom`) | `answers-voting-exports.test` |

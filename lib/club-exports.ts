@@ -8,6 +8,10 @@ import { membershipRoleLabel } from "@/lib/copy/terms"
 import { defaultProfileFieldVisibility, restrictApplicationProfile, type ProfileFieldVisibility } from "@/lib/profile-field-visibility"
 import { DECISION_SHEET_HEADER } from "@/lib/decision-sheet"
 import { pendingDecisionStatuses } from "@/lib/staged-decisions"
+import { answerText, visibleQuestionIds, type ApplicationQuestion } from "@/lib/student-applications"
+import { publicChoice } from "@/lib/voting-room"
+import { ballotOutcome } from "@/lib/voting-engine"
+import { hasPermission } from "@/lib/permissions"
 
 type Member = ClubAccess & { id: string; userId: string }
 export type ExportTable = { header: string[]; rows: CsvCell[][] }
@@ -115,6 +119,132 @@ export async function decisionSheetExport(tx: AppTransactionClient, clubId: stri
       roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status), "", ""]
   })
   return { header: [...DECISION_SHEET_HEADER], rows }
+}
+
+/** Header text for a question: its prompt on one line, shortened, labelled when removed, never repeated. */
+function questionHeaders(questions: { prompt: string; archivedAt: Date | null }[]) {
+  const seen = new Map<string, number>()
+  return questions.map(q => {
+    const prompt = q.prompt.replace(/\s+/g, " ").trim() || "Question"
+    let label = (prompt.length > 100 ? `${prompt.slice(0, 99)}…` : prompt) + (q.archivedAt ? " (removed question)" : "")
+    const n = (seen.get(label) ?? 0) + 1; seen.set(label, n)
+    if (n > 1) label = `${label} (${n})`
+    return label
+  })
+}
+const isWebLink = (value: string) => { try { const url = new URL(value); return url.protocol === "https:" || url.protocol === "http:" } catch { return false } }
+
+/** Written answers, one column per question, under the same rules as the review screen
+ * (lib/pipeline-detail.ts): a blind round shows no answers (only the manager-reviewed anonymous
+ * summary), a member recused from an applicant sees none of that applicant's answers, and an
+ * answer to a follow-up the applicant can no longer see is left out. An uploaded document is
+ * noted, never linked (private storage); a link the applicant typed is written as typed. */
+export async function answersExport(tx: AppTransactionClient, clubId: string, member: Member, roundId?: string | null): Promise<ExportTable> {
+  const [apps, rounds, questions] = await Promise.all([
+    tx.application.findMany({
+      where: { clubId, status: { not: "DRAFTING" }, ...(roundId ? { roundId } : {}) },
+      select: { ...pipelineSummarySelect, anonymousReviewText: true, answers: { select: { questionId: true, response: true } },
+        student: { select: { ...pipelineSummarySelect.student.select, studentProfile: { select: { ...pipelineSummarySelect.student.select.studentProfile.select, computingId: true } } } } },
+      orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
+    }),
+    tx.pipelineRound.findMany({ where: { clubId }, select: { id: true, name: true } }),
+    tx.applicationQuestion.findMany({ where: { clubId }, orderBy: [{ order: "asc" }, { id: "asc" }],
+      select: { id: true, prompt: true, type: true, required: true, options: true, wordLimit: true, characterLimit: true, showIf: true, archivedAt: true } }),
+  ])
+  const roundName = new Map(rounds.map(round => [round.id, round.name]))
+  const recused = new Set((apps.length ? await tx.applicantRecusal.findMany({
+    where: { clubId, memberId: member.id, liftedAt: null, applicationId: { in: apps.map(app => app.id) } }, select: { applicationId: true } }) : []).map(r => r.applicationId))
+  // Current questions always get a column; a removed one only when an exported applicant answered it.
+  const answered = new Set(apps.flatMap(app => app.answers.filter(a => a.response.trim()).map(a => a.questionId)))
+  const columns = questions.filter(q => !q.archivedAt || answered.has(q.id))
+  const asQuestion = (q: typeof questions[number]): ApplicationQuestion => ({ ...q, options: q.options ?? undefined })
+  const anyBlind = apps.some(app => pipelineSummaryProjection(app, member).studentId !== app.studentId)
+  const rows = apps.map(app => {
+    const view = pipelineSummaryProjection(app, member)
+    const identified = view.studentId === app.studentId
+    const profile = view.student.studentProfile
+    const lead: CsvCell[] = [app.id, profile?.firstName ?? "", profile?.lastName ?? "", identified ? app.student.studentProfile?.computingId ?? "" : "",
+      roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status)]
+    const visible = visibleQuestionIds(questions.map(asQuestion), app.answers)
+    const byQuestion = new Map(app.answers.map(a => [a.questionId, a.response]))
+    const cells = columns.map(q => {
+      if (!identified || recused.has(app.id) || !visible.has(q.id)) return ""
+      const response = byQuestion.get(q.id) ?? ""
+      if (!response.trim()) return ""
+      if (q.type === "FILE_UPLOAD") return isWebLink(response) ? response : "Uploaded file (open in OutClass)"
+      return answerText(asQuestion(q), response)
+    })
+    return [...lead, ...cells, ...(anyBlind ? [!identified && !recused.has(app.id) ? app.anonymousReviewText ?? "" : ""] : [])]
+  })
+  return { header: ["OutClass ID", "First name", "Last name", "Computing ID", "Round", "Status", ...questionHeaders(columns), ...(anyBlind ? ["Anonymous review summary"] : [])], rows }
+}
+
+const votingChoiceLabel: Record<ReturnType<typeof publicChoice>, string> = { ACCEPT: "Pass", HOLD: "Hold", REJECT: "Not pass", UNREVIEWED: "" }
+const easternDate = (value: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(value)
+
+/** Voting results: for each applicant in a session, the Pass / Not pass / Hold counts of every
+ * pass and the outcome recorded for it, under the same rules as the screens:
+ * - Live sessions (lib/voting-room-projection.ts): counts only once that applicant's ballot closed
+ *   (or the session ended); the outcome is the one the room confirmed.
+ * - Board (legacy) sessions (lib/voting-engine.ts): their screens never show per-choice counts, so
+ *   none are written; the outcome is the leader's override, else the result of the session's rule,
+ *   and only once the pass completed or the session ended (projectLegacyVoting).
+ * - The exporter's own application (actions/voting-room.ts getLiveVotingRoom): never counts, and no
+ *   outcome unless they lead the session.
+ * Never who voted, never how one person voted. Names follow the pipeline's privacy projection. */
+export async function votingResultsExport(tx: AppTransactionClient, clubId: string, member: Member, sessionId?: string | null): Promise<ExportTable> {
+  const sessions = await tx.votingSession.findMany({
+    where: { clubId, ...(sessionId ? { id: sessionId } : {}) },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, mode: true, autoAdvance: true, threshold: true, leaderMemberIds: true, startedAt: true, createdAt: true, endedAt: true, finalizedAt: true,
+      round: { select: { name: true } }, _count: { select: { participants: true } },
+      candidates: { select: { applicationId: true, position: true }, orderBy: [{ position: "asc" }, { applicationId: "asc" }] },
+      passes: { orderBy: { number: "asc" }, select: { number: true, state: true,
+        candidates: { select: { applicationId: true, ballotState: true, confirmedDecision: true, withoutVote: true, override: true,
+          ballots: { select: { decision: true } } } } } } },
+  })
+  const appIds = [...new Set(sessions.flatMap(s => s.candidates.map(c => c.applicationId)))]
+  const apps = appIds.length ? await tx.application.findMany({ where: { clubId, id: { in: appIds } }, select: pipelineSummarySelect }) : []
+  const appById = new Map(apps.map(app => [app.id, app]))
+  const maxPass = Math.max(1, ...sessions.map(s => s.passes.length ? Math.max(...s.passes.map(p => p.number)) : 1))
+  const header = ["Session", "OutClass ID", "First name", "Last name",
+    ...Array.from({ length: maxPass }, (_, i) => [`Pass ${i + 1}: Pass`, `Pass ${i + 1}: Not pass`, `Pass ${i + 1}: Hold`, `Pass ${i + 1}: Outcome`]).flat(),
+    "Final outcome", "Decided without a vote"]
+  const rows = sessions.flatMap(session => {
+    const label = `${session.round.name} · ${easternDate(session.startedAt ?? session.createdAt)}`
+    const ended = !!(session.endedAt || session.finalizedAt)
+    const legacy = session.mode !== "LIVE"
+    const leads = session.leaderMemberIds.includes(member.id) && hasPermission(member, "decisions.start")
+    return session.candidates.flatMap(candidate => {
+      const app = appById.get(candidate.applicationId)
+      if (!app) return []
+      const own = app.studentId === member.userId
+      const profile = pipelineSummaryProjection(app, member).student.studentProfile
+      let final = "", withoutVote = false
+      const passCells = Array.from({ length: maxPass }, (_, i) => {
+        const pass = session.passes.find(p => p.number === i + 1)
+        const entry = pass?.candidates.find(c => c.applicationId === candidate.applicationId)
+        if (!pass || !entry) return ["", "", "", ""]
+        let outcome: string, counted: boolean
+        if (legacy) {
+          const settled = ended || pass.state !== "OPEN" || !!entry.override
+          const result = entry.override ?? ballotOutcome(entry.ballots, session._count.participants, session.autoAdvance, session.threshold).outcome
+          outcome = settled ? votingChoiceLabel[publicChoice(result === "UNRESOLVED" ? null : result)] : ""
+          counted = false
+        } else {
+          outcome = votingChoiceLabel[publicChoice(entry.confirmedDecision)]
+          counted = ended || entry.ballotState === "CLOSED" || entry.ballotState === "CONFIRMED"
+        }
+        if (own) { counted = false; if (!leads) outcome = "" }
+        if (outcome) final = outcome
+        if (outcome && (entry.withoutVote || (!!entry.override && entry.override === (legacy ? entry.override : entry.confirmedDecision)))) withoutVote = true
+        const count = (decision: string) => counted ? entry.ballots.filter(b => b.decision === decision).length : ""
+        return [count("PASS"), count("NOT_PASS"), count("HOLD"), outcome]
+      }).flat()
+      return [[label, app.id, profile?.firstName ?? "", profile?.lastName ?? "", ...passCells, final, final && withoutVote ? "Yes" : final ? "No" : ""]]
+    })
+  })
+  return { header, rows }
 }
 
 /** Active members only: the pilot column set has no status column. */

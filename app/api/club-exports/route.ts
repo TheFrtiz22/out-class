@@ -2,7 +2,7 @@ import { z } from "zod"
 import { prisma } from "@/utils/prisma"
 import { requireClubPermission } from "@/utils/auth"
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization"
-import { applicantExport, attendanceExport, decisionSheetExport, rosterExport, rsvpExport } from "@/lib/club-exports"
+import { answersExport, applicantExport, attendanceExport, decisionSheetExport, rosterExport, rsvpExport, votingResultsExport } from "@/lib/club-exports"
 import { clubExportFilter, clubExportKinds, clubExportPermissions } from "@/lib/club-exports-access"
 import { csvFilename, toCsv } from "@/lib/csv"
 import { normalizeProfileFieldVisibility } from "@/lib/profile-field-visibility"
@@ -10,9 +10,9 @@ import { auditSupportAction } from "@/utils/support-audit"
 import { RATE_LIMITS, rateLimitedResponse, limitRequest } from "@/lib/rate-limit"
 import { clubHasFeature } from "@/utils/club-features"
 
-const query = z.object({ clubId: z.string().uuid(), kind: z.enum(clubExportKinds), roundId: z.string().uuid().optional(), eventId: z.string().uuid().optional() }).strict()
-  // A filter is accepted only for the kind it narrows (round → applicants, event → attendance/RSVPs).
-  .refine(q => (["roundId", "eventId"] as const).every(key => q[key] === undefined || clubExportFilter[q.kind] === key))
+const query = z.object({ clubId: z.string().uuid(), kind: z.enum(clubExportKinds), roundId: z.string().uuid().optional(), eventId: z.string().uuid().optional(), sessionId: z.string().uuid().optional() }).strict()
+  // A filter is accepted only for the kind it narrows (round → applicants/answers, event → attendance/RSVPs, session → voting results).
+  .refine(q => (["roundId", "eventId", "sessionId"] as const).every(key => q[key] === undefined || clubExportFilter[q.kind] === key))
 // Thrown only after both capability checks pass, so outsiders never learn the switch state.
 class ExportFeatureOff extends Error {}
 const privateHeaders = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" }
@@ -31,9 +31,9 @@ export async function GET(request: Request) {
   if (!startedByOutClass(request)) return new Response("Start the export from OutClass.", { status: 403, headers: privateHeaders })
   const params = new URL(request.url).searchParams
   const input = query.safeParse({ clubId: params.get("clubId"), kind: params.get("kind"),
-    roundId: params.get("roundId") ?? undefined, eventId: params.get("eventId") ?? undefined })
+    roundId: params.get("roundId") ?? undefined, eventId: params.get("eventId") ?? undefined, sessionId: params.get("sessionId") ?? undefined })
   if (!input.success) return new Response("Invalid export", { status: 400, headers: privateHeaders })
-  const { clubId, kind, roundId, eventId } = input.data
+  const { clubId, kind, roundId, eventId, sessionId } = input.data
   try {
     const { user } = await requireClubPermission(clubId, clubExportPermissions[kind], { allowSuspendedRead: true })
     const limited = limitRequest(request, RATE_LIMITS.clubExports, { userId: user.id })
@@ -55,10 +55,12 @@ export async function GET(request: Request) {
       // Every builder scopes by clubId itself; a round or event from another club yields no rows.
       const table = kind === "applicants" ? await applicantExport(tx, clubId, member, profileFields, roundId)
         : kind === "decision-sheet" ? await decisionSheetExport(tx, clubId, member, roundId)
+        : kind === "answers" ? await answersExport(tx, clubId, member, roundId)
+        : kind === "voting-results" ? await votingResultsExport(tx, clubId, member, sessionId)
         : kind === "roster" ? await rosterExport(tx, clubId, profileFields)
         : kind === "rsvps" ? await rsvpExport(tx, clubId, eventId) : await attendanceExport(tx, clubId, eventId)
       await tx.auditLog.create({ data: { actorId: user.id, action: `club.export.${kind}`, targetId: clubId, clubId,
-        details: { rows: table.rows.length, ...(roundId ? { roundId } : {}), ...(eventId ? { eventId } : {}) } } })
+        details: { rows: table.rows.length, ...(roundId ? { roundId } : {}), ...(eventId ? { eventId } : {}), ...(sessionId ? { sessionId } : {}) } } })
       return { table, clubName: club.name }
     }, { isolationLevel: "RepeatableRead", timeout: 20000 })
     // Under support view-as, also record the real administrator, as the resumé route does.

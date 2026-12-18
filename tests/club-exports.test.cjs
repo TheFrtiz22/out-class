@@ -192,7 +192,8 @@ test('member without the capability, and another club\'s leader, are denied with
 })
 
 test('a filter on the wrong kind or a malformed filter is rejected before any read', async () => {
-  for (const q of [`kind=roster&roundId=${roundA}`, `kind=applicants&eventId=${eventA}`, `kind=rsvps&roundId=${roundA}`, `kind=rsvps&eventId=nope`]) {
+  for (const q of [`kind=roster&roundId=${roundA}`, `kind=applicants&eventId=${eventA}`, `kind=rsvps&roundId=${roundA}`, `kind=rsvps&eventId=nope`,
+    `kind=answers&sessionId=${roundA}`, `kind=voting-results&roundId=${roundA}`, `kind=applicants&sessionId=${roundA}`, `kind=voting-results&sessionId=nope`]) {
     const s = harness({ [clubId]: { isOwner: true } })
     const res = await s.get(`clubId=${clubId}&${q}`)
     assert.equal(res.status, 400, q)
