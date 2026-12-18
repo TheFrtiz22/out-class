@@ -10,6 +10,8 @@ import { DECISION_SHEET_HEADER } from "@/lib/decision-sheet"
 import { pendingDecisionStatuses } from "@/lib/staged-decisions"
 import { answerText, visibleQuestionIds, type ApplicationQuestion } from "@/lib/student-applications"
 import { publicChoice } from "@/lib/voting-room"
+import { ballotOutcome } from "@/lib/voting-engine"
+import { hasPermission } from "@/lib/permissions"
 
 type Member = ClubAccess & { id: string; userId: string }
 export type ExportTable = { header: string[]; rows: CsvCell[][] }
@@ -181,14 +183,21 @@ const votingChoiceLabel: Record<ReturnType<typeof publicChoice>, string> = { ACC
 const easternDate = (value: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(value)
 
 /** Voting results: for each applicant in a session, the Pass / Not pass / Hold counts of every
- * pass and the outcome recorded for it. Counts appear only once that applicant's ballot closed
- * (or the session ended), as in the room itself (lib/voting-room-projection.ts). Never who
- * voted, never how one person voted. Names follow the pipeline's privacy projection. */
+ * pass and the outcome recorded for it, under the same rules as the screens:
+ * - Live sessions (lib/voting-room-projection.ts): counts only once that applicant's ballot closed
+ *   (or the session ended); the outcome is the one the room confirmed.
+ * - Board (legacy) sessions (lib/voting-engine.ts): their screens never show per-choice counts, so
+ *   none are written; the outcome is the leader's override, else the result of the session's rule,
+ *   and only once the pass completed or the session ended (projectLegacyVoting).
+ * - The exporter's own application (actions/voting-room.ts getLiveVotingRoom): never counts, and no
+ *   outcome unless they lead the session.
+ * Never who voted, never how one person voted. Names follow the pipeline's privacy projection. */
 export async function votingResultsExport(tx: AppTransactionClient, clubId: string, member: Member, sessionId?: string | null): Promise<ExportTable> {
   const sessions = await tx.votingSession.findMany({
     where: { clubId, ...(sessionId ? { id: sessionId } : {}) },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, startedAt: true, createdAt: true, endedAt: true, finalizedAt: true, round: { select: { name: true } },
+    select: { id: true, mode: true, autoAdvance: true, threshold: true, leaderMemberIds: true, startedAt: true, createdAt: true, endedAt: true, finalizedAt: true,
+      round: { select: { name: true } }, _count: { select: { participants: true } },
       candidates: { select: { applicationId: true, position: true }, orderBy: [{ position: "asc" }, { applicationId: "asc" }] },
       passes: { orderBy: { number: "asc" }, select: { number: true, state: true,
         candidates: { select: { applicationId: true, ballotState: true, confirmedDecision: true, withoutVote: true, override: true,
@@ -204,22 +213,35 @@ export async function votingResultsExport(tx: AppTransactionClient, clubId: stri
   const rows = sessions.flatMap(session => {
     const label = `${session.round.name} · ${easternDate(session.startedAt ?? session.createdAt)}`
     const ended = !!(session.endedAt || session.finalizedAt)
+    const legacy = session.mode !== "LIVE"
+    const leads = session.leaderMemberIds.includes(member.id) && hasPermission(member, "decisions.start")
     return session.candidates.flatMap(candidate => {
       const app = appById.get(candidate.applicationId)
       if (!app) return []
+      const own = app.studentId === member.userId
       const profile = pipelineSummaryProjection(app, member).student.studentProfile
       let final = "", withoutVote = false
       const passCells = Array.from({ length: maxPass }, (_, i) => {
-        const entry = session.passes.find(p => p.number === i + 1)?.candidates.find(c => c.applicationId === candidate.applicationId)
-        if (!entry) return ["", "", "", ""]
-        const closed = ended || entry.ballotState === "CLOSED" || entry.ballotState === "CONFIRMED"
-        const outcome = votingChoiceLabel[publicChoice(entry.confirmedDecision)]
+        const pass = session.passes.find(p => p.number === i + 1)
+        const entry = pass?.candidates.find(c => c.applicationId === candidate.applicationId)
+        if (!pass || !entry) return ["", "", "", ""]
+        let outcome: string, counted: boolean
+        if (legacy) {
+          const settled = ended || pass.state !== "OPEN" || !!entry.override
+          const result = entry.override ?? ballotOutcome(entry.ballots, session._count.participants, session.autoAdvance, session.threshold).outcome
+          outcome = settled ? votingChoiceLabel[publicChoice(result === "UNRESOLVED" ? null : result)] : ""
+          counted = false
+        } else {
+          outcome = votingChoiceLabel[publicChoice(entry.confirmedDecision)]
+          counted = ended || entry.ballotState === "CLOSED" || entry.ballotState === "CONFIRMED"
+        }
+        if (own) { counted = false; if (!leads) outcome = "" }
         if (outcome) final = outcome
-        if (entry.withoutVote || (!!entry.override && entry.override === entry.confirmedDecision)) withoutVote = true
-        const count = (decision: string) => closed ? entry.ballots.filter(b => b.decision === decision).length : ""
+        if (outcome && (entry.withoutVote || (!!entry.override && entry.override === (legacy ? entry.override : entry.confirmedDecision)))) withoutVote = true
+        const count = (decision: string) => counted ? entry.ballots.filter(b => b.decision === decision).length : ""
         return [count("PASS"), count("NOT_PASS"), count("HOLD"), outcome]
       }).flat()
-      return [[label, app.id, profile?.firstName ?? "", profile?.lastName ?? "", ...passCells, final, withoutVote ? "Yes" : "No"]]
+      return [[label, app.id, profile?.firstName ?? "", profile?.lastName ?? "", ...passCells, final, final && withoutVote ? "Yes" : final ? "No" : ""]]
     })
   })
   return { header, rows }

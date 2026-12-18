@@ -78,7 +78,7 @@ test('answers: removed questions only appear when someone answered them; repeate
   assert.equal(table.rows[0].at(-1), 'kept')
 })
 
-const session = (over = {}) => ({ id: id(900), startedAt: new Date('2027-02-10T23:30:00Z'), createdAt: new Date('2027-02-01T00:00:00Z'), endedAt: null, finalizedAt: null,
+const session = (over = {}) => ({ id: id(900), mode: 'LIVE', autoAdvance: 'NONE', threshold: 0, leaderMemberIds: [], _count: { participants: 4 }, startedAt: new Date('2027-02-10T23:30:00Z'), createdAt: new Date('2027-02-01T00:00:00Z'), endedAt: null, finalizedAt: null,
   round: { name: 'Final vote' }, candidates: [{ applicationId: id(1), position: 0 }, { applicationId: id(2), position: 1 }], passes: [], ...over })
 const ballots = (...d) => d.map(decision => ({ decision }))
 
@@ -111,6 +111,34 @@ test('voting results: leader decisions without a vote are flagged; blind rounds 
   const s2 = session({ id: id(901), round: { name: 'Interview vote' }, candidates: [{ applicationId: id(3), position: 0 }], passes: [] })
   const blind = app(2, { round: { anonymousReview: true } })
   const table = await votingResultsExport(tx({ apps: [app(1), blind, app(3)], sessions: [s1, s2] }), 'club', owner, null)
-  assert.deepEqual(table.rows.map(r => [r[0].split(' · ')[0], r.at(-2), r.at(-1)]), [['Final vote', 'Not pass', 'Yes'], ['Final vote', 'Pass', 'Yes'], ['Interview vote', '', 'No']])
+  assert.deepEqual(table.rows.map(r => [r[0].split(' · ')[0], r.at(-2), r.at(-1)]), [['Final vote', 'Not pass', 'Yes'], ['Final vote', 'Pass', 'Yes'], ['Interview vote', '', '']])
   assert.equal(table.rows[1][2], 'Applicant'); assert.doesNotMatch(String(table.rows[1][3]), /Lee/)
+})
+
+test('review fix: board (legacy) sessions use their own rule, outcomes only, no per-choice counts', async () => {
+  const legacy = session({ mode: 'LEGACY', autoAdvance: 'NONE', threshold: 0, _count: { participants: 3 }, passes: [
+    { number: 1, state: 'COMPLETED', candidates: [
+      { applicationId: id(1), ballotState: 'PENDING', confirmedDecision: null, withoutVote: false, override: null, ballots: ballots('PASS', 'PASS', 'NOT_PASS') },
+      { applicationId: id(2), ballotState: 'PENDING', confirmedDecision: null, withoutVote: false, override: 'NOT_PASS', ballots: ballots('PASS', 'PASS', 'PASS') }] },
+    { number: 2, state: 'OPEN', candidates: [
+      { applicationId: id(1), ballotState: 'PENDING', confirmedDecision: null, withoutVote: false, override: null, ballots: ballots('HOLD', 'HOLD', 'HOLD') }] }] })
+  const table = await votingResultsExport(tx({ apps: [app(1), app(2)], sessions: [legacy] }), 'club', owner, id(900))
+  assert.deepEqual(table.rows[0].slice(4), ['', '', '', 'Pass', '', '', '', '', 'Pass', 'No'], 'majority Pass; the open pass shows nothing yet')
+  assert.deepEqual(table.rows[1].slice(4, 8), ['', '', '', 'Not pass'], 'a leader override wins')
+  assert.equal(table.rows[1].at(-1), 'Yes')
+  assert.ok(table.rows.every(r => r.slice(4).every(c => c === '' || typeof c === 'string')), 'no counts for board sessions')
+  const ended = await votingResultsExport(tx({ apps: [app(1), app(2)], sessions: [{ ...legacy, endedAt: new Date() }] }), 'club', owner, id(900))
+  assert.equal(ended.rows[0][11], 'Hold', 'once the session ends the last pass settles')
+})
+
+test('review fix: the exporter\'s own application never shows counts, and no outcome unless they lead the session', async () => {
+  const me = { id: 'm-me', userId: 's1', isOwner: true, status: 'ACTIVE' }
+  const s = session({ endedAt: new Date(), passes: [{ number: 1, state: 'COMPLETED', candidates: [
+    { applicationId: id(1), ballotState: 'CONFIRMED', confirmedDecision: 'PASS', withoutVote: false, override: null, ballots: ballots('PASS', 'NOT_PASS') },
+    { applicationId: id(2), ballotState: 'CONFIRMED', confirmedDecision: 'HOLD', withoutVote: false, override: null, ballots: ballots('HOLD') }] }] })
+  const notLeading = await votingResultsExport(tx({ apps: [app(1), app(2)], sessions: [s] }), 'club', me, id(900))
+  assert.deepEqual(notLeading.rows[0].slice(4), ['', '', '', '', '', ''], 'own row: nothing')
+  assert.deepEqual(notLeading.rows[1].slice(4), [0, 0, 1, 'Hold', 'Hold', 'No'], 'other rows unchanged')
+  const leading = await votingResultsExport(tx({ apps: [app(1), app(2)], sessions: [{ ...s, leaderMemberIds: ['m-me'] }] }), 'club', me, id(900))
+  assert.deepEqual(leading.rows[0].slice(4), ['', '', '', 'Pass', 'Pass', 'No'], 'a leader sees the outcome, still no counts')
 })

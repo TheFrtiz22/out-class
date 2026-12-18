@@ -92,7 +92,9 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
       await prisma.votingBallot.create({ data: { sessionId: session.id, passNumber: 1, applicationId, memberId: voters[i % 3].id, decision } });
     const [vHeader, ...vRows] = await read(`clubId=${clubA.id}&kind=voting-results&sessionId=${session.id}`);
     assert.deepEqual(vHeader, ['Session', 'OutClass ID', 'First name', 'Last name', 'Pass 1: Pass', 'Pass 1: Not pass', 'Pass 1: Hold', 'Pass 1: Outcome', 'Final outcome', 'Decided without a vote']);
-    assert.deepEqual(vRows.map(r => r.slice(1)), [[appAda.id, 'Ada', 'Test', '2', '1', '0', 'Pass', 'Pass', 'No'], [appCal.id, 'Cal', 'Test', '1', '0', '2', 'Hold', 'Hold', 'No']]);
+    // A board (legacy) session: outcomes come from its rule (majority of three) and no per-choice counts are written,
+    // exactly as its screens show it (lib/voting-engine.ts projectLegacyVoting).
+    assert.deepEqual(vRows.map(r => r.slice(1)), [[appAda.id, 'Ada', 'Test', '', '', '', 'Pass', 'Pass', 'No'], [appCal.id, 'Cal', 'Test', '', '', '', 'Hold', 'Hold', 'No']]);
     assert.match(vRows[0][0], /^Application · \d{4}-\d{2}-\d{2}$/);
     const voterNames = ['Votera', 'Voterb', 'Voterc', ...voters.map(v => v.id)];
     assert.ok(!voterNames.some(n => JSON.stringify(vRows).includes(n)), 'no voter appears');

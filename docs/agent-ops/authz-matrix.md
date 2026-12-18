@@ -302,3 +302,5 @@ Resource: `GET /api/club-exports?kind=answers` (optional `roundId`) and `?kind=v
 | Follow-up question the applicant can no longer see | left out (`visibleQuestionIds`) | n/a | `answers-voting-exports.test` |
 | Uploaded document | "Uploaded file (open in OutClass)", never the storage path or a link | n/a | both |
 | Ballots | n/a | counts only, and only once that applicant's ballot closed or the session ended; the query reads `decision` alone, never `memberId` | both |
+| (review fix) Board (legacy) session | n/a | outcomes from the session's rule or the leader's override once the pass completes; no per-choice counts, as on its screens | `answers-voting-exports.test`, native |
+| (review fix) Exporter is an applicant in the session | n/a | own row: never counts; no outcome unless they lead the session (`getLiveVotingRoom`) | `answers-voting-exports.test` |
