@@ -86,7 +86,7 @@ async function workbook(request: Request, params: URLSearchParams) {
       await tx.auditLog.create({ data: { actorId: user.id, action: "club.export.workbook", targetId: clubId, clubId,
         details: { kinds, rows: Object.fromEntries(sheets.map(s => [s.kind, s.rows.length])), ...(roundId ? { roundId } : {}) } } })
       return { sheets, clubName: club.name }
-    }, { isolationLevel: "RepeatableRead", timeout: 30000 })
+    }, { isolationLevel: "RepeatableRead", timeout: 20000 })
     await auditSupportAction("platform.impersonation.club-export.workbook", clubId)
     return new Response(new Uint8Array(buildWorkbook(sheets)), { headers: { ...privateHeaders,
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${exportFilename(clubName, "export", "xlsx")}"` } })
