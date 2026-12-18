@@ -204,5 +204,7 @@ test('every export link in the interface is hidden while the club\'s csvExport s
   const workspace = fs.readFileSync('components/views/leader-dashboard/live-leader-workspace.tsx', 'utf8')
   assert.match(workspace, /const csvOn = [^\n]*isFeatureEnabled\(membership\.club\?\.features, "csvExport"\)/)
   // Every item in that menu that downloads or uploads a CSV starts from csvOn.
-  for (const gate of ['exportable', 'sheetDownload', 'sheetUpload']) assert.match(workspace, new RegExp(`const ${gate} = csvOn && `), gate)
+  for (const gate of ['exportable', 'answersExportable', 'sheetDownload', 'sheetUpload']) assert.match(workspace, new RegExp(`const ${gate} = csvOn && `), gate)
+  // Voting results: Decide › Voting room, same switch and the export permission.
+  assert.match(fs.readFileSync('components/live-voting/room-landing.tsx', 'utf8'), /const canExportResults=!demo\.isDemoEnabled&&isFeatureEnabled\(member\?\.club\?\.features,"csvExport"\)&&canExport\(member,"voting-results"\)/)
 })

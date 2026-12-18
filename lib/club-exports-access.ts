@@ -1,6 +1,6 @@
 import { hasPermission, type ClubAccess, type ClubPermission } from "@/lib/permissions"
 
-export const clubExportKinds = ["applicants", "roster", "attendance", "rsvps", "decision-sheet"] as const
+export const clubExportKinds = ["applicants", "roster", "attendance", "rsvps", "decision-sheet", "answers", "voting-results"] as const
 export type ClubExportKind = (typeof clubExportKinds)[number]
 
 /** Every permission listed is required. Each export needs `data.export`, which a leader grants
@@ -15,16 +15,23 @@ export const clubExportPermissions: Record<ClubExportKind, ClubPermission[]> = {
   rsvps: ["data.export", "meetings.attendance"],
   // The people who can record decisions (actions/review-decisions.ts decideCaps), with export granted.
   "decision-sheet": ["data.export", "decisions.manage", "applicants.identify"],
+  // Same pair as the applicant export: answers belong to identified applicants.
+  answers: ["data.export", "recruitment.manage", "applicants.identify"],
+  // The people who can confirm outcomes in a voting room, with export granted.
+  "voting-results": ["data.export", "decisions.manage", "applicants.identify"],
 }
 
-/** Optional narrowing filter each kind accepts: a recruiting round for applicants,
- * one meeting or event for attendance and RSVPs. Always combined with the club id. */
-export const clubExportFilter: Record<ClubExportKind, "roundId" | "eventId" | null> = {
+/** Optional narrowing filter each kind accepts: a recruiting round for applicants and answers,
+ * one meeting or event for attendance and RSVPs, one session for voting results.
+ * Always combined with the club id. */
+export const clubExportFilter: Record<ClubExportKind, "roundId" | "eventId" | "sessionId" | null> = {
   applicants: "roundId",
   roster: null,
   attendance: "eventId",
   rsvps: "eventId",
   "decision-sheet": "roundId",
+  answers: "roundId",
+  "voting-results": "sessionId",
 }
 
 export function canExport(member: ClubAccess | null | undefined, kind: ClubExportKind) {

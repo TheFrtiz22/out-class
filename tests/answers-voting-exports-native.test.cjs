@@ -1,0 +1,105 @@
+// Answers and voting-results exports against real PostgreSQL and Prisma, through the real route.
+// Runs in the disposable `transactions` CI job (scripts/test-decision-transactions-local.cjs).
+// This never inherits DATABASE_URL or connects to staging/production.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), ts = require('typescript');
+const { randomUUID } = require('node:crypto');
+const databaseUrl = process.env.OUTCLASS_RECRUITMENT_TEST_DATABASE_URL;
+
+function loader(prisma, userId) {
+  const cache = {};
+  const mocks = {
+    '@/utils/prisma': { prisma },
+    // Synthetic session; the capability check reads the real membership row.
+    '@/utils/auth': { requireClubPermission: async (clubId, permissions) => {
+      const membership = await prisma.clubMember.findUnique({ where: { userId_clubId: { userId, clubId } } });
+      if (!membership || membership.status !== 'ACTIVE' || !permissions.every(p => membership.isOwner || membership.permissions.includes(p))) throw Error('Denied');
+      return { user: { id: userId }, membership };
+    } },
+    '@/utils/support-audit': { auditSupportAction: async () => {}, supportContext: async () => null },
+    '@/utils/club-write-transaction': { clubWriteTransaction: (work, limits) => prisma.$transaction(work, limits) },
+    'next/cache': { revalidatePath() {} },
+    'server-only': {},
+  };
+  function load(file) {
+    file = path.resolve(file); if (cache[file]) return cache[file].exports;
+    const mod = { exports: {} }; cache[file] = mod;
+    const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+    new Function('require', 'module', 'exports', code)(n => n in mocks ? mocks[n] : n.startsWith('@/') ? load(n.slice(2) + (fs.existsSync(n.slice(2) + '.ts') ? '.ts' : '.tsx')) : require(n), mod, mod.exports);
+    return mod.exports;
+  }
+  return load;
+}
+
+test('native answers and voting-results exports: privacy rules, counts only, club-scoped', { skip: !databaseUrl, timeout: 120000 }, async () => {
+  const url = new URL(databaseUrl);
+  assert.ok(['127.0.0.1', 'localhost'].includes(url.hostname) && url.pathname === '/outclass_recruitment_test', 'Requires disposable local outclass_recruitment_test');
+  const { PrismaClient } = require('@prisma/client');
+  const prisma = new PrismaClient({ datasourceUrl: databaseUrl });
+  try {
+    assert.equal((await prisma.$queryRaw`SELECT current_database() AS name`)[0].name, 'outclass_recruitment_test');
+    const tag = randomUUID().slice(0, 8);
+    const person = async first => prisma.user.create({ data: { email: `${first.toLowerCase()}-${tag}@virginia.edu`,
+      studentProfile: { create: { firstName: first, lastName: 'Test', computingId: `${first.toLowerCase()}${tag}`, major: 'Economics', gradYear: 2028 } } } });
+    const [leader, v1, v2, v3, ada, bea, cal, other] = [await person('Leader'), await person('Votera'), await person('Voterb'), await person('Voterc'), await person('Ada'), await person('Bea'), await person('Cal'), await person('Otherlead')];
+    const club = name => prisma.club.create({ data: { name, slug: randomUUID(), tagline: '', description: '', color: '#fff', category: 'Other', features: { csvExport: true } } });
+    const [clubA, clubB] = [await club(`Answers A ${tag}`), await club(`Answers B ${tag}`)];
+    await prisma.clubMember.create({ data: { clubId: clubA.id, userId: leader.id, isOwner: true, accessRole: 'OWNER' } });
+    const voters = [];
+    for (const v of [v1, v2, v3]) voters.push(await prisma.clubMember.create({ data: { clubId: clubA.id, userId: v.id } }));
+    await prisma.clubMember.create({ data: { clubId: clubB.id, userId: other.id, isOwner: true, accessRole: 'OWNER' } });
+    const round = (clubId, name, order, anonymousReview = false) => prisma.pipelineRound.create({ data: { clubId, name, order, type: 'APPLICATION_REVIEW', anonymousReview } });
+    const r1 = await round(clubA.id, 'Application', 0), blind = await round(clubA.id, 'Blind essays', 1, true), rb = await round(clubB.id, 'Open', 0);
+    const question = (clubId, prompt, order, extra = {}) => prisma.applicationQuestion.create({ data: { clubId, prompt, order, type: 'ESSAY', ...extra } });
+    const qWhy = await question(clubA.id, 'Why this club?', 0), qTracks = await question(clubA.id, 'Tracks', 1, { type: 'MULTI_SELECT', options: ['Fintech', 'Value'] }), qFile = await question(clubA.id, 'Résumé', 2, { type: 'FILE_UPLOAD' });
+    const apply = (clubId, studentId, roundId, extra = {}) => prisma.application.create({ data: { clubId, studentId, roundId, status: 'IN_REVIEW', submittedAt: new Date(), ...extra } });
+    const appAda = await apply(clubA.id, ada.id, r1.id, { answers: { create: [{ questionId: qWhy.id, response: 'I love =markets' }, { questionId: qTracks.id, response: '["Fintech","Value"]' }, { questionId: qFile.id, response: `applications/${ada.id}/resume.pdf` }] } });
+    const appBea = await apply(clubA.id, bea.id, blind.id, { anonymousReviewText: 'Manager-reviewed summary', answers: { create: [{ questionId: qWhy.id, response: 'My name is Bea and I run the Bea Fund' }] } });
+    const appCal = await apply(clubA.id, cal.id, r1.id);
+    await apply(clubB.id, other.id, rb.id);
+
+    const { GET } = loader(prisma, leader.id)('app/api/club-exports/route.ts');
+    const { parseCsvRecords } = loader(prisma, leader.id)('lib/csv.ts');
+    const read = async query => { const res = await GET(new Request(`https://out-class.net/api/club-exports?${query}`)); assert.equal(res.status, 200, query);
+      return parseCsvRecords(await res.text(), { maxBytes: 1e7, maxRows: 10000, maxColumns: 100, tooManyColumns: 'x' }) };
+
+    // Answers.
+    const [header, ...rows] = await read(`clubId=${clubA.id}&kind=answers`);
+    assert.deepEqual(header, ['OutClass ID', 'First name', 'Last name', 'Computing ID', 'Round', 'Status', 'Why this club?', 'Tracks', 'Résumé', 'Anonymous review summary']);
+    const row = idv => rows.find(r => r[0] === idv);
+    assert.deepEqual(row(appAda.id).slice(1, 6), ['Ada', 'Test', `ada${tag}`, 'Application', 'In review']);
+    assert.equal(row(appAda.id)[6], 'I love =markets', 'formula-safe text reads back unchanged');
+    assert.deepEqual(row(appAda.id).slice(7), ['Fintech, Value', 'Uploaded file (open in OutClass)', '']);
+    const bRow = row(appBea.id);
+    assert.equal(bRow[3], ''); assert.notEqual(bRow[2], 'Test');
+    assert.deepEqual(bRow.slice(6), ['', '', '', 'Manager-reviewed summary']);
+    assert.equal(rows.length, 3, 'this club only');
+    assert.doesNotMatch(JSON.stringify(rows), /Bea Fund|applications\//);
+
+    // Voting results: a finished legacy session, three voters, one pass.
+    const session = await prisma.votingSession.create({ data: { clubId: clubA.id, roundId: r1.id, targetSize: 1, createdBy: leader.id, state: 'COMPLETED', currentPass: 1, endedAt: new Date(),
+      candidates: { create: [{ applicationId: appAda.id, position: 0, expectedStatus: 'IN_REVIEW' }, { applicationId: appCal.id, position: 1, expectedStatus: 'IN_REVIEW' }] },
+      participants: { create: voters.map(v => ({ memberId: v.id })) } } });
+    await prisma.votingPass.create({ data: { sessionId: session.id, number: 1, state: 'COMPLETED', candidates: { create: [
+      { applicationId: appAda.id, position: 0, ballotState: 'CONFIRMED', confirmedDecision: 'PASS' },
+      { applicationId: appCal.id, position: 1, ballotState: 'CONFIRMED', confirmedDecision: 'HOLD' }] } } });
+    const votes = [[appAda.id, 'PASS'], [appAda.id, 'PASS'], [appAda.id, 'NOT_PASS'], [appCal.id, 'HOLD'], [appCal.id, 'HOLD'], [appCal.id, 'PASS']];
+    for (const [i, [applicationId, decision]] of votes.entries())
+      await prisma.votingBallot.create({ data: { sessionId: session.id, passNumber: 1, applicationId, memberId: voters[i % 3].id, decision } });
+    const [vHeader, ...vRows] = await read(`clubId=${clubA.id}&kind=voting-results&sessionId=${session.id}`);
+    assert.deepEqual(vHeader, ['Session', 'OutClass ID', 'First name', 'Last name', 'Pass 1: Pass', 'Pass 1: Not pass', 'Pass 1: Hold', 'Pass 1: Outcome', 'Final outcome', 'Decided without a vote']);
+    assert.deepEqual(vRows.map(r => r.slice(1)), [[appAda.id, 'Ada', 'Test', '2', '1', '0', 'Pass', 'Pass', 'No'], [appCal.id, 'Cal', 'Test', '1', '0', '2', 'Hold', 'Hold', 'No']]);
+    assert.match(vRows[0][0], /^Application · \d{4}-\d{2}-\d{2}$/);
+    const voterNames = ['Votera', 'Voterb', 'Voterc', ...voters.map(v => v.id)];
+    assert.ok(!voterNames.some(n => JSON.stringify(vRows).includes(n)), 'no voter appears');
+
+    // Club-scoped: club A's session asked for through club B returns no rows; a voter without export is refused.
+    const [, ...cross] = await loader(prisma, other.id)('app/api/club-exports/route.ts').GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubB.id}&kind=voting-results&sessionId=${session.id}`))
+      .then(r => r.text()).then(t => parseCsvRecords(t, { maxBytes: 1e7, maxRows: 100, maxColumns: 100, tooManyColumns: 'x' }));
+    assert.deepEqual(cross, []);
+    const voter = await loader(prisma, v1.id)('app/api/club-exports/route.ts').GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&kind=voting-results&sessionId=${session.id}`));
+    assert.equal(voter.status, 403);
+    assert.equal(await prisma.auditLog.count({ where: { clubId: clubA.id, action: { in: ['club.export.answers', 'club.export.voting-results'] } } }), 2);
+  } finally { await prisma.$disconnect(); }
+});
