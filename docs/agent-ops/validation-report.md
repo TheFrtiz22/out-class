@@ -650,3 +650,11 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 - Not covered: the mobile app's Explore deadline (pilot is web only). The leader Recruiting countdown has a source check only, no behavioral test (follow-up).
 
 Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new design, not from behavior. Nine harnesses that load `components/app-shell.tsx` with stubbed `@/` modules had no stub for `useServerAnchoredNow`; the shared `tests/helpers/shell-stubs.cjs` now provides one. The ui-audit item 4 check still asserts that a closed draft is never promoted, now against the card's server-clock rule, and adds direct `deadlinePassed` boundary checks.
+
+## 2026-12-18 DECISION-SHEET-HINT hint row in the decision sheet
+
+- `node --test tests/decision-sheet.test.cjs`: 24/24, 0 skipped (6 new hint-row tests: wording, skip and row numbers, re-saved files, applicant rows never left out, row limit, plan key).
+- Unit files that touch CSV, exports or decision sheets (10 files): 132 pass, 1 skipped, 1 fail. The failure is `club-workspace-refinements-browser`, which cannot launch a browser in this sandbox (pinned Playwright build absent); it fails the same way on main 749b7f75.
+- Disposable PostgreSQL (every migration, non-superuser app role): `decision-sheet-native`, `club-exports-native`, `answers-voting-exports-native` 3/3, 0 skipped. Covers the real download (CSV and workbook tab), audit row counts, upload with the hint row, the same file again (flagged, no second note) and a re-saved copy (same plan, no second note, not flagged because the check compares bytes).
+- `pnpm run typecheck` clean; `pnpm run lint` 0 errors (16 existing warnings).
+- Not run here: the full `pnpm run test` (browser suites cannot start in this sandbox), `decision-transactions-native` (needs commits a shallow clone lacks), `test:migrations` and `build` (no schema or route-shape change); CI runs them on the PR.

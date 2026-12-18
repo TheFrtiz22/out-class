@@ -26,6 +26,13 @@ export const decisionSheetOutcomes: Record<string, Exclude<StagedOutcome, "ROUND
   advance: "ADVANCE", hold: "HOLD", reject: "REJECT", waitlist: "WAITLIST", accept: "ACCEPT",
 }
 export const decisionSheetOutcomeWords = "Advance, Hold, Reject, Waitlist or Accept"
+/** The row under the header of a downloaded sheet: what to write in Outcome, and that Note is optional.
+ * It has no applicant, and an upload leaves it out (isHintRow). */
+const hintCells: Partial<Record<(typeof DECISION_SHEET_HEADER)[number], string>> = {
+  Outcome: `Write one of: ${Object.keys(decisionSheetOutcomes).map(word => word[0].toUpperCase() + word.slice(1)).join(", ")}`,
+  Note: "Optional",
+}
+export const DECISION_SHEET_HINT: readonly string[] = DECISION_SHEET_HEADER.map(column => hintCells[column] ?? "")
 
 export type DecisionSheetInputRow = {
   rowNumber: number; outclassId: string; computingId: string
@@ -44,9 +51,21 @@ const aliases: Record<string, Column> = {
 /** Undoes csvCell's formula protection (an apostrophe before = + - @), so a downloaded cell reads back as written. */
 const unprotect = (value: string) => /^'[=+\-@]/.test(value) ? value.slice(1) : value
 
+/** Letters only, so a spreadsheet's re-save (quoting, spacing, capitals, punctuation) doesn't change the answer. */
+const letters = (value: string) => value.toLowerCase().replace(/[^a-z]/g, "")
+/** The downloaded hint row, wherever a sort left it: no applicant ID, and nothing in Outcome and Note
+ * but the hint's own words. An applicant's row is never a hint row, whatever its Outcome says. */
+function isHintRow(row: DecisionSheetInputRow) {
+  if (row.outclassId || row.computingId) return false
+  const outcomeHint = letters(row.outcome) === letters(hintCells.Outcome!), noteHint = letters(row.note) === letters(hintCells.Note!)
+  return (outcomeHint && (noteHint || !row.note)) || (noteHint && !row.outcome)
+}
+
 /** Reads a decision sheet. Columns it doesn't know (names, a club's own tally columns) are ignored. */
 export function parseDecisionSheet(text: string): DecisionSheetInputRow[] {
-  const records = parseCsvRecords(text, { maxBytes: DECISION_SHEET_MAX_BYTES, maxRows: DECISION_SHEET_MAX_ROWS, maxColumns: 40,
+  // One row over the limit is read so the hint row doesn't count against the applicants.
+  const tooManyRows = `CSV cannot exceed ${DECISION_SHEET_MAX_ROWS} data rows.`
+  const records = parseCsvRecords(text, { maxBytes: DECISION_SHEET_MAX_BYTES, maxRows: DECISION_SHEET_MAX_ROWS + 1, maxColumns: 40, tooManyRows,
     tooManyColumns: "The sheet has too many columns. Keep the columns from the downloaded decision sheet." })
   const headers = records.shift()
   if (!headers) throw new ActionError("The sheet is empty.")
@@ -55,12 +74,15 @@ export function parseDecisionSheet(text: string): DecisionSheetInputRow[] {
   if (new Set(known).size !== known.length) throw new ActionError("The sheet has the same column twice. Keep one of each.")
   if (!known.includes("outcome")) throw new ActionError("The sheet needs an Outcome column. Download the decision sheet to start from the right columns.")
   if (!known.includes("outclassId") && !known.includes("computingId")) throw new ActionError("The sheet needs an OutClass ID or Computing ID column to match applicants.")
-  if (!records.length) throw new ActionError("The sheet has no applicant rows.")
-  return records.map((values, index) => {
+  // Row numbers stay the file's own, so with the hint in place the first applicant is row 3.
+  const rows = records.map((values, index) => {
     const row: DecisionSheetInputRow = { rowNumber: index + 2, outclassId: "", computingId: "", round: "", status: "", outcome: "", note: "" }
     columns.forEach((column, i) => { if (column) row[column] = unprotect((values[i] ?? "").trim()) })
     return row
-  })
+  }).filter(row => !isHintRow(row))
+  if (!rows.length) throw new ActionError("The sheet has no applicant rows.")
+  if (rows.length > DECISION_SHEET_MAX_ROWS) throw new ActionError(tooManyRows)
+  return rows
 }
 
 export type DecisionSheetCandidate = {

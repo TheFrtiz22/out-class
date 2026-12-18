@@ -8,7 +8,7 @@ import { buildWorkbook } from "@/lib/xlsx"
 import { hasPermission } from "@/lib/permissions"
 import type { AppTransactionClient } from "@/utils/prisma"
 import type { ProfileFieldVisibility } from "@/lib/profile-field-visibility"
-import { csvFilename, exportFilename, toCsv } from "@/lib/csv"
+import { csvFilename, exportFilename, toCsv, type CsvCell } from "@/lib/csv"
 import { normalizeProfileFieldVisibility } from "@/lib/profile-field-visibility"
 import { auditSupportAction } from "@/utils/support-audit"
 import { RATE_LIMITS, rateLimitedResponse, limitRequest } from "@/lib/rate-limit"
@@ -47,6 +47,9 @@ async function exportTable(tx: AppTransactionClient, kind: ClubExportKind, clubI
     : kind === "roster" ? rosterExport(tx, clubId, profileFields)
     : kind === "rsvps" ? rsvpExport(tx, clubId, f.eventId) : attendanceExport(tx, clubId, f.eventId)
 }
+
+/** The rows as written to the file: a table's hint row goes right under the header. Audit counts use table.rows. */
+const withHint = (table: { rows: CsvCell[][]; hint?: string[] }) => table.hint ? [table.hint, ...table.rows] : table.rows
 
 /** Same gates as a single export, once: the account's recent exports (audit rows) for the rate limit. */
 async function exportRateLimited(request: Request, userId: string) {
@@ -88,7 +91,7 @@ async function workbook(request: Request, params: URLSearchParams) {
       return { sheets, clubName: club.name }
     }, { isolationLevel: "RepeatableRead", timeout: 20000 })
     await auditSupportAction("platform.impersonation.club-export.workbook", clubId)
-    return new Response(new Uint8Array(buildWorkbook(sheets)), { headers: { ...privateHeaders,
+    return new Response(new Uint8Array(buildWorkbook(sheets.map(sheet => ({ ...sheet, rows: withHint(sheet) })))), { headers: { ...privateHeaders,
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${exportFilename(clubName, "export", "xlsx")}"` } })
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error && String(error.digest).startsWith("NEXT_REDIRECT")) throw error
@@ -124,7 +127,7 @@ export async function GET(request: Request) {
     }, { isolationLevel: "RepeatableRead", timeout: 20000 })
     // Under support view-as, also record the real administrator, as the resumé route does.
     await auditSupportAction(`platform.impersonation.club-export.${kind}`, clubId)
-    return new Response(toCsv(table.header, table.rows), { headers: { ...privateHeaders,
+    return new Response(toCsv(table.header, withHint(table)), { headers: { ...privateHeaders,
       "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${csvFilename(clubName, kind)}"` } })
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error && String(error.digest).startsWith("NEXT_REDIRECT")) throw error
