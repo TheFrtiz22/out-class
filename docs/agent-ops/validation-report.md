@@ -652,7 +652,13 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new design, not from behavior. Nine harnesses that load `components/app-shell.tsx` with stubbed `@/` modules had no stub for `useServerAnchoredNow`; the shared `tests/helpers/shell-stubs.cjs` now provides one. The ui-audit item 4 check still asserts that a closed draft is never promoted, now against the card's server-clock rule, and adds direct `deadlinePassed` boundary checks.
 
 ## 2026-12-18 DECISION-SHEET-BLIND-MSG blind-round sentence only for clubs with a blind round
-- `node --test tests/decision-sheet.test.cjs`: 20/20, 0 skipped (2 new: classifier with and without a blind round; preview action passes the club's blind-round count).
+- `node --test tests/decision-sheet.test.cjs`: 20/20, 0 skipped; 21/21 after merging main with #765 (2 new: classifier with and without a blind round; preview action passes the club's blind-round count).
 - `pnpm run typecheck`, `pnpm run lint`: clean.
 - `pnpm run test` did not complete in the cloud container: the real-browser tests cannot launch (the pinned Playwright's Chromium build is not installed there) and hang the runner. Without the `-browser` and `-e2e` files, 3,297 tests passed and 0 failed before a 9-minute cap stopped the run; the rest did not run.
 - Not run locally: `tests/decision-sheet-native.test.cjs` (needs disposable PostgreSQL; no Docker daemon), `test:migrations`, `build`. No schema change. The PR's CI is the evidence for these.
+
+## DECISION-SHEET-HINT (PR #765, 906e941f, 2026-12-18)
+- `node --test tests/decision-sheet.test.cjs`: 19 pass, 0 fail, 0 skipped.
+- Related files (`decision-sheet`, `decision-sheet-native`, `club-exports`, roster import): 72 tests, 71 pass, 1 skipped (native PostgreSQL test, runs in CI's transactions job).
+- `tsc --noEmit`: clean. eslint on `lib/decision-sheet.ts` and `tests/decision-sheet.test.cjs`: clean.
+- Not completed in the cloud sandbox: full `pnpm run test` (browser test files stalled past 10 minutes and the run was stopped), `test:migrations`, full `lint`, `build`. Left to CI on the PR.

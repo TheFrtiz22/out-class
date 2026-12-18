@@ -27,6 +27,35 @@ export const decisionSheetOutcomes: Record<string, Exclude<StagedOutcome, "ROUND
 }
 export const decisionSheetOutcomeWords = "Advance, Hold, Reject, Waitlist or Accept"
 
+/** Edits (insert, delete, replace, or swap two neighbouring letters) to turn one word into the other. */
+function editDistance(a: string, b: string) {
+  let beforePrevious: number[] = [], previous = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i]
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) current[j] = Math.min(current[j], beforePrevious[j - 2] + 1)
+    }
+    beforePrevious = previous; previous = current
+  }
+  return previous[b.length]
+}
+
+/**
+ * The allowed outcome word a mistyped value most likely stands for ("Acept" gives "Accept"), or null
+ * when it isn't close to exactly one. Only ever shown as a hint: a mistyped row is never staged.
+ */
+export function suggestDecisionSheetOutcome(value: string): string | null {
+  const typed = value.trim().toLowerCase()
+  // One edit for short values, two for longer ones ("Rejected"); very short values are guesses.
+  const allowed = typed.length >= 5 ? 2 : typed.length >= 3 ? 1 : 0
+  if (!allowed || typed in decisionSheetOutcomes) return null
+  const scored = Object.keys(decisionSheetOutcomes).map(word => ({ word, distance: editDistance(typed, word) })).sort((x, y) => x.distance - y.distance)
+  const [best, next] = scored
+  if (best.distance > allowed || next.distance === best.distance) return null
+  return best.word[0].toUpperCase() + best.word.slice(1)
+}
+
 export type DecisionSheetInputRow = {
   rowNumber: number; outclassId: string; computingId: string
   round: string; status: string; outcome: string; note: string
@@ -128,7 +157,10 @@ export function classifyDecisionSheet(rows: readonly DecisionSheetInputRow[], ct
     out.applicant = candidate.label
     if (!row.outcome) return fail("SKIPPED", "No outcome")
     const outcome = decisionSheetOutcomes[row.outcome.toLowerCase()]
-    if (!outcome) return fail("INVALID", `Outcome must be ${decisionSheetOutcomeWords}.`)
+    if (!outcome) {
+      const suggestion = suggestDecisionSheetOutcome(row.outcome)
+      return fail("INVALID", `Outcome must be ${decisionSheetOutcomeWords}.${suggestion ? ` Did you mean ${suggestion}?` : ""}`)
+    }
     out.outcome = outcome
     if (candidate.studentId === ctx.importerUserId) return fail("NOT_ALLOWED", "You can't decide your own application.")
     if (ctx.recused.has(candidate.id)) return fail("NOT_ALLOWED", "You've stepped out of reviewing this applicant.")
