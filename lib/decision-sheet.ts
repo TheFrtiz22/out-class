@@ -154,14 +154,25 @@ export function classifyDecisionSheet(rows: readonly DecisionSheetInputRow[], ct
     ? { ...row, status: "DUPLICATE", message: "This applicant is on the sheet more than once. Keep one row.", target: null, note: null } : row)
 }
 
+const isReady = (row: DecisionSheetPreviewRow) => row.status === "READY"
+/** A matched applicant whose Outcome cell is empty: nothing to stage, nothing to fix. */
+const isBlank = (row: DecisionSheetPreviewRow) => row.status === "SKIPPED"
+const needsFix = (row: DecisionSheetPreviewRow) => !isReady(row) && !isBlank(row)
+
 export type DecisionSheetSummary = { ready: number; skipped: number; problems: number; notes: number }
 export function decisionSheetSummary(rows: readonly DecisionSheetPreviewRow[]): DecisionSheetSummary {
   return {
-    ready: rows.filter(row => row.status === "READY").length,
-    skipped: rows.filter(row => row.status === "SKIPPED").length,
-    problems: rows.filter(row => row.status !== "READY" && row.status !== "SKIPPED").length,
-    notes: rows.filter(row => row.status === "READY" && row.note).length,
+    ready: rows.filter(isReady).length,
+    skipped: rows.filter(isBlank).length,
+    problems: rows.filter(needsFix).length,
+    notes: rows.filter(row => isReady(row) && row.note).length,
   }
+}
+
+/** The preview as a leader reads it: rows that need a fix first, then the ready rows, each group in
+ * sheet order. Rows left blank aren't listed one by one; they are a single count. */
+export function decisionSheetPreviewList(rows: readonly DecisionSheetPreviewRow[]): { rows: DecisionSheetPreviewRow[]; blank: number } {
+  return { rows: [...rows.filter(needsFix), ...rows.filter(isReady)], blank: rows.filter(isBlank).length }
 }
 
 /** What confirm must find again: the staged rows and their notes, in row order. A different result
