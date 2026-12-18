@@ -29,6 +29,7 @@ import { WorkspaceLoading } from "@/components/workspace-loading"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Download, Kanban, MoreHorizontal, Rows3, Settings as SettingsIcon, SlidersHorizontal, Trophy, Upload } from "@/components/icons"
 import { ActionWorkflow } from "@/components/product/action-workflow"
+import { DecisionSheetDownload } from "@/components/decision-sheet-download"
 import dynamic from "next/dynamic"
 // Loaded on first open: the upload flow and its parser stay out of the applicants page bundle.
 const ClubExportPicker = dynamic(() => import("@/components/club-export-picker").then(m => m.ClubExportPicker), { ssr: false })
@@ -204,6 +205,7 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   const [opening, setOpening] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [sheetDownloadOpen, setSheetDownloadOpen] = useState(false)
   const [message, setMessage] = useState("")
   const readQuery = useMemo<PipelinePageQuery>(() => ({
     query, mode: "decisions", decisionGroup,
@@ -492,7 +494,7 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
           <DropdownMenuContent align="end" className="min-w-52">
             {exportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "applicants", round || null)} download><Download aria-hidden="true" />Export CSV</a></DropdownMenuItem>}
             {answersExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "answers", round || null)} download><Download aria-hidden="true" />Export answers</a></DropdownMenuItem>}
-            {sheetDownload && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "decision-sheet", round || null)} download><Download aria-hidden="true" />Download decision sheet</a></DropdownMenuItem>}
+            {sheetDownload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetDownloadOpen(true))}><Download aria-hidden="true" />Download decision sheet</DropdownMenuItem>}
             {pickerKinds.length > 1 && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setPickerOpen(true))}><Download aria-hidden="true" />Export several…</DropdownMenuItem>}
             {sheetUpload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetOpen(true))}><Upload aria-hidden="true" />Upload decision sheet</DropdownMenuItem>}
             {/* Recruiting settings open from the URL, so Back closes the drawer. Opening waits a frame for the menu to close. */}
@@ -502,6 +504,10 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
         </DropdownMenu>}
         {pickerKinds.length > 1 && <ActionWorkflow title="Export several" description="Choose what to download: one Excel workbook with a tab for each, or separate CSV files." open={pickerOpen} onOpenChange={setPickerOpen}>
           <ClubExportPicker clubId={membership.clubId} kinds={pickerKinds} roundId={round || null} />
+        </ActionWorkflow>}
+        {/* Asks for the round here, starting on the round filter, so the Filters popover is not a detour. */}
+        {sheetDownload && <ActionWorkflow title="Download decision sheet" description="Choose the round to download. The sheet lists its applicants still waiting for a decision." open={sheetDownloadOpen} onOpenChange={setSheetDownloadOpen} showCloseAction={false}>
+          {done => <DecisionSheetDownload clubId={membership.clubId} rounds={data.rounds} filterRoundId={round} onDone={done} />}
         </ActionWorkflow>}
         {sheetUpload && <ActionWorkflow title="Upload decision sheet" description="Stage decisions made outside OutClass. Nothing is sent until you send from Decide." open={sheetOpen} onOpenChange={setSheetOpen} presentation="sheet">
           <DecisionSheetImporter clubId={membership.clubId} decideHref={decisionsHref(membership.clubId, "letters")} onImported={() => staged.reload()} />
