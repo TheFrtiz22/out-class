@@ -26,7 +26,7 @@ export function csvFilename(clubName: string, kind: string, now = new Date()) {
   return exportFilename(clubName, kind, "csv", now)
 }
 
-export type CsvReadLimits = { maxBytes: number; maxRows: number; maxColumns: number; tooManyColumns: string }
+export type CsvReadLimits = { maxBytes: number; maxRows: number; maxColumns: number; tooManyColumns: string; tooManyRows?: string }
 
 /** Strict comma-separated CSV reader for uploads, including escaped quotes and quoted newlines.
  * Returns every non-blank record, header first. Errors are user-facing ActionErrors. */
@@ -45,7 +45,7 @@ export function parseCsvRecords(text: string, limits: CsvReadLimits): string[][]
     finishCell()
     if (record.length > 1 || record.some(value => value.trim())) records.push(record)
     record = []
-    if (records.length > limits.maxRows + 1) throw new ActionError(`CSV cannot exceed ${limits.maxRows} data rows.`)
+    if (records.length > limits.maxRows + 1) throw new ActionError(limits.tooManyRows ?? `CSV cannot exceed ${limits.maxRows} data rows.`)
   }
   for (let i = 0; i < text.length; i++) {
     const char = text[i]

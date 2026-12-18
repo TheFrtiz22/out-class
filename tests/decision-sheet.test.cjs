@@ -8,7 +8,7 @@ function load(file, mocks = {}) {
   return mod.exports
 }
 const sheet = load('lib/decision-sheet.ts')
-const { parseDecisionSheet, classifyDecisionSheet, decisionSheetSummary, decisionSheetPlanKey, DECISION_SHEET_HEADER } = sheet
+const { parseDecisionSheet, classifyDecisionSheet, decisionSheetSummary, decisionSheetPlanKey, DECISION_SHEET_HEADER, DECISION_SHEET_HINT, DECISION_SHEET_MAX_ROWS, decisionSheetOutcomes } = sheet
 const { toCsv } = load('lib/csv.ts')
 
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -241,6 +241,75 @@ test('review fix: a sheet without Round/Status columns still notices a move afte
   const statusOnly = decisionSheetPlanKey(classifyDecisionSheet(rows, ctx([candidate(1, { status: 'SUBMITTED' })])))
   assert.notEqual(before, moved, 'Reject targets the same status either way, so the expected state must be in the key')
   assert.notEqual(before, statusOnly)
+})
+
+// The hint row a downloaded sheet carries under its header (lib/club-exports.ts writes it there).
+const withHint = rows => toCsv([...DECISION_SHEET_HEADER], [[...DECISION_SHEET_HINT], ...rows])
+const OUTCOME_HINT = 'Write one of: Advance, Hold, Reject, Waitlist, Accept'
+
+test('hint row: names every outcome the upload accepts and says Note is optional', () => {
+  assert.equal(DECISION_SHEET_HINT.length, DECISION_SHEET_HEADER.length)
+  const cell = name => DECISION_SHEET_HINT[DECISION_SHEET_HEADER.indexOf(name)]
+  assert.equal(cell('Outcome'), OUTCOME_HINT)
+  assert.equal(cell('Note'), 'Optional')
+  assert.deepEqual(cell('Outcome').split(': ')[1].split(', ').map(word => word.toLowerCase()), Object.keys(decisionSheetOutcomes), 'the hint and the parser share one list')
+  assert.deepEqual(DECISION_SHEET_HEADER.filter((_, i) => DECISION_SHEET_HINT[i] === ''), ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Status'])
+  const lines = withHint([row(1, '')]).replace(/^\uFEFF/, '').split('\r\n')
+  assert.equal(lines[1], `,,,,,,"${OUTCOME_HINT}",Optional`, 'right under the header, written as plain text')
+})
+
+test('hint row: skipped on upload, and row numbers stay the file\'s own', () => {
+  const rows = parseDecisionSheet(withHint([row(1, 'Accept'), row(2, '')]))
+  assert.deepEqual(rows.map(r => [r.rowNumber, r.outclassId, r.outcome]), [[3, id(1), 'Accept'], [4, id(2), '']])
+  const out = classifyDecisionSheet(rows, ctx([candidate(1), candidate(2)]))
+  assert.deepEqual(out.map(r => [r.rowNumber, r.status]), [[3, 'READY'], [4, 'SKIPPED']])
+  assert.deepEqual(decisionSheetSummary(out), { ready: 1, skipped: 1, problems: 0, notes: 0 }, 'the hint is neither a problem nor a row without an outcome')
+  assert.throws(() => parseDecisionSheet(withHint([])), /no applicant rows/, 'a sheet with only the hint has no applicants')
+})
+
+test('hint row: still recognized after a spreadsheet app saves the file again', () => {
+  const header = DECISION_SHEET_HEADER.join(','), a = row(1, 'Accept').join(','), b = row(2, 'Reject').join(',')
+  const expectRows = (text, numbers, why) => assert.deepEqual(parseDecisionSheet(text).map(r => [r.rowNumber, r.outclassId, r.outcome]), numbers.map((n, i) => [n, id(i + 1), ['Accept', 'Reject'][i]]), why)
+  const quoteAll = line => line.map(value => `"${value}"`).join(',')
+  expectRows(`${header}\n,,,,,,"${OUTCOME_HINT}",Optional\n${a}\n${b}\n`, [3, 4], 'no byte-order mark, LF line ends')
+  expectRows(`\uFEFF${header},,\r\n,,,,,,"${OUTCOME_HINT}",Optional,,\r\n${a},,\r\n${b},,\r\n`, [3, 4], 'padded with empty trailing columns')
+  expectRows([quoteAll([...DECISION_SHEET_HEADER]), quoteAll([...DECISION_SHEET_HINT]), quoteAll(row(1, 'Accept')), quoteAll(row(2, 'Reject'))].join('\r\n'), [3, 4], 'every cell quoted, no final line end')
+  expectRows(`${header}\r\n,,,,,,"  write one of:  advance; hold; reject; waitlist; accept ", OPTIONAL \r\n${a}\r\n${b}\r\n`, [3, 4], 'spacing, capitals and punctuation changed')
+  expectRows(`${header}\r\n${a}\r\n${b}\r\n,,,,,,"${OUTCOME_HINT}",Optional\r\n`, [2, 3], 'sorted to the bottom')
+  expectRows(`${header}\r\n,,,,,,"${OUTCOME_HINT}",\r\n${a}\r\n${b}\r\n`, [3, 4], 'Note hint cleared')
+  expectRows(`${header}\r\n,,,,,,,Optional\r\n${a}\r\n${b}\r\n`, [3, 4], 'Outcome hint cleared')
+  // Columns removed or moved: the hint is found by its cells, not by its position.
+  assert.deepEqual(parseDecisionSheet(`Outcome,Computing ID\r\n"${OUTCOME_HINT}",\r\nAccept,ab1c\r\n`).map(r => [r.rowNumber, r.computingId]), [[3, 'ab1c']])
+})
+
+test('hint row: only a row without an applicant is ever left out', () => {
+  // The hint dragged down over applicants, or typed beside an ID, is a mistake the preview must show.
+  const dragged = parseDecisionSheet(withHint([row(1, OUTCOME_HINT, 'Optional'), [id(2), '', '', '', '', '', OUTCOME_HINT, '']]) + `,ab3c,,,,,"${OUTCOME_HINT}",Optional\r\n`)
+  assert.deepEqual(dragged.map(r => r.rowNumber), [3, 4, 5])
+  const out = classifyDecisionSheet(dragged, ctx([candidate(1), candidate(2), candidate(3)]))
+  assert.deepEqual(out.map(r => r.status), ['INVALID', 'INVALID', 'INVALID'])
+  assert.match(out[0].message, /Outcome must be Advance, Hold, Reject, Waitlist or Accept/)
+  // A row with no ID and a real outcome or a real note is still reported, not dropped.
+  const loose = parseDecisionSheet(`${DECISION_SHEET_HEADER.join(',')}\r\n,,,,,,Accept,Optional\r\n,,,,,,"${OUTCOME_HINT}",12 pass\r\n,,,,,,,\r\n${row(1, 'Accept').join(',')}\r\n`)
+  assert.deepEqual(loose.map(r => r.rowNumber), [2, 3, 4, 5])
+  assert.deepEqual(classifyDecisionSheet(loose, ctx([candidate(1)])).map(r => r.status), ['INVALID', 'INVALID', 'INVALID', 'READY'])
+})
+
+test('hint row: does not count against the row limit', () => {
+  const many = count => Array.from({ length: count }, (_, i) => [id(i + 1), '', '', '', '', '', 'Hold', ''])
+  assert.equal(parseDecisionSheet(withHint(many(DECISION_SHEET_MAX_ROWS))).length, DECISION_SHEET_MAX_ROWS, 'a full download uploads')
+  assert.equal(parseDecisionSheet(csv(many(DECISION_SHEET_MAX_ROWS))).length, DECISION_SHEET_MAX_ROWS)
+  assert.throws(() => parseDecisionSheet(withHint(many(DECISION_SHEET_MAX_ROWS + 1))), /cannot exceed 1000 data rows/)
+  assert.throws(() => parseDecisionSheet(csv(many(DECISION_SHEET_MAX_ROWS + 1))), /cannot exceed 1000 data rows/)
+})
+
+test('hint row: the same decisions make the same plan apart from row numbers', () => {
+  const c = ctx([candidate(1), candidate(2)])
+  const plan = text => JSON.parse(decisionSheetPlanKey(classifyDecisionSheet(parseDecisionSheet(text), c)))
+  const rows = [row(1, 'Accept', 'unanimous'), row(2, 'Reject')]
+  const plain = plan(csv(rows)), hinted = plan(withHint(rows))
+  assert.deepEqual(plain.map(r => r[0]), [2, 3]); assert.deepEqual(hinted.map(r => r[0]), [3, 4])
+  assert.deepEqual(hinted.map(r => r.slice(1)), plain.map(r => r.slice(1)))
 })
 
 test('a mistyped outcome gets a "Did you mean" hint and is never staged', () => {

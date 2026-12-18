@@ -6,7 +6,7 @@ import { applicationStatusLabel } from "@/lib/application-status"
 import type { CsvCell } from "@/lib/csv"
 import { membershipRoleLabel } from "@/lib/copy/terms"
 import { defaultProfileFieldVisibility, restrictApplicationProfile, type ProfileFieldVisibility } from "@/lib/profile-field-visibility"
-import { DECISION_SHEET_HEADER } from "@/lib/decision-sheet"
+import { DECISION_SHEET_HEADER, DECISION_SHEET_HINT } from "@/lib/decision-sheet"
 import { pendingDecisionStatuses } from "@/lib/staged-decisions"
 import { answerText, visibleQuestionIds, type ApplicationQuestion } from "@/lib/student-applications"
 import { publicChoice } from "@/lib/voting-room"
@@ -14,7 +14,8 @@ import { ballotOutcome } from "@/lib/voting-engine"
 import { hasPermission } from "@/lib/permissions"
 
 type Member = ClubAccess & { id: string; userId: string }
-export type ExportTable = { header: string[]; rows: CsvCell[][] }
+/** `hint` is a row of guidance written under the header; it is not data and is not counted. */
+export type ExportTable = { header: string[]; rows: CsvCell[][]; hint?: string[] }
 
 /** Pilot-club column set (owner decision 2026-11-10), shared by the roster and
  * the leading applicant columns, then Email and Computing ID (StudentProfile.computingId).
@@ -118,7 +119,7 @@ export async function decisionSheetExport(tx: AppTransactionClient, clubId: stri
     return [app.id, identified ? app.student.studentProfile?.computingId ?? "" : "", profile?.firstName ?? "", profile?.lastName ?? "",
       roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status), "", ""]
   })
-  return { header: [...DECISION_SHEET_HEADER], rows }
+  return { header: [...DECISION_SHEET_HEADER], hint: [...DECISION_SHEET_HINT], rows }
 }
 
 /** Header text for a question: its prompt on one line, shortened, labelled when removed, never repeated. */
