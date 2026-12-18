@@ -145,6 +145,13 @@ export type DecisionSheetPreviewRow = {
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
+/** Rounds after the applicant's current one that a final outcome (Accept or Waitlist) jumps over. Shown, never blocking. */
+export function skippedRounds(app: { roundId: string }, rounds: readonly StageRound[], target: StagedTarget) {
+  if (target.targetStatus !== "ACCEPTED" && target.targetStatus !== "WAITLISTED") return []
+  const current = rounds.find(round => round.id === app.roundId)
+  return current ? [...rounds].filter(round => round.order > current.order).sort((a, b) => a.order - b.order) : []
+}
+
 /** Matches each row to one application and decides what the upload would stage. Nothing is written. */
 export function classifyDecisionSheet(rows: readonly DecisionSheetInputRow[], ctx: DecisionSheetContext): DecisionSheetPreviewRow[] {
   const byId = new Map(ctx.candidates.map(candidate => [candidate.id.toLowerCase(), candidate]))
@@ -189,6 +196,8 @@ export function classifyDecisionSheet(rows: readonly DecisionSheetInputRow[], ct
     try { out.target = resolveStagedTarget(candidate, ctx.rounds, outcome) }
     catch (error) { return fail("INVALID", userMessage(error, "This outcome can't be staged.")) }
     out.decision = stagedLabel({ outcome, ...out.target }, ctx.rounds)
+    const skipped = skippedRounds(candidate, ctx.rounds, out.target)
+    if (skipped.length) out.warnings.push(`Skips ${skipped.length === 1 ? "1 later round" : `${skipped.length} later rounds`}: ${skipped.map(round => round.name).join(", ")}.`)
     out.expectedStatus = candidate.status
     out.expectedRoundId = candidate.roundId
     if (row.note) {

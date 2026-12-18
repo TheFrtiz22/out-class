@@ -18,7 +18,9 @@ const statusLabels: Record<DecisionSheetRowStatus, string> = {
 }
 const PAGE = 50
 
-/** Upload → preview → stage. Staging changes nothing applicants see; the leader sends from Decide. */
+/** Upload → preview → stage. Staging changes nothing applicants see; the leader sends from Decide.
+ * Nothing here is ever unsaved: the sheet stays on the leader's computer and staging is saved when it
+ * succeeds, so closing never asks to confirm. Closing is held only while a check or staging is running. */
 export function DecisionSheetImporter({ clubId, decideHref, onImported }: { clubId: string; decideHref: string; onImported?: () => Promise<void> | void }) {
   const [preview, setPreview] = useState<Preview | null>(null)
   const [result, setResult] = useState<Result | null>(null)
@@ -58,7 +60,7 @@ export function DecisionSheetImporter({ clubId, decideHref, onImported }: { club
 
   const rows = preview?.rows ?? []
   const pages = Math.ceil(rows.length / PAGE)
-  return <section className="space-y-4" aria-label="Upload decision sheet" aria-busy={busy} data-saving={busy} data-unsaved={!!preview && !result}>
+  return <section className="space-y-4" aria-label="Upload decision sheet" aria-busy={busy} data-saving={busy} data-unsaved="false">
     {!result && <>
       <p className="text-sm text-muted-foreground">Fill in the Outcome column of the downloaded sheet ({decisionSheetOutcomeWords}) and upload it here. You’ll see every row before anything is staged.</p>
       <label className="block space-y-2"><span className="text-sm">Choose the filled-in sheet (CSV)</span>
