@@ -106,5 +106,20 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
     const voter = await loader(prisma, v1.id)('app/api/club-exports/route.ts').GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&kind=voting-results&sessionId=${session.id}`));
     assert.equal(voter.status, 403);
     assert.equal(await prisma.auditLog.count({ where: { clubId: clubA.id, action: { in: ['club.export.answers', 'club.export.voting-results'] } } }), 2);
+
+    // The same two as one Excel workbook, read back from the real database: one tab each, same privacy, one audit row.
+    const wb = await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&format=xlsx&kinds=answers,voting-results`));
+    assert.equal(wb.status, 200);
+    const buf = Buffer.from(await wb.arrayBuffer());
+    const entry = name => { for (let i = 0; buf.readUInt32LE(i) === 0x04034b50;) { const size = buf.readUInt32LE(i + 18), n = buf.readUInt16LE(i + 26), start = i + 30 + n + buf.readUInt16LE(i + 28);
+      if (buf.subarray(i + 30, i + 30 + n).toString() === name) return require('node:zlib').inflateRawSync(buf.subarray(start, start + size)).toString(); i = start + size } };
+    assert.match(entry('xl/workbook.xml'), /<sheet name="Answers"[^>]*\/><sheet name="Voting results"/);
+    const answersTab = entry('xl/worksheets/sheet1.xml'), votesTab = entry('xl/worksheets/sheet2.xml');
+    assert.match(answersTab, />I love =markets</); assert.doesNotMatch(answersTab, /<f>|Bea Fund/);
+    assert.match(votesTab, />Pass</); assert.ok(!voterNames.some(n => votesTab.includes(n)), 'no voter appears in the workbook');
+    const wbAudit = await prisma.auditLog.findMany({ where: { clubId: clubA.id, action: 'club.export.workbook' } });
+    assert.equal(wbAudit.length, 1); assert.deepEqual(wbAudit[0].details.kinds, ['answers', 'voting-results']);
+    const voterWb = await loader(prisma, v1.id)('app/api/club-exports/route.ts').GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&format=xlsx&kinds=voting-results`));
+    assert.equal(voterWb.status, 403);
   } finally { await prisma.$disconnect(); }
 });

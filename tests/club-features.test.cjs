@@ -198,13 +198,19 @@ test('every export link in the interface is hidden while the club\'s csvExport s
     .map(file => `components/${file}`)
     .filter(file => fs.readFileSync(file, 'utf8').includes('clubExportHref('))
   assert.ok(sources.includes('components/club-export-link.tsx') && sources.includes('components/views/leader-dashboard/live-leader-workspace.tsx'), 'the scan sees the export links')
-  for (const file of sources)
+  // The "Export several" picker gets its list from its caller, so the caller carries the check instead.
+  const pickerHosts = fs.readdirSync('components', { recursive: true }).map(file => `components/${String(file).split(path.sep).join('/')}`)
+    .filter(file => /\.tsx$/.test(file) && fs.readFileSync(file, 'utf8').includes('<ClubExportPicker'))
+  assert.deepEqual(pickerHosts, ['components/views/leader-dashboard/live-leader-workspace.tsx'])
+  for (const file of [...sources.filter(file => file !== 'components/club-export-picker.tsx'), ...pickerHosts])
     assert.match(fs.readFileSync(file, 'utf8'), /isFeatureEnabled\([^)]*"csvExport"\)/, `${file} offers an export without checking the csvExport switch`)
   // The Applicants menu's own gate, not just any mention of the switch in the file.
   const workspace = fs.readFileSync('components/views/leader-dashboard/live-leader-workspace.tsx', 'utf8')
   assert.match(workspace, /const csvOn = [^\n]*isFeatureEnabled\(membership\.club\?\.features, "csvExport"\)/)
   // Every item in that menu that downloads or uploads a CSV starts from csvOn.
   for (const gate of ['exportable', 'answersExportable', 'sheetDownload', 'sheetUpload']) assert.match(workspace, new RegExp(`const ${gate} = csvOn && `), gate)
+  // "Export several…" lists only what this leader may export, and nothing while the switch is off.
+  assert.match(workspace, /const pickerKinds = csvOn \? \(\[[^\]]+\] as const satisfies readonly ClubExportKind\[\]\)\.filter\(kind => canExport\(membership, kind\)\) : \[\]/)
   // Voting results: Decide › Voting room, same switch and the export permission.
   assert.match(fs.readFileSync('components/live-voting/room-landing.tsx', 'utf8'), /const canExportResults=!demo\.isDemoEnabled&&isFeatureEnabled\(member\?\.club\?\.features,"csvExport"\)&&canExport\(member,"voting-results"\)/)
 })

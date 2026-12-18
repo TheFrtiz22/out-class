@@ -18,7 +18,7 @@ import { useListSort } from "@/hooks/use-list-sort"
 import { SortControl } from "@/components/ui/sort-control"
 import { useDemoMode } from "@/contexts/demo-context"
 import { hasPermission } from "@/lib/permissions"
-import { canExport, clubExportHref } from "@/lib/club-exports-access"
+import { canExport, clubExportHref, type ClubExportKind } from "@/lib/club-exports-access"
 import { isFeatureEnabled } from "@/lib/club-features"
 import { useRouter } from "next/navigation"
 import { saveVotingSelection, votingSetupHref, decisionsHref } from "@/lib/voting-navigation"
@@ -31,6 +31,7 @@ import { Download, Kanban, MoreHorizontal, Rows3, Settings as SettingsIcon, Slid
 import { ActionWorkflow } from "@/components/product/action-workflow"
 import dynamic from "next/dynamic"
 // Loaded on first open: the upload flow and its parser stay out of the applicants page bundle.
+const ClubExportPicker = dynamic(() => import("@/components/club-export-picker").then(m => m.ClubExportPicker), { ssr: false })
 const DecisionSheetImporter = dynamic(() => import("@/components/decision-sheet-importer").then(m => m.DecisionSheetImporter), { ssr: false })
 import { canOpenRecruitingSettings, withRecruitingSettings, type RecruitingSettingsSection } from "@/lib/recruiting-settings"
 import { navigateWithinClub } from "@/lib/workspace-navigation"
@@ -202,6 +203,7 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   const [reviewing, setReviewing] = useState<Review | null>(null)
   const [opening, setOpening] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
   const [message, setMessage] = useState("")
   const readQuery = useMemo<PipelinePageQuery>(() => ({
     query, mode: "decisions", decisionGroup,
@@ -419,6 +421,8 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   const sheetDownload = csvOn && canExport(membership, "decision-sheet")
   const sheetUpload = csvOn && canDecide
   const answersExportable = csvOn && canExport(membership, "answers")
+  // "Export several…": every export this leader may download, as one workbook or separate CSVs.
+  const pickerKinds = csvOn ? (["applicants", "answers", "decision-sheet", "voting-results", "roster", "attendance", "rsvps"] as const satisfies readonly ClubExportKind[]).filter(kind => canExport(membership, kind)) : []
   const settingsAllowed = canOpenRecruitingSettings(membership)
   const reviewButton = (canReview || canDecide) && !rejectedOnly && <Button disabled={busy} onClick={() => void startReview()}>{opening ? "Loading…" : decisionsOnly ? "Review applicants needing a decision" : "Review applicants"}</Button>
   const statusSelect = view !== "ranked" && !decisionsOnly && !rejectedOnly && <PillSelect label="Decision" prefix="Status" size="compact" className="oc-status-select" active={decisionGroup !== "all"} value={decisionGroup} onChange={value => setDecisionGroup(value as DecisionFilter)} options={decisionFilters.map(group => ({ value: group.id, label: `${group.label} (${group.id === "all" ? listData?.page.baseTotal ?? 0 : listData?.facets.decisions[group.id] ?? 0})` }))} />
@@ -483,18 +487,22 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
         {(scholar || scholarPrograms.length > 0) && !round && data?.rounds.some(r => r.anonymousReview) && <p className="text-xs text-muted-foreground">Applicants in blind rounds aren’t included.</p>}
       </div>}
         </FilterPopover>}
-        {!decisionsOnly && (exportable || answersExportable || sheetDownload || sheetUpload || settingsAllowed) && <DropdownMenu>
+        {!decisionsOnly && (exportable || answersExportable || sheetDownload || sheetUpload || pickerKinds.length > 1 || settingsAllowed) && <DropdownMenu>
           <DropdownMenuTrigger asChild><IconButton ref={moreTools} variant="outline" aria-label="More applicant tools" title="More"><MoreHorizontal aria-hidden="true" /></IconButton></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-52">
             {exportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "applicants", round || null)} download><Download aria-hidden="true" />Export CSV</a></DropdownMenuItem>}
             {answersExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "answers", round || null)} download><Download aria-hidden="true" />Export answers</a></DropdownMenuItem>}
             {sheetDownload && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "decision-sheet", round || null)} download><Download aria-hidden="true" />Download decision sheet</a></DropdownMenuItem>}
+            {pickerKinds.length > 1 && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setPickerOpen(true))}><Download aria-hidden="true" />Export several…</DropdownMenuItem>}
             {sheetUpload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetOpen(true))}><Upload aria-hidden="true" />Upload decision sheet</DropdownMenuItem>}
             {/* Recruiting settings open from the URL, so Back closes the drawer. Opening waits a frame for the menu to close. */}
             {settingsAllowed && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => openSettings("grading"))}><SlidersHorizontal aria-hidden="true" />Grading categories</DropdownMenuItem>}
             {settingsAllowed && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => openSettings("anonymous"))}><SettingsIcon aria-hidden="true" />Recruiting settings</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>}
+        {pickerKinds.length > 1 && <ActionWorkflow title="Export several" description="Choose what to download: one Excel workbook with a tab for each, or separate CSV files." open={pickerOpen} onOpenChange={setPickerOpen}>
+          <ClubExportPicker clubId={membership.clubId} kinds={pickerKinds} roundId={round || null} />
+        </ActionWorkflow>}
         {sheetUpload && <ActionWorkflow title="Upload decision sheet" description="Stage decisions made outside OutClass. Nothing is sent until you send from Decide." open={sheetOpen} onOpenChange={setSheetOpen} presentation="sheet">
           <DecisionSheetImporter clubId={membership.clubId} decideHref={decisionsHref(membership.clubId, "letters")} onImported={() => staged.reload()} />
         </ActionWorkflow>}

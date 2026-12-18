@@ -18,9 +18,12 @@ export function toCsv(header: readonly string[], rows: readonly (readonly CsvCel
   return "﻿" + [header, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n"
 }
 
-export function csvFilename(clubName: string, kind: string, now = new Date()) {
+export function exportFilename(clubName: string, kind: string, extension: "csv" | "xlsx", now = new Date()) {
   const slug = clubName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "club"
-  return `${slug}-${kind}-${now.toISOString().slice(0, 10)}.csv`
+  return `${slug}-${kind}-${now.toISOString().slice(0, 10)}.${extension}`
+}
+export function csvFilename(clubName: string, kind: string, now = new Date()) {
+  return exportFilename(clubName, kind, "csv", now)
 }
 
 export type CsvReadLimits = { maxBytes: number; maxRows: number; maxColumns: number; tooManyColumns: string }

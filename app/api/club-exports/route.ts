@@ -3,8 +3,12 @@ import { prisma } from "@/utils/prisma"
 import { requireClubPermission } from "@/utils/auth"
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization"
 import { answersExport, applicantExport, attendanceExport, decisionSheetExport, rosterExport, rsvpExport, votingResultsExport } from "@/lib/club-exports"
-import { clubExportFilter, clubExportKinds, clubExportPermissions } from "@/lib/club-exports-access"
-import { csvFilename, toCsv } from "@/lib/csv"
+import { clubExportFilter, clubExportKinds, clubExportLabels, clubExportPermissions, type ClubExportKind } from "@/lib/club-exports-access"
+import { buildWorkbook } from "@/lib/xlsx"
+import { hasPermission } from "@/lib/permissions"
+import type { AppTransactionClient } from "@/utils/prisma"
+import type { ProfileFieldVisibility } from "@/lib/profile-field-visibility"
+import { csvFilename, exportFilename, toCsv } from "@/lib/csv"
 import { normalizeProfileFieldVisibility } from "@/lib/profile-field-visibility"
 import { auditSupportAction } from "@/utils/support-audit"
 import { RATE_LIMITS, rateLimitedResponse, limitRequest } from "@/lib/rate-limit"
@@ -13,6 +17,11 @@ import { clubHasFeature } from "@/utils/club-features"
 const query = z.object({ clubId: z.string().uuid(), kind: z.enum(clubExportKinds), roundId: z.string().uuid().optional(), eventId: z.string().uuid().optional(), sessionId: z.string().uuid().optional() }).strict()
   // A filter is accepted only for the kind it narrows (round → applicants/answers, event → attendance/RSVPs, session → voting results).
   .refine(q => (["roundId", "eventId", "sessionId"] as const).every(key => q[key] === undefined || clubExportFilter[q.kind] === key))
+// Several exports in one Excel workbook: `format=xlsx&kinds=a,b`. Only the round filter applies (to the
+// kinds it narrows); everything else is exported whole, as each kind is without a filter.
+const workbookQuery = z.object({ clubId: z.string().uuid(), format: z.literal("xlsx"),
+  kinds: z.string().max(200).transform(v => v.split(",")).pipe(z.array(z.enum(clubExportKinds)).min(1).max(clubExportKinds.length))
+    .refine(k => new Set(k).size === k.length), roundId: z.string().uuid().optional() }).strict()
 // Thrown only after both capability checks pass, so outsiders never learn the switch state.
 class ExportFeatureOff extends Error {}
 const privateHeaders = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" }
@@ -27,23 +36,79 @@ function startedByOutClass(request: Request) {
   return site === null || site === "same-origin" || site === "none"
 }
 
+type Member = Awaited<ReturnType<typeof authorizeClubTransaction>>
+type Filters = { roundId?: string; eventId?: string; sessionId?: string }
+// Every builder scopes by clubId itself; a round, event or session from another club yields no rows.
+async function exportTable(tx: AppTransactionClient, kind: ClubExportKind, clubId: string, member: Member, profileFields: ProfileFieldVisibility, f: Filters) {
+  return kind === "applicants" ? applicantExport(tx, clubId, member, profileFields, f.roundId)
+    : kind === "decision-sheet" ? decisionSheetExport(tx, clubId, member, f.roundId)
+    : kind === "answers" ? answersExport(tx, clubId, member, f.roundId)
+    : kind === "voting-results" ? votingResultsExport(tx, clubId, member, f.sessionId)
+    : kind === "roster" ? rosterExport(tx, clubId, profileFields)
+    : kind === "rsvps" ? rsvpExport(tx, clubId, f.eventId) : attendanceExport(tx, clubId, f.eventId)
+}
+
+/** Same gates as a single export, once: the account's recent exports (audit rows) for the rate limit. */
+async function exportRateLimited(request: Request, userId: string) {
+  const limited = limitRequest(request, RATE_LIMITS.clubExports, { userId })
+  if (limited) return limited
+  const { limit, windowMs } = RATE_LIMITS.clubExports
+  const recent = await prisma.auditLog.findMany({ where: { actorId: userId, action: { startsWith: "club.export." }, createdAt: { gte: new Date(Date.now() - windowMs) } },
+    select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: limit })
+  return recent.length >= limit ? rateLimitedResponse(Math.max(1, Math.ceil((+recent[limit - 1].createdAt + windowMs - Date.now()) / 1000))) : null
+}
+
+/** One workbook, one tab per chosen export. Every tab needs exactly what its own CSV needs; if any
+ * chosen export isn't allowed, nothing is built. One snapshot, one audit row, one rate-limit unit. */
+async function workbook(request: Request, params: URLSearchParams) {
+  // Any other parameter (an event or session filter, a repeated key) is refused rather than ignored.
+  const keys = [...params.keys()]
+  if (new Set(keys).size !== keys.length || keys.some(key => !["clubId", "format", "kinds", "roundId"].includes(key))) return new Response("Invalid export", { status: 400, headers: privateHeaders })
+  const input = workbookQuery.safeParse({ clubId: params.get("clubId"), format: params.get("format"), kinds: params.get("kinds"), roundId: params.get("roundId") ?? undefined })
+  if (!input.success) return new Response("Invalid export", { status: 400, headers: privateHeaders })
+  const { clubId, kinds, roundId } = input.data
+  const needed = [...new Set(kinds.flatMap(kind => clubExportPermissions[kind]))]
+  try {
+    const { user } = await requireClubPermission(clubId, needed, { allowSuspendedRead: true })
+    const limited = await exportRateLimited(request, user.id)
+    if (limited) return limited
+    const { sheets, clubName } = await prisma.$transaction(async tx => {
+      const member = await authorizeClubTransaction(tx, clubId, user.id, needed, { readOnly: true, allowSuspendedRead: true })
+      if (!kinds.every(kind => clubExportPermissions[kind].every(p => hasPermission(member, p)))) throw new Error("Export permission")
+      if (!(await clubHasFeature(tx, clubId, "csvExport"))) throw new ExportFeatureOff()
+      const club = await tx.club.findUniqueOrThrow({ where: { id: clubId }, select: { name: true, profileFieldVisibility: true } })
+      const profileFields = normalizeProfileFieldVisibility(club.profileFieldVisibility)
+      const sheets = []
+      for (const kind of kinds) {
+        const filters = roundId && clubExportFilter[kind] === "roundId" ? { roundId } : {}
+        sheets.push({ kind, name: clubExportLabels[kind], ...(await exportTable(tx, kind, clubId, member, profileFields, filters)) })
+      }
+      await tx.auditLog.create({ data: { actorId: user.id, action: "club.export.workbook", targetId: clubId, clubId,
+        details: { kinds, rows: Object.fromEntries(sheets.map(s => [s.kind, s.rows.length])), ...(roundId ? { roundId } : {}) } } })
+      return { sheets, clubName: club.name }
+    }, { isolationLevel: "RepeatableRead", timeout: 20000 })
+    await auditSupportAction("platform.impersonation.club-export.workbook", clubId)
+    return new Response(new Uint8Array(buildWorkbook(sheets)), { headers: { ...privateHeaders,
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${exportFilename(clubName, "export", "xlsx")}"` } })
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error && String(error.digest).startsWith("NEXT_REDIRECT")) throw error
+    if (error instanceof ExportFeatureOff) return new Response("CSV export is not enabled for this club.", { status: 403, headers: privateHeaders })
+    return new Response("Export unavailable", { status: 403, headers: privateHeaders })
+  }
+}
+
 export async function GET(request: Request) {
   if (!startedByOutClass(request)) return new Response("Start the export from OutClass.", { status: 403, headers: privateHeaders })
   const params = new URL(request.url).searchParams
+  if (params.has("format")) return workbook(request, params)
   const input = query.safeParse({ clubId: params.get("clubId"), kind: params.get("kind"),
     roundId: params.get("roundId") ?? undefined, eventId: params.get("eventId") ?? undefined, sessionId: params.get("sessionId") ?? undefined })
   if (!input.success) return new Response("Invalid export", { status: 400, headers: privateHeaders })
   const { clubId, kind, roundId, eventId, sessionId } = input.data
   try {
     const { user } = await requireClubPermission(clubId, clubExportPermissions[kind], { allowSuspendedRead: true })
-    const limited = limitRequest(request, RATE_LIMITS.clubExports, { userId: user.id })
+    const limited = await exportRateLimited(request, user.id)
     if (limited) return limited
-    // Coarse check across instances: every export writes one audit row, so count this account's recent ones
-    // ([actorId, createdAt] index) before opening the long snapshot transaction.
-    const { limit, windowMs } = RATE_LIMITS.clubExports
-    const recent = await prisma.auditLog.findMany({ where: { actorId: user.id, action: { startsWith: "club.export." }, createdAt: { gte: new Date(Date.now() - windowMs) } },
-      select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: limit })
-    if (recent.length >= limit) return rateLimitedResponse(Math.max(1, Math.ceil((+recent[limit - 1].createdAt + windowMs - Date.now()) / 1000)))
     const { table, clubName } = await prisma.$transaction(async tx => {
       // Re-check inside the snapshot so a revoked leader cannot export.
       const member = await authorizeClubTransaction(tx, clubId, user.id, clubExportPermissions[kind], { readOnly: true, allowSuspendedRead: true })
@@ -52,13 +117,7 @@ export async function GET(request: Request) {
       const club = await tx.club.findUniqueOrThrow({ where: { id: clubId }, select: { name: true, profileFieldVisibility: true } })
       // The club's profile field choice decides which profile columns exist at all.
       const profileFields = normalizeProfileFieldVisibility(club.profileFieldVisibility)
-      // Every builder scopes by clubId itself; a round or event from another club yields no rows.
-      const table = kind === "applicants" ? await applicantExport(tx, clubId, member, profileFields, roundId)
-        : kind === "decision-sheet" ? await decisionSheetExport(tx, clubId, member, roundId)
-        : kind === "answers" ? await answersExport(tx, clubId, member, roundId)
-        : kind === "voting-results" ? await votingResultsExport(tx, clubId, member, sessionId)
-        : kind === "roster" ? await rosterExport(tx, clubId, profileFields)
-        : kind === "rsvps" ? await rsvpExport(tx, clubId, eventId) : await attendanceExport(tx, clubId, eventId)
+      const table = await exportTable(tx, kind, clubId, member, profileFields, { roundId, eventId, sessionId })
       await tx.auditLog.create({ data: { actorId: user.id, action: `club.export.${kind}`, targetId: clubId, clubId,
         details: { rows: table.rows.length, ...(roundId ? { roundId } : {}), ...(eventId ? { eventId } : {}), ...(sessionId ? { sessionId } : {}) } } })
       return { table, clubName: club.name }

@@ -44,3 +44,16 @@ export function clubExportHref(clubId: string, kind: ClubExportKind, filter?: st
   if (key && filter) query.set(key, filter)
   return `/api/club-exports?${query.toString()}`
 }
+
+/** What each export is called in the export picker and as a workbook tab. */
+export const clubExportLabels: Record<ClubExportKind, string> = {
+  applicants: "Applicants", answers: "Answers", "decision-sheet": "Decision sheet", "voting-results": "Voting results",
+  roster: "Roster", attendance: "Attendance", rsvps: "RSVPs",
+}
+
+/** Link for one workbook holding several exports. The round filter narrows only the kinds that take one. */
+export function clubWorkbookHref(clubId: string, kinds: readonly ClubExportKind[], roundId?: string | null) {
+  const params = new URLSearchParams({ clubId, format: "xlsx", kinds: kinds.join(",") })
+  if (roundId && kinds.some(kind => clubExportFilter[kind] === "roundId")) params.set("roundId", roundId)
+  return `/api/club-exports?${params}`
+}
