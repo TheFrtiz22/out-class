@@ -651,6 +651,11 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 
 Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new design, not from behavior. Nine harnesses that load `components/app-shell.tsx` with stubbed `@/` modules had no stub for `useServerAnchoredNow`; the shared `tests/helpers/shell-stubs.cjs` now provides one. The ui-audit item 4 check still asserts that a closed draft is never promoted, now against the card's server-clock rule, and adds direct `deadlinePassed` boundary checks.
 
+## 2026-12-18 · DECIDE-OUT-OF-DATE (`decisions/stale-staged-in-decide`, from main 749b7f75)
+- Targeted: `staged-decision-out-of-date` 3/3, `staged-decision-out-of-date-browser` 1/1 (sandbox Chromium), `send-all-hidden-when-empty`, `decide-send-badge`, `staged-decision-send-batches`, `review-decisions-demo`, `live-applicant-views`, `applicant-phone`: 29/29 in the first run, 0 skipped. `tsc --noEmit` clean. eslint on the changed files: 0 errors, 1 warning on an untouched line (`decide-page.tsx:59`, exhaustive-deps).
+- Not run here: `decision-sheet-native` step 4b (needs the disposable PostgreSQL; skipped locally, 1 skip) and the full `pnpm run test`, which did not finish in the sandbox within 30 minutes. Both, with lint, build and migrations, are left to CI on the PR.
+- Reviewers (nextjs, test-gap): nothing blocking. Taken from their notes: the disabled checkbox is described by its "Out of date" chip for screen readers; the server list's flag is asserted against real PostgreSQL (round move and status-only change) together with what sending skips.
+- Known limit: staleness is read when the list loads. An applicant changed while Decide › Send is open stays ticked until the next reload; sending still skips it and says so.
 ## DECISION-SHEET-HINT (PR #765, 906e941f, 2026-12-18)
 - `node --test tests/decision-sheet.test.cjs`: 19 pass, 0 fail, 0 skipped.
 - Related files (`decision-sheet`, `decision-sheet-native`, `club-exports`, roster import): 72 tests, 71 pass, 1 skipped (native PostgreSQL test, runs in CI's transactions job).
