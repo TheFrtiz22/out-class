@@ -656,3 +656,12 @@ Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new des
 - Related files (`decision-sheet`, `decision-sheet-native`, `club-exports`, roster import): 72 tests, 71 pass, 1 skipped (native PostgreSQL test, runs in CI's transactions job).
 - `tsc --noEmit`: clean. eslint on `lib/decision-sheet.ts` and `tests/decision-sheet.test.cjs`: clean.
 - Not completed in the cloud sandbox: full `pnpm run test` (browser test files stalled past 10 minutes and the run was stopped), `test:migrations`, full `lint`, `build`. Left to CI on the PR.
+
+## EXPORTS-WORKBOOK-LAYOUT (PR #774, 2026-12-18)
+- `node --test tests/club-export-workbook.test.cjs`: 18 pass, 0 fail, 0 skipped. The tests read the generated .xlsx back.
+- A generated workbook was also opened with openpyxl 3.1.5 and LibreOffice (headless convert): tabs, frozen pane, filter range, widths, header fill, dates and numbers read as expected. Not opened in Excel or Google Sheets.
+- Non-browser test files (645 of 785) in the cloud sandbox: stopped by the 20-minute limit before the last files finished; 3,493 tests passed, 0 failed, 46 skipped (database-backed tests need PostgreSQL) at that point.
+- `tsc --noEmit`: clean. `pnpm run lint`: 0 errors, 16 existing warnings.
+- Not run locally: browser and e2e test files (they stall in the sandbox), `test:migrations`, `build`.
+- CI on 3bb37ffd: every check run passed or was skipped by its path filter, including `validate`, Native PostgreSQL transactions and security, and the Vercel preview build. Codex review: no findings.
+- authz-reviewer: no blocking findings. test-gap-reviewer: gaps closed with added tests (non-identifying member, fixed clock, more than 26 columns, digit-only text).
