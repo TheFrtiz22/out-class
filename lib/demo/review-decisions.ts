@@ -25,7 +25,7 @@ function decider(clubId: string) {
 function present(row: DemoStagedDecision, memberId: string): StagedDecisionView {
   const s = demoStore.get(), app = s.applications.find(a => a.id === row.applicationId), club = s.clubs.find(c => c.id === row.clubId)
   const round = club?.rounds.find(r => r.id === app?.roundId), student = s.students.find(u => u.id === app?.studentId)
-  return { ...row, expectedStatus: row.expectedStatus as StagedDecisionView["expectedStatus"], stagedBy: row.stagedById === memberId ? "You" : "Club reviewer", stagedByMe: row.stagedById === memberId,
+  return { ...row, expectedStatus: row.expectedStatus as StagedDecisionView["expectedStatus"], stale: !app || stagedIsStale(row, app), stagedBy: row.stagedById === memberId ? "You" : "Club reviewer", stagedByMe: row.stagedById === memberId,
     applicant: round?.anonymousReview ? anonymousApplicantLabel(row.applicationId) : student ? `${student.profile.firstName} ${student.profile.lastName}` : "Applicant",
     roundName: round?.name ?? "", targetRoundName: row.targetRoundId ? club?.rounds.find(r => r.id === row.targetRoundId)?.name ?? null : null }
 }
