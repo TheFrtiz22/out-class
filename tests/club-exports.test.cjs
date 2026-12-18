@@ -440,6 +440,7 @@ test('UI: in a list of rows the export link is a button that names its row and n
   assert.match(html, /^<a href="\/api\/club-exports\?clubId=[^"]+&amp;kind=voting-results&amp;sessionId=session-1" download="" data-variant="outline" data-size="sm">Export CSV<span class="sr-only"> · Final round<\/span><\/a>$/)
   // Elsewhere it is unchanged: the quiet variant, no hidden suffix.
   assert.match(renderLink({ features: on }), /data-variant="ghost" data-size="sm">Export CSV<\/a>$/)
+  assert.match(renderLink({ features: on, kind: 'voting-results', filter: 'session-1', variant: 'outline', size: 'default' }), /data-variant="outline" data-size="default">/)
   assert.equal(renderLink({ features: { csvExport: false }, kind: 'voting-results', filter: 'session-1', variant: 'outline' }), '')
 })
 

@@ -294,9 +294,12 @@ test("Voting sessions card: Export results on each started session, the same dow
   // Both screens offer it through the one gated link, for started sessions only, and neither builds its own href.
   for (const file of ["components/live-voting/decide-overview.tsx", "components/live-voting/room-landing.tsx"]) {
     const source = fs.readFileSync(file, "utf8")
-    assert.match(source, /votingSessionStarted\(r\)\s*&&\s*<ClubExportLink clubId=\{clubId\} kind="voting-results" membership=\{member\} label="Export results" filter=\{r\.id\} context=\{[^}]+\} variant="outline"\s*\/>/, file)
+    assert.match(source, /votingSessionStarted\(r\)\s*&&\s*<ClubExportLink clubId=\{clubId\} kind="voting-results" membership=\{member\} label="Export results" filter=\{r\.id\} context=\{[^}]+\} variant="outline"(?: size="default")?\s*\/>/, file)
     assert.doesNotMatch(source, /clubExportHref|vr-link[^"]*"[^>]*>Export results/, file)
   }
+  // The Voting room's button is the standard size, not a small text link; Overview's matches the small Resume beside it.
+  assert.match(fs.readFileSync("components/live-voting/room-landing.tsx", "utf8"), /label="Export results"[^>]*variant="outline" size="default"\/>/)
+  assert.doesNotMatch(fs.readFileSync("components/live-voting/decide-overview.tsx", "utf8"), /label="Export results"[^>]*size=/)
   for (const [state, started] of [["DRAFT", false], ["OPEN", true], ["PAUSED", true], ["COMPLETED", true]]) assert.equal(decide.votingSessionStarted({ state }), started, state)
 })
 
