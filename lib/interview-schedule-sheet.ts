@@ -8,12 +8,14 @@ import { isTimeZone } from "@/lib/time-format"
  * email). The leader downloads the sheet for an interview round, fills in each applicant's time, room
  * and interviewers, and uploads it. Each ready row books the applicant into an OutClass interview room
  * whose panel is the row's interviewers, so the interview room works exactly as if they had booked it.
- * Only owners upload, and their upload approves those panels. Applicants are not notified (the club
- * already told them); interviewers get the usual assignment notice. Pure rules for the export, the
- * actions and the tests.
+ * Members granted "interviews.import" upload it as pending; nothing is booked or sent until one of them
+ * presses Approve new times. Applicants then get the usual booking notice and interviewers the usual
+ * assignment notice; an owner's approval also approves the panels (actions/interview-schedule.ts).
+ * Pure rules for the export, the actions and the tests.
  */
 export const SCHEDULE_SHEET_MAX_BYTES = 1024 * 1024
-export const SCHEDULE_SHEET_MAX_ROWS = 1000
+/** One approval books every row under the booking locks, so a sheet stays well under a minute's work. */
+export const SCHEDULE_SHEET_MAX_ROWS = 400
 export const SCHEDULE_MAX_INTERVIEWERS = 10
 /** Audit action on each imported booking: how a later upload tells its own bookings from ones applicants made. */
 export const SCHEDULE_IMPORT_BOOKING_ACTION = "interview.schedule-import.booking"

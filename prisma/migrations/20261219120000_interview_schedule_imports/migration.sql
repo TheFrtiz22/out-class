@@ -7,7 +7,10 @@
 -- Additive only: one new table. No existing table, trigger, grant, policy or row changes.
 -- Server-only: RLS on, no browser-role access, and only the bounded runtime role with explicit
 -- policies (same posture as 20261118120000_meeting_check_in_pass). No DELETE: rows are kept.
--- Rollback: DROP TABLE "InterviewScheduleImport".
+-- Locks: the foreign keys take SHARE ROW EXCLUSIVE on "Club" and "User" for an instant (the new
+-- table is empty); lock_timeout caps any wait at 5 s, and on timeout nothing changes.
+-- Apply before deploying the code that uses it. Rollback: revert the code first, then
+-- DROP TABLE "InterviewScheduleImport".
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
