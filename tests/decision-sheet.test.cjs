@@ -284,6 +284,29 @@ test('a mistyped outcome gets a "Did you mean" hint and is never staged', () => 
   assert.deepEqual(JSON.parse(decisionSheetPlanKey(out)).map(r => r[0]), [4], 'only the correctly spelled row is in the plan that confirm stages')
 })
 
+test('an Outcome cell naming a built-in object property is not an outcome', () => {
+  const words = ['constructor', '__proto__', 'toString', 'valueOf', 'hasOwnProperty']
+  const out = classifyDecisionSheet(parseDecisionSheet(csv(words.map((word, i) => row(i + 1, word)))), ctx(words.map((_, i) => candidate(i + 1))))
+  for (const r of out) {
+    assert.deepEqual([r.status, r.outcome, r.target, r.decision], ['INVALID', null, null, ''], `row ${r.rowNumber}`)
+    assert.equal(r.message, 'Outcome must be Advance, Hold, Reject, Waitlist or Accept.')
+  }
+  assert.deepEqual(decisionSheetSummary(out), { ready: 0, skipped: 0, problems: 5, notes: 0 })
+  assert.equal(decisionSheetPlanKey(out), '[]')
+  for (const word of words) assert.equal(sheet.suggestDecisionSheetOutcome(word), null, word)
+})
+
+test('a typo equally close to two outcomes gets no hint; hints stop at the length limits', () => {
+  const { suggestDecisionSheetOutcome } = sheet
+  assert.equal(suggestDecisionSheetOutcome('recept'), null, 'two edits from both Reject and Accept')
+  assert.equal(suggestDecisionSheetOutcome('recect'), 'Reject', 'one edit from Reject, three from Accept')
+  assert.equal(suggestDecisionSheetOutcome('ho'), null, 'under three letters')
+  assert.equal(suggestDecisionSheetOutcome('hol'), 'Hold', 'three letters, one edit')
+  assert.equal(suggestDecisionSheetOutcome('hxxd'), null, 'four letters, two edits')
+  assert.equal(suggestDecisionSheetOutcome('rexxct'), 'Reject', 'six letters, two edits')
+  assert.equal(suggestDecisionSheetOutcome('rexxxt'), null, 'three edits')
+})
+
 test('Accept or Waitlist from an early round says which later rounds it skips; it never blocks staging', () => {
   const inApp = { roundId: id(901), roundName: 'Application' }, inInterview = { roundId: id(902), roundName: 'Interview' }
   const out = classifyDecisionSheet(parseDecisionSheet(csv([
@@ -298,6 +321,110 @@ test('Accept or Waitlist from an early round says which later rounds it skips; i
   // Listed before the replaces-a-staged-decision notice.
   const both = classifyDecisionSheet(parseDecisionSheet(csv([row(1, 'Accept', '', { round: 'Application' })])), ctx([candidate(1, inApp)], { staged: new Set([id(1)]) }))[0]
   assert.deepEqual(both.warnings, ['Skips 2 later rounds: Interview, Final vote.', 'Replaces the decision already staged for this applicant.'])
+})
+
+// ---- file name and row order of the download ----
+test('file name: the round is added in a filesystem-safe form, and left out when nothing safe remains', () => {
+  const { csvFilename, exportFilename, filenamePart } = load('lib/csv.ts')
+  const day = new Date('2026-12-18T15:00:00Z')
+  assert.equal(csvFilename('Test Club', 'decision-sheet', day, 'Final vote'), 'test-club-decision-sheet-final-vote-2026-12-18.csv')
+  assert.equal(csvFilename('Test Club', 'decision-sheet', day), 'test-club-decision-sheet-2026-12-18.csv', 'no round: the name is what it was')
+  assert.equal(exportFilename('Test Club', 'export', 'xlsx', day), 'test-club-export-2026-12-18.xlsx')
+  assert.equal(filenamePart('Entrevista Final – Otoño'), 'entrevista-final-otono', 'accents fold to plain letters')
+  assert.equal(filenamePart('  Round 2: Coffee/Chats  '), 'round-2-coffee-chats')
+  // Path separators, traversal, quotes, header breaks, reserved characters and control characters never reach the name.
+  for (const hostile of ['../../etc/passwd', 'a\\b:c*d?e"f<g>h|i', 'x"\r\nSet-Cookie: a=b', 'CON .', 'tab\there\0', '%2e%2e%2f']) {
+    const name = csvFilename('Test Club', 'decision-sheet', day, hostile)
+    assert.match(name, /^[a-z0-9]+(-[a-z0-9]+)*\.csv$/, hostile)
+  }
+  assert.equal(csvFilename('Test Club', 'decision-sheet', day, '面接 🎉 …'), 'test-club-decision-sheet-2026-12-18.csv', 'nothing safe left: no empty segment')
+  const long = filenamePart('Final '.repeat(30))
+  assert.ok(long.length <= 40); assert.doesNotMatch(long, /^-|-$/)
+})
+
+const sheetApp = (n, firstName, lastName, over = {}) => ({ id: id(n), roundId: id(903), status: 'IN_REVIEW', studentId: `s${n}`, round: { anonymousReview: false }, evaluations: [],
+  student: { email: `ab${n}c@virginia.edu`, studentProfile: { firstName, lastName, gradYear: 2028, computingId: `ab${n}c`, major: 'Econ', scholarStatus: null } }, ...over })
+const owner = { id: 'm1', userId: 'u1', isOwner: true, status: 'ACTIVE' }
+
+test('row order: the download follows the Applicants list name order, whatever order the database returns', async () => {
+  const { decisionSheetExport } = load('lib/club-exports.ts')
+  const { compareApplicants } = load('lib/live-applicant-sorting.ts')
+  const { pipelineSummaryProjection } = load('lib/pipeline-summary.ts')
+  // Submission order (what the sheet used before) differs from name order; two applicants share a full name.
+  const apps = [sheetApp(1, 'Zoe', 'Adams'), sheetApp(2, 'ben', 'Young'), sheetApp(3, 'Ada', 'Zhou'), sheetApp(5, 'Ada', 'Lee'), sheetApp(4, 'Ada', 'Lee'), sheetApp(6, 'Émile', 'Brun')]
+  const tx = { application: { findMany: async () => [...apps] }, pipelineRound: { findMany: async () => rounds } }
+  const table = await decisionSheetExport(tx, id(500), owner, id(903))
+  assert.deepEqual(table.rows.map(r => `${r[2]} ${r[3]}`), ['Ada Lee', 'Ada Lee', 'Ada Zhou', 'ben Young', 'Émile Brun', 'Zoe Adams'])
+  assert.deepEqual(table.rows.slice(0, 2).map(r => r[0]), [id(4), id(5)], 'the same name falls back to the OutClass ID, as the list does')
+  // The same comparison the Applicants list runs (lib/pipeline-page.ts, default sort "name").
+  const listed = apps.map(app => pipelineSummaryProjection(app, owner)).sort((a, b) => compareApplicants(a, b, 'name', false, rounds)).map(a => a.id)
+  assert.deepEqual(table.rows.map(r => r[0]), listed)
+  // A different database order gives the same file.
+  const reversed = await decisionSheetExport({ ...tx, application: { findMany: async () => [...apps].reverse() } }, id(500), owner, id(903))
+  assert.deepEqual(reversed.rows, table.rows)
+})
+
+test('row order in a blind round comes from the anonymous labels, never from real names', async () => {
+  const { decisionSheetExport } = load('lib/club-exports.ts')
+  const blind = { round: { anonymousReview: true } }
+  // Real-name order would be 3 (Aaron), 2 (Mia), 1 (Zed).
+  const apps = [sheetApp(3, 'Aaron', 'Abel', blind), sheetApp(1, 'Zed', 'Zimmer', blind), sheetApp(2, 'Mia', 'Moss', blind)]
+  const viewer = { id: 'm2', userId: 'u2', isOwner: false, status: 'ACTIVE', permissions: ['data.export', 'decisions.manage', 'applicants.identify'] }
+  const table = await decisionSheetExport({ application: { findMany: async () => apps }, pipelineRound: { findMany: async () => rounds } }, id(500), viewer, id(903))
+  const labels = table.rows.map(r => `${r[2]} ${r[3]}`)
+  assert.ok(labels.every(l => /^Applicant /.test(l)), 'still anonymous')
+  assert.deepEqual(labels, [...labels].sort((a, b) => a.localeCompare(b)), 'ordered by label')
+  assert.notDeepEqual(table.rows.map(r => r[0]), [id(3), id(2), id(1)], 'not the real-name order')
+})
+
+function sheetRoute(roundRows) {
+  const state = { roundQueries: [] }
+  const tx = {
+    club: { findUniqueOrThrow: async () => ({ name: 'Test Club', profileFieldVisibility: null }), findUnique: async () => ({ features: { csvExport: true } }) },
+    application: { findMany: async () => [sheetApp(2, 'Zoe', 'Adams'), sheetApp(1, 'Ada', 'Lee')] },
+    pipelineRound: { findMany: async () => rounds, findFirst: async q => { state.roundQueries.push(q.where); return roundRows.find(r => r.id === q.where.id && r.clubId === q.where.clubId) ?? null } },
+    applicantRecusal: { findMany: async () => [] }, clubMember: { findMany: async () => [] },
+    auditLog: { create: async () => {} },
+  }
+  const { GET } = load('app/api/club-exports/route.ts', {
+    'server-only': {},
+    '@/utils/club-features': load('utils/club-features.ts', { 'server-only': {} }),
+    '@/utils/support-audit': { auditSupportAction: async () => {} },
+    '@/utils/prisma': { prisma: { $transaction: async fn => fn(tx), auditLog: { findMany: async () => [] } } },
+    '@/utils/auth': { requireClubPermission: async () => ({ user: { id: 'u1' } }) },
+    '@/lib/club-transaction-authorization': { authorizeClubTransaction: async () => owner },
+  })
+  state.get = q => GET(new Request(`https://out-class.net/api/club-exports?clubId=${id(500)}&${q}`))
+  return state
+}
+// The date in the name is the download day; matched by shape so a run across midnight UTC cannot fail.
+const named = (res, stem) => assert.match(res.headers.get('content-disposition'), new RegExp(`^attachment; filename="${stem}-\\d{4}-\\d{2}-\\d{2}\\.csv"$`))
+
+test('download through the route: the file is named for the chosen round and rows come in name order', async () => {
+  const state = sheetRoute([{ id: id(903), clubId: id(500), name: 'Final vote' }, { id: id(904), clubId: id(500), name: '../Round "2"\r\n: Coffee/Chats' }, { id: id(905), clubId: id(777), name: 'Other club secret round' }])
+  const res = await state.get(`kind=decision-sheet&roundId=${id(903)}`)
+  assert.equal(res.status, 200)
+  named(res, 'test-club-decision-sheet-final-vote')
+  assert.deepEqual(state.roundQueries, [{ id: id(903), clubId: id(500) }], 'the round is looked up inside this club only')
+  assert.deepEqual(parseDecisionSheet(await res.text()).map(r => r.outclassId), [id(1), id(2)], 'Ada Lee before Zoe Adams')
+
+  const hostile = await state.get(`kind=decision-sheet&roundId=${id(904)}`)
+  named(hostile, 'test-club-decision-sheet-round-2-coffee-chats')
+
+  const every = await state.get('kind=decision-sheet')
+  named(every, 'test-club-decision-sheet')
+
+  const foreign = await state.get(`kind=decision-sheet&roundId=${id(905)}`)
+  named(foreign, 'test-club-decision-sheet')
+})
+
+test('other exports keep their file names: a round filter on Applicants adds nothing', async () => {
+  const state = sheetRoute([{ id: id(903), clubId: id(500), name: 'Final vote' }])
+  state.roundQueries.length = 0
+  const res = await state.get(`kind=applicants&roundId=${id(903)}`)
+  assert.equal(res.status, 200)
+  named(res, 'test-club-applicants')
+  assert.deepEqual(state.roundQueries, [])
 })
 
 // Preview layout: rows that need a fix first, then ready rows, and one line for rows left blank.
