@@ -159,7 +159,7 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     ], 'the owner-approved room keeps Ben; Ada waits in a new room');
     assert.equal(await prisma.interviewPanelAssignment.count({ where: { applicationId: appAda.id, roundId: r2.id, revokedAt: null } }), 0);
     // An owner approving the same sheet's next version approves that panel too, and access follows Ada's booking.
-    const approvedA = await ownerLoad('actions/interview-access-setup.ts').approveInterviewRoomPanel({ clubId: club.id, roomId: roomsA[1].id, revision: roomsA[1].panelApprovalRevision, panelMemberIds: roomsA[1].panelMemberIds });
+    const approvedA = await ownerLoad('actions/interview-access-setup.ts').approveInterviewRoomPanel({ confirm: true, clubId: club.id, roomId: roomsA[1].id, revision: roomsA[1].panelApprovalRevision, panelMemberIds: roomsA[1].panelMemberIds });
     assert.notEqual(approvedA?.ok, false, approvedA?.error);
     const adaBooking = roomsA[1].slots[0].bookings[0];
     assert.deepEqual((await prisma.interviewPanelAssignment.findMany({ where: { applicationId: appAda.id, roundId: r2.id, revokedAt: null } })).map(g => g.bookingId), [adaBooking.id, adaBooking.id], 'panel access follows the new booking once an owner approves');
@@ -179,7 +179,7 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     assert.equal(await prisma.userNotification.count({ where: { userId: eve.id } }), 1, 'Eve is told her time on approval');
     const ianEntries = () => loader(prisma, ian.id)('actions/interview-entry.ts').getAssignedInterviewRooms(club.id);
     assert.equal((await ianEntries()).some(e => e.applicationId === appEve.id), false);
-    const approvedPanel = await ownerLoad('actions/interview-access-setup.ts').approveInterviewRoomPanel({ clubId: club.id, roomId: roomB.id, revision: roomB.panelApprovalRevision, panelMemberIds: [ianM.id] });
+    const approvedPanel = await ownerLoad('actions/interview-access-setup.ts').approveInterviewRoomPanel({ confirm: true, clubId: club.id, roomId: roomB.id, revision: roomB.panelApprovalRevision, panelMemberIds: [ianM.id] });
     assert.notEqual(approvedPanel?.ok, false, approvedPanel?.error);
     assert.equal((await ianEntries()).find(e => e.applicationId === appEve.id)?.canOpen, true, 'the owner’s approval opens it');
 

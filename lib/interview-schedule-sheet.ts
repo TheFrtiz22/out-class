@@ -80,6 +80,7 @@ export function parseSheetDate(value: string): string | null {
   const check = new Date(`${iso}T00:00:00Z`)
   return m >= 1 && m <= 12 && !Number.isNaN(+check) && check.toISOString().slice(0, 10) === iso ? iso : null
 }
+const isRealDate = (iso: string) => !Number.isNaN(+new Date(`${iso}T00:00:00Z`)) && new Date(`${iso}T00:00:00Z`).toISOString().slice(0, 10) === iso
 /** 18:30, 6:30 PM, 6:30pm, 6 PM, 18.30. */
 export function parseSheetTime(value: string): string | null {
   const match = /^(\d{1,2})(?:[:.](\d{2}))?(?::\d{2})?\s*([ap])?\.?\s*m?\.?$/i.exec(value.trim())
@@ -114,7 +115,12 @@ export function readScheduleTimes(row: Pick<ScheduleInputRow, "date" | "start" |
     if (+endAt - +startAt > 4 * 3600000) return { error: "An interview can be at most 4 hours long." }
     if (+endAt - +startAt < 5 * 60000) return { error: "An interview must be at least 5 minutes long." }
     return { start: startAt, end: endAt, timezone }
-  } catch (error) { return { error: error instanceof Error ? error.message : "Can’t read that time." } }
+  } catch {
+    // zonedInstant refuses a date that doesn't exist and a time a daylight-saving change skips or repeats.
+    return { error: startDate && endDate && isRealDate(startDate) && isRealDate(endDate)
+      ? "This time crosses a daylight-saving change. Choose another time."
+      : "Can’t read that date. Use 2027-02-03 or 2/3/2027." }
+  }
 }
 export function splitInterviewers(value: string) {
   return [...new Set(value.split(/[;,\s]+/).map(v => v.trim().toLowerCase().replace(/^mailto:/, "")).filter(Boolean))]
