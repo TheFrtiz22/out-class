@@ -135,7 +135,7 @@ export async function interviewScheduleExport(tx: AppTransactionClient, clubId: 
   const [apps, reader] = await Promise.all([
     tx.application.findMany({
       where: { clubId, status: "INTERVIEWING", round: { type: { in: ["INTERVIEW", "GROUP_INTERVIEW"] }, anonymousReview: false, archivedAt: null }, ...(roundId ? { roundId } : {}) },
-      select: { ...pipelineSummarySelect, round: { select: { name: true } },
+      select: { ...pipelineSummarySelect, round: { select: { ...pipelineSummarySelect.round.select, name: true } },
         student: { select: { ...pipelineSummarySelect.student.select, studentProfile: { select: { ...pipelineSummarySelect.student.select.studentProfile.select, computingId: true } } } },
         bookings: { select: { roundId: true, slot: { select: { startTime: true, endTime: true, publishedPanelMemberIds: true, panelScheduleVersionId: true,
           room: { select: { name: true, location: true, panelMemberIds: true } } } } } } },
