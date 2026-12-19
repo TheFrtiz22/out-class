@@ -8,6 +8,7 @@ import { hasPermission, type ClubAccess } from "@/lib/permissions";
 import { canLeaveWorkspace, decideAccess } from "@/lib/product-navigation";
 import { decisionsHref, legacyVotingHistoryHref } from "@/lib/voting-navigation";
 import { useStagedDecisions } from "@/hooks/use-staged-decisions";
+import { stagedToSend } from "@/lib/staged-decisions";
 import { decideCounts, decideTab, decideTabs, overviewDefaultRound, pendingApplicantsHref, readyToSend, roundsFromRooms, type DecideStep, type DecideTab } from "@/lib/decide";
 import { listLiveVotingRooms } from "@/lib/voting-room-api";
 import { getWorkspaceRounds } from "@/lib/workspace-api";
@@ -67,7 +68,8 @@ export function DecidePage({ clubId, member }: { clubId: string; member: ClubAcc
   const rows = rooms?.identity === identity ? rooms.rows : null, roomsFailed = !!rooms?.failed && rooms.identity === identity;
   // Decisions saved during review wait on Send too, so the Send badge counts them with closed sessions.
   const staged = useStagedDecisions(clubId, { enabled: access.canSend && !!access.canDecide, rounds: noRounds });
-  const stagedCount = [...staged.items.values()].filter(row => !roundId || row.expectedRoundId === roundId).length;
+  // Out-of-date decisions are skipped by Send, so the badge leaves them out, like the panel's "Send all N".
+  const stagedCount = stagedToSend(staged.items.values(), roundId).length;
   const counts = rows || staged.loaded ? decideCounts(rows ?? [], stagedCount) : null;
   const rounds = managedRounds ?? (allRooms ? roundsFromRooms(allRooms) : []);
   const search = params.toString();

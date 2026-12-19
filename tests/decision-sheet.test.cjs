@@ -19,7 +19,7 @@ const rounds = [
 ]
 const candidate = (n, over = {}) => ({ id: id(n), status: 'IN_REVIEW', roundId: id(903), roundName: 'Final vote', anonymous: false,
   label: `Student ${n}`, computingId: `ab${n}c`, studentId: `student-${n}`, hasCycle: true, ...over })
-const ctx = (candidates, over = {}) => ({ candidates, rounds, importerUserId: 'importer', recused: new Set(), staged: new Set(), canSaveNotes: true, ...over })
+const ctx = (candidates, over = {}) => ({ candidates, rounds, importerUserId: 'importer', recused: new Set(), staged: new Set(), canSaveNotes: true, hasBlindRound: false, ...over })
 const csv = rows => toCsv([...DECISION_SHEET_HEADER], rows)
 const row = (n, outcome, note = '', over = {}) => [id(n), `ab${n}c`, 'First', 'Last', over.round ?? 'Final vote', over.status ?? 'In review', outcome, note]
 
@@ -52,7 +52,7 @@ test('header problems are explained', () => {
 
 test('blind rounds: never matched or revealed by computing ID; OutClass ID works and shows the anonymous label', () => {
   const blind = candidate(7, { anonymous: true, computingId: null, label: 'Applicant 0000000007' })
-  const byComputing = classifyDecisionSheet(parseDecisionSheet('Computing ID,Outcome\r\nab7c,Accept\r\n'), ctx([blind]))[0]
+  const byComputing = classifyDecisionSheet(parseDecisionSheet('Computing ID,Outcome\r\nab7c,Accept\r\n'), ctx([blind], { hasBlindRound: true }))[0]
   assert.equal(byComputing.status, 'NOT_FOUND')
   assert.equal(byComputing.applicationId, null)
   assert.doesNotMatch(byComputing.message, /blind round\b.*this/i)
@@ -61,6 +61,23 @@ test('blind rounds: never matched or revealed by computing ID; OutClass ID works
   assert.equal(byId.note, null, 'no note is saved in a blind round'); assert.match(byId.warnings[0], /blind round/)
   const mismatch = classifyDecisionSheet(parseDecisionSheet(`OutClass ID,Computing ID,Outcome\r\n${id(7)},ab7c,Accept\r\n`), ctx([blind]))[0]
   assert.equal(mismatch.status, 'INVALID', 'pairing a blind ID with a computing ID confirms nothing')
+})
+
+const blindSentence = /Applicants in blind rounds can only be matched by OutClass ID\./
+test('computing ID not found: the blind-round sentence appears only when the club has a blind round', () => {
+  const rows = parseDecisionSheet('Computing ID,Outcome\r\nzz9z,Accept\r\n')
+  const none = classifyDecisionSheet(rows, ctx([candidate(1)]))[0]
+  assert.equal(none.status, 'NOT_FOUND')
+  assert.equal(none.message, 'No applicant with this computing ID.')
+  const some = classifyDecisionSheet(rows, ctx([candidate(1)], { hasBlindRound: true }))[0]
+  assert.equal(some.status, 'NOT_FOUND')
+  assert.equal(some.message, 'No applicant with this computing ID. Applicants in blind rounds can only be matched by OutClass ID.')
+  // The wording follows the club, never the row: a computing ID that does belong to a blind applicant reads the same as one that belongs to nobody.
+  const hiddenOne = classifyDecisionSheet(parseDecisionSheet('Computing ID,Outcome\r\nab7c,Accept\r\n'),
+    ctx([candidate(1), candidate(7, { anonymous: true, computingId: null })], { hasBlindRound: true }))[0]
+  assert.equal(hiddenOne.message, some.message)
+  // An OutClass ID that isn't found never mentions blind rounds.
+  assert.doesNotMatch(classifyDecisionSheet(parseDecisionSheet(`OutClass ID,Outcome\r\n${id(99)},Accept\r\n`), ctx([candidate(1)], { hasBlindRound: true }))[0].message, blindSentence)
 })
 
 test('rows that must not be staged', () => {
@@ -141,12 +158,12 @@ test('decision-sheet export: needs data.export plus decision access, gives pendi
 })
 
 // ---- server actions: preview reads only; confirm re-checks, stages, saves notes, audits ----
-function actions({ features = { csvExport: true }, apps = [], staged = [], recused = [], existingNote = null, member = { id: 'm1', isOwner: true, status: 'ACTIVE' }, deny = false } = {}) {
+function actions({ features = { csvExport: true }, apps = [], staged = [], blindRounds = 0, recused = [], existingNote = null, member = { id: 'm1', isOwner: true, status: 'ACTIVE' }, deny = false } = {}) {
   const state = { upserts: [], audits: [], observations: [], locks: 0, checks: [] }
   const tx = {
     club: { findUnique: async () => ({ features }) },
     application: { findMany: async q => apps.filter(a => q.where.id?.in ? q.where.id.in.includes(a.id) : true) },
-    pipelineRound: { findMany: async () => rounds },
+    pipelineRound: { findMany: async () => rounds, count: async q => { state.blindQuery = q.where; return blindRounds } },
     applicantRecusal: { findMany: async () => recused.map(applicationId => ({ applicationId })) },
     stagedDecision: { findMany: async () => staged.map(applicationId => ({ applicationId })), upsert: async q => { state.upserts.push(q) } },
     applicantObservation: { findFirst: async () => existingNote, create: async q => { state.observations.push(q.data) } },
@@ -180,6 +197,15 @@ test('preview: decision access required, nothing written; switch off refuses', a
   const off = actions({ features: null, apps: [dbApp(1)] })
   const refused = await off.previewDecisionSheet(upload([row(1, 'Accept')]))
   assert.equal(refused.ok, false); assert.match(refused.error, /aren't turned on/)
+})
+
+test('preview: the action tells the classifier whether the club has a blind round', async () => {
+  const file = { clubId: id(500), filename: 'vote.csv', csv: 'Computing ID,Outcome\r\nzz9z,Accept\r\n' }
+  const plain = actions({ apps: [dbApp(1)] })
+  assert.equal((await plain.previewDecisionSheet(file)).data.rows[0].message, 'No applicant with this computing ID.')
+  assert.deepEqual(plain.state.blindQuery, { clubId: id(500), anonymousReview: true, OR: [{ archivedAt: null }, { applications: { some: { status: { not: 'DRAFTING' } } } }] })
+  const withBlind = actions({ apps: [dbApp(1)], blindRounds: 1 })
+  assert.match((await withBlind.previewDecisionSheet(file)).data.rows[0].message, blindSentence)
 })
 
 test('confirm: stages ready rows like the board, saves the note once, audits the import', async () => {
