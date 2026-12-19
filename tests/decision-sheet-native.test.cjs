@@ -69,6 +69,12 @@ test('native decision sheet: download, fill in, preview and stage; blind rounds,
     const blindRow = downloaded.find(r => r.outclassId === appHidden.id);
     assert.equal(blindRow.computingId, '', 'no identity in a blind round');
     assert.equal(downloaded.find(r => r.outclassId === appAda.id).round, 'Application');
+    // One round: the file is named for it and rows are in the Applicants list's name order; another club's round names nothing.
+    const oneRound = await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&kind=decision-sheet&roundId=${r1.id}`));
+    assert.match(oneRound.headers.get('content-disposition'), /^attachment; filename="sheet-a-[a-z0-9]+-decision-sheet-application-\d{4}-\d{2}-\d{2}\.csv"$/);
+    assert.deepEqual(parseDecisionSheet(await oneRound.text()).map(r => r.outclassId), [appAda.id, appBen.id]);
+    const foreignRound = await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&kind=decision-sheet&roundId=${roundB.id}`));
+    assert.match(foreignRound.headers.get('content-disposition'), /^attachment; filename="sheet-a-[a-z0-9]+-decision-sheet-\d{4}-\d{2}-\d{2}\.csv"$/);
 
     // 2. Fill it in the way a club would, plus a row from another club and a computing ID in the blind round.
     const { toCsv } = load('lib/csv.ts');
