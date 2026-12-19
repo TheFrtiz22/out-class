@@ -50,8 +50,10 @@ async function classify(tx: AppTransactionClient, clubId: string, userId: string
     select: { id: true, status: true, roundId: true, studentId: true, recruitmentCycleId: true, round: { select: { name: true, anonymousReview: true } },
       student: { select: { studentProfile: { select: { firstName: true, lastName: true, computingId: true } } } } } }) : [];
   const appIds = apps.map(app => app.id);
-  const [rounds, recusals, staged] = await Promise.all([
+  const [rounds, blindRounds, recusals, staged] = await Promise.all([
     tx.pipelineRound.findMany({ where: { clubId, archivedAt: null }, select: { id: true, name: true, order: true, type: true } }),
+    // Blind rounds an applicant can be in: active ones, and archived ones that still hold submitted applications.
+    tx.pipelineRound.count({ where: { clubId, anonymousReview: true, OR: [{ archivedAt: null }, { applications: { some: { status: { not: "DRAFTING" } } } }] } }),
     appIds.length ? tx.applicantRecusal.findMany({ where: { clubId, memberId: member.id, liftedAt: null, applicationId: { in: appIds } }, select: { applicationId: true } }) : [],
     appIds.length ? tx.stagedDecision.findMany({ where: { clubId, applicationId: { in: appIds } }, select: { applicationId: true } }) : [],
   ]);
@@ -65,6 +67,7 @@ async function classify(tx: AppTransactionClient, clubId: string, userId: string
     candidates, rounds, importerUserId: userId,
     recused: new Set(recusals.map(r => r.applicationId)), staged: new Set(staged.map(s => s.applicationId)),
     canSaveNotes: hasPermission(member, "applications.review") && hasPermission(member, "applicants.identify"),
+    hasBlindRound: blindRounds > 0,
   });
   return { member, preview, cycleOf: new Map(apps.map(app => [app.id, app.recruitmentCycleId])), roundOf: new Map(apps.map(app => [app.id, app.roundId])) };
 }
