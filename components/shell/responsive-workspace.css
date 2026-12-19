@@ -49,6 +49,6 @@
   @keyframes oc-nav-collapse { from { height: var(--radix-collapsible-content-height); opacity: 1; } to { height: 0; opacity: 0; } }
 }
 
-/* Decide: the Review → Vote → Send stepper and the round dropdown share the header row. */
+/* Decide: the Review → Voting room → Send stepper and the round dropdown share the header row. */
 .oc-decide-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; }
 .oc-decide-header .oc-decide-steps { flex: 1 1 22rem; min-width: 0; max-width: 34rem; }

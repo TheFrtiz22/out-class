@@ -223,6 +223,10 @@ test('every export link in the interface is hidden while the club\'s csvExport s
   assert.match(workspace, /<RoundSelect label="Filter round" value=\{round\} onChange=\{value => \{ setRound\(value\)/)
   assert.equal((workspace.match(/<DecisionSheetDownload/g) || []).length, 1)
   assert.match(workspace, /const pickerKinds = csvOn \? \(\[[^\]]+\] as const satisfies readonly ClubExportKind\[\]\)\.filter\(kind => canExport\(membership, kind\)\) : \[\]/)
-  // Voting results: Decide › Voting room, same switch and the export permission.
-  assert.match(fs.readFileSync('components/live-voting/room-landing.tsx', 'utf8'), /const canExportResults=!demo\.isDemoEnabled&&isFeatureEnabled\(member\?\.club\?\.features,"csvExport"\)&&canExport\(member,"voting-results"\)/)
+  // Voting results (Decide › Voting room and the Overview card) go through ClubExportLink, which carries the
+  // switch, the export permission and the Demo rule; neither screen builds an export href of its own.
+  for (const file of ['components/live-voting/room-landing.tsx', 'components/live-voting/decide-overview.tsx']) {
+    assert.match(fs.readFileSync(file, 'utf8'), /<ClubExportLink clubId=\{clubId\} kind="voting-results" membership=\{member\}/, file)
+    assert.ok(!sources.includes(file), `${file} builds its own export href`)
+  }
 })
