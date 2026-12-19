@@ -24,6 +24,8 @@ export type StagedDecisionView = {
   id: string; applicationId: string; outcome: StagedOutcome
   targetStatus: StagedTarget["targetStatus"]; targetRoundId: string | null
   expectedStatus: DecisionStatus; expectedRoundId: string
+  /** The applicant's status or round changed after this was saved (`stagedIsStale` at read time): Send skips it. */
+  stale: boolean
   stagedBy: string; stagedByMe: boolean; createdAt: string
   /** Display only: the applicant (anonymized in anonymous-review rounds) and round names at read time. */
   applicant: string; roundName: string; targetRoundName: string | null
@@ -103,7 +105,15 @@ export function stagedLabel(staged: Pick<StagedDecisionView, "outcome" | "target
   }
 }
 
-/** A staged decision applies only to the state it was made against. */
+/**
+ * A staged decision applies only to the state it was made against. The one staleness rule: sending skips on it,
+ * and every list (Applicants, Decide › Send) labels and counts by it, so what is offered is what will go.
+ */
 export function stagedIsStale(staged: { expectedStatus: string; expectedRoundId: string }, app: { status: string; roundId: string }) {
   return staged.expectedStatus !== app.status || staged.expectedRoundId !== app.roundId
+}
+
+/** Saved decisions of a round (every round without one) that Send will apply: the out-of-date ones are left out. */
+export function stagedToSend<T extends { expectedRoundId: string; stale: boolean }>(rows: Iterable<T>, roundId?: string | null) {
+  return [...rows].filter(row => (!roundId || row.expectedRoundId === roundId) && !row.stale)
 }
