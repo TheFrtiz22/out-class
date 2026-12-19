@@ -56,7 +56,7 @@ export function suggestDecisionSheetOutcome(value: string): string | null {
   const typed = value.trim().toLowerCase()
   // One edit for short values, two for longer ones ("Rejected"); very short values are guesses.
   const allowed = typed.length >= 5 ? 2 : typed.length >= 3 ? 1 : 0
-  if (!allowed || typed in decisionSheetOutcomes) return null
+  if (!allowed || Object.hasOwn(decisionSheetOutcomes, typed)) return null
   const scored = Object.keys(decisionSheetOutcomes).map(word => ({ word, distance: editDistance(typed, word) })).sort((x, y) => x.distance - y.distance)
   const [best, next] = scored
   if (best.distance > allowed || next.distance === best.distance) return null
@@ -131,6 +131,8 @@ export type DecisionSheetContext = {
   staged: ReadonlySet<string>
   /** Saving a note needs the additional-observation permissions (review + identified access). */
   canSaveNotes: boolean
+  /** The club has a blind round, so an unmatched computing ID may belong to an applicant there. A club-level fact: it never depends on the row. */
+  hasBlindRound: boolean
 }
 export type DecisionSheetRowStatus = "READY" | "SKIPPED" | "INVALID" | "NOT_FOUND" | "DUPLICATE" | "CHANGED" | "FINAL" | "NOT_ALLOWED"
 export type DecisionSheetPreviewRow = {
@@ -174,14 +176,18 @@ export function classifyDecisionSheet(rows: readonly DecisionSheetInputRow[], ct
         return fail("INVALID", "The OutClass ID and Computing ID point to different applicants.")
     } else if (row.computingId) {
       const matches = byComputingId.get(row.computingId.trim().toLowerCase()) ?? []
-      if (!matches.length) return fail("NOT_FOUND", "No applicant with this computing ID. Applicants in blind rounds can only be matched by OutClass ID.")
+      if (!matches.length) return fail("NOT_FOUND", ctx.hasBlindRound
+        ? "No applicant with this computing ID. Applicants in blind rounds can only be matched by OutClass ID."
+        : "No applicant with this computing ID.")
       if (matches.length > 1) return fail("INVALID", "This computing ID has more than one application here. Use the OutClass ID column.")
       candidate = matches[0]
     } else return fail("INVALID", "Add an OutClass ID or Computing ID.")
     out.applicationId = candidate.id
     out.applicant = candidate.label
     if (!row.outcome) return fail("SKIPPED", "No outcome")
-    const outcome = decisionSheetOutcomes[row.outcome.toLowerCase()]
+    // Own keys only: "constructor" or "__proto__" in a cell must not read as an outcome.
+    const typedOutcome = row.outcome.toLowerCase()
+    const outcome = Object.hasOwn(decisionSheetOutcomes, typedOutcome) ? decisionSheetOutcomes[typedOutcome] : undefined
     if (!outcome) {
       const suggestion = suggestDecisionSheetOutcome(row.outcome)
       return fail("INVALID", `Outcome must be ${decisionSheetOutcomeWords}.${suggestion ? ` Did you mean ${suggestion}?` : ""}`)

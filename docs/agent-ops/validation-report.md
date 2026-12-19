@@ -62,7 +62,6 @@ deploy dpl_CKY6uFSoom6tKMBa37QYEhZTiLwt READY yes | new runtime error classes 0 
 - Not run locally: full unit suite, typecheck and build (SQL and one test file only; CI `validate` covers them), and the real Supabase Storage API (no Docker). CI's Local Auth and Private Storage jobs exercise real uploads.
 - authz-reviewer: no high/medium. Low: not proven against the real Storage API; separate existing gap noted (browser can INSERT to own folder without server-side file validation; bucket has no size or MIME limit).
 
-
 2026-11-05 backend/booking-throughput (merge on bd3e12d3) app gates: test 1588/0/58 migrations 67 ok (80 tables RLS) lint ok types ok build ok | integration skips 58 (env-gated e2e/native suites; security suite run separately 11/11, booking+ballot contention 14/0) | agent-hook tests 29/0 | authz-reviewer: no high/medium, LOW-1/LOW-2 fixed before merge
 deploy <pending> | runtime errors <pending> | advisor delta <n/a, no migration> | rollback target: production deploy of bd3e12d3 | verdict <pending>
 
@@ -651,6 +650,12 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 
 Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new design, not from behavior. Nine harnesses that load `components/app-shell.tsx` with stubbed `@/` modules had no stub for `useServerAnchoredNow`; the shared `tests/helpers/shell-stubs.cjs` now provides one. The ui-audit item 4 check still asserts that a closed draft is never promoted, now against the card's server-clock rule, and adds direct `deadlinePassed` boundary checks.
 
+## 2026-12-18 DECISION-SHEET-BLIND-MSG blind-round sentence only for clubs with a blind round
+- `node --test tests/decision-sheet.test.cjs`: 20/20, 0 skipped; 21/21 after merging main with #765 (2 new: classifier with and without a blind round; preview action passes the club's blind-round count).
+- `pnpm run typecheck`, `pnpm run lint`: clean.
+- `pnpm run test` did not complete in the cloud container: the real-browser tests cannot launch (the pinned Playwright's Chromium build is not installed there) and hang the runner. Without the `-browser` and `-e2e` files, 3,297 tests passed and 0 failed before a 9-minute cap stopped the run; the rest did not run.
+- Not run locally: `tests/decision-sheet-native.test.cjs` (needs disposable PostgreSQL; no Docker daemon), `test:migrations`, `build`. No schema change. The PR's CI is the evidence for these.
+
 ## 2026-12-18 · DECIDE-OUT-OF-DATE (`decisions/stale-staged-in-decide`, from main 749b7f75)
 - Targeted: `staged-decision-out-of-date` 3/3, `staged-decision-out-of-date-browser` 1/1 (sandbox Chromium), `send-all-hidden-when-empty`, `decide-send-badge`, `staged-decision-send-batches`, `review-decisions-demo`, `live-applicant-views`, `applicant-phone`: 29/29 in the first run, 0 skipped. `tsc --noEmit` clean. eslint on the changed files: 0 errors, 1 warning on an untouched line (`decide-page.tsx:59`, exhaustive-deps).
 - Not run here: `decision-sheet-native` step 4b (needs the disposable PostgreSQL; skipped locally, 1 skip) and the full `pnpm run test`, which did not finish in the sandbox within 30 minutes. Both, with lint, build and migrations, are left to CI on the PR.
@@ -661,6 +666,14 @@ Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new des
 - Related files (`decision-sheet`, `decision-sheet-native`, `club-exports`, roster import): 72 tests, 71 pass, 1 skipped (native PostgreSQL test, runs in CI's transactions job).
 - `tsc --noEmit`: clean. eslint on `lib/decision-sheet.ts` and `tests/decision-sheet.test.cjs`: clean.
 - Not completed in the cloud sandbox: full `pnpm run test` (browser test files stalled past 10 minutes and the run was stopped), `test:migrations`, full `lint`, `build`. Left to CI on the PR.
+
+## DECISION-SHEET-HINT after merge (PR #765, main 4e0a4412, 2026-12-18)
+- CI on the PR head 410557c5: every check success (validate, Native PostgreSQL transactions and security, applicant workflow, mobile, CodeQL, gitleaks, dependency audit); accessibility, Local Auth and Private Storage jobs skipped by path filter. nextjs-reviewer and test-gap-reviewer: nothing blocking.
+- deploy dpl_Vorvh64UvgUiczbxMDtEcsX3ns1b READY yes | runtime errors in the first minutes: none | advisors not checked (no schema, auth or data-access change) | rollback target dpl_64VLnNfHMGaBnJW5ZqBp3yh3x1GY | release-verifier not run.
+
+## DECISION-SHEET-OWN-KEYS (2026-12-18)
+- `node --test tests/decision-sheet.test.cjs`: 21 pass, 0 fail, 0 skipped; without the fix the new own-key test fails (20 pass, 1 fail).
+- `tsc --noEmit`: clean. eslint on the changed files: clean. Full suite, `test:migrations` and `build` left to CI (browser test files stall in the cloud sandbox).
 
 ## 2026-12-18 DECISION-SHEET-HINT-ROW hint row in the decision sheet
 

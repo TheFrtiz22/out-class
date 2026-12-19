@@ -112,7 +112,7 @@ export async function GET(request: Request) {
     const { user } = await requireClubPermission(clubId, clubExportPermissions[kind], { allowSuspendedRead: true })
     const limited = await exportRateLimited(request, user.id)
     if (limited) return limited
-    const { table, clubName } = await prisma.$transaction(async tx => {
+    const { table, clubName, roundName } = await prisma.$transaction(async tx => {
       // Re-check inside the snapshot so a revoked leader cannot export.
       const member = await authorizeClubTransaction(tx, clubId, user.id, clubExportPermissions[kind], { readOnly: true, allowSuspendedRead: true })
       // Pilot switch (default off), read on the server in the same snapshot; suspension does not affect it.
@@ -123,12 +123,15 @@ export async function GET(request: Request) {
       const table = await exportTable(tx, kind, clubId, member, profileFields, { roundId, eventId, sessionId })
       await tx.auditLog.create({ data: { actorId: user.id, action: `club.export.${kind}`, targetId: clubId, clubId,
         details: { rows: table.rows.length, ...(roundId ? { roundId } : {}), ...(eventId ? { eventId } : {}), ...(sessionId ? { sessionId } : {}) } } })
-      return { table, clubName: club.name }
+      // A decision sheet for one round carries that round's name in its file name. The lookup is scoped
+      // to this club, so another club's round id names nothing.
+      const round = kind === "decision-sheet" && roundId ? await tx.pipelineRound.findFirst({ where: { id: roundId, clubId }, select: { name: true } }) : null
+      return { table, clubName: club.name, roundName: round?.name ?? "" }
     }, { isolationLevel: "RepeatableRead", timeout: 20000 })
     // Under support view-as, also record the real administrator, as the resumé route does.
     await auditSupportAction(`platform.impersonation.club-export.${kind}`, clubId)
     return new Response(toCsv(table.header, withHint(table)), { headers: { ...privateHeaders,
-      "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${csvFilename(clubName, kind)}"` } })
+      "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${csvFilename(clubName, kind, new Date(), roundName)}"` } })
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error && String(error.digest).startsWith("NEXT_REDIRECT")) throw error
     if (error instanceof ExportFeatureOff) return new Response("CSV export is not enabled for this club.", { status: 403, headers: privateHeaders })

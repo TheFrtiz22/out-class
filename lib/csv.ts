@@ -18,12 +18,19 @@ export function toCsv(header: readonly string[], rows: readonly (readonly CsvCel
   return "﻿" + [header, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n"
 }
 
-export function exportFilename(clubName: string, kind: string, extension: "csv" | "xlsx", now = new Date()) {
-  const slug = clubName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "club"
-  return `${slug}-${kind}-${now.toISOString().slice(0, 10)}.${extension}`
+/** A file-name part: lowercase ASCII letters and digits joined by hyphens (accents folded), at most 40
+ * characters, so it is safe on every filesystem and inside a quoted Content-Disposition value. */
+export function filenamePart(text: string) {
+  return text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40).replace(/-$/, "")
 }
-export function csvFilename(clubName: string, kind: string, now = new Date()) {
-  return exportFilename(clubName, kind, "csv", now)
+/** `detail` (a round name, say) is added after the kind when it leaves anything file-name safe. */
+export function exportFilename(clubName: string, kind: string, extension: "csv" | "xlsx", now = new Date(), detail = "") {
+  const slug = clubName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "club"
+  const part = filenamePart(detail)
+  return `${slug}-${kind}${part ? `-${part}` : ""}-${now.toISOString().slice(0, 10)}.${extension}`
+}
+export function csvFilename(clubName: string, kind: string, now = new Date(), detail = "") {
+  return exportFilename(clubName, kind, "csv", now, detail)
 }
 
 export type CsvReadLimits = { maxBytes: number; maxRows: number; maxColumns: number; tooManyColumns: string; tooManyRows?: string }

@@ -82,6 +82,12 @@ test('native decision sheet: download, fill in, preview and stage; blind rounds,
     const blindRow = downloaded.find(r => r.outclassId === appHidden.id);
     assert.equal(blindRow.computingId, '', 'no identity in a blind round');
     assert.equal(downloaded.find(r => r.outclassId === appAda.id).round, 'Application');
+    // One round: the file is named for it and rows are in the Applicants list's name order; another club's round names nothing.
+    const oneRound = await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&kind=decision-sheet&roundId=${r1.id}`));
+    assert.match(oneRound.headers.get('content-disposition'), /^attachment; filename="sheet-a-[a-z0-9]+-decision-sheet-application-\d{4}-\d{2}-\d{2}\.csv"$/);
+    assert.deepEqual(parseDecisionSheet(await oneRound.text()).map(r => r.outclassId), [appAda.id, appBen.id]);
+    const foreignRound = await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&kind=decision-sheet&roundId=${roundB.id}`));
+    assert.match(foreignRound.headers.get('content-disposition'), /^attachment; filename="sheet-a-[a-z0-9]+-decision-sheet-\d{4}-\d{2}-\d{2}\.csv"$/);
 
     // 2. Fill it in the way a club would, plus a row from another club and a computing ID in the blind round.
     const { toCsv } = load('lib/csv.ts');
@@ -105,6 +111,11 @@ test('native decision sheet: download, fill in, preview and stage; blind rounds,
     assert.equal(preview.data.alreadyImportedAt, null);
     assert.match(preview.data.rows[2].applicant, /^Applicant [0-9A-F]{10}$/);
     assert.equal(preview.data.rows[2].note, null);
+    assert.match(preview.data.rows[4].message, /blind rounds/, 'club A has a blind round');
+    // Club B has no blind round: the same miss says nothing about blind rounds.
+    const previewB = await loader(prisma, otherLeader.id)('actions/decision-sheet.ts').previewDecisionSheet({ clubId: clubB.id, filename: 'b.csv', csv: filled([['', `hidden${tag}`, '', '', 'Accept', '']]) });
+    assert.equal(previewB.ok, true, previewB.error);
+    assert.equal(previewB.data.rows[0].message, 'No applicant with this computing ID.');
     assert.equal(await prisma.stagedDecision.count({ where: { clubId: clubA.id } }), 0, 'preview writes nothing');
 
     // 3. Confirm stages exactly the previewed rows; the note becomes an additional observation.
