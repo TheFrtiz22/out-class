@@ -7,6 +7,7 @@ import type { CsvCell } from "@/lib/csv"
 import { membershipRoleLabel } from "@/lib/copy/terms"
 import { defaultProfileFieldVisibility, restrictApplicationProfile, type ProfileFieldVisibility } from "@/lib/profile-field-visibility"
 import { DECISION_SHEET_HEADER } from "@/lib/decision-sheet"
+import { compareApplicants } from "@/lib/live-applicant-sorting"
 import { pendingDecisionStatuses } from "@/lib/staged-decisions"
 import { answerText, visibleQuestionIds, type ApplicationQuestion } from "@/lib/student-applications"
 import { publicChoice } from "@/lib/voting-room"
@@ -130,9 +131,12 @@ export async function decisionSheetExport(tx: AppTransactionClient, clubId: stri
     tx.pipelineRound.findMany({ where: { clubId }, select: { id: true, name: true } }),
   ])
   const roundName = new Map(rounds.map(round => [round.id, round.name]))
+  // Rows follow the Applicants list's name order (lib/live-applicant-sorting.ts). The order is taken
+  // from the projected rows, so a blind round is ordered by its anonymous labels, never by real names.
+  // `applicants` is filled in that same order, one entry per row.
   const applicants: ApplicantCells[] = []
-  const rows = apps.map(app => {
-    const view = pipelineSummaryProjection(app, member)
+  const rows = apps.map(app => ({ app, view: pipelineSummaryProjection(app, member) }))
+    .sort((a, b) => compareApplicants(a.view, b.view, "name", false)).map(({ app, view }) => {
     const identified = view.studentId === app.studentId
     const profile = view.student.studentProfile
     const computingId = identified ? app.student.studentProfile?.computingId ?? "" : ""
