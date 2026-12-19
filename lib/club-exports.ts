@@ -12,9 +12,22 @@ import { answerText, visibleQuestionIds, type ApplicationQuestion } from "@/lib/
 import { publicChoice } from "@/lib/voting-room"
 import { ballotOutcome } from "@/lib/voting-engine"
 import { hasPermission } from "@/lib/permissions"
+import { applicationDecisionGroup, decisionGroups } from "@/lib/application-decisions"
 
 type Member = ClubAccess & { id: string; userId: string }
-export type ExportTable = { header: string[]; rows: CsvCell[][] }
+/** Excel workbook only (lib/club-export-workbook.ts): the columns every applicant tab starts with, one
+ * entry per row, taken from the same privacy projection as the row itself (a blind round has no
+ * computing ID or email here either). `id` (the application) and `group` (the Applicants screen's decision group) are for the Summary's counts; the id is never written. */
+export type ApplicantCells = { id: string; lastName: string; firstName: string; computingId: string; email: string; round: string; status: string; outcome: string; group: string }
+/** `applicants` and `shared` (the CSV columns the workbook's leading columns replace) are read by the
+ * workbook alone; a CSV is always exactly `header` and `rows`. */
+export type ExportTable = { header: string[]; rows: CsvCell[][]; applicants?: ApplicantCells[]; shared?: number[] }
+
+/** `status` is the stored status, or "" where the row may not show it. Without `outcome`, Outcome is the decision group. */
+function applicantCells(id: string, name: { firstName?: string | null; lastName?: string | null } | null | undefined, computingId: string, email: string, round: string, status: string, outcome?: string): ApplicantCells {
+  const group = decisionGroups.find(g => g.id === applicationDecisionGroup(status))?.label ?? ""
+  return { id, lastName: name?.lastName ?? "", firstName: name?.firstName ?? "", computingId, email, round, status: status ? applicationStatusLabel(status) : "", outcome: outcome ?? group, group }
+}
 
 /** Pilot-club column set (owner decision 2026-11-10), shared by the roster and
  * the leading applicant columns, then Email and Computing ID (StudentProfile.computingId).
@@ -94,7 +107,13 @@ export async function applicantExport(tx: AppTransactionClient, clubId: string, 
       view.roundScore ? view.roundScore.submitted : "",
     ]
   })
-  return { header, rows }
+  const applicants = views.map(({ app, view }) => {
+    const identified = view.studentId === app.studentId
+    return applicantCells(app.id, view.student.studentProfile, identified ? app.student.studentProfile?.computingId ?? "" : "", identified ? view.student.email : "", roundName.get(view.roundId) ?? "", view.status)
+  })
+  // First name, Last name, then (after the pilot person columns) Email, Computing ID, Status, Round.
+  const person = personHeader(profileFields).length
+  return { header, rows, applicants, shared: [0, 1, person - 2, person - 1, person, person + 1] }
 }
 
 /** Decision sheet (lib/decision-sheet.ts): applicants still waiting for a decision, through the same
@@ -111,14 +130,19 @@ export async function decisionSheetExport(tx: AppTransactionClient, clubId: stri
     tx.pipelineRound.findMany({ where: { clubId }, select: { id: true, name: true } }),
   ])
   const roundName = new Map(rounds.map(round => [round.id, round.name]))
+  const applicants: ApplicantCells[] = []
   const rows = apps.map(app => {
     const view = pipelineSummaryProjection(app, member)
     const identified = view.studentId === app.studentId
     const profile = view.student.studentProfile
-    return [app.id, identified ? app.student.studentProfile?.computingId ?? "" : "", profile?.firstName ?? "", profile?.lastName ?? "",
+    const computingId = identified ? app.student.studentProfile?.computingId ?? "" : ""
+    // Outcome stays blank: the club fills it in.
+    applicants.push({ ...applicantCells(app.id, profile, computingId, view.student.email, roundName.get(app.roundId) ?? "", app.status), outcome: "" })
+    return [app.id, computingId, profile?.firstName ?? "", profile?.lastName ?? "",
       roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status), "", ""]
   })
-  return { header: [...DECISION_SHEET_HEADER], rows }
+  // Everything but OutClass ID and Note.
+  return { header: [...DECISION_SHEET_HEADER], rows, applicants, shared: [1, 2, 3, 4, 5, 6] }
 }
 
 /** Header text for a question: its prompt on one line, shortened, labelled when removed, never repeated. */
@@ -159,11 +183,14 @@ export async function answersExport(tx: AppTransactionClient, clubId: string, me
   const columns = questions.filter(q => !q.archivedAt || answered.has(q.id))
   const asQuestion = (q: typeof questions[number]): ApplicationQuestion => ({ ...q, options: q.options ?? undefined })
   const anyBlind = apps.some(app => pipelineSummaryProjection(app, member).studentId !== app.studentId)
+  const applicants: ApplicantCells[] = []
   const rows = apps.map(app => {
     const view = pipelineSummaryProjection(app, member)
     const identified = view.studentId === app.studentId
     const profile = view.student.studentProfile
-    const lead: CsvCell[] = [app.id, profile?.firstName ?? "", profile?.lastName ?? "", identified ? app.student.studentProfile?.computingId ?? "" : "",
+    const computingId = identified ? app.student.studentProfile?.computingId ?? "" : ""
+    applicants.push(applicantCells(app.id, profile, computingId, view.student.email, roundName.get(app.roundId) ?? "", app.status))
+    const lead: CsvCell[] = [app.id, profile?.firstName ?? "", profile?.lastName ?? "", computingId,
       roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status)]
     const visible = visibleQuestionIds(questions.map(asQuestion), app.answers)
     const byQuestion = new Map(app.answers.map(a => [a.questionId, a.response]))
@@ -176,7 +203,9 @@ export async function answersExport(tx: AppTransactionClient, clubId: string, me
     })
     return [...lead, ...cells, ...(anyBlind ? [!identified && !recused.has(app.id) ? app.anonymousReviewText ?? "" : ""] : [])]
   })
-  return { header: ["OutClass ID", "First name", "Last name", "Computing ID", "Round", "Status", ...questionHeaders(columns), ...(anyBlind ? ["Anonymous review summary"] : [])], rows }
+  return { header: ["OutClass ID", "First name", "Last name", "Computing ID", "Round", "Status", ...questionHeaders(columns), ...(anyBlind ? ["Anonymous review summary"] : [])], rows,
+    // First name, Last name, Computing ID, Round, Status: by position, since a question may carry any of those names.
+    applicants, shared: [1, 2, 3, 4, 5] }
 }
 
 const votingChoiceLabel: Record<ReturnType<typeof publicChoice>, string> = { ACCEPT: "Pass", HOLD: "Hold", REJECT: "Not pass", UNREVIEWED: "" }
@@ -204,12 +233,16 @@ export async function votingResultsExport(tx: AppTransactionClient, clubId: stri
           ballots: { select: { decision: true } } } } } } },
   })
   const appIds = [...new Set(sessions.flatMap(s => s.candidates.map(c => c.applicationId)))]
-  const apps = appIds.length ? await tx.application.findMany({ where: { clubId, id: { in: appIds } }, select: pipelineSummarySelect }) : []
+  // The round name and computing ID are read for the workbook's leading columns only.
+  const apps = appIds.length ? await tx.application.findMany({ where: { clubId, id: { in: appIds } }, select: { ...pipelineSummarySelect,
+    round: { select: { anonymousReview: true, name: true } },
+    student: { select: { ...pipelineSummarySelect.student.select, studentProfile: { select: { ...pipelineSummarySelect.student.select.studentProfile.select, computingId: true } } } } } }) : []
   const appById = new Map(apps.map(app => [app.id, app]))
   const maxPass = Math.max(1, ...sessions.map(s => s.passes.length ? Math.max(...s.passes.map(p => p.number)) : 1))
   const header = ["Session", "OutClass ID", "First name", "Last name",
     ...Array.from({ length: maxPass }, (_, i) => [`Pass ${i + 1}: Pass`, `Pass ${i + 1}: Not pass`, `Pass ${i + 1}: Hold`, `Pass ${i + 1}: Outcome`]).flat(),
     "Final outcome", "Decided without a vote"]
+  const applicants: ApplicantCells[] = []
   const rows = sessions.flatMap(session => {
     const label = `${session.round.name} · ${easternDate(session.startedAt ?? session.createdAt)}`
     const ended = !!(session.endedAt || session.finalizedAt)
@@ -219,7 +252,9 @@ export async function votingResultsExport(tx: AppTransactionClient, clubId: stri
       const app = appById.get(candidate.applicationId)
       if (!app) return []
       const own = app.studentId === member.userId
-      const profile = pipelineSummaryProjection(app, member).student.studentProfile
+      const view = pipelineSummaryProjection(app, member)
+      const profile = view.student.studentProfile
+      const identified = view.studentId === app.studentId
       let final = "", withoutVote = false
       const passCells = Array.from({ length: maxPass }, (_, i) => {
         const pass = session.passes.find(p => p.number === i + 1)
@@ -241,10 +276,14 @@ export async function votingResultsExport(tx: AppTransactionClient, clubId: stri
         const count = (decision: string) => counted ? entry.ballots.filter(b => b.decision === decision).length : ""
         return [count("PASS"), count("NOT_PASS"), count("HOLD"), outcome]
       }).flat()
+      // The exporter's own application: like its outcome, its status is shown only to someone leading the session.
+      applicants.push(applicantCells(app.id, profile, identified ? app.student.studentProfile?.computingId ?? "" : "", view.student.email, app.round.name ?? "",
+        own && !leads ? "" : app.status, final))
       return [[label, app.id, profile?.firstName ?? "", profile?.lastName ?? "", ...passCells, final, final && withoutVote ? "Yes" : final ? "No" : ""]]
     })
   })
-  return { header, rows }
+  // First name, Last name and Final outcome (written as Outcome).
+  return { header, rows, applicants, shared: [2, 3, header.length - 2] }
 }
 
 /** Active members only: the pilot column set has no status column. */
