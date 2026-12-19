@@ -1,0 +1,129 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const ts = require('typescript')
+// Interview schedule sheet rules (lib/interview-schedule-sheet.ts): parse, read times in the row's
+// zone, match applicants and interviewers, and refuse anything the interview room couldn't use.
+function load(file) {
+  const mod = { exports: {} }
+  new Function('require', 'module', 'exports', ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(
+    name => name.startsWith('@/') ? load(`${name.slice(2)}.ts`) : require(name), mod, mod.exports)
+  return mod.exports
+}
+const sheet = load('lib/interview-schedule-sheet.ts')
+const { parseScheduleSheet, classifyScheduleSheet, scheduleSheetSummary, scheduleSheetPlanKey, readScheduleTimes, parseSheetDate, parseSheetTime, SCHEDULE_SHEET_HEADER, scheduleRoomKey } = sheet
+const { toCsv } = load('lib/csv.ts')
+
+const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const NY = 'America/New_York'
+const now = Date.parse('2027-01-20T12:00:00Z')
+const candidate = (n, over = {}) => ({ id: id(n), status: 'INTERVIEWING', roundId: id(902), roundName: 'Interview', roundType: 'INTERVIEW', roundAnonymous: false, roundArchived: false,
+  label: `Student ${n}`, computingId: `ab${n}c`, studentId: `student-${n}`, booking: null, ...over })
+const member = (n, over = {}) => [`m${n}@virginia.edu`, { id: id(500 + n), userId: `user-${n}`, email: `m${n}@virginia.edu`, name: `Member ${n}`, eligible: true, ...over }]
+const ctx = (candidates, over = {}) => ({ candidates, members: new Map([member(1), member(2), member(3)]), busy: [], importerZone: NY, now, ...over })
+const csv = rows => toCsv([...SCHEDULE_SHEET_HEADER], rows)
+const row = (n, over = {}) => [id(n), `ab${n}c`, 'First', 'Last', over.round ?? 'Interview', over.date ?? '2/3/2027', over.start ?? '6:00 PM', over.end ?? '6:30 PM', over.zone ?? '', over.room ?? 'Room A', over.location ?? 'Rice 120', over.interviewers ?? 'm1@virginia.edu; m2@virginia.edu']
+
+test('dates and times: the formats clubs type, read in the row zone, refusing ambiguous ones', () => {
+  for (const [v, iso] of [['2027-02-03', '2027-02-03'], ['2/3/2027', '2027-02-03'], ['2/3/27', '2027-02-03'], ['Feb 3, 2027', '2027-02-03'], ['Wednesday, February 3 2027', '2027-02-03'], ['3 Feb 2027', '2027-02-03']]) assert.equal(parseSheetDate(v), iso, v)
+  for (const v of ['2/30/2027', '13/1/2027', 'tomorrow', '']) assert.equal(parseSheetDate(v), null, v)
+  for (const [v, t] of [['18:30', '18:30'], ['6:30 PM', '18:30'], ['6:30pm', '18:30'], ['6 PM', '18:00'], ['12:15 AM', '00:15'], ['12 pm', '12:00'], ['9.05', '09:05'], ['18:30:00', '18:30']]) assert.equal(parseSheetTime(v), t, v)
+  for (const v of ['6', '25:00', '13 PM', 'noon']) assert.equal(parseSheetTime(v), null, v)
+  // 6 PM in New York on Feb 3 is 23:00 UTC; the uploader's zone applies when the row gives none.
+  const t = readScheduleTimes({ date: '2/3/2027', start: '6:00 PM', end: '6:30 PM', timezone: '' }, NY)
+  assert.deepEqual([t.start.toISOString(), t.end.toISOString(), t.timezone], ['2027-02-03T23:00:00.000Z', '2027-02-03T23:30:00.000Z', NY])
+  const la = readScheduleTimes({ date: '', start: '2027-02-03 15:00', end: '15:30', timezone: 'America/Los_Angeles' }, NY)
+  assert.equal(la.start.toISOString(), '2027-02-03T23:00:00.000Z', 'a date in the Start cell, another zone on the row')
+  assert.match(readScheduleTimes({ date: '', start: '6:00 PM', end: '6:30 PM', timezone: '' }, NY).error, /without a date/)
+  assert.match(readScheduleTimes({ date: '2/3/2027', start: '6:30 PM', end: '6:00 PM', timezone: '' }, NY).error, /end is before the start/)
+  assert.match(readScheduleTimes({ date: '2/3/2027', start: '6:00 PM', end: '6:30 PM', timezone: 'Mars/Base' }, NY).error, /isn’t one OutClass knows/)
+  assert.match(readScheduleTimes({ date: '3/14/2027', start: '2:30 AM', end: '3:30 AM', timezone: '' }, NY).error, /daylight-saving/)
+})
+
+test('the downloaded header round-trips; a club’s own columns and aliases also work', () => {
+  const rows = parseScheduleSheet(csv([row(1), row(2, { start: '', end: '', date: '' })]))
+  assert.deepEqual(rows.map(r => [r.rowNumber, r.outclassId, r.room, r.interviewers]), [[2, id(1), 'Room A', 'm1@virginia.edu; m2@virginia.edu'], [3, id(2), 'Room A', 'm1@virginia.edu; m2@virginia.edu']])
+  const own = parseScheduleSheet('Name,Computing ID,Start time,End time,Room,Zoom link,Panel\r\nAda,ab1c,2/3/2027 6:00 PM,6:30 PM,Zoom 1,https://zoom.us/j/1,m1@virginia.edu m2@virginia.edu\r\n')
+  assert.deepEqual([own[0].computingId, own[0].start, own[0].location, own[0].interviewers], ['ab1c', '2/3/2027 6:00 PM', 'https://zoom.us/j/1', 'm1@virginia.edu m2@virginia.edu'])
+  assert.throws(() => parseScheduleSheet('Computing ID,Start,End,Room\r\nab1c,6,7,A\r\n'), /needs a Interviewers column|needs an? Interviewers column/)
+  assert.throws(() => parseScheduleSheet('Name,Start,End,Room,Interviewers\r\nAda,6,7,A,x\r\n'), /OutClass ID or Computing ID/)
+  assert.throws(() => parseScheduleSheet('Computing ID,Room,Room,Start,End,Interviewers\r\n'), /same column twice/)
+})
+
+test('ready rows: the plan, a shared slot for a group, and the preview in the uploader’s zone', () => {
+  const out = classifyScheduleSheet(parseScheduleSheet(csv([row(1), row(2), row(3, { start: '6:30 PM', end: '7:00 PM' })])), ctx([candidate(1), candidate(2), candidate(3)]))
+  assert.deepEqual(out.map(r => r.status), ['READY', 'READY', 'READY'])
+  assert.equal(out[0].when, 'Wed, Feb 3, 6:00 PM EST – 6:30 PM')
+  assert.deepEqual(out[0].interviewers, ['Member 1', 'Member 2'])
+  assert.deepEqual(out[0].plan.memberIds, [id(501), id(502)])
+  assert.equal(out[0].plan.location, 'Rice 120')
+  // Same room, panel and time: one slot with two applicants. The next half hour is a second slot in the same room.
+  assert.equal(out[0].plan.slotKey, out[1].plan.slotKey)
+  assert.notEqual(out[0].plan.slotKey, out[2].plan.slotKey)
+  assert.equal(out[0].plan.roomKey, out[2].plan.roomKey)
+  assert.deepEqual(scheduleSheetSummary(out), { ready: 3, moves: 0, unchanged: 0, skipped: 0, problems: 0 })
+  // The panel's order or case in the cell doesn't make a new room.
+  const swapped = classifyScheduleSheet(parseScheduleSheet(csv([row(1, { interviewers: 'M2@Virginia.edu, m1@virginia.edu' })])), ctx([candidate(1)]))
+  assert.equal(swapped[0].plan.roomKey, out[0].plan.roomKey)
+})
+
+test('rows the interview room couldn’t use are refused with a reason', () => {
+  const out = classifyScheduleSheet(parseScheduleSheet(csv([
+    row(1, { interviewers: 'stranger@virginia.edu' }), row(2, { interviewers: 'm3@virginia.edu' }), row(3, { room: '' }), row(4, { date: '1/2/2027' }),
+    row(5), row(6, { round: 'Vote' }), row(7), row(8), row(9, { round: 'Application' }), row(1), ['', '', '', '', '', '2/3/2027', '6:00 PM', '6:30 PM', '', 'A', '', 'm1@virginia.edu'],
+    row(10, { interviewers: 'm1@virginia.edu' }),
+  ])), ctx([candidate(1), candidate(2), candidate(3), candidate(4), candidate(5, { status: 'IN_REVIEW' }), candidate(6, { roundType: 'VOTE', roundName: 'Vote' }),
+    candidate(7, { roundAnonymous: true }), candidate(8, { roundArchived: true }), candidate(9), candidate(10, { studentId: 'user-1' })],
+    { members: new Map([member(1), member(2), member(3, { eligible: false })]) }))
+  assert.deepEqual(out.map(r => r.status), ['INVALID', 'INVALID', 'INVALID', 'INVALID', 'NOT_INTERVIEWING', 'NOT_INTERVIEWING', 'NOT_INTERVIEWING', 'NOT_INTERVIEWING', 'CHANGED', 'DUPLICATE', 'NOT_FOUND', 'INVALID'])
+  assert.match(out[0].message, /stranger@virginia.edu isn’t an active member/)
+  assert.match(out[1].message, /Member 3 can’t interview/)
+  assert.match(out[3].message, /already passed/)
+  assert.match(out[6].message, /anonymous/)
+  assert.match(out[9].message, /also on row 2/)
+  assert.match(out[11].message, /own panel/)
+  assert.ok(out.every(r => !r.plan || r.status === 'READY'), 'refused rows carry no plan')
+  assert.equal(scheduleSheetPlanKey(out), '[]')
+})
+
+test('re-upload: unchanged rows stay, new times move imported bookings, OutClass bookings and started ones are left alone', () => {
+  const at = (s, e) => ({ start: new Date(s), end: new Date(e) })
+  const roomKey = scheduleRoomKey(id(902), 'Room A', 'Rice 120', [id(501), id(502)])
+  const imported = (n, when, over = {}) => ({ id: `booking-${n}`, slotId: `slot-${n}`, roomId: 'room-a', ...when, imported: true, roomKey, ...over })
+  const out = classifyScheduleSheet(parseScheduleSheet(csv([row(1), row(2, { start: '7:00 PM', end: '7:30 PM' }), row(3), row(4), row(5, { start: '', end: '', date: '' })])), ctx([
+    candidate(1, { booking: imported(1, at('2027-02-03T23:00:00Z', '2027-02-03T23:30:00Z')) }),
+    candidate(2, { booking: imported(2, at('2027-02-03T23:00:00Z', '2027-02-03T23:30:00Z')) }),
+    candidate(3, { booking: imported(3, at('2027-02-03T21:00:00Z', '2027-02-03T21:30:00Z'), { imported: false }) }),
+    candidate(4, { booking: imported(4, at('2027-01-20T11:00:00Z', '2027-01-20T11:30:00Z')) }),
+    candidate(5, { booking: imported(5, at('2027-02-03T22:00:00Z', '2027-02-03T22:30:00Z')) }),
+  ]))
+  assert.deepEqual(out.map(r => r.status), ['UNCHANGED', 'MOVE', 'BOOKED_IN_OUTCLASS', 'STARTED', 'SKIPPED'])
+  assert.match(out[1].message, /^Moves from Wed, Feb 3, 6:00 PM EST/)
+  assert.match(out[2].message, /They change it there/)
+  // Their own OutClass booking at the same time, as the downloaded sheet shows it: no change, not a refusal.
+  const same = classifyScheduleSheet(parseScheduleSheet(csv([row(3)])), ctx([candidate(3, { booking: imported(3, at('2027-02-03T23:00:00Z', '2027-02-03T23:30:00Z'), { imported: false, roomKey: null }) })]))
+  assert.deepEqual([same[0].status, same[0].message], ['UNCHANGED', 'Booked this time in OutClass.'])
+  assert.equal(out[1].expectedBookingId, 'booking-2')
+  assert.deepEqual(JSON.parse(scheduleSheetPlanKey(out)).map(r => r[0]), [3], 'only the move is written')
+})
+
+test('conflicts: other commitments of the applicant, an interviewer or the location, and clashes inside the file', () => {
+  const busy = (who, s, e, label, over = {}) => ({ who, start: new Date(s), end: new Date(e), label, ...over })
+  const out = classifyScheduleSheet(parseScheduleSheet(csv([
+    row(1), row(2, { interviewers: 'm3@virginia.edu', location: 'Clark 108' }), row(3, { location: 'Clark 107', interviewers: 'm3@virginia.edu', start: '8:00 PM', end: '8:30 PM' }),
+    row(4, { start: '9:00 PM', end: '9:30 PM', interviewers: 'm3@virginia.edu', location: 'Gilmer 1' }), row(5, { start: '9:15 PM', end: '9:45 PM', interviewers: 'm3@virginia.edu', location: 'Gilmer 2' }),
+    row(6, { start: '10:00 PM', end: '10:30 PM', interviewers: 'm3@virginia.edu', location: 'Rice 9' }),
+  ])), ctx([candidate(1), candidate(2), candidate(3), candidate(4), candidate(5),
+    candidate(6, { booking: { id: 'moving', slotId: 's6', roomId: 'r6', start: new Date('2027-02-04T03:00:00Z'), end: new Date('2027-02-04T03:30:00Z'), imported: true, roomKey: 'another room' } })], { busy: [
+    busy('user:student-1', '2027-02-03T23:15:00Z', '2027-02-03T23:45:00Z', 'their interview with another club'),
+    busy('user:user-3', '2027-02-03T23:00:00Z', '2027-02-03T23:30:00Z', 'Member 3’s other interview'),
+    busy('location:clark 107', '2027-02-04T01:00:00Z', '2027-02-04T01:30:00Z', 'another room at Clark 107'),
+    // A booking this upload moves frees its old time; an imported slot the row joins is shared, not a clash.
+    busy('user:user-3', '2027-02-04T03:00:00Z', '2027-02-04T03:30:00Z', 'old time', { bookingId: 'moving' }),
+  ] }))
+  assert.deepEqual(out.map(r => r.status), ['CONFLICT', 'CONFLICT', 'CONFLICT', 'CONFLICT', 'CONFLICT', 'MOVE'])
+  assert.match(out[0].message, /their interview with another club/)
+  assert.match(out[1].message, /Member 3’s other interview/)
+  assert.match(out[2].message, /another room at Clark 107/)
+  assert.match(out[3].message, /row 6/); assert.match(out[4].message, /row 5/)
+})
