@@ -22,7 +22,7 @@ function loader(prisma, userId) {
       },
     },
     '@/utils/support-audit': { auditSupportAction: async () => {}, supportContext: async () => null },
-    '@/utils/club-write-transaction': { clubWriteTransaction: (work, limits) => prisma.$transaction(work, limits) },
+    '@/utils/club-write-transaction': { clubWriteTransaction: (work, limits) => prisma.$transaction(work, limits), contentionResult: (_path, run) => run() },
     'next/cache': { revalidatePath() {}, revalidateTag() {} },
     'server-only': {},
   };
