@@ -666,3 +666,11 @@ Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new des
 - Related files (`decision-sheet`, `decision-sheet-native`, `club-exports`, roster import): 72 tests, 71 pass, 1 skipped (native PostgreSQL test, runs in CI's transactions job).
 - `tsc --noEmit`: clean. eslint on `lib/decision-sheet.ts` and `tests/decision-sheet.test.cjs`: clean.
 - Not completed in the cloud sandbox: full `pnpm run test` (browser test files stalled past 10 minutes and the run was stopped), `test:migrations`, full `lint`, `build`. Left to CI on the PR.
+
+## DECISION-SHEET-HINT after merge (PR #765, main 4e0a4412, 2026-12-18)
+- CI on the PR head 410557c5: every check success (validate, Native PostgreSQL transactions and security, applicant workflow, mobile, CodeQL, gitleaks, dependency audit); accessibility, Local Auth and Private Storage jobs skipped by path filter. nextjs-reviewer and test-gap-reviewer: nothing blocking.
+- deploy dpl_Vorvh64UvgUiczbxMDtEcsX3ns1b READY yes | runtime errors in the first minutes: none | advisors not checked (no schema, auth or data-access change) | rollback target dpl_64VLnNfHMGaBnJW5ZqBp3yh3x1GY | release-verifier not run.
+
+## DECISION-SHEET-OWN-KEYS (2026-12-18)
+- `node --test tests/decision-sheet.test.cjs`: 21 pass, 0 fail, 0 skipped; without the fix the new own-key test fails (20 pass, 1 fail).
+- `tsc --noEmit`: clean. eslint on the changed files: clean. Full suite, `test:migrations` and `build` left to CI (browser test files stall in the cloud sandbox).
