@@ -67,6 +67,8 @@ model User {
   sentClubMessages ClubMessage[]
   notificationEmails NotificationEmailDelivery[]
   pushSubscriptions WebPushSubscription[]
+  interviewScheduleImportsUploaded InterviewScheduleImport[] @relation("InterviewScheduleImportUploader")
+  interviewScheduleImportsDecided  InterviewScheduleImport[] @relation("InterviewScheduleImportDecider")
 }
 
 enum AppRole {
@@ -198,6 +200,7 @@ model Club {
   questions      ApplicationQuestion[]
   @@unique([id, schoolId])
   @@index([schoolId])
+  interviewScheduleImports InterviewScheduleImport[]
 }
 
 model ClubMember {
@@ -913,6 +916,28 @@ model MeetingCheckInToken {
 
 // Door mode: a student's personal check-in pass (short-lived, single use, hash only).
 // Issued and redeemed only by actions/check-in-pass.ts.
+/// Interview times uploaded from a sheet, waiting for Approve new times (actions/interview-schedule.ts).
+/// Server-only (RLS on, no browser access). The file is cleared once approved or discarded.
+model InterviewScheduleImport {
+  id           String    @id @default(uuid())
+  clubId       String
+  club         Club      @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  status       String    @default("PENDING")
+  filename     String
+  fileHash     String
+  csv          String?
+  uploadedById String
+  uploadedBy   User      @relation("InterviewScheduleImportUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  uploadedAt   DateTime  @default(now())
+  decidedById  String?
+  decidedBy    User?     @relation("InterviewScheduleImportDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  decidedAt    DateTime?
+
+  @@index([clubId, uploadedAt])
+  @@index([uploadedById])
+  @@index([decidedById])
+}
+
 model MeetingCheckInPass {
   id        String   @id @default(uuid())
   userId    String

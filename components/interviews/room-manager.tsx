@@ -39,20 +39,21 @@ import { SchedulingOverflowMenu, SchedulingToolsProvider } from "@/components/in
 import dynamic from "next/dynamic"
 import { useAuth } from "@/contexts/auth-context"
 import { isFeatureEnabled } from "@/lib/club-features"
-import { interviewCapabilities } from "@/lib/interview-access"
+import { hasPermission } from "@/lib/permissions"
 import { canExport, clubExportHref } from "@/lib/club-exports-access"
 const InterviewScheduleImporter = dynamic(() => import("@/components/interview-schedule-importer").then(m => m.InterviewScheduleImporter), { ssr: false })
+const PendingInterviewSchedule = dynamic(() => import("@/components/interview-schedule-importer").then(m => m.PendingInterviewSchedule), { ssr: false })
 import { interviewEntryAction, interviewEntryHref, type InterviewRoomEntry } from "@/lib/interview-entry"
 
 
 export function RoomManager({ clubId, active = true, interviewerAccess }: { clubId: string; active?: boolean; interviewerAccess?: ReactNode }) {
   // The schedule reads on the leader's own clock; day filters are that zone's calendar days.
   const demo = useDemoMode(), zone = useTimeZone()
-  // Schedules made outside OutClass: download the sheet (with export access), upload it (owners: it approves panels).
+  // Schedules made outside OutClass: download the sheet (with export access); upload and approve it with "interviews.import".
   const { user } = useAuth()
   const member = user?.memberships.find(m => m.clubId === clubId)
   const sheetsOn = !demo.isDemoEnabled && isFeatureEnabled(member?.club?.features, "csvExport")
-  const scheduleDownload = sheetsOn && canExport(member, "interview-schedule"), scheduleUpload = sheetsOn && interviewCapabilities(member).manageGrants
+  const scheduleDownload = sheetsOn && canExport(member, "interview-schedule"), scheduleUpload = sheetsOn && hasPermission(member, "interviews.import") && hasPermission(member, "applicants.identify")
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const confirm = useConfirm()
   const assignedRooms = useAssignedInterviewRooms(clubId)
@@ -170,14 +171,15 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
     document.body.append(link); link.click(); link.remove()
   }
   return <SchedulingToolsProvider>
-    {scheduleUpload && <ActionWorkflow title="Upload schedule sheet" description="Book interviews you scheduled outside OutClass." open={scheduleOpen} onOpenChange={setScheduleOpen} presentation="sheet">
-      <InterviewScheduleImporter clubId={clubId} onImported={() => setRefresh(v => v + 1)} />
+    {scheduleUpload && <ActionWorkflow title="Upload schedule sheet" description="Interviews you scheduled outside OutClass, saved for approval." open={scheduleOpen} onOpenChange={setScheduleOpen} presentation="sheet">
+      <InterviewScheduleImporter clubId={clubId} onSaved={() => setRefresh(v => v + 1)} />
     </ActionWorkflow>}
     {active && !validated && (error ? <div role="alert">{error} <Button variant="outline" onClick={() => setRefresh(v => v + 1)}>Retry</Button></div> : <LoadingState label="Loading interview scheduling…" layout="calendar" calendarView="week" rows={3} />)}
     <div hidden={!active || !validated}><div className="ir-manager space-y-4">
     <header className="flex flex-wrap items-center justify-between gap-3"><h2 className="oc-section-heading">Interview schedule</h2><div className="flex flex-wrap items-center gap-2">{coverage?.myEligible && <AvailabilityButton clubId={clubId} roundId={round} />}<SchedulingOverflowMenu items={[{ id: "preview", label: "Applicant preview", onSelect: () => navigateSection("preview") }, { id: "booking", label: "Booking settings", disabled: !roundBooking, onSelect: () => setBookingSettingsOpen(true) },
       ...(scheduleDownload ? [{ id: "schedule-download", label: "Download schedule sheet", disabled: !round, onSelect: () => downloadScheduleSheet() }] : []),
       ...(scheduleUpload ? [{ id: "schedule-upload", label: "Upload schedule sheet…", onSelect: () => requestAnimationFrame(() => setScheduleOpen(true)) }] : [])]} /></div></header>
+    {validated && scheduleUpload && <PendingInterviewSchedule clubId={clubId} refresh={refresh} onChanged={() => setRefresh(v => v + 1)} />}
     {validated && error && <div role="alert" className="text-sm text-destructive">{error} <Button variant="outline" onClick={() => setRefresh(v => v + 1)}>Retry</Button></div>}{notice && <p role="status" className="text-sm">{notice}</p>}{roomReminder && <RoomSavedReminder onDismiss={() => setRoomReminder(false)} />}
     {!data && loading ? <LoadingState label="Loading interview scheduling…" layout="calendar" calendarView="week" rows={3} /> : data && <>
       <div className="flex flex-wrap items-end gap-3"><RoundSelect label="Recruitment round" includeAll={false} value={round} onChange={value => { if (!canLeaveWorkspace()) return; const nextWeek = interviewRoundWeek(data, value); setWeek(nextWeek); setDate(""); setRound(value); setPanelVisited(false); setAutoStart(false); setCoverage(null); setSelectedSession(""); const nextSection = schedulingEntry(data,value); setTab(nextSection); if (nextSection === "review") setPanelVisited(true); window.history.pushState(null, "", url(nextSection, value, "", nextWeek, "")) }} rounds={data.rounds} /><div className="oc-filter-field"><span className="oc-filter-field-label">Interview date</span><DateField label="Filter interview date" value={date} placeholder="All dates" clearLabel="All dates" onChange={value => { setDate(value); if (value) setWeek(monday(value)); window.history.pushState(null, "", url(tab, round, value, value ? monday(value) : week)) }} /></div></div>

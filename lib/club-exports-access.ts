@@ -15,8 +15,8 @@ export const clubExportPermissions: Record<ClubExportKind, ClubPermission[]> = {
   rsvps: ["data.export", "meetings.attendance"],
   // The people who can record decisions (actions/review-decisions.ts decideCaps), with export granted.
   "decision-sheet": ["data.export", "decisions.manage", "applicants.identify"],
-  // Lists panel members' sign-in emails, so roster access too. Uploading it is owner-only.
-  "interview-schedule": ["data.export", "interviews.manage", "applicants.identify", "members.manage"],
+  // The sheet the "Upload and approve interview schedules" permission fills in and uploads.
+  "interview-schedule": ["data.export", "interviews.import", "applicants.identify"],
   // Same pair as the applicant export: answers belong to identified applicants.
   answers: ["data.export", "recruitment.manage", "applicants.identify"],
   // The people who can confirm outcomes in a voting room, with export granted.

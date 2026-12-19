@@ -135,14 +135,14 @@ export async function interviewScheduleExport(tx: AppTransactionClient, clubId: 
       select: { ...pipelineSummarySelect, round: { select: { name: true } },
         student: { select: { ...pipelineSummarySelect.student.select, studentProfile: { select: { ...pipelineSummarySelect.student.select.studentProfile.select, computingId: true } } } },
         bookings: { select: { roundId: true, slot: { select: { startTime: true, endTime: true, publishedPanelMemberIds: true, panelScheduleVersionId: true,
-          room: { select: { name: true, location: true, panelMemberIds: true, approvedPanelMemberIds: true } } } } } } },
+          room: { select: { name: true, location: true, panelMemberIds: true } } } } } } },
       orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
     }),
     tx.user.findUnique({ where: { id: member.userId }, select: { timezone: true } }),
   ])
   const zone = resolveTimeZone(reader?.timezone)
   const panelOf = (slot: (typeof apps)[number]["bookings"][number]["slot"]) => slot.panelScheduleVersionId ? slot.publishedPanelMemberIds
-    : slot.room ? slot.room.approvedPanelMemberIds.filter(id => slot.room!.panelMemberIds.includes(id)) : []
+    : slot.room ? slot.room.panelMemberIds : [] // the designated panel, approved or still waiting for an owner
   const panelIds = [...new Set(apps.flatMap(app => app.bookings.filter(b => b.roundId === app.roundId).flatMap(b => panelOf(b.slot))))]
   const emails = new Map((panelIds.length ? await tx.clubMember.findMany({ where: { id: { in: panelIds }, clubId, ...activeMemberWhere }, select: { id: true, user: { select: { email: true } } } }) : [])
     .map(m => [m.id, m.user.email]))
