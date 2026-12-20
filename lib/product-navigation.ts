@@ -57,7 +57,7 @@ export function managerNavigation(member: ClubAccess, clubId: string, mode: stri
       ...(interviewCapabilities(member).readClosing ? [item("reviews", "Submitted reviews", "recruitment", { hidden: true, href: applicantInterviewHref(clubId, "reviews", search) })] : []),
       // Interview participants reach kits here (Settings no longer repeats the Interviews tool).
       ...(hasPermission(member, "applications.review") || hasPermission(member, "interviews.manage") || hasPermission(member, "recruitment.manage") || interviewCapabilities(member).editKit || interviewCapabilities(member).participate ? [item("interviews", "Interviews", "recruitment")] : []),
-      // Decide keeps the internal `tool=decisions` value; it opens on Overview, then Vote (decisionTab=voting) and Send (decisionTab=letters).
+      // Decide keeps the internal `tool=decisions` value; it opens on Overview, then Voting room (decisionTab=voting) and Send (decisionTab=letters).
       ...(canVote || canSend ? [item("decisions", "Decide", "recruitment", { href: decisionsHref(clubId, "overview", search) })] : []),
       // The application form and deadline (moved from Settings › Recruitment & applications, which redirects here).
       // Not a rail entry when the Overview opens (it links here, and Recruiting overview lights while it is open).

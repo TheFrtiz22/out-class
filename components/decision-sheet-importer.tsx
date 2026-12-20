@@ -4,7 +4,7 @@ import Link from "next/link"
 import { UserFacingError, browserRefusal, unwrapped } from "@/lib/action-result"
 import { userMessage } from "@/lib/user-message"
 import { previewDecisionSheet as previewAction, confirmDecisionSheet as confirmAction } from "@/actions/decision-sheet"
-import { DECISION_SHEET_MAX_BYTES, decisionSheetOutcomeWords, parseDecisionSheet, type DecisionSheetRowStatus } from "@/lib/decision-sheet"
+import { DECISION_SHEET_MAX_BYTES, decisionSheetOutcomeWords, decisionSheetPreviewList, parseDecisionSheet, type DecisionSheetPreviewRow, type DecisionSheetRowStatus } from "@/lib/decision-sheet"
 import { onboardingTable } from "@/lib/onboarding-presentation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,10 +13,34 @@ const previewDecisionSheet = unwrapped(previewAction), confirmDecisionSheet = un
 type Preview = Awaited<ReturnType<typeof previewDecisionSheet>>
 type Result = Awaited<ReturnType<typeof confirmDecisionSheet>>
 const statusLabels: Record<DecisionSheetRowStatus, string> = {
-  READY: "Ready", SKIPPED: "No outcome", INVALID: "Needs a fix", NOT_FOUND: "Not found", DUPLICATE: "Listed twice",
+  READY: "Ready", SKIPPED: "Left blank", INVALID: "Needs a fix", NOT_FOUND: "Not found", DUPLICATE: "Listed twice",
   CHANGED: "Changed", FINAL: "Already decided", NOT_ALLOWED: "Not allowed",
 }
 const PAGE = 50
+
+/** Rows that need a fix, then the ready rows; rows left blank are one line under the list. */
+export function DecisionSheetPreviewList({ rows: all, page, onPage }: { rows: readonly DecisionSheetPreviewRow[]; page: number; onPage: (page: number) => void }) {
+  const { rows, blank } = decisionSheetPreviewList(all)
+  const pages = Math.ceil(rows.length / PAGE)
+  return <>
+    <div className="min-w-0 overflow-hidden rounded-xl border">
+      {rows.length > 0 && <table className={onboardingTable.table}>
+        <caption className="sr-only">Decision sheet preview: rows that need a fix first, then rows ready to stage</caption>
+        <thead className={onboardingTable.head}><tr>{["Row", "Applicant", "Decision", "Status"].map(label => <th key={label} scope="col" className={label === "Row" ? "w-14 whitespace-nowrap p-2" : "p-2"}>{label}</th>)}</tr></thead>
+        <tbody className={onboardingTable.body}>{rows.slice(page * PAGE, (page + 1) * PAGE).map(row => <tr key={row.rowNumber} className={onboardingTable.row}>
+          <td data-label="Row" className={onboardingTable.cell}>{row.rowNumber}</td>
+          <td data-label="Applicant" className={`${onboardingTable.cell} sm:min-w-36`}>{row.applicant}</td>
+          <td data-label="Decision" className={onboardingTable.cell}>{row.decision || "—"}{row.note && <span className="block text-xs text-muted-foreground">Note: {row.note}</span>}</td>
+          <td data-label="Status" className={onboardingTable.cell}><span className="font-medium">{statusLabels[row.status]}</span>
+            {row.message && <span className="block text-xs text-muted-foreground">{row.message}</span>}
+            {row.warnings.map(w => <span key={w} className="block text-xs text-muted-foreground">{w}</span>)}</td>
+        </tr>)}</tbody>
+      </table>}
+      {blank > 0 && <p data-blank-rows className={`p-3 text-sm text-muted-foreground${rows.length ? " border-t" : ""}`}>{blank} left blank</p>}
+    </div>
+    {pages > 1 && <div className="flex flex-wrap items-center justify-between gap-3"><Button variant="outline" disabled={page === 0} onClick={() => onPage(page - 1)}>Previous</Button><span className="text-sm">Page {page + 1} of {pages}</span><Button variant="outline" disabled={page + 1 >= pages} onClick={() => onPage(page + 1)}>Next</Button></div>}
+  </>
+}
 
 /** Upload → preview → stage. Staging changes nothing applicants see; the leader sends from Decide.
  * Nothing here is ever unsaved: the sheet stays on the leader's computer and staging is saved when it
@@ -58,8 +82,6 @@ export function DecisionSheetImporter({ clubId, decideHref, onImported }: { club
     finally { working.current = false; setBusy(false) }
   }
 
-  const rows = preview?.rows ?? []
-  const pages = Math.ceil(rows.length / PAGE)
   return <section className="space-y-4" aria-label="Upload decision sheet" aria-busy={busy} data-saving={busy} data-unsaved="false">
     {!result && <>
       <p className="text-sm text-muted-foreground">Fill in the Outcome column of the downloaded sheet ({decisionSheetOutcomeWords}) and upload it here. You’ll see every row before anything is staged.</p>
@@ -69,21 +91,9 @@ export function DecisionSheetImporter({ clubId, decideHref, onImported }: { club
     {busy && <p role="status" className="text-sm">{preview ? "Staging decisions…" : "Checking the sheet…"}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {preview && !result && <>
-      <p role="status" className="text-sm">{preview.summary.ready} ready to stage · {preview.summary.skipped} without an outcome · {preview.summary.problems} need attention{preview.summary.notes ? ` · ${preview.summary.notes} with a note` : ""}</p>
+      <p role="status" className="text-sm">{preview.summary.ready} ready to stage · {preview.summary.skipped} left blank · {preview.summary.problems} need attention{preview.summary.notes ? ` · ${preview.summary.notes} with a note` : ""}</p>
       {preview.alreadyImportedAt && <p className="text-sm text-muted-foreground">This file was already uploaded on {new Date(preview.alreadyImportedAt).toLocaleString()}. Uploading it again stages the same decisions again.</p>}
-      <div className="min-w-0 overflow-hidden rounded-xl border"><table className={onboardingTable.table}>
-        <caption className="sr-only">Decision sheet preview</caption>
-        <thead className={onboardingTable.head}><tr>{["Row", "Applicant", "Decision", "Status"].map(label => <th key={label} scope="col" className={label === "Row" ? "w-14 whitespace-nowrap p-2" : "p-2"}>{label}</th>)}</tr></thead>
-        <tbody className={onboardingTable.body}>{rows.slice(page * PAGE, (page + 1) * PAGE).map(row => <tr key={row.rowNumber} className={onboardingTable.row}>
-          <td data-label="Row" className={onboardingTable.cell}>{row.rowNumber}</td>
-          <td data-label="Applicant" className={`${onboardingTable.cell} sm:min-w-36`}>{row.applicant}</td>
-          <td data-label="Decision" className={onboardingTable.cell}>{row.decision || "—"}{row.note && <span className="block text-xs text-muted-foreground">Note: {row.note}</span>}</td>
-          <td data-label="Status" className={onboardingTable.cell}><span className="font-medium">{statusLabels[row.status]}</span>
-            {row.message && row.status !== "SKIPPED" && <span className="block text-xs text-muted-foreground">{row.message}</span>}
-            {row.warnings.map(w => <span key={w} className="block text-xs text-muted-foreground">{w}</span>)}</td>
-        </tr>)}</tbody>
-      </table></div>
-      {pages > 1 && <div className="flex flex-wrap items-center justify-between gap-3"><Button variant="outline" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</Button><span className="text-sm">Page {page + 1} of {pages}</span><Button variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)}>Next</Button></div>}
+      <DecisionSheetPreviewList rows={preview.rows} page={page} onPage={setPage} />
       <div className="flex flex-wrap items-center gap-3">
         <Button disabled={busy || !preview.summary.ready} onClick={() => void confirm()}>Stage {preview.summary.ready} decision{preview.summary.ready === 1 ? "" : "s"}</Button>
         {preview.summary.problems > 0 && <span className="text-sm text-muted-foreground">Rows that need attention are left out. Fix them and upload again any time.</span>}
