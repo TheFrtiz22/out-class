@@ -685,3 +685,10 @@ deploy dpl_DkTJ6Kc43uXWPgAGUz22gVwNWCKK READY yes | new runtime error classes 0 
 ## DECIDE-VOTING-ROOM-NAME (PR #773, 2026-12-18)
 - Local: `decide-overview`, `club-exports`, `club-features` 61 pass, 0 fail, 0 skipped; `nav-reorg-browser` 1/1 and three voting browser files 13/13 in Chromium; `tsc --noEmit` clean.
 - CI `validate` on 9fa48362: 3,827 tests, 3,712 pass, 4 fail, 111 skipped. The 4 failures were this PR's: `tests/voting-empty-ready-count.test.cjs` loads the Voting room page with stubbed modules and had no stub for `@/components/icons`, which the page now reaches through `ClubExportLink`. Stub added; the file passes 4/4 locally with the other files that load the page (44/44). All other checks on that commit passed or were skipped by their path filters.
+
+## DEMO-PITCH-READY (demo/fresh-season, from main c27fd46) — 2026-12-20
+
+- `tsc --noEmit`: clean. `eslint` on changed files and `scripts/check-ui-controls.cjs`: OK.
+- Targeted run, 264 test files that load or reference the changed modules: 1654 tests, 1621 pass, 31 skipped (gated disposable-stack and e2e suites), 2 fail: `integration-audit` and `performance-regressions`, which fail identically on a clean checkout of main in this sandbox (Prisma query engine not downloadable here). The full `pnpm run test` gate runs in CI.
+- New: `tests/demo-pitch-ready.test.cjs` (10 tests: dates from today, copy, counts, events, voting simulation through the real voting API with mocked timers, provider wiring, LEGACY filter, bell count) and `tests/demo-presenter-guide-browser.test.cjs` (real Chrome: pre-flight, Go, keyboard, presenter window drives the main window without opening its guide, axe clean).
+- Not verified here: the gated real-stack Demo e2e (`tests/demo-browser-e2e.test.cjs`, marker updated) and a live allowlisted browser session; to check on production after deploy.

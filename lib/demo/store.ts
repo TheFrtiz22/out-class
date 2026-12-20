@@ -10,8 +10,11 @@ import { demoSnapshotSchema } from "./validate"
 import { createDemoSeed, type DemoState } from "./seed"
 import { ensureInterviewRoomEntries, ensureInterviewImprovements } from "./interview-improvements"
 import { emptyDemoBookingFlow } from "./interview-booking"
-import { schedulingDateTime } from "@/lib/scheduling-config"
+import { schedulingDateTime, SCHEDULING_TIMEZONE } from "@/lib/scheduling-config"
+import { dayKey } from "@/lib/interview-rooms"
 export const DEMO_KEY = "outclass.presentation.v1"
+/** The presentation season is always built around today, so deadlines and interviews are ahead of the audience. */
+export const demoToday = () => dayKey(new Date(), SCHEDULING_TIMEZONE)
 let state: DemoState | null = null
 let enabled = false
 let template: DemoState | undefined
@@ -176,11 +179,18 @@ export const demoStore = {
     } catch {
       /* Reset damaged browser data. */
     }
-    state = demoSnapshotSchema.safeParse(saved).success ? saved! : seed ? structuredClone(seed) : createDemoSeed()
+    state = demoSnapshotSchema.safeParse(saved).success ? saved! : seed ? structuredClone(seed) : createDemoSeed(demoToday())
     ensurePresentation(state!)
     enabled = true
     setDemoActive(true)
     demoStore.save()
+  },
+  /** A season saved on an earlier day is rebuilt for today, so a pitch never opens on passed deadlines. */
+  freshen: () => {
+    const s = demoStore.get()
+    if (template || s.anchor === demoToday()) return false
+    demoStore.reset(demoToday())
+    return true
   },
   stop: () => {
     enabled = false
@@ -235,9 +245,10 @@ export const demoStore = {
       throw error
     }
   },
-  reset: () => {
+  /** Reset rebuilds the season; the presenter's Reset passes today so every date is ahead again. */
+  reset: (anchor?: string) => {
     const previous = demoStore.get()
-    state = template ? structuredClone(template) : createDemoSeed(previous.anchor)
+    state = template ? structuredClone(template) : createDemoSeed(anchor ?? previous.anchor)
     ensurePresentation(state)
     try {
       demoStore.save()
@@ -330,6 +341,14 @@ export function demoDashboard() {
     attendances: s.meetingAttendances.filter(a=>a.studentId===userId).flatMap(a=>{const event=s.meetings.find(m=>m.id===a.eventId);return event&&(event.audience==="RECRUITMENT"||s.memberships.some(m=>m.clubId===event.clubId&&m.userId===userId))?[{...a,event}]:[]}),
   }
 }
+function recruitingUpdate(club: string, status: string, booked: boolean): string[] {
+  if (status === "INTERVIEWING") return booked
+    ? [`Your ${club} interview is booked. The time and room are on your calendar.`, "Need to change it? Open the application to pick another time."]
+    : [`${club} would like to interview you. Pick a time that works for you.`, "Open the application to see the open times and book one."]
+  if (status === "IN_REVIEW") return [`${club} is reviewing your application.`, "You'll hear back here when there's a decision about the next round."]
+  if (status === "SUBMITTED") return [`${club} received your application.`, "You can see its status any time under Applications."]
+  return [`There's an update on your ${club} application.`, "Open Applications to see it."]
+}
 export function demoNotifications() {
   const s = demoStore.get()
   const recruiting = studentApplications()
@@ -343,15 +362,13 @@ export function demoNotifications() {
       logoText: a.club.logoText,
       logoUrl: a.club.logoUrl,
       marketing: a.club.marketing,
-      senderName: "Sample recruitment team",
-      senderTitle: "Demo update",
+      senderName: `${a.club.name} recruitment`,
+      senderTitle: "Recruitment team",
       urgent: false,
       type: "Announcement" as const,
       title: `${a.club.name}: ${a.status === "INTERVIEWING" ? a.bookings.length ? "Your interview is scheduled" : "Choose an interview time" : a.status === "ACCEPTED" ? "Your decision is ready" : "Application update"}`,
-      preview: "Your sample recruiting record has been updated.",
-      body: [
-        `Demo application status: ${a.status}. Open Applications for your record and Calendar for scheduled meetings.`,
-      ],
+      preview: recruitingUpdate(a.club.name, a.status, a.bookings.length > 0)[0],
+      body: recruitingUpdate(a.club.name, a.status, a.bookings.length > 0),
       timestamp: "This season",
       fullDate: s.anchor,
       createdAt: new Date(`${s.anchor}T12:00:00Z`).toISOString(),
@@ -366,7 +383,7 @@ export function demoNotifications() {
     const booking = s.roomBookings.find(b => b.applicationId === n.applicationId && b.roundId === n.roundId);
     // Saved snapshots revive ISO strings as Dates. Notifications carry strings: the Inbox renders fullDate as text.
     const createdAt = new Date(n.createdAt).toISOString();
-    return { id: n.id, clubId: club?.id, club: club?.name || "MII", color: club?.color || "#142d45", logoText: club?.logoText || "MII", senderName: "Sample recruitment team", senderTitle: "Interview assignment", urgent: false, type: "Interview Invite" as const, title: n.title, preview: allowed ? `${p?.firstName} ${p?.lastName} · ${round?.name}` : "This assignment changed. Check the interview list.", body: [allowed ? `${p?.firstName} ${p?.lastName} · ${round?.name}` : "This assignment changed. Check the interview list."], timestamp: "Demo", fullDate: schedulingDateTime(createdAt), createdAt, read: s.readNotifications.includes(n.id), cta: "Open interview room", href: allowed && booking ? interviewEntryHref({ clubId: club!.id, applicationId: n.applicationId, roundId: n.roundId, bookingId: booking.id, slotId: booking.slotId, roomId: booking.roomId }) : (allowed ? clubInterviewHref(club?.id || "", `interviewTab=rooms&applicationId=${n.applicationId}&roundId=${n.roundId}`) : `/club/${club?.id}/workspace?section=recruitment&tool=interviews`) };
+    return { id: n.id, clubId: club?.id, club: club?.name || "MII", color: club?.color || "#142d45", logoText: club?.logoText || "MII", senderName: `${club?.name || "MII"} recruitment`, senderTitle: "Interview assignment", urgent: false, type: "Interview Invite" as const, title: n.title, preview: allowed ? `${p?.firstName} ${p?.lastName} · ${round?.name}` : "This assignment changed. Check the interview list.", body: [allowed ? `${p?.firstName} ${p?.lastName} · ${round?.name}` : "This assignment changed. Check the interview list."], timestamp: "Demo", fullDate: schedulingDateTime(createdAt), createdAt, read: s.readNotifications.includes(n.id), cta: "Open interview room", href: allowed && booking ? interviewEntryHref({ clubId: club!.id, applicationId: n.applicationId, roundId: n.roundId, bookingId: booking.id, slotId: booking.slotId, roomId: booking.roomId }) : (allowed ? clubInterviewHref(club?.id || "", `interviewTab=rooms&applicationId=${n.applicationId}&roundId=${n.roundId}`) : `/club/${club?.id}/workspace?section=recruitment&tool=interviews`) };
   });
   return [...demoCommunicationRows(s).map(inboxNotification),...recruiting,...work,...assignments]
 }
@@ -376,8 +393,8 @@ export function demoDirectory() {
     ...club,
     source: "database" as const,
     recommended: i < 3,
-    pitch: club.tagline || `Sample ${club.theme} recruitment · fictional season`,
-    tags: ["Demo / sample", ...(club.earlyAdopter ? ["Early adopter (sample)"] : []), club.theme],
+    pitch: club.tagline || `${club.theme[0].toUpperCase()}${club.theme.slice(1)}, taught by doing.`,
+    tags: [...(club.earlyAdopter ? ["Early adopter"] : []), club.theme],
     description: club.description,
     applicationAvailable: club.claimed,
     applicationDeadline: club.claimed ? club.deadline.toISOString() : null,
@@ -389,10 +406,10 @@ export function demoDirectory() {
       ...s.meetings.filter(m => m.clubId === club.id && m.isPublic).map(m => ({ id: m.id, title: m.title, date: m.date.toISOString(), location: m.location, description: m.description })),
       ...(club.claimed ? [{
         id: `deadline-${club.id}`,
-        title: "Sample application deadline",
+        title: "Application deadline",
         date: club.deadline.toISOString(),
-        location: "OutClass demo",
-        description: "Fictional deadline, not an actual club announcement.",
+        location: "OutClass",
+        description: `Applications for ${club.name} close at this time.`,
       }] : []),
     ],
   }))
@@ -411,12 +428,12 @@ export function demoDeadlines() {
       clubId: c.id,
       club: c.name,
       color: c.color,
-      title: `${c.name} · sample application deadline`,
+      title: `${c.name} application deadline`,
       type: "Deadline" as const,
       readOnly: true,
       date: `${c.deadline.getFullYear()}-${String(c.deadline.getMonth() + 1).padStart(2, "0")}-${String(c.deadline.getDate()).padStart(2, "0")}`,
       day: c.deadline.getDate(),
       time: `${String(c.deadline.getHours()).padStart(2, "0")}:${String(c.deadline.getMinutes()).padStart(2, "0")}`,
-      location: "OutClass demo",
+      location: "OutClass",
     }))
 }

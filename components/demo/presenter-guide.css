@@ -1,0 +1,45 @@
+/* Presenter mode (Demo only). Light glass panel docked bottom-right; full window in the presenter window. */
+.oc-presenter-launch { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 60; }
+/* After first use the launcher stays out of the projected picture until hovered or focused (G also opens the guide). */
+.oc-presenter-launch[data-quiet] { opacity: 0; transition: opacity var(--oc-duration-ui, 160ms) var(--oc-ease-out, ease-out); }
+.oc-presenter-launch[data-quiet]:hover, .oc-presenter-launch[data-quiet]:focus-visible { opacity: 1; }
+.oc-presenter {
+  position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 60;
+  width: min(23rem, calc(100vw - 2.5rem)); max-height: calc(100vh - 2.5rem); overflow-y: auto;
+  display: grid; gap: .9rem; padding: 1rem 1.1rem 1.1rem;
+  background: var(--oc-glass-light-material); border: 1px solid var(--oc-glass-light-edge);
+  border-radius: var(--oc-radius-xl); box-shadow: var(--oc-glass-light-depth), var(--oc-shadow-popover);
+  color: var(--foreground);
+}
+.oc-presenter[data-remote] { inset: 0; width: auto; max-height: none; border-radius: 0; padding: 1.5rem 1.75rem; align-content: start; }
+.oc-presenter[data-remote] .oc-presenter-step h2 { font-size: 1.6rem; }
+.oc-presenter[data-remote] .oc-presenter-say { font-size: 1.15rem; }
+.oc-presenter-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.oc-presenter-tracks { display: flex; gap: .25rem; flex-wrap: wrap; }
+.oc-presenter-kicker { font-size: .75rem; letter-spacing: .02em; text-transform: uppercase; color: var(--muted-foreground); }
+.oc-presenter-step { display: grid; gap: .4rem; }
+.oc-presenter-step h2 { font-family: var(--oc-font-display); font-size: 1.25rem; line-height: 1.2; }
+.oc-presenter-say { font-size: .95rem; line-height: 1.5; }
+.oc-presenter-do { font-size: .85rem; line-height: 1.45; color: var(--muted-foreground); border-left: 2px solid var(--primary); padding-left: .6rem; }
+.oc-presenter-preflight { display: grid; gap: .5rem; padding-bottom: .75rem; border-bottom: 1px solid var(--border); }
+.oc-presenter-preflight ul { display: grid; gap: .4rem; margin: 0; padding: 0; list-style: none; }
+.oc-presenter-preflight li { display: grid; grid-template-columns: 1rem 1fr; gap: .5rem; font-size: .8rem; line-height: 1.4; color: var(--muted-foreground); }
+.oc-presenter-preflight li strong { color: var(--foreground); font-weight: 600; }
+.oc-presenter-preflight li[data-ok="true"] svg { color: var(--success, var(--primary)); }
+.oc-presenter-preflight li[data-ok="false"] svg { color: var(--warning); }
+.oc-presenter-dots { display: flex; flex-wrap: wrap; gap: 0; margin: 0 -.3rem; padding: 0; list-style: none; }
+/* 24px targets (WCAG 2.2) around a small visible dot. */
+.oc-presenter-dot { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: var(--oc-radius-full); cursor: pointer; }
+.oc-presenter-dot::before { content: ""; width: .6rem; height: .6rem; border-radius: var(--oc-radius-full); background: var(--border); }
+.oc-presenter-dot[data-done]::before { background: color-mix(in srgb, var(--primary) 45%, transparent); }
+.oc-presenter-dot[data-current]::before { background: var(--primary); }
+.oc-presenter-dot:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.oc-presenter-foot { display: flex; justify-content: space-between; gap: .5rem; }
+.oc-presenter-window { justify-self: start; }
+.oc-presenter-keys { font-size: .7rem; color: var(--muted-foreground); }
+.oc-presenter-highlight { outline: 3px solid var(--primary); outline-offset: 3px; border-radius: var(--oc-radius-md); animation: oc-presenter-pulse 1.2s var(--oc-ease-out, ease-out) 3; }
+@keyframes oc-presenter-pulse { 0%, 100% { outline-color: var(--primary); } 50% { outline-color: color-mix(in srgb, var(--primary) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .oc-presenter-highlight { animation: none; } .oc-presenter-launch[data-quiet] { transition: none; } }
+/* Above the phone tab bar. */
+@media (max-width: 767px) { .oc-presenter, .oc-presenter-launch { bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); } }
+@media print { .oc-presenter, .oc-presenter-launch { display: none; } }
