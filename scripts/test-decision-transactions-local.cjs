@@ -33,7 +33,7 @@ try {
   });
   run(process.execPath, ['--test', 'tests/decision-transactions-native.test.cjs'], { env });
   // Also rerun the existing native offer and canonical communications producers, and leader CSV exports.
-  run(process.execPath, ['--test', '--test-concurrency=1', 'tests/recruitment-native.test.cjs', 'tests/recruitment-offers-native.test.cjs', 'tests/communications-native.test.cjs', 'tests/club-exports-native.test.cjs', 'tests/decision-sheet-native.test.cjs', 'tests/answers-voting-exports-native.test.cjs'], {
+  run(process.execPath, ['--test', '--test-concurrency=1', 'tests/recruitment-native.test.cjs', 'tests/recruitment-offers-native.test.cjs', 'tests/communications-native.test.cjs', 'tests/club-exports-native.test.cjs', 'tests/decision-sheet-native.test.cjs', 'tests/answers-voting-exports-native.test.cjs', 'tests/interview-schedule-native.test.cjs'], {
     env: { ...env, OUTCLASS_RECRUITMENT_TEST_DATABASE_URL: databaseUrl.replace('fixture_superuser@', 'outclass_production_app@') },
   });
 } finally {

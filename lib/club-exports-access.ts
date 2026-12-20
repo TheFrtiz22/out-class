@@ -1,6 +1,6 @@
 import { hasPermission, type ClubAccess, type ClubPermission } from "@/lib/permissions"
 
-export const clubExportKinds = ["applicants", "roster", "attendance", "rsvps", "decision-sheet", "answers", "voting-results"] as const
+export const clubExportKinds = ["applicants", "roster", "attendance", "rsvps", "decision-sheet", "answers", "voting-results", "interview-schedule"] as const
 export type ClubExportKind = (typeof clubExportKinds)[number]
 
 /** Every permission listed is required. Each export needs `data.export`, which a leader grants
@@ -15,6 +15,8 @@ export const clubExportPermissions: Record<ClubExportKind, ClubPermission[]> = {
   rsvps: ["data.export", "meetings.attendance"],
   // The people who can record decisions (actions/review-decisions.ts decideCaps), with export granted.
   "decision-sheet": ["data.export", "decisions.manage", "applicants.identify"],
+  // The sheet the "Upload and approve interview schedules" permission fills in and uploads.
+  "interview-schedule": ["data.export", "interviews.import", "applicants.identify"],
   // Same pair as the applicant export: answers belong to identified applicants.
   answers: ["data.export", "recruitment.manage", "applicants.identify"],
   // The people who can confirm outcomes in a voting room, with export granted.
@@ -30,6 +32,7 @@ export const clubExportFilter: Record<ClubExportKind, "roundId" | "eventId" | "s
   attendance: "eventId",
   rsvps: "eventId",
   "decision-sheet": "roundId",
+  "interview-schedule": "roundId",
   answers: "roundId",
   "voting-results": "sessionId",
 }
@@ -47,7 +50,7 @@ export function clubExportHref(clubId: string, kind: ClubExportKind, filter?: st
 
 /** What each export is called in the export picker and as a workbook tab. */
 export const clubExportLabels: Record<ClubExportKind, string> = {
-  applicants: "Applicants", answers: "Answers", "decision-sheet": "Decision sheet", "voting-results": "Voting results",
+  applicants: "Applicants", answers: "Answers", "decision-sheet": "Decision sheet", "voting-results": "Voting results", "interview-schedule": "Interview schedule",
   roster: "Roster", attendance: "Attendance", rsvps: "RSVPs",
 }
 
