@@ -258,7 +258,7 @@ export function ProductShell({ children, mode, sections, active, title, clubId =
       </div>
     </header>
     <div><NavigationRail sections={railSections} active={current} renderItem={(item, surface) => navLink(item, surface === "rail")} onHome={() => navigate("student-dashboard")} /><main data-tour="workspace" id="workspace-content" ref={main} tabIndex={-1} aria-label={title} className="oc-workspace-content w-full min-w-0 max-w-[var(--oc-content-width)] outline-none">
-      {!allowed ? <LoadingState label="Checking workspace access…" layout="inline" rows={3} /> : <>{demo.isDemoEnabled && <><p className="oc-demo-note mb-6 text-xs text-muted-foreground">Fictional demo data · changes stay in this browser; no messages are sent.</p><PresenterGuide /></>}<RouteChildren>{children}</RouteChildren></>}
+      {!allowed ? <LoadingState label="Checking workspace access…" layout="inline" rows={3} /> : <>{demo.isDemoEnabled && <p className="oc-demo-note mb-6 text-xs text-muted-foreground">Fictional demo data · changes stay in this browser; no messages are sent.<PresenterGuide /></p>}<RouteChildren>{children}</RouteChildren></>}
     </main></div>
     <MobileNavigation items={bar} active={current} onSelect={select} onLink={event => { if (!canLeaveWorkspace()) event.preventDefault() }} onMore={() => { mobileOrigin.current = document.activeElement as HTMLElement; setMobile(true) }} />
     {/* No key: the walkthrough stays mounted across navigation and reloads only when its experience or club changes. */}

@@ -37,7 +37,7 @@ createRoot(document.getElementById('root')).render(<main><h1>Workspace</h1><butt
     const page = await context.newPage(), errors = []
     page.on('pageerror', e => errors.push(e.message))
     await page.goto(`${origin}/preview`)
-    await page.getByRole('button', { name: 'Presenter guide' }).waitFor()
+    await page.getByRole('button', { name: 'Presenter guide (G)' }).waitFor()
     await page.keyboard.press('g')
     const guide = page.getByRole('complementary', { name: 'Presenter guide' })
     await guide.waitFor()
@@ -84,7 +84,7 @@ createRoot(document.getElementById('root')).render(<main><h1>Workspace</h1><butt
     await remoteGuide.getByRole('button', { name: 'Next' }).click()
     await page.waitForFunction(() => window.__calls.filter(c => c[0] === 'push').length >= 2)
     assert.equal(await page.locator('.oc-presenter').count(), 0, 'the projector shows only the product')
-    assert.equal(await page.locator('.oc-presenter-launch').evaluate(el => getComputedStyle(el).opacity), '0', 'launcher is out of the picture after first use')
+    assert.equal(await page.locator('.oc-presenter-launch').evaluate(el => ['static', 'relative'].includes(getComputedStyle(el).position) ? 'inline' : getComputedStyle(el).position), 'inline', 'the closed guide is an inline link that never covers page controls')
     await page.bringToFront(); await page.locator('h1').click(); await page.keyboard.press('g')
     await page.getByRole('complementary', { name: 'Presenter guide' }).waitFor()
     assert.match(await page.locator('.oc-presenter h2').textContent(), new RegExp(await remoteGuide.locator('h2').textContent()))
@@ -103,7 +103,7 @@ createRoot(document.getElementById('root')).render(<main><h1>Workspace</h1><butt
     assert.deepEqual(axe.violations.map(v => v.id), [])
     // Hide with G; the launcher returns.
     await page.locator('h1').click(); await page.keyboard.press('g')
-    await page.getByRole('button', { name: 'Presenter guide' }).waitFor()
+    await page.getByRole('button', { name: 'Presenter guide (G)' }).waitFor()
     assert.deepEqual(errors, [])
   } finally {
     await browser?.close()

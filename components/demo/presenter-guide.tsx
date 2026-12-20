@@ -3,6 +3,7 @@
 // where to go, and what to click. Press G to show or hide it. "Presenter window" opens the guide on a
 // second screen and drives this window over a BroadcastChannel, so the projector shows only the product.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { useRouter } from "next/navigation"
 import { useDemoMode } from "@/contexts/demo-context"
 import { loadDemoStore } from "@/lib/demo/loader"
@@ -151,13 +152,14 @@ export function PresenterGuide() {
   const failing = checks.filter(c => !c.ok)
 
   if (!demo.isDemoEnabled || !demo.state || !step) return null
+  // Closed: a quiet link in the demo note (it never floats over page controls). Open: a panel on the page edge.
   if (!saved.open) return (
-    <Button ref={launcher} type="button" variant="glass" size="sm" className="oc-presenter-launch" data-quiet={saved.used || undefined}
+    <Button ref={launcher} type="button" variant="link" size="sm" className="oc-presenter-launch"
       onClick={() => update(value => ({ ...value, open: true, used: true }))} aria-keyshortcuts="G">
-      Presenter guide
+      Presenter guide (G)
     </Button>
   )
-  return (
+  return createPortal(
     <aside className="oc-presenter" data-remote={remote || undefined} aria-label="Presenter guide">
       <header className="oc-presenter-head">
         <SegmentedControl label="Presentation length" size="compact" value={saved.track}
@@ -212,6 +214,7 @@ export function PresenterGuide() {
         </Button>
       )}
       <p className="oc-presenter-keys">{remote ? "[ and ] move between steps" : "G shows or hides this guide · [ and ] move between steps"}</p>
-    </aside>
+    </aside>,
+    document.body,
   )
 }

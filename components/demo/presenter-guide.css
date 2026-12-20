@@ -1,8 +1,6 @@
 /* Presenter mode (Demo only). Light glass panel docked bottom-right; full window in the presenter window. */
-.oc-presenter-launch { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 60; }
-/* After first use the launcher stays out of the projected picture until hovered or focused (G also opens the guide). */
-.oc-presenter-launch[data-quiet] { opacity: 0; transition: opacity var(--oc-duration-ui, 160ms) var(--oc-ease-out, ease-out); }
-.oc-presenter-launch[data-quiet]:hover, .oc-presenter-launch[data-quiet]:focus-visible { opacity: 1; }
+/* The launcher sits inline in the demo note, so it never covers page controls. */
+.oc-presenter-launch { margin-left: .5rem; padding: 0; height: auto; font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .oc-presenter {
   position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 60;
   width: min(23rem, calc(100vw - 2.5rem)); max-height: calc(100vh - 2.5rem); overflow-y: auto;
@@ -36,10 +34,10 @@
 .oc-presenter-dot:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .oc-presenter-foot { display: flex; justify-content: space-between; gap: .5rem; }
 .oc-presenter-window { justify-self: start; }
-.oc-presenter-keys { font-size: .7rem; color: var(--muted-foreground); }
+.oc-presenter-keys { font-size: .75rem; color: var(--muted-foreground); }
 .oc-presenter-highlight { outline: 3px solid var(--primary); outline-offset: 3px; border-radius: var(--oc-radius-md); animation: oc-presenter-pulse 1.2s var(--oc-ease-out, ease-out) 3; }
 @keyframes oc-presenter-pulse { 0%, 100% { outline-color: var(--primary); } 50% { outline-color: color-mix(in srgb, var(--primary) 25%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .oc-presenter-highlight { animation: none; } .oc-presenter-launch[data-quiet] { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .oc-presenter-highlight { animation: none; } }
 /* Above the phone tab bar. */
-@media (max-width: 767px) { .oc-presenter, .oc-presenter-launch { bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); } }
+@media (max-width: 767px) { .oc-presenter { bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); } }
 @media print { .oc-presenter, .oc-presenter-launch { display: none; } }
