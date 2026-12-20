@@ -2,7 +2,7 @@ import { z } from "zod"
 import { prisma } from "@/utils/prisma"
 import { requireClubPermission } from "@/utils/auth"
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization"
-import { answersExport, applicantExport, attendanceExport, decisionSheetExport, interviewScheduleExport, rosterExport, rsvpExport, votingResultsExport } from "@/lib/club-exports"
+import { answersExport, applicantExport, attendanceExport, decisionSheetExport, interviewScheduleExport, interviewResultsExport, rosterExport, rsvpExport, votingResultsExport } from "@/lib/club-exports"
 import { clubExportFilter, clubExportKinds, clubExportLabels, clubExportPermissions, type ClubExportKind } from "@/lib/club-exports-access"
 import { buildWorkbook } from "@/lib/xlsx"
 import { hasPermission } from "@/lib/permissions"
@@ -43,6 +43,7 @@ async function exportTable(tx: AppTransactionClient, kind: ClubExportKind, clubI
   return kind === "applicants" ? applicantExport(tx, clubId, member, profileFields, f.roundId)
     : kind === "decision-sheet" ? decisionSheetExport(tx, clubId, member, f.roundId)
     : kind === "interview-schedule" ? interviewScheduleExport(tx, clubId, member, f.roundId)
+    : kind === "interview-results" ? interviewResultsExport(tx, clubId, member, f.roundId)
     : kind === "answers" ? answersExport(tx, clubId, member, f.roundId)
     : kind === "voting-results" ? votingResultsExport(tx, clubId, member, f.sessionId)
     : kind === "roster" ? rosterExport(tx, clubId, profileFields)
