@@ -6,12 +6,13 @@ import { useDemoMode } from "@/contexts/demo-context";
 import { canLeaveWorkspace } from "@/lib/product-navigation";
 import { handleClubLink } from "@/lib/workspace-navigation";
 import { hasPermission, type ClubAccess } from "@/lib/permissions";
-import { overviewSessionAction, overviewSessionGroup, overviewSummaryState, type DecideStep, type OverviewSummaryState, type ScopedRead } from "@/lib/decide";
+import { overviewSessionAction, overviewSessionGroup, overviewSummaryState, votingSessionStarted, type DecideStep, type OverviewSummaryState, type ScopedRead } from "@/lib/decide";
 import { getRoundLetterCounts, getRoundTargetSummary, type listLiveVotingRooms } from "@/lib/voting-room-api";
 import { getDecisionTemplates } from "@/lib/workspace-api";
 import { letterKinds } from "@/lib/decision-letters";
 import { liveRoomPath } from "@/lib/voting-room";
-import { pluralize } from "@/lib/copy/terms";
+import { TERMS, pluralize } from "@/lib/copy/terms";
+import { ClubExportLink } from "@/components/club-export-link";
 import { VotingTargetSummary, type ScopedTargetSummary } from "@/components/voting-target-summary";
 import { Panel } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
@@ -117,7 +118,7 @@ export function DecideOverview({ clubId, member, access, rows, failed, onRetry, 
     </Panel>}
 
     {access.canVote && <Panel as="section" aria-labelledby="decide-overview-sessions" className="oc-workspace-stack">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="decide-overview-sessions" className="oc-section-heading">Voting sessions</h2><StepLink label="Open Vote" href={stepHref("voting")} /></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="decide-overview-sessions" className="oc-section-heading">Voting sessions</h2><StepLink label={`Open ${TERMS.votingRoom}`} href={stepHref("voting")} /></div>
       {roomsFailed ?? (!rows ? <LoadingState label="Loading voting sessions…" layout="rows" rows={2} />
         : !sessions.length ? <p className="text-sm text-muted-foreground">No sessions to run.</p>
         : <ul className="divide-y border-y">{sessions.map(r => {
@@ -126,7 +127,11 @@ export function DecideOverview({ clubId, member, access, rows, failed, onRetry, 
             return <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <div className="min-w-0"><p className="font-medium">{name}</p>
                 <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">{status}</span>{group === "scheduled" && r.meeting?.plannedAt ? <> · <ViewerTime value={r.meeting.plannedAt} /></> : null} · {pluralize(r.applicantCount, "applicant")}</p></div>
-              <Button asChild variant="outline" size="sm"><Link scroll={false} href={`${liveRoomPath(clubId, r.id, r.view, demo.isDemoEnabled)}&cycleId=${encodeURIComponent(r.cycleId ?? "")}&roundId=${encodeURIComponent(r.roundId)}`}>{overviewSessionAction(r)}<span className="sr-only"> · {name}</span></Link></Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {/* The same download as the Voting room's rows: vote counts only, and ClubExportLink applies the same gates. */}
+                {votingSessionStarted(r) && <ClubExportLink clubId={clubId} kind="voting-results" membership={member} label="Export results" filter={r.id} context={name} variant="outline" />}
+                <Button asChild variant="outline" size="sm"><Link scroll={false} href={`${liveRoomPath(clubId, r.id, r.view, demo.isDemoEnabled)}&cycleId=${encodeURIComponent(r.cycleId ?? "")}&roundId=${encodeURIComponent(r.roundId)}`}>{overviewSessionAction(r)}<span className="sr-only"> · {name}</span></Link></Button>
+              </div>
             </li>;
           })}</ul>)}
     </Panel>}

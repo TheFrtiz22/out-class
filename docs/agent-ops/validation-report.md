@@ -681,3 +681,7 @@ deploy dpl_DkTJ6Kc43uXWPgAGUz22gVwNWCKK READY yes | new runtime error classes 0 
 - Cron routes in the first 20 minutes: scheduled-communications 18 log lines, notification-delivery 1, invitation-delivery 0 (silent on success, as the baseline notes); no error or warning lines. HTTP statuses were not read.
 - Not done: nobody has downloaded a decision sheet for one round on production since the deploy, so the new file name and row order are proven by tests (unit, route, and the real-database test in CI), not by a production download.
 - CI note: the first two runs on this PR failed at checkout (runners could not reach GitHub, 19:57–20:04 UTC Dec 18; same failures on other branches and on main). Re-runs passed. The PR was brought up to date with main three times before it merged, because other decision sheet PRs landed while `validate` ran.
+
+## DECIDE-VOTING-ROOM-NAME (PR #773, 2026-12-18)
+- Local: `decide-overview`, `club-exports`, `club-features` 61 pass, 0 fail, 0 skipped; `nav-reorg-browser` 1/1 and three voting browser files 13/13 in Chromium; `tsc --noEmit` clean.
+- CI `validate` on 9fa48362: 3,827 tests, 3,712 pass, 4 fail, 111 skipped. The 4 failures were this PR's: `tests/voting-empty-ready-count.test.cjs` loads the Voting room page with stubbed modules and had no stub for `@/components/icons`, which the page now reaches through `ClubExportLink`. Stub added; the file passes 4/4 locally with the other files that load the page (44/44). All other checks on that commit passed or were skipped by their path filters.
