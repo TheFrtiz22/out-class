@@ -116,7 +116,7 @@ export function ClubAccessEditor({
             ))}
           </NativeSelect>
         </label>
-        <p className="text-xs leading-5 text-muted-foreground">Anonymous reviewers need only “Review applications”. Seeing names, revealing identities, moving applicants and recording decisions also need “View identified applicants”. “Export club data to CSV” only downloads what the member can already see.</p>
+        <p className="text-xs leading-5 text-muted-foreground">Anonymous reviewers need only “Review applications”. Seeing names, revealing identities, moving applicants and recording decisions also need “View identified applicants”. “Export club data to CSV” only downloads what the member can already see. “Upload and approve interview schedules” books interviews from a sheet; panels still need an owner’s approval.</p>
         <div className="grid gap-x-3 sm:grid-cols-2">
           {clubPermissions.map((p) => (
             <label key={p} className="flex min-h-11 items-center gap-3">

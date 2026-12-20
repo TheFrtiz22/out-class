@@ -425,3 +425,23 @@ test('the round is named only when a ticked tab is narrowed to it', async () => 
   assert.match(res.headers.get('content-disposition'), /filename="Test Club - All rounds - export - /)
   assert.equal(book.sheet('Voting results').rows.length, 3)
 })
+
+test('every export kind has a tab; the interview schedule sits after the decision sheet, exactly as exported', () => {
+  const { clubExportKinds } = load('lib/club-exports-access.ts')
+  const { workbookTabOrder } = load('lib/club-export-workbook.ts')
+  assert.deepEqual([...workbookTabOrder].sort(), [...clubExportKinds].sort(), 'no export kind is left out of the workbook')
+  assert.deepEqual(workbookTabOrder.slice(0, 5), ['applicants', 'voting-results', 'answers', 'decision-sheet', 'interview-schedule'])
+  // The sheet is filled in and uploaded back: same columns, same row order, and its date and times stay text.
+  const header = ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Date', 'Start', 'End', 'Time zone', 'Room', 'Location', 'Interviewers']
+  const rows = [[id(2), 'zz9z', 'Zed', 'Young', 'Interviews', '2026-12-21', '09:30', '10:00', 'America/New_York', 'Room A', '', 'ann@virginia.edu'],
+    [id(1), 'aa1a', 'Amy', 'Adams', 'Interviews', '', '', '', 'America/New_York', '', '', '']]
+  const sheets = exportWorkbookSheets({ clubName: 'Club', round: 'Interviews', exports: [{ kind: 'roster', table: { header: ['First name', 'Last name'], rows: [] } }, { kind: 'interview-schedule', table: { header, rows } }] })
+  const book = openWorkbook(buildWorkbook(sheets))
+  assert.deepEqual(book.sheets.map(s => s.name), ['Interview schedule', 'Roster'], 'no Summary without an applicant tab')
+  const tab = book.sheet('Interview schedule')
+  assert.deepEqual(tab.header, header)
+  assert.deepEqual(tab.rows.slice(1).map(row => header.map((_, c) => row[c]?.value ?? '')), rows)
+  for (const cell of tab.rows[1].filter(Boolean)) assert.equal(cell.type, 'text')
+  assert.ok(tab.frozenHeader); assert.equal(tab.filter, 'A1:L3'); assert.equal(tab.widths.length, 12)
+  assert.equal(workbookFilename({ clubName: 'Club', kinds: ['interview-schedule'], round: 'Interviews', now: new Date('2026-12-18T15:00:00Z'), timeZone: 'America/New_York' }), 'Club - Interviews - export - 2026-12-18.xlsx')
+})

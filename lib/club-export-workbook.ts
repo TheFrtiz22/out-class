@@ -1,5 +1,5 @@
 import type { ApplicantCells, ExportTable } from "@/lib/club-exports"
-import { clubExportLabels, type ClubExportKind } from "@/lib/club-exports-access"
+import { clubExportKinds, clubExportLabels, type ClubExportKind } from "@/lib/club-exports-access"
 import { decisionGroups } from "@/lib/application-decisions"
 import { applicationStatusLabels } from "@/lib/application-status"
 import { dayKeyIn, resolveTimeZone } from "@/lib/time-format"
@@ -13,8 +13,10 @@ import type { WorkbookCell, WorkbookColumn, WorkbookSheet } from "@/lib/xlsx"
  * reads no data of its own. The CSV downloads never pass through here.
  */
 
-/** Tab order, whatever order the exports were ticked in. Summary goes first when a recruiting export is included. */
-export const workbookTabOrder = ["applicants", "voting-results", "answers", "decision-sheet", "roster", "attendance", "rsvps"] as const satisfies readonly ClubExportKind[]
+/** Tab order, whatever order the exports were ticked in. Summary goes first when a recruiting export is included.
+ * An export kind added later and not placed here still gets its tab, after these. */
+const placedTabs: readonly ClubExportKind[] = ["applicants", "voting-results", "answers", "decision-sheet", "interview-schedule", "roster", "attendance", "rsvps"]
+export const workbookTabOrder: readonly ClubExportKind[] = [...placedTabs, ...clubExportKinds.filter(kind => !placedTabs.includes(kind))]
 /** The applicant tabs. Each starts with `applicantLeadHeader`. */
 export const recruitingExportKinds: readonly ClubExportKind[] = ["applicants", "voting-results", "answers", "decision-sheet"]
 export const applicantLeadHeader = ["Last name", "First name", "Computing ID", "Email", "Round", "Status", "Outcome"] as const
@@ -109,6 +111,15 @@ function rosterSheet(table: ExportTable, timeZone: string) {
   return tableSheet(clubExportLabels.roster, order.map(index => ({ header: table.header[index], type: fixedTypes[table.header[index]] ?? "text" })), rows, timeZone)
 }
 
+/** A tab kept exactly as its export wrote it, columns and order: the interview schedule is a sheet the
+ * club fills in and uploads back, so its date and time cells stay the text the upload reads. */
+function plainSheet(kind: ClubExportKind, table: ExportTable, timeZone: string) {
+  return tableSheet(clubExportLabels[kind], table.header.map(header => {
+    const type = fixedTypes[header] ?? "text"
+    return { header, type: type === "date" || type === "dateTime" || type === "number" ? "text" as const : type }
+  }), table.rows, timeZone)
+}
+
 /** Attendance and RSVPs keep their order (by meeting, then time). Times are in the reader's zone, named in the header. */
 function eventSheet(kind: ClubExportKind, table: ExportTable, timeZone: string) {
   const zone = TIMEZONE_NAMES[timeZone]?.generic ?? timeZone
@@ -159,7 +170,7 @@ export function exportWorkbookSheets(input: { exports: WorkbookExport[]; clubNam
   const timeZone = resolveTimeZone(input.timeZone), now = input.now ?? new Date()
   const chosen = workbookTabOrder.flatMap(kind => input.exports.filter(e => e.kind === kind))
   const sheets = chosen.map(({ kind, table }) => recruitingExportKinds.includes(kind) ? applicantSheet(kind, table, timeZone)
-    : kind === "roster" ? rosterSheet(table, timeZone) : eventSheet(kind, table, timeZone))
+    : kind === "roster" ? rosterSheet(table, timeZone) : kind === "attendance" || kind === "rsvps" ? eventSheet(kind, table, timeZone) : plainSheet(kind, table, timeZone))
   const source = summarySources.map(s => ({ label: s.label, table: chosen.find(e => e.kind === s.kind)?.table })).find(s => s.table)
   if (!source) return sheets
   return [summarySheet({ clubName: input.clubName, round: input.round ?? null, exportedOn: dayKeyIn(now, timeZone),
@@ -172,9 +183,9 @@ function fileNamePart(value: string, fallback: string) {
     .slice(0, 50).replace(/^[ .'-]+|[ .'-]+$/g, "")
   return safe || fallback
 }
-/** "<club> - <round> - export - <date>.xlsx". The round ("All rounds" without a filter) is named only when a recruiting tab is included. */
+/** "<club> - <round> - export - <date>.xlsx". The round ("All rounds" without a filter) is named only when a tab that takes a round is included. */
 export function workbookFilename(input: { clubName: string; kinds: readonly ClubExportKind[]; round?: string | null; timeZone?: string | null; now?: Date }) {
-  const recruiting = input.kinds.some(kind => recruitingExportKinds.includes(kind))
+  const recruiting = input.kinds.some(kind => recruitingExportKinds.includes(kind) || kind === "interview-schedule")
   return [fileNamePart(input.clubName, "Club"), ...(recruiting ? [fileNamePart(input.round ?? "All rounds", "Round")] : []), "export",
     dayKeyIn(input.now ?? new Date(), resolveTimeZone(input.timeZone))].join(" - ") + ".xlsx"
 }
