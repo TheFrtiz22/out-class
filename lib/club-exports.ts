@@ -8,6 +8,8 @@ import { membershipRoleLabel } from "@/lib/copy/terms"
 import { defaultProfileFieldVisibility, restrictApplicationProfile, type ProfileFieldVisibility } from "@/lib/profile-field-visibility"
 import { DECISION_SHEET_HEADER, DECISION_SHEET_HINT } from "@/lib/decision-sheet"
 import { compareApplicants } from "@/lib/live-applicant-sorting"
+import { SCHEDULE_SHEET_HEADER } from "@/lib/interview-schedule-sheet"
+import { resolveTimeZone } from "@/lib/time-format"
 import { pendingDecisionStatuses } from "@/lib/staged-decisions"
 import { answerText, visibleQuestionIds, type ApplicationQuestion } from "@/lib/student-applications"
 import { publicChoice } from "@/lib/voting-room"
@@ -123,6 +125,46 @@ export async function decisionSheetExport(tx: AppTransactionClient, clubId: stri
       roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status), "", ""]
   })
   return { header: [...DECISION_SHEET_HEADER], hint: [...DECISION_SHEET_HINT], rows }
+}
+
+/**
+ * Interview schedule sheet (lib/interview-schedule-sheet.ts): everyone invited to interview in a named
+ * interview round, with their current booking filled in (in the downloader's zone), so the sheet
+ * uploads back unchanged. Anonymous rounds are left out: their interviews can't be booked by name.
+ */
+export async function interviewScheduleExport(tx: AppTransactionClient, clubId: string, member: Member, roundId?: string | null): Promise<ExportTable> {
+  const [apps, reader] = await Promise.all([
+    tx.application.findMany({
+      where: { clubId, status: "INTERVIEWING", round: { type: { in: ["INTERVIEW", "GROUP_INTERVIEW"] }, anonymousReview: false, archivedAt: null }, ...(roundId ? { roundId } : {}) },
+      select: { ...pipelineSummarySelect, round: { select: { ...pipelineSummarySelect.round.select, name: true } },
+        student: { select: { ...pipelineSummarySelect.student.select, studentProfile: { select: { ...pipelineSummarySelect.student.select.studentProfile.select, computingId: true } } } },
+        bookings: { select: { roundId: true, slot: { select: { startTime: true, endTime: true, publishedPanelMemberIds: true, panelScheduleVersionId: true,
+          room: { select: { name: true, location: true, panelMemberIds: true } } } } } } },
+      orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
+    }),
+    tx.user.findUnique({ where: { id: member.userId }, select: { timezone: true } }),
+  ])
+  const zone = resolveTimeZone(reader?.timezone)
+  const panelOf = (slot: (typeof apps)[number]["bookings"][number]["slot"]) => slot.panelScheduleVersionId ? slot.publishedPanelMemberIds
+    : slot.room ? slot.room.panelMemberIds : [] // the designated panel, approved or still waiting for an owner
+  const panelIds = [...new Set(apps.flatMap(app => app.bookings.filter(b => b.roundId === app.roundId).flatMap(b => panelOf(b.slot))))]
+  const emails = new Map((panelIds.length ? await tx.clubMember.findMany({ where: { id: { in: panelIds }, clubId, ...activeMemberWhere }, select: { id: true, user: { select: { email: true } } } }) : [])
+    .map(m => [m.id, m.user.email]))
+  const part = (d: Date, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, ...options }).format(d)
+  const day = (d: Date) => part(d, { year: "numeric", month: "2-digit", day: "2-digit" })
+  const time = (d: Date) => part(d, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+  const rows = apps.map(app => {
+    const view = pipelineSummaryProjection(app, member)
+    const identified = view.studentId === app.studentId
+    const profile = view.student.studentProfile
+    const booking = app.bookings.find(b => b.roundId === app.roundId)
+    const slot = booking?.slot
+    return [app.id, identified ? app.student.studentProfile?.computingId ?? "" : "", profile?.firstName ?? "", profile?.lastName ?? "", app.round.name,
+      slot ? day(slot.startTime) : "", slot ? time(slot.startTime) : "", slot ? time(slot.endTime) : "", zone,
+      slot?.room?.name ?? "", slot?.room && slot.room.location !== slot.room.name ? slot.room.location : "",
+      slot ? panelOf(slot).map(id => emails.get(id)).filter(Boolean).join("; ") : ""]
+  })
+  return { header: [...SCHEDULE_SHEET_HEADER], rows }
 }
 
 /** Header text for a question: its prompt on one line, shortened, labelled when removed, never repeated. */
