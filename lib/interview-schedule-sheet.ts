@@ -282,6 +282,14 @@ export function scheduleSheetSummary(rows: readonly SchedulePreviewRow[]) {
     problems: rows.filter(r => !["READY", "MOVE", "UNCHANGED", "SKIPPED"].includes(r.status)).length,
   }
 }
+/** The preview as a leader reads it, each group in sheet order: rows that need attention first, then the
+ * rows to book or move. Unchanged rows and rows without a time are folded away under the list. The
+ * groups are the ones scheduleSheetSummary counts, so the counts at the top match what is listed. */
+export function scheduleSheetPreviewList(rows: readonly SchedulePreviewRow[]) {
+  const quiet: readonly ScheduleRowStatus[] = [...scheduleWrites, "UNCHANGED", "SKIPPED"]
+  return { rows: [...rows.filter(r => !quiet.includes(r.status)), ...rows.filter(r => scheduleWrites.includes(r.status))],
+    unchanged: rows.filter(r => r.status === "UNCHANGED"), skipped: rows.filter(r => r.status === "SKIPPED") }
+}
 /** What confirm must find unchanged: every written row's target and the applicant's state it was checked against. */
 export function scheduleSheetPlanKey(rows: readonly SchedulePreviewRow[]) {
   return JSON.stringify(rows.filter(r => scheduleWrites.includes(r.status)).map(r => [r.rowNumber, r.applicationId, r.status, r.plan!.slotKey, r.expectedBookingId, r.expectedRoundId, r.expectedStatus]))
