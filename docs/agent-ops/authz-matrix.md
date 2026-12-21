@@ -323,3 +323,5 @@ Resource: `GET /api/club-exports?format=xlsx&kinds=<kind,…>` only. Permissions
 | Round name in the Summary and file name | read with the club id; another club's round id is "Unknown round" and returns no rows | `club-export-workbook.test` |
 | Single-kind CSVs | unchanged: no Email in the answers, decision-sheet or voting-results CSV | `club-export-workbook.test`, existing export tests |
 
+## 2026-12-19 · EXPORT-INTERVIEW-RESULTS · Interview results export (branch `exports/interview-results`)
+`/api/club-exports?kind=interview-results[&roundId]`: `data.export` + `applicants.identify`, and `interviewCapabilities(member).readClosing` (an interview office; owners without one are refused), checked by `canExport` for the menu and by the builder inside the export transaction. Rows follow actions/interview-kits.ts getSubmittedInterviewReview and listRoundScores: submitted records only, this club, not the reader's own application, recusals excluded, peers hidden on the reader's own current-round panel until they submit, anonymous reviews score-only.

@@ -9,6 +9,10 @@ import { defaultProfileFieldVisibility, restrictApplicationProfile, type Profile
 import { DECISION_SHEET_HEADER } from "@/lib/decision-sheet"
 import { compareApplicants } from "@/lib/live-applicant-sorting"
 import { SCHEDULE_SHEET_HEADER } from "@/lib/interview-schedule-sheet"
+import { interviewCapabilities, type InterviewAccess } from "@/lib/interview-access"
+import { interviewDraftSchema } from "@/lib/interview-kits"
+import { formatScore } from "@/lib/interview-review-summary"
+import { anonymousApplicantLabel } from "@/lib/anonymous-review"
 import { resolveTimeZone } from "@/lib/time-format"
 import { pendingDecisionStatuses } from "@/lib/staged-decisions"
 import { answerText, visibleQuestionIds, type ApplicationQuestion } from "@/lib/student-applications"
@@ -149,6 +153,56 @@ export async function decisionSheetExport(tx: AppTransactionClient, clubId: stri
   })
   // Everything but OutClass ID and Note.
   return { header: [...DECISION_SHEET_HEADER], rows, applicants, shared: [1, 2, 3, 4, 5, 6] }
+}
+
+export const INTERVIEW_RESULTS_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Interviewer", "Submitted", "Score", "Final thoughts", "Applicant’s questions", "Additional notes"] as const
+
+/**
+ * Interview results: one row per submitted interview review, under the review screen's rules
+ * (actions/interview-kits.ts getSubmittedInterviewReview and listRoundScores):
+ * - interview leadership only (an interview office: President, Vice President or Board);
+ * - never the reader's own application, and nothing for an applicant they're recused from;
+ * - while the reader is on an applicant's current-round panel and hasn't submitted their own
+ *   review, other interviewers' reviews of that applicant stay hidden (independent scoring);
+ * - anonymous reviews give the score only: no names, round, time or text.
+ * Drafts never leave OutClass; neither do résumé annotations or per-question notes.
+ */
+export async function interviewResultsExport(tx: AppTransactionClient, clubId: string, member: Member & InterviewAccess, roundId?: string | null): Promise<ExportTable> {
+  if (!interviewCapabilities(member).readClosing) throw new Error("Interview results need interview leadership access")
+  const records = await tx.interviewRecord.findMany({
+    where: { completedAt: { not: null }, round: { clubId }, ...(roundId ? { roundId } : {}), interviewer: { clubId },
+      application: { clubId, studentId: { not: member.userId }, status: { not: "DRAFTING" } } },
+    select: { applicationId: true, roundId: true, interviewerId: true, anonymousReview: true, completedAt: true, draft: true,
+      evaluation: { select: { score: true, applicantQuestions: true, notes: true } },
+      round: { select: { name: true, order: true, anonymousReview: true } },
+      interviewer: { select: { user: { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } } } } } },
+      application: { select: { roundId: true, round: { select: { anonymousReview: true } }, student: { select: { studentProfile: { select: { firstName: true, lastName: true, computingId: true } } } } } } },
+    orderBy: [{ round: { order: "asc" } }, { applicationId: "asc" }, { completedAt: "asc" }, { id: "asc" }],
+  })
+  const applicationIds = [...new Set(records.map(r => r.applicationId))]
+  const [recusals, panels, own] = applicationIds.length ? await Promise.all([
+    tx.applicantRecusal.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, liftedAt: null }, select: { applicationId: true } }),
+    tx.interviewPanelAssignment.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, revokedAt: null }, select: { applicationId: true, roundId: true } }),
+    tx.evaluation.findMany({ where: { applicationId: { in: applicationIds }, interviewerId: member.id, submittedAt: { not: null } }, select: { applicationId: true, roundId: true } }),
+  ]) : [[], [], []]
+  const recused = new Set(recusals.map(r => r.applicationId))
+  const key = (applicationId: string, round: string | null) => `${applicationId}:${round}`
+  const assigned = new Set(panels.map(a => key(a.applicationId, a.roundId))), submitted = new Set(own.map(e => key(e.applicationId, e.roundId)))
+  const rows = records.flatMap(r => {
+    if (recused.has(r.applicationId)) return []
+    const k = key(r.applicationId, r.roundId)
+    if (r.interviewerId !== member.id && r.application.roundId === r.roundId && assigned.has(k) && !submitted.has(k)) return []
+    const anonymous = r.anonymousReview || r.round.anonymousReview || r.application.round.anonymousReview
+    const parsed = interviewDraftSchema.safeParse(r.draft), draft = parsed.success ? parsed.data : null
+    const profile = r.application.student.studentProfile, interviewer = r.interviewer.user.studentProfile
+    const score = r.evaluation?.score ?? draft?.score ?? null
+    return [[r.applicationId, anonymous ? "" : profile?.computingId ?? "", anonymous ? anonymousApplicantLabel(r.applicationId) : profile?.firstName ?? "", anonymous ? "" : profile?.lastName ?? "",
+      anonymous ? "Interview review" : r.round.name, interviewer ? `${interviewer.firstName} ${interviewer.lastName}` : r.interviewer.user.email,
+      anonymous || !r.completedAt ? "" : r.completedAt.toISOString(), score === null ? "" : formatScore(score),
+      anonymous ? "" : draft?.finalInterviewThoughts ?? "", anonymous ? "" : r.evaluation?.applicantQuestions ?? draft?.applicantQuestions ?? "",
+      anonymous ? "" : r.evaluation?.notes ?? draft?.additionalNotes ?? draft?.overallReview ?? ""]]
+  })
+  return { header: [...INTERVIEW_RESULTS_HEADER], rows }
 }
 
 /**

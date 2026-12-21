@@ -107,6 +107,22 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
     assert.equal(voter.status, 403);
     assert.equal(await prisma.auditLog.count({ where: { clubId: clubA.id, action: { in: ['club.export.answers', 'club.export.voting-results'] } } }), 2);
 
+    // Interview results: submitted reviews only, for interview leadership; drafts never leave OutClass.
+    const leaderMember = await prisma.clubMember.findUniqueOrThrow({ where: { userId_clubId: { userId: leader.id, clubId: clubA.id } } });
+    const interviewRound = await prisma.pipelineRound.create({ data: { clubId: clubA.id, name: 'Interview', order: 2, type: 'INTERVIEW' } });
+    const reviewDraft = { questionNotes: [], additionalQuestions: [], overallReview: '', score: 8.5, finalInterviewThoughts: 'Sharp on =markets', applicantQuestions: 'Asked about mentoring', additionalNotes: 'Draft-only text' };
+    const evaluation = await prisma.evaluation.create({ data: { applicationId: appAda.id, interviewerId: voters[0].id, roundId: interviewRound.id, round: 'Interview', score: 8.5, notes: 'Strong fit', applicantQuestions: 'Asked about mentoring', submittedAt: new Date('2030-02-04T23:40:00Z') } });
+    await prisma.interviewRecord.create({ data: { applicationId: appAda.id, interviewerId: voters[0].id, roundId: interviewRound.id, questions: [], draft: reviewDraft, anonymousReview: false, completedAt: new Date('2030-02-04T23:40:00Z'), evaluationId: evaluation.id } });
+    await prisma.interviewRecord.create({ data: { applicationId: appCal.id, interviewerId: voters[1].id, roundId: interviewRound.id, questions: [], draft: { ...reviewDraft, finalInterviewThoughts: 'Unsubmitted draft' }, anonymousReview: false } });
+    const refusedResults = await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&kind=interview-results`));
+    assert.equal(refusedResults.status, 403, 'an owner without an interview office has no interview rights');
+    await prisma.clubMember.update({ where: { id: leaderMember.id }, data: { interviewOffices: ['PRESIDENT'] } });
+    const [resultsHeader, ...resultRows] = await read(`clubId=${clubA.id}&kind=interview-results&roundId=${interviewRound.id}`);
+    assert.deepEqual(resultsHeader, ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Interviewer', 'Submitted', 'Score', 'Final thoughts', 'Applicant’s questions', 'Additional notes']);
+    assert.deepEqual(resultRows, [[appAda.id, `ada${tag}`, 'Ada', 'Test', 'Interview', 'Votera Test', '2030-02-04T23:40:00.000Z', '8.5', 'Sharp on =markets', 'Asked about mentoring', 'Strong fit']]);
+    assert.doesNotMatch(JSON.stringify(resultRows), /Unsubmitted draft|Draft-only text/);
+    assert.equal(await prisma.auditLog.count({ where: { clubId: clubA.id, action: 'club.export.interview-results' } }), 1, 'the refused attempt wrote no audit row');
+
     // The same two as one Excel workbook, read back from the real database: one tab each, same privacy, one audit row.
     const wb = await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&format=xlsx&kinds=answers,voting-results`));
     assert.equal(wb.status, 200);
