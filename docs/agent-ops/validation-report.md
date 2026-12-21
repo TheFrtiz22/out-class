@@ -638,6 +638,14 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 - Change: `shellInteractive` waits until every workspace link has its click handler and the main content area is hydrated, then two frames; each subtest calls it after the first paint. The prompt assertion now says whether the page navigated, the marker was gone, or a save was in flight.
 - Checked here: helper loads, eslint clean; test-gap and nextjs review found nothing blocking. Browser run: CI only (no browser or Docker in the agent workspace).
 
+## 2026-12-18 DECISION-SHEET-HINT-ROW hint row in the decision sheet
+
+- `node --test tests/decision-sheet.test.cjs`: 24/24, 0 skipped (6 new hint-row tests: wording, skip and row numbers, re-saved files, applicant rows never left out, row limit, plan key).
+- Unit files that touch CSV, exports or decision sheets (10 files): 132 pass, 1 skipped, 1 fail. The failure is `club-workspace-refinements-browser`, which cannot launch a browser in this sandbox (pinned Playwright build absent); it fails the same way on main 749b7f75.
+- Disposable PostgreSQL (every migration, non-superuser app role): `decision-sheet-native`, `club-exports-native`, `answers-voting-exports-native` 3/3, 0 skipped. Covers the real download (CSV and workbook tab), audit row counts, upload with the hint row, the same file again (flagged, no second note) and a re-saved copy (same plan, no second note, not flagged because the check compares bytes).
+- `pnpm run typecheck` clean; `pnpm run lint` 0 errors (16 existing warnings).
+- Not run here: the full `pnpm run test` (browser suites cannot start in this sandbox), `decision-transactions-native` (needs commits a shallow clone lacks), `test:migrations` and `build` (no schema or route-shape change); CI runs them on the PR.
+
 ## 2026-12-17 O-09 application deadlines follow the server's clock (#755)
 
 - Before: the application form, the drafts list and the leader's Recruiting countdown read the device's clock, so a phone 6 minutes fast showed a club closed while the server still took submissions, and a phone 6 minutes slow showed it open after closing.
@@ -682,10 +690,6 @@ deploy dpl_DkTJ6Kc43uXWPgAGUz22gVwNWCKK READY yes | new runtime error classes 0 
 - Not done: nobody has downloaded a decision sheet for one round on production since the deploy, so the new file name and row order are proven by tests (unit, route, and the real-database test in CI), not by a production download.
 - CI note: the first two runs on this PR failed at checkout (runners could not reach GitHub, 19:57–20:04 UTC Dec 18; same failures on other branches and on main). Re-runs passed. The PR was brought up to date with main three times before it merged, because other decision sheet PRs landed while `validate` ran.
 
-## 2026-12-18 DECISION-SHEET-HINT-ROW hint row in the decision sheet
-
-- `node --test tests/decision-sheet.test.cjs`: 24/24, 0 skipped (6 new hint-row tests: wording, skip and row numbers, re-saved files, applicant rows never left out, row limit, plan key).
-- Unit files that touch CSV, exports or decision sheets (10 files): 132 pass, 1 skipped, 1 fail. The failure is `club-workspace-refinements-browser`, which cannot launch a browser in this sandbox (pinned Playwright build absent); it fails the same way on main 749b7f75.
-- Disposable PostgreSQL (every migration, non-superuser app role): `decision-sheet-native`, `club-exports-native`, `answers-voting-exports-native` 3/3, 0 skipped. Covers the real download (CSV and workbook tab), audit row counts, upload with the hint row, the same file again (flagged, no second note) and a re-saved copy (same plan, no second note, not flagged because the check compares bytes).
-- `pnpm run typecheck` clean; `pnpm run lint` 0 errors (16 existing warnings).
-- Not run here: the full `pnpm run test` (browser suites cannot start in this sandbox), `decision-transactions-native` (needs commits a shallow clone lacks), `test:migrations` and `build` (no schema or route-shape change); CI runs them on the PR.
+## DECIDE-VOTING-ROOM-NAME (PR #773, 2026-12-18)
+- Local: `decide-overview`, `club-exports`, `club-features` 61 pass, 0 fail, 0 skipped; `nav-reorg-browser` 1/1 and three voting browser files 13/13 in Chromium; `tsc --noEmit` clean.
+- CI `validate` on 9fa48362: 3,827 tests, 3,712 pass, 4 fail, 111 skipped. The 4 failures were this PR's: `tests/voting-empty-ready-count.test.cjs` loads the Voting room page with stubbed modules and had no stub for `@/components/icons`, which the page now reaches through `ClubExportLink`. Stub added; the file passes 4/4 locally with the other files that load the page (44/44). All other checks on that commit passed or were skipped by their path filters.
