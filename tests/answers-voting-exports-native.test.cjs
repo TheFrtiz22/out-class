@@ -129,8 +129,12 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
     const buf = Buffer.from(await wb.arrayBuffer());
     const entry = name => { for (let i = 0; buf.readUInt32LE(i) === 0x04034b50;) { const size = buf.readUInt32LE(i + 18), n = buf.readUInt16LE(i + 26), start = i + 30 + n + buf.readUInt16LE(i + 28);
       if (buf.subarray(i + 30, i + 30 + n).toString() === name) return require('node:zlib').inflateRawSync(buf.subarray(start, start + size)).toString(); i = start + size } };
-    assert.match(entry('xl/workbook.xml'), /<sheet name="Answers"[^>]*\/><sheet name="Voting results"/);
-    const answersTab = entry('xl/worksheets/sheet1.xml'), votesTab = entry('xl/worksheets/sheet2.xml');
+    // Tabs in the workbook's fixed order (lib/club-export-workbook.ts), whatever order they were asked for.
+    assert.match(entry('xl/workbook.xml'), /<sheet name="Summary"[^>]*\/><sheet name="Voting results"[^>]*\/><sheet name="Answers"/);
+    const votesTab = entry('xl/worksheets/sheet2.xml'), answersTab = entry('xl/worksheets/sheet3.xml');
+    // Both applicant tabs start with the same seven columns.
+    for (const tab of [votesTab, answersTab]) assert.deepEqual([...tab.match(/<row r="1">.*?<\/row>/s)[0].matchAll(/<t[^>]*>(.*?)<\/t>/g)].slice(0, 7).map(m => m[1]),
+      ['Last name', 'First name', 'Computing ID', 'Email', 'Round', 'Status', 'Outcome']);
     assert.match(answersTab, />I love =markets</); assert.doesNotMatch(answersTab, /<f>|Bea Fund/);
     assert.match(votesTab, />Pass</); assert.ok(!voterNames.some(n => votesTab.includes(n)), 'no voter appears in the workbook');
     const wbAudit = await prisma.auditLog.findMany({ where: { clubId: clubA.id, action: 'club.export.workbook' } });
