@@ -232,7 +232,8 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
   await auditSupportAction("platform.impersonation.interview-schedule.approve", data.clubId);
   const result = await clubWriteTransaction(async tx => {
     // Club first (as every club write), then the pending row, so two approvals of one upload can't both book it.
-    await authorizeClubTransaction(tx, data.clubId, user.id, caps, { sharedClubLock: true });
+    // Exclusively: a student booking an open time (club row shared) then sees these interviews, or this review sees theirs.
+    await authorizeClubTransaction(tx, data.clubId, user.id, caps);
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "InterviewScheduleImport" WHERE id=${data.importId} AND "clubId"=${data.clubId} AND status='PENDING' FOR UPDATE`;
     const pending = locked.length ? await tx.interviewScheduleImport.findUnique({ where: { id: data.importId } }) : null;
     if (!pending?.csv) throw new ActionError("This schedule was already approved or discarded.", "STALE");
