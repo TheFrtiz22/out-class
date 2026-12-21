@@ -24,10 +24,10 @@ type Row = List["rows"][number]
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
 function emailState(row: Row, timeZone: string) {
-  if (!("emailStatus" in row)) return null
+  if (row.emailStatus === null) return null
   if (row.emailStatus === "QUEUED") return "Sending…"
   if (row.emailStatus === "FAILED") return "Email not delivered"
-  if (row.lastEmailSentAt) return `Emailed ${formatShortDate(row.lastEmailSentAt, timeZone)}${row.emailSendCount > 1 ? ` (${row.emailSendCount} times)` : ""}`
+  if (row.lastEmailSentAt) return `Emailed ${formatShortDate(row.lastEmailSentAt, timeZone)}${(row.emailSendCount ?? 0) > 1 ? ` (${row.emailSendCount} times)` : ""}`
   return "Not emailed yet"
 }
 
@@ -77,7 +77,7 @@ export function ImportedApplicants({ clubId }: { clubId: string }) {
   if (!list) return error ? <p role="alert" className="text-sm text-destructive">{error}</p> : <p role="status" className="text-sm text-muted-foreground">Loading imported applicants…</p>
   const waiting = list.rows.filter(r => r.status === "PENDING"), claimed = list.rows.filter(r => r.status !== "PENDING")
   const rows = tab === "waiting" ? waiting : claimed
-  const sendable = waiting.filter(r => "emailStatus" in r && r.emailStatus !== "QUEUED")
+  const sendable = waiting.filter(r => r.emailStatus !== null && r.emailStatus !== "QUEUED")
   const unsent = sendable.filter(r => !r.lastEmailSentAt).map(r => r.id)
 
   return <section className="space-y-4" aria-label="Imported applicants" aria-busy={busy} data-saving={busy} data-unsaved="false">

@@ -115,7 +115,7 @@ test('native applicant import: preview, import, score, send, claim via the norma
     // 4. The waiting list and scoring: reviewers score, others can't; stale revisions are refused.
     const list = await ok(as(reviewer, () => actions.listImportedApplications({ clubId: club.id })));
     assert.equal(list.canReview, true); assert.equal(list.canImport, false);
-    assert.ok(list.rows.every(r => !('emailStatus' in r)), 'email status is for importers');
+    assert.ok(list.rows.every(r => r.emailStatus === null && r.lastEmailSentAt === null), 'email status is for importers');
     await assert.rejects(ok(as(viewer, () => actions.listImportedApplications({ clubId: club.id }))), /don't have access/);
     await assert.rejects(as(importer, () => actions.scoreImportedApplication({ clubId: club.id, importId: adaImport.id, revision: adaImport.revision, score: 5, note: '' })), /Denied/);
     await ok(as(reviewer, () => actions.scoreImportedApplication({ clubId: club.id, importId: adaImport.id, revision: adaImport.revision, score: 8, note: 'Clear goals.' })));

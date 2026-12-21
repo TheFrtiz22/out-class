@@ -173,7 +173,9 @@ async function listImportedApplicationsCommand(raw: unknown) {
           score: r.score, note: r.note,
           scoredBy: r.scoredBy ? (r.scoredBy.studentProfile ? `${r.scoredBy.studentProfile.firstName} ${r.scoredBy.studentProfile.lastName}` : r.scoredBy.email) : null,
           scoredAt: r.scoredAt?.toISOString() ?? null }),
-        ...(canImport ? { emailStatus: r.emailStatus, emailSendCount: r.emailSendCount, lastEmailSentAt: r.lastEmailSentAt?.toISOString() ?? null } : {}),
+        // Email status is for people who can send (null for reviewers).
+        emailStatus: canImport ? r.emailStatus : null, emailSendCount: canImport ? r.emailSendCount : null,
+        lastEmailSentAt: canImport ? r.lastEmailSentAt?.toISOString() ?? null : null,
         applicationId: r.applicationId,
       })),
     };
