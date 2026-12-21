@@ -71,6 +71,8 @@ test('round-scoped review: ranking, score, feedback, earlier rounds, identity an
   assert.doesNotMatch(details,/DRAFT SECRET|PRIVATE/);
   const a11y=await new AxeBuilder({page}).include('[role="dialog"]').withTags(['wcag2a','wcag2aa']).analyze();assert.deepEqual(a11y.violations.map(v=>v.id),[]);
   await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});
+  // The dialog returns focus in a timer after it leaves the page, so wait for it instead of reading focus at once.
+  await page.waitForFunction(()=>document.activeElement?.textContent==='Read full average interview score',null,{timeout:5000}).catch(()=>{});
   assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'Read full average interview score','focus returns to the opener');
   // Out-of-order: Interview 2 blocked, switch to Interview 2 then Interview 1; the late Interview 2 reply never replaces Interview 1.
   await page.getByRole('combobox',{name:'Ranked round'}).click();await page.getByRole('option',{name:'Interview 1',exact:true}).click();await page.getByText('Interview One Only').waitFor();
