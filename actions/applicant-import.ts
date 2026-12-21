@@ -344,7 +344,7 @@ async function startImportedApplicationCommand(raw: unknown) {
     await tx.$queryRaw`SELECT id FROM "ImportedApplication" WHERE id = ${hint.id} FOR UPDATE`;
     const row = await claimableImport(tx, user.id, importId);
     if (row.status !== "PENDING") return { href: row.applicationId ? `/applications?applicationId=${row.applicationId}` : "/applications" };
-    const existing = await tx.application.findFirst({ where: { studentId: user.id, clubId: row.clubId, status: { not: "REJECTED" } }, orderBy: { createdAt: "desc" },
+    const existing = await tx.application.findFirst({ where: { studentId: user.id, clubId: row.clubId, status: { not: "REJECTED" } }, // at most one open per student and club (Application_one_open_per_student_club)
       select: { id: true, status: true, submittedAt: true, answers: { select: { questionId: true, response: true, question: { select: { archivedAt: true } } } } } });
     if (existing && existing.status !== "DRAFTING") {
       if (existing.submittedAt && existing.submittedAt >= row.importedAt) return { recover: existing.id, clubId: row.clubId };
