@@ -6,7 +6,7 @@ import {
   approveInterviewSchedule as approveAction, discardInterviewSchedule as discardAction, getPendingInterviewSchedule as pendingAction,
   previewInterviewSchedule as previewAction, saveInterviewSchedule as saveAction,
 } from "@/actions/interview-schedule"
-import { SCHEDULE_SHEET_MAX_BYTES, parseScheduleSheet, scheduleStatusLabels, type SchedulePreviewRow } from "@/lib/interview-schedule-sheet"
+import { SCHEDULE_SHEET_MAX_BYTES, parseScheduleSheet, scheduleSaveCopy, scheduleStatusLabels, type SchedulePreviewRow } from "@/lib/interview-schedule-sheet"
 import { onboardingTable } from "@/lib/onboarding-presentation"
 import { formatDateTime } from "@/lib/time-format"
 import { useTimeZone } from "@/contexts/time-zone"
@@ -45,6 +45,18 @@ function ScheduleRows({ preview }: { preview: Preview }) {
     </table></div>
     {pages > 1 && <div className="flex flex-wrap items-center justify-between gap-3"><Button variant="outline" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</Button><span className="text-sm">Page {page + 1} of {pages}</span><Button variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)}>Next</Button></div>}
   </>
+}
+
+/** Save on the upload check. Rows that need attention never block it: the button says how many are left out. */
+export function ScheduleSaveBar({ summary, busy, onSave }: { summary: Preview["summary"]; busy: boolean; onSave: () => void }) {
+  const copy = scheduleSaveCopy(summary)
+  return <div className="space-y-2">
+    {copy.leftOut && <p className="text-sm">{copy.leftOut}</p>}
+    <div className="flex flex-wrap items-center gap-3">
+      <Button disabled={busy || !copy.saves} onClick={onSave}>{copy.label}</Button>
+      <span className="text-sm text-muted-foreground">Replaces any schedule already waiting. No one is told yet.</span>
+    </div>
+  </div>
 }
 
 /** Upload → check → Save for approval. Saving books nothing and tells no one. Nothing here is ever
@@ -90,10 +102,7 @@ export function InterviewScheduleImporter({ clubId, onSaved }: { clubId: string;
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {preview && !saved && <>
       <ScheduleRows preview={preview} />
-      <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={busy || !writes(preview.summary)} onClick={() => void save()}>Save {plural(writes(preview.summary), "interview")} for approval</Button>
-        <span className="text-sm text-muted-foreground">Replaces any schedule already waiting. No one is told yet.</span>
-      </div>
+      <ScheduleSaveBar summary={preview.summary} busy={busy} onSave={() => void save()} />
     </>}
     {saved && <div role="status" className="space-y-2 rounded-xl border bg-muted/30 p-4">
       <p className="font-medium">Saved for approval</p>
