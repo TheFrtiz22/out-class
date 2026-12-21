@@ -111,6 +111,7 @@ async function classify(tx: AppTransactionClient, clubId: string, userId: string
  * Everything already on the calendars of the applicants, interviewers and locations in the file,
  * across the uploaded time range: the applicants' other bookings (any club; described without the
  * club), interviewers' official panels and grants (any club), and this club's rooms at the same location.
+ * An open time nobody has booked is listed as `open`: it shows as a note and blocks nothing.
  * Imported bookings are listed one by one (a move frees the old time) with their slot key, so a row
  * joining an existing imported slot shares it instead of clashing with it.
  */
@@ -150,7 +151,8 @@ async function commitments(tx: AppTransactionClient, clubId: string, rows: Sched
     if (mine && importedBookings.length && importedBookings.length === slot.bookings.length) {
       const slotKey = JSON.stringify([roomKeyOf(slot.room!), slot.startTime.toISOString(), slot.endTime.toISOString()]);
       for (const b of importedBookings) entries({ bookingId: b.id, slotKey });
-    } else entries({});
+    } else if (!slot.bookings.length) entries({ open: { room: mine ? slot.room!.name : null } }); // an open time nobody has booked: a note, not a clash
+    else entries({});
   }
   for (const g of grants) for (const b of g.application.bookings.filter(b => b.roundId === g.roundId))
     busy.push({ who: `user:${g.member.userId}`, start: b.slot.startTime, end: b.slot.endTime, label: `another interview this interviewer is assigned to${when(b.slot, g.application.clubId)}`, bookingId: b.id });
@@ -294,9 +296,10 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
       await syncBookingPanel(tx, row.applicationId!, plan.roundId, user.id);
       if (room.panelApprovedBy) touchedSlots.push({ id: slot.id, startTime: plan.start, endTime: plan.end, buffer: 0, userIds: plan.memberIds.map(id => memberUsers.get(id)!).filter(Boolean) });
     }
-    // Final guard against any official panel commitment the review couldn't see.
+    // Final guard against any official panel commitment the review couldn't see. As in the review,
+    // only booked interviews clash; an open time nobody has booked doesn't.
     const interviewerUserIds = [...new Set(touchedSlots.flatMap(s => s.userIds ?? []))];
-    try { await assertOfficialPanelConflicts(tx, interviewerUserIds, touchedSlots); }
+    try { await assertOfficialPanelConflicts(tx, interviewerUserIds, touchedSlots, { bookedOnly: true }); }
     catch (error) {
       if (error instanceof Error && error.message.startsWith("An official interview panel commitment overlaps")) throw new ActionError("An interviewer is now on another panel at one of these times. Nothing was booked; review the schedule again.", "STALE");
       throw error;

@@ -148,7 +148,9 @@ export type ScheduleMember = { id: string; userId: string; email: string; name: 
 /** Someone's or something's other commitment in the uploaded time range. */
 export type ScheduleBusy = { who: string; start: Date; end: Date; label: string; bookingId?: string
   /** An imported slot this upload may reuse: a row planned into the same slot shares it (a group interview). */
-  slotKey?: string }
+  slotKey?: string
+  /** An open interview time nobody has booked: never a conflict, only a note naming its room (null: another club's, never described). */
+  open?: { room: string | null } }
 export type ScheduleContext = {
   candidates: readonly ScheduleCandidate[]
   /** Active club members by lower-cased sign-in email. */
@@ -255,6 +257,7 @@ export function classifyScheduleSheet(rows: readonly ScheduleInputRow[], ctx: Sc
 /**
  * Conflicts among the rows to write, and with everything else on those people's and places' calendars.
  * Kept imported bookings stay busy; a booking this upload moves frees its old time.
+ * Only booked interviews clash: an open time nobody has booked is a note on the row, not a conflict.
  */
 function markConflicts(rows: SchedulePreviewRow[], ctx: ScheduleContext) {
   const moving = new Set(rows.filter(r => r.status === "MOVE" || r.status === "UNCHANGED").map(r => r.expectedBookingId))
@@ -268,10 +271,12 @@ function markConflicts(rows: SchedulePreviewRow[], ctx: ScheduleContext) {
   for (const row of rows) {
     if (!scheduleWrites.includes(row.status)) continue
     const mine = claims(row)
-    const outside = ctx.busy.find(b => !(b.bookingId && moving.has(b.bookingId)) && b.slotKey !== row.plan!.slotKey && mine.some(c => c.who === b.who && overlaps(c, b)))
+    const outside = ctx.busy.find(b => !b.open && !(b.bookingId && moving.has(b.bookingId)) && b.slotKey !== row.plan!.slotKey && mine.some(c => c.who === b.who && overlaps(c, b)))
     if (outside) { Object.assign(row, { status: "CONFLICT", message: `Overlaps ${outside.label}.` }); continue }
     const clash = planned.find(other => other !== row && other.plan!.slotKey !== row.plan!.slotKey && claims(other).some(c => mine.some(m => m.who === c.who && overlaps(m, c))))
-    if (clash) Object.assign(row, { status: "CONFLICT", message: `Overlaps row ${clash.rowNumber} (same applicant, interviewer or location at another time).` })
+    if (clash) { Object.assign(row, { status: "CONFLICT", message: `Overlaps row ${clash.rowNumber} (same applicant, interviewer or location at another time).` }); continue }
+    const open = ctx.busy.filter(b => b.open && mine.some(c => c.who === b.who && overlaps(c, b)))
+    row.warnings = [...new Set(open.map(b => `Overlaps an open OutClass interview time in ${b.open!.room ?? "another club"}.`))]
   }
 }
 

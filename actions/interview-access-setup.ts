@@ -5,6 +5,7 @@ import { lockSchedulingPeople } from "@/utils/panel-publication";
 import { assertOfficialPanelConflicts } from "@/utils/official-panel-conflicts";
 import { lockOperationalClub } from "@/lib/club-suspension";
 import { roomPanelApprovalSchema, roomPanelChangeSchema } from "@/lib/interview-setup";
+import { SCHEDULE_IMPORT_BOOKING_ACTION } from "@/lib/interview-schedule-sheet";
 import { z } from "zod";
 import { prisma } from "@/utils/prisma";
 import { requireAuth } from "@/utils/auth";
@@ -41,7 +42,13 @@ export async function approveInterviewRoomPanel(input: unknown) {
     if(members.length!==room.panelMemberIds.length||members.some(m=>!interviewCapabilities(m).participate))throw Error("Every approved panel member must be an active identified reviewer.");
     // Approval adds these members' official commitments across clubs.
     await lockSchedulingPeople(tx,{exclusive:members.map(m=>m.userId)});
-    await assertOfficialPanelConflicts(tx,members.map(m=>m.userId),room.slots.filter(s=>+s.startTime>Date.now()).map(s=>({id:s.id,startTime:s.startTime.toISOString(),endTime:s.endTime.toISOString(),buffer:room.buffer})));
+    // Times an interview schedule upload booked clash only with booked interviews, as the upload did; every other time keeps the full rule.
+    const upcoming=room.slots.filter(s=>+s.startTime>Date.now()),bookingIds=upcoming.flatMap(s=>s.bookings.map(b=>b.id));
+    const imported=new Set(bookingIds.length?(await tx.auditLog.findMany({where:{clubId:data.clubId,action:SCHEDULE_IMPORT_BOOKING_ACTION,targetId:{in:bookingIds}},select:{targetId:true}})).map(a=>a.targetId):[]);
+    const uploaded=(s:typeof upcoming[number])=>s.bookings.some(b=>imported.has(b.id)),userIds=members.map(m=>m.userId);
+    const target=(s:typeof upcoming[number])=>({id:s.id,startTime:s.startTime.toISOString(),endTime:s.endTime.toISOString(),buffer:room.buffer});
+    await assertOfficialPanelConflicts(tx,userIds,upcoming.filter(s=>!uploaded(s)).map(target));
+    await assertOfficialPanelConflicts(tx,userIds,upcoming.filter(uploaded).map(target),{bookedOnly:true});
     const changed=await tx.interviewRoom.updateMany({where:{id:room.id,panelApprovalRevision:data.revision},data:{approvedPanelMemberIds:room.panelMemberIds,panelApprovedBy:user.id,panelApprovalRevision:{increment:1}}});if(changed.count!==1)throw Error("Room panel changed.");
     let unresolved=0;
     for(const booking of room.slots.flatMap(s=>s.bookings)) {
