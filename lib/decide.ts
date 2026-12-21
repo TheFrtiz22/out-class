@@ -2,14 +2,15 @@
  * Decide (formerly Decisions): an Overview, then ordered steps for the selected round.
  *   Overview (`decisionTab=overview`, the default) — decisions, target, sessions and letters at a glance.
  *   1. Review (`decisionTab=review`) — the shared applicant review on applicants still needing a decision.
- *   2. Vote   (`decisionTab=voting`) — the Voting room: scheduled, active and past sessions.
+ *   2. Voting room (`decisionTab=voting`) — scheduled, active and past sessions.
  *   3. Send   (`decisionTab=letters`) — saved review decisions, letters by outcome, sessions ready to send, scheduled sends.
  * The internal URL values stay `tool=decisions` and `decisionTab=voting|letters`, so stored links keep working.
  * Pure helpers only: the page, tests and redirects share them.
  */
 export type DecideTab = "overview" | "review" | "voting" | "letters"
 export type DecideStep = Exclude<DecideTab, "overview">
-export const decideSteps: { id: DecideStep; label: string }[] = [{ id: "review", label: "Review" }, { id: "voting", label: "Vote" }, { id: "letters", label: "Send" }]
+/** The second step carries the name of its page, TERMS.votingRoom (pinned by tests/decide-overview.test.cjs). */
+export const decideSteps: { id: DecideStep; label: string }[] = [{ id: "review", label: "Review" }, { id: "voting", label: "Voting room" }, { id: "letters", label: "Send" }]
 /** Every Decide tab in order: Overview first, then the numbered steps. */
 export const decideTabs: { id: DecideTab; label: string }[] = [{ id: "overview", label: "Overview" }, ...decideSteps]
 
@@ -36,7 +37,7 @@ export type VotingSessionGroup = "draft" | "scheduled" | "active" | "past"
 type GroupedRoom = Pick<DecideRoom, "state" | "mode"> & { meeting?: { status?: string | null } | null }
 
 /**
- * The one grouping of voting sessions, shared by the Vote badge, Overview and the Voting room lists:
+ * The one grouping of voting sessions, shared by the Voting room badge, Overview and the Voting room lists:
  *   past      — closed, or a board (LEGACY) session (read-only history), or its meeting was cancelled;
  *   scheduled — a draft with a scheduled meeting;
  *   draft     — a draft with no scheduled meeting yet;
@@ -49,12 +50,15 @@ export function votingSessionGroup(room: GroupedRoom): VotingSessionGroup | null
   return room.state === "OPEN" || room.state === "PAUSED" ? "active" : null
 }
 
-/** Sessions still to run: not yet scheduled, scheduled, or running. The Vote badge and Overview count the same set. */
+/** A session that has been opened at least once (running, paused or closed): it has results to export. Drafts have none. */
+export const votingSessionStarted = (room: Pick<DecideRoom, "state">) => room.state !== "DRAFT"
+
+/** Sessions still to run: not yet scheduled, scheduled, or running. The Voting room badge and Overview count the same set. */
 export const sessionToRun = (room: GroupedRoom) => { const group = votingSessionGroup(room); return group === "draft" || group === "scheduled" || group === "active" }
 
 /**
  * Tab counts for the selected round (rooms are already filtered to it by the server read):
- * Vote = sessions still to run (see sessionToRun); Send = applicants in closed sessions waiting to be sent, plus
+ * Voting room = sessions still to run (see sessionToRun); Send = applicants in closed sessions waiting to be sent, plus
  * `staged` decisions saved during review for this round (Decide › Send lists both).
  */
 export function decideCounts(rooms: DecideRoom[], staged = 0): Partial<Record<DecideTab, number>> {
