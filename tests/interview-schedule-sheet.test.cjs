@@ -70,20 +70,61 @@ test('ready rows: the plan, a shared slot for a group, and the preview in the up
 test('rows the interview room couldn’t use are refused with a reason', () => {
   const out = classifyScheduleSheet(parseScheduleSheet(csv([
     row(1, { interviewers: 'stranger@virginia.edu' }), row(2, { interviewers: 'm3@virginia.edu' }), row(3, { room: '' }), row(4, { date: '1/2/2027' }),
-    row(5), row(6, { round: 'Vote' }), row(7), row(8), row(9, { round: 'Application' }), row(1), ['', '', '', '', '', '2/3/2027', '6:00 PM', '6:30 PM', '', 'A', '', 'm1@virginia.edu'],
+    row(5), row(6, { round: 'Vote' }), row(7), row(8), row(9, { round: 'Application' }), row(11), ['', '', '', '', '', '2/3/2027', '6:00 PM', '6:30 PM', '', 'A', '', 'm1@virginia.edu'],
     row(10, { interviewers: 'm1@virginia.edu' }),
   ])), ctx([candidate(1), candidate(2), candidate(3), candidate(4), candidate(5, { status: 'IN_REVIEW' }), candidate(6, { roundType: 'VOTE', roundName: 'Vote' }),
     candidate(7, { roundAnonymous: true }), candidate(8, { roundArchived: true }), candidate(9), candidate(10, { studentId: 'user-1' })],
     { members: new Map([member(1), member(2), member(3, { eligible: false })]) }))
-  assert.deepEqual(out.map(r => r.status), ['INVALID', 'INVALID', 'INVALID', 'INVALID', 'NOT_INTERVIEWING', 'NOT_INTERVIEWING', 'NOT_INTERVIEWING', 'NOT_INTERVIEWING', 'CHANGED', 'DUPLICATE', 'NOT_FOUND', 'INVALID'])
+  assert.deepEqual(out.map(r => r.status), ['INVALID', 'INVALID', 'INVALID', 'INVALID', 'NOT_INTERVIEWING', 'NOT_INTERVIEWING', 'NOT_INTERVIEWING', 'NOT_INTERVIEWING', 'CHANGED', 'NOT_FOUND', 'NOT_FOUND', 'INVALID'])
   assert.match(out[0].message, /stranger@virginia.edu isn’t an active member/)
   assert.match(out[1].message, /Member 3 can’t interview/)
   assert.match(out[3].message, /already passed/)
   assert.match(out[6].message, /anonymous/)
-  assert.match(out[9].message, /also on row 2/)
   assert.match(out[11].message, /own panel/)
   assert.ok(out.every(r => !r.plan || r.status === 'READY'), 'refused rows carry no plan')
   assert.equal(scheduleSheetPlanKey(out), '[]')
+})
+
+test('an applicant listed twice: every one of their rows needs attention and none is booked', () => {
+  const classify = (rows, candidates, over) => classifyScheduleSheet(parseScheduleSheet(csv(rows)), ctx(candidates, over))
+  // Student 1 at 6:00 and again at 7:00; student 2 once.
+  const out = classify([row(1), row(2), row(1, { start: '7:00 PM', end: '7:30 PM' })], [candidate(1), candidate(2)])
+  assert.deepEqual(out.map(r => r.status), ['DUPLICATE', 'READY', 'DUPLICATE'], 'the first row is not kept as Ready')
+  assert.match(out[0].message, /also on row 4\. Keep the row with the right time and delete the other\./)
+  assert.match(out[2].message, /also on row 2\. Keep the row with the right time and delete the other\./)
+  assert.deepEqual([out[0].plan, out[2].plan], [null, null], 'neither row carries a plan')
+  assert.deepEqual([out[0].when, out[2].when], ['Wed, Feb 3, 6:00 PM EST – 6:30 PM', 'Wed, Feb 3, 7:00 PM EST – 7:30 PM'], 'both times stay visible to choose between')
+  assert.deepEqual(JSON.parse(scheduleSheetPlanKey(out)).map(r => r[1]), [id(2)], 'only the applicant listed once is booked')
+  assert.deepEqual(scheduleSheetSummary(out), { ready: 1, moves: 0, unchanged: 0, skipped: 0, problems: 2 })
+
+  // Matched by OutClass ID on one row and computing ID on the other; three rows name the other two.
+  const mixed = classify([row(1), ['', 'AB1C', '', '', 'Interview', '2/3/2027', '7:00 PM', '7:30 PM', '', 'Room A', 'Rice 120', 'm1@virginia.edu'], row(1, { start: '8:00 PM', end: '8:30 PM' })], [candidate(1)])
+  assert.deepEqual(mixed.map(r => r.status), ['DUPLICATE', 'DUPLICATE', 'DUPLICATE'])
+  assert.match(mixed[0].message, /also on rows 3 and 4\. .* delete the others\./)
+  assert.equal(scheduleSheetPlanKey(mixed), '[]')
+
+  // A row that would be refused, left blank, a move or no change alone is still one of two rows for the applicant.
+  const booking = { id: 'booking-3', slotId: 'slot-3', roomId: 'room-a', start: new Date('2027-02-03T23:00:00Z'), end: new Date('2027-02-03T23:30:00Z'), imported: true,
+    roomKey: scheduleRoomKey(id(902), 'Room A', 'Rice 120', [id(501), id(502)]) }
+  const kinds = classify([
+    row(1, { room: '' }), row(1), row(2, { start: '', end: '', date: '' }), row(2),
+    row(3), row(3, { start: '7:00 PM', end: '7:30 PM' }),
+  ], [candidate(1), candidate(2), candidate(3, { booking })])
+  assert.deepEqual(kinds.map(r => r.status), Array(6).fill('DUPLICATE'))
+  assert.equal(scheduleSheetPlanKey(kinds), '[]', 'a booking is not moved while its applicant is listed twice')
+
+  // The times of a twice-listed applicant are not claimed: another row at one of them is not refused for it,
+  // and a booking they keep stays busy for everyone else.
+  const other = classify([row(1), row(1, { start: '7:00 PM', end: '7:30 PM' }), row(2, { start: '7:00 PM', end: '7:30 PM', room: 'Room B', location: 'Rice 130' })], [candidate(1), candidate(2)])
+  assert.deepEqual(other.map(r => r.status), ['DUPLICATE', 'DUPLICATE', 'READY'])
+  const kept = classify([row(3, { start: '8:00 PM', end: '8:30 PM' }), row(3, { start: '9:00 PM', end: '9:30 PM' }), row(2, { location: 'Clark 1', room: 'Room C' })], [candidate(2), candidate(3, { booking })],
+    { busy: [{ who: 'user:user-1', start: booking.start, end: booking.end, label: 'Member 1’s other interview', bookingId: 'booking-3' }] })
+  assert.deepEqual(kept.map(r => r.status), ['DUPLICATE', 'DUPLICATE', 'CONFLICT'])
+  assert.match(kept[2].message, /Member 1’s other interview/)
+
+  // Rows that match nobody are not each other's duplicates.
+  const unmatched = classify([row(8), row(8)], [candidate(1)])
+  assert.deepEqual(unmatched.map(r => r.status), ['NOT_FOUND', 'NOT_FOUND'])
 })
 
 test('re-upload: unchanged rows stay, new times move imported bookings, OutClass bookings and started ones are left alone', () => {
