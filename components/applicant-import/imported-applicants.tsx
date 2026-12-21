@@ -12,6 +12,7 @@ import { formatDateTime, formatShortDate } from "@/lib/time-format"
 import { useTimeZone } from "@/contexts/time-zone"
 import { useConfirm } from "@/components/ui/confirm-dialog"
 import { Button } from "@/components/ui/button"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import { Checkbox } from "@/components/ui/checkbox"
 import { NativeSelect } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea"
@@ -80,10 +81,8 @@ export function ImportedApplicants({ clubId }: { clubId: string }) {
   const unsent = sendable.filter(r => !r.lastEmailSentAt).map(r => r.id)
 
   return <section className="space-y-4" aria-label="Imported applicants" aria-busy={busy} data-saving={busy} data-unsaved="false">
-    <div role="group" aria-label="Show" className="flex gap-2">
-      {(["waiting", "claimed"] as const).map(t => <Button key={t} aria-pressed={tab === t} variant={tab === t ? "default" : "outline"} size="sm" onClick={() => { setTab(t); setOpen(null) }}>
-        {t === "waiting" ? `Waiting to be claimed (${waiting.length})` : `Claimed (${claimed.length})`}</Button>)}
-    </div>
+    <SegmentedControl label="Show imported applicants" size="compact" value={tab} onChange={t => { setTab(t); setOpen(null) }}
+      options={[{ value: "waiting", label: "Waiting to be claimed", count: waiting.length }, { value: "claimed", label: "Claimed", count: claimed.length }]} />
     {notice && <p role="status" className="text-sm">{notice}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {tab === "waiting" && list.canImport && waiting.length > 0 && <div className="flex flex-wrap items-center gap-2">
