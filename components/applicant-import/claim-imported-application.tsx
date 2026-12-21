@@ -27,7 +27,7 @@ export function ClaimImportedApplication({ application }: { application: Claim }
     catch (e) { setError(userMessage(e, "Couldn't open your application. Try again.")); working.current = false; setBusy(false) }
   }
   const done = application.status !== "PENDING"
-  return <div className="mx-auto max-w-2xl space-y-6" aria-busy={busy}>
+  return <div className="mx-auto max-w-[var(--oc-reading-width)] space-y-6" aria-busy={busy}>
     <div className="space-y-1">
       <p className="text-xs font-medium text-muted-foreground">Your application</p>
       <PageHeader title={application.club.name} focusable />

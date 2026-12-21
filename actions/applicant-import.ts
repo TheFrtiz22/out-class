@@ -10,6 +10,7 @@ import { auditSupportAction } from "@/utils/support-audit";
 import { clubHasFeature } from "@/utils/club-features";
 import { resolveAccountSchool } from "@/utils/school-scope";
 import { ActionError, actionResult } from "@/lib/action-result";
+import { boundedParse } from "@/lib/bounded-input";
 import { hasPermission, type ClubPermission } from "@/lib/permissions";
 import { answerErrors, applicationAnswersKey, wordCount, type ApplicationQuestion } from "@/lib/student-applications";
 import { applicationFormVersion } from "@/lib/application-form-version";
@@ -225,7 +226,7 @@ async function withdrawImportedApplicationCommand(raw: unknown) {
 
 /** Queues claim emails for the chosen pending imports; delivery runs after the response and by cron. */
 async function sendClaimEmailsCommand(raw: unknown) {
-  const data = z.object({ clubId: id, importIds: z.array(id).min(1).max(SEND_BATCH) }).strict().parse(raw);
+  const data = boundedParse(z.object({ clubId: id, importIds: z.array(id).min(1).max(SEND_BATCH) }).strict(), raw);
   const { user } = await requireClubPermission(data.clubId, IMPORT_CAPS);
   if (process.env.COMMUNICATIONS_EMAIL_ENABLED === "false") throw new ActionError("OutClass email is paused right now. Nothing was sent; try again later.", "UNAVAILABLE");
   await auditSupportAction("platform.impersonation.applicant-import.send", data.clubId);
