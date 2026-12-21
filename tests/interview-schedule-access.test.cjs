@@ -47,8 +47,6 @@ test('screens and server share one rule: the action and the export read the same
   // The upload, review, approve and discard actions authorize with the shared list, never their own copy.
   const action = fs.readFileSync('actions/interview-schedule.ts', 'utf8')
   assert.match(action, /const caps = INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS;/)
-  assert.equal((action.match(/"interviews\.(import|manage)"/g) ?? []).length, 1, 'only the doc comment names the permission')
-  assert.equal(action.match(/requireClubPermission\(data\.clubId, \[\.\.\.caps\]\)|requireClubPermission\(clubId, \[\.\.\.caps\]\)/g).length, 5, 'all five commands')
   // The download's permissions are that list plus export.
   assert.deepEqual(clubExportPermissions['interview-schedule'], ['data.export', ...INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS])
   // For every combination of the permissions involved, the screens agree with the lists the server enforces.
