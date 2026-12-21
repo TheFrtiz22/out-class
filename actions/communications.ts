@@ -81,7 +81,7 @@ export async function getDurableNotifications(cursor?: string) {
     if(row.eventKey?.startsWith(panelScheduleNotificationPrefix)){const context=await currentPanelScheduleNotification(tx,row,user.id,panelLookups);return {...row,...(context?{title:context.title,body:context.body,href:context.href}:{title:"Interview panel schedule changed",body:"Your assignment is no longer available. Check your current official interview schedule.",href:"/settings/interviews"})}}
     if (!row.eventKey?.startsWith(assignmentNotificationPrefix)) return row;
     // Several reschedule notices can refer to the same current authorized context.
-    const key = `${row.clubId}:${row.href}:${row.eventKey.includes(":cancelled:")}`;
+    const key = `${row.clubId}:${row.href}:${row.eventKey.includes(":cancelled:")}:${row.eventKey.includes(":moved:")}`;
     if (!contexts.has(key)) contexts.set(key, currentAssignmentNotification(tx, row, user.id));
     const context = await contexts.get(key)!;
     return { ...row, ...(context || { title: "Interview assignment changed", body: "This assignment is no longer available. Check your current interview list.", href: `/club/${row.clubId}/workspace?section=recruitment&tool=interviews` }) };
