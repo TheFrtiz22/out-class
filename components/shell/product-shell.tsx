@@ -41,6 +41,7 @@ import { studentNav, adminNav, type ViewId } from "@/lib/views"
 import { canLeaveWorkspace, clubSearchLinks, type ProductNavItem } from "@/lib/product-navigation"
 import { activeNavItem, bottomBarItems, inPlaceSections, moreSections, railItems, railWithFoot, workspaceOptionName, type RailSection } from "@/lib/navigation"
 import { hasPermission } from "@/lib/permissions"
+import { interviewScheduleSheetAccess } from "@/lib/interview-schedule-access"
 import { cn } from "@/lib/utils"
 import { handleClubLink } from "@/lib/workspace-navigation"
 import { TERMS } from "@/lib/copy/terms"
@@ -131,7 +132,7 @@ export function ProductShell({ children, mode, sections, active, title, clubId =
     // Applicants is searchable through its rail destination ("All Applicants"); one entry per place.
     if (item.id === "leader-dashboard") return false
     if (item.id === "interview-workspace") return hasPermission(member, "applications.review")
-    if (item.id === "interview-scheduler") return hasPermission(member, "interviews.manage") || hasPermission(member, "applications.review")
+    if (item.id === "interview-scheduler") return hasPermission(member, "interviews.manage") || hasPermission(member, "applications.review") || interviewScheduleSheetAccess(member).open
     if (item.id === "broadcast-messages") return hasPermission(member, "meetings.manage")
     return hasPermission(member, "club.settings")
   }) : [...studentNav.filter(i => i.id !== "student-profile"), { id: "my-clubs" as const, title: "My Clubs", icon: Users2 }]

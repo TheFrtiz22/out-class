@@ -9,7 +9,7 @@ import { clubWriteTransaction } from "@/utils/club-write-transaction";
 import { auditSupportAction } from "@/utils/support-audit";
 import { clubHasFeature } from "@/utils/club-features";
 import { ActionError, actionResult } from "@/lib/action-result";
-import { activeMemberWhere } from "@/lib/permissions";
+import { activeMemberWhere, INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS } from "@/lib/permissions";
 import { interviewCapabilities } from "@/lib/interview-access";
 import { anonymousApplicantLabel } from "@/lib/anonymous-review";
 import { resolveTimeZone } from "@/lib/time-format";
@@ -36,7 +36,8 @@ import {
  * Imported rooms and bookings are marked by audit rows, so a later upload can move them; a time an
  * applicant booked themselves is never touched.
  */
-const caps = ["interviews.import", "applicants.identify"] as const;
+// The same list the Interview schedule page reads to show these controls (lib/interview-schedule-access.ts).
+const caps = INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS;
 const input = z.object({
   clubId: z.string().uuid(),
   filename: z.string().trim().min(1).max(255).regex(/\.csv$/i, "Choose a CSV file."),
