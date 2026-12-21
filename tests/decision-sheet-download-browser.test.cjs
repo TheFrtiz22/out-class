@@ -1,6 +1,7 @@
 // Applicants › ⋯ › Download decision sheet asks for the round in a dialog instead of relying on the Filters popover.
 // The real DecisionSheetDownload inside the real ActionWorkflow, in a browser: the round filter is preselected
 // (the first round when no filter is set), and Download requests that round's sheet and closes the dialog.
+// "All rounds" downloads one sheet for every round.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), cp = require('node:child_process')
@@ -10,7 +11,7 @@ const { bundle } = require('./helpers/browser-bundle.cjs')
 
 const rounds = [{ id: 'r1', name: 'Written application' }, { id: 'r2', name: 'First interview' }, { id: 'r3', name: 'Final interview' }]
 const entry = `import React,{useState}from'react';import{createRoot}from'react-dom/client';import{ActionWorkflow}from'@/components/product/action-workflow';import{DecisionSheetDownload}from'@/components/decision-sheet-download';
-const q=new URLSearchParams(location.search),rounds=q.has('none')?[]:${JSON.stringify(rounds)};
+const q=new URLSearchParams(location.search),all=${JSON.stringify(rounds)},rounds=q.has('none')?[]:q.has('one')?all.slice(0,1):all;
 function App(){const[open,setOpen]=useState(false);return <main><button type="button" onClick={()=>setOpen(true)}>Open</button>
 <ActionWorkflow title="Download decision sheet" description="Choose the round to download." open={open} onOpenChange={setOpen} showCloseAction={false}>{done=><DecisionSheetDownload clubId="club 1" rounds={rounds} filterRoundId={q.get('roundId')??''} onDone={done}/>}</ActionWorkflow></main>}
 createRoot(document.getElementById('root')).render(<App/>)`
@@ -39,9 +40,9 @@ test('browser: the decision sheet dialog preselects the round filter (or the fir
   await open('')
   await expect(select).toHaveText(/Written application/)
   assert.deepEqual(Object.fromEntries(new URL(await link.getAttribute('href'), 'http://fixture.test').searchParams), sheetQuery('r1'))
-  // Every round is offered, and no "All" choice: the sheet is always one round.
+  // "All rounds" is offered first, then every round; it is a choice, never the starting one.
   await select.click()
-  assert.deepEqual(await page.getByRole('option').allTextContents(), rounds.map(round => round.name))
+  assert.deepEqual(await page.getByRole('option').allTextContents(), ['All rounds', ...rounds.map(round => round.name)])
   await page.getByRole('option', { name: 'Final interview', exact: true }).click()
   await Promise.all([page.waitForEvent('download'), link.click()])
   assert.deepEqual(exports, [sheetQuery('r3')], 'one request, for the round chosen in the dialog')
@@ -53,6 +54,22 @@ test('browser: the decision sheet dialog preselects the round filter (or the fir
   await expect(select).toHaveText(/First interview/)
   await Promise.all([page.waitForEvent('download'), link.click()])
   assert.deepEqual(exports, [sheetQuery('r2')])
+
+  // All rounds: one sheet for every round, so the request names no round at all.
+  exports.length = 0
+  await open('?roundId=r2')
+  await select.click(); await page.getByRole('option', { name: 'All rounds', exact: true }).click()
+  await expect(select).toHaveText(/All rounds/)
+  await Promise.all([page.waitForEvent('download'), link.click()])
+  assert.deepEqual(exports, [{ clubId: 'club 1', kind: 'decision-sheet' }])
+  await dialog.waitFor({ state: 'hidden' })
+
+  // A club with one round has nothing to combine: no "All rounds" choice.
+  await open('?one')
+  await expect(select).toHaveText(/Written application/)
+  await select.click()
+  assert.deepEqual(await page.getByRole('option').allTextContents(), ['Written application'])
+  await page.keyboard.press('Escape')
 
   // A filter naming a round that is not in the list falls back to the first round.
   await open('?roundId=gone')
