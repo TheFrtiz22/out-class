@@ -343,28 +343,29 @@ async function startImportedApplicationCommand(raw: unknown) {
     const hint = await claimableImport(tx, user.id, importId);
     await tx.$queryRaw`SELECT id FROM "ImportedApplication" WHERE id = ${hint.id} FOR UPDATE`;
     const row = await claimableImport(tx, user.id, importId);
-    if (row.status !== "PENDING") return { href: row.applicationId ? `/applications?applicationId=${row.applicationId}` : "/applications" };
+    if (row.status !== "PENDING") return { kind: "open" as const, href: row.applicationId ? `/applications?applicationId=${row.applicationId}` : "/applications" };
     const existing = await tx.application.findFirst({ where: { studentId: user.id, clubId: row.clubId, status: { not: "REJECTED" } }, // at most one open per student and club (Application_one_open_per_student_club)
       select: { id: true, status: true, submittedAt: true, answers: { select: { questionId: true, response: true, question: { select: { archivedAt: true } } } } } });
     if (existing && existing.status !== "DRAFTING") {
-      if (existing.submittedAt && existing.submittedAt >= row.importedAt) return { recover: existing.id, clubId: row.clubId };
+      if (existing.submittedAt && existing.submittedAt >= row.importedAt) return { kind: "recover" as const, applicationId: existing.id, clubId: row.clubId };
       await tx.importedApplication.update({ where: { id: row.id }, data: { status: "ALREADY_APPLIED", claimedUserId: user.id, claimedAt: new Date(), applicationId: existing.id,
         emailNextAttemptAt: null, ...(row.emailStatus === "QUEUED" ? { emailStatus: "NONE", emailRequestedById: null } : {}), revision: { increment: 1 } } });
       await tx.auditLog.create({ data: { actorId: user.id, clubId: row.clubId, targetId: row.id, action: AUDIT.alreadyApplied, details: { applicationId: existing.id } } });
-      return { href: `/applications?applicationId=${existing.id}`, alreadyApplied: true };
+      return { kind: "already" as const, href: `/applications?applicationId=${existing.id}` };
     }
     const questions = await formQuestions(tx, row.clubId) as unknown as ApplicationQuestion[];
     const current = (existing?.answers ?? []).filter(a => !a.question.archivedAt).map(({ questionId, response }) => ({ questionId, response }));
     const kept = current.filter(a => a.response.trim());
     const filled = new Set(kept.map(a => a.questionId));
     const { fit } = fitAnswers(questions, (row.answers as ImportedAnswer[]).filter(a => !filled.has(a.questionId)), kept);
-    return { clubId: row.clubId, answers: [...kept, ...fit], formVersion: applicationFormVersion(questions as never),
+    return { kind: "draft" as const, clubId: row.clubId, answers: [...kept, ...fit], formVersion: applicationFormVersion(questions as never),
       expectedAnswers: existing ? applicationAnswersKey(current) : undefined };
   }, { timeout: 15_000 });
-  if ("href" in plan) return plan;
-  if ("recover" in plan) {
-    await claimImportedApplications(user.id, plan.clubId, plan.recover);
-    return { href: `/applications?applicationId=${plan.recover}` };
+  if (plan.kind === "open") return { href: plan.href };
+  if (plan.kind === "already") return { href: plan.href, alreadyApplied: true };
+  if (plan.kind === "recover") {
+    await claimImportedApplications(user.id, plan.clubId, plan.applicationId);
+    return { href: `/applications?applicationId=${plan.applicationId}` };
   }
   const saved = await saveApplicationDraft({ clubId: plan.clubId, answers: plan.answers, formVersion: plan.formVersion, ...(plan.expectedAnswers !== undefined ? { expectedAnswers: plan.expectedAnswers } : {}) });
   if (!saved.ok) throw new ActionError(saved.error, saved.code);
