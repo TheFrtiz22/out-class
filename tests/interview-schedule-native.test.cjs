@@ -335,5 +335,25 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     assert.equal((await getPendingInterviewSchedule(club.id)).data, null);
     assert.deepEqual((await prisma.interviewScheduleImport.findMany({ where: { clubId: club.id }, orderBy: { uploadedAt: 'asc' } })).map(i => [i.status, i.csv]),
       [...Array(13).fill(['APPROVED', null]), ['DISCARDED', null]], 'one row per upload, files cleared once decided');
+
+    // 10. Two full 20-person times (the most a time can hold) swap one applicant each. There's no spare place to
+    // move the first one into, so the seat is freed first; both stay in the approved room and keep their panel.
+    const group = [];
+    for (let i = 0; i < 40; i++) group.push(await apply((await person(`Group${i}x`)).id, r2.id, 'INTERVIEWING'));
+    const hall = { date: '2/10/2030', room: 'Hall', location: 'Newcomb', panel: ian.email };
+    const hallRows = order => order.map((app, i) => rowFor(app, i < 20 ? '6:00 PM' : '7:00 PM', i < 20 ? '6:30 PM' : '7:30 PM', hall));
+    assert.deepEqual(await approveSheet({ saveInterviewSchedule, getPendingInterviewSchedule, approveInterviewSchedule }, hallRows(group)), { booked: 40, moved: 0, rooms: 1, panelsApproved: true });
+    const swapped = [...group]; [swapped[0], swapped[39]] = [group[39], group[0]];
+    assert.deepEqual(await approveSheet(managerActions, hallRows(swapped)), { booked: 0, moved: 2, rooms: 0, panelsApproved: false });
+    const halls = await prisma.interviewRoom.findMany({ where: { clubId: club.id, name: 'Hall' }, include: { slots: { include: { bookings: true }, orderBy: { startTime: 'asc' } } } });
+    assert.deepEqual(halls.map(r => [r.panelApprovedBy, r.slots.map(slot => [slot.capacity, slot.bookings.length])]), [[owner.id, [[20, 20], [20, 20]]]]);
+    assert.ok(halls[0].slots[0].bookings.some(b => b.applicationId === group[39].id) && halls[0].slots[1].bookings.some(b => b.applicationId === group[0].id));
+    for (const app of [group[0], group[39]])
+      assert.deepEqual((await prisma.interviewPanelAssignment.findMany({ where: { applicationId: app.id, revokedAt: null } })).map(g => g.memberId), [ianM.id], 'the panel can still open both');
+    // An owner books a new applicant into a full time that someone leaves in the same upload.
+    const late = await apply((await person('Latecomer')).id, r2.id, 'INTERVIEWING');
+    assert.deepEqual(await approveSheet({ saveInterviewSchedule, getPendingInterviewSchedule, approveInterviewSchedule },
+      [rowFor(late, '6:00 PM', '6:30 PM', hall), ...hallRows(swapped).slice(1), rowFor(swapped[0], '8:00 PM', '8:30 PM', hall)]), { booked: 1, moved: 1, rooms: 0, panelsApproved: true });
+    assert.deepEqual((await prisma.interviewSlot.findMany({ where: { roomId: halls[0].id }, include: { bookings: true }, orderBy: { startTime: 'asc' } })).map(slot => slot.bookings.length), [20, 20, 1]);
   } finally { await prisma.$disconnect(); }
 });

@@ -162,6 +162,8 @@ async function commitments(tx: AppTransactionClient, clubId: string, rows: Sched
 
 const fileHash = (csv: string) => createHash("sha256").update(csv).digest("hex");
 const readCommand = { timeout: 20000 };
+/** The database's limit on one time (InterviewSlot_positive_window). */
+const SLOT_MAX_APPLICANTS = 20;
 const writeLimits = { maxWait: 5_000, timeout: 60_000 };
 
 async function previewInterviewScheduleCommand(raw: unknown): Promise<InterviewSchedulePreview> {
@@ -259,9 +261,17 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
     const memberUsers = new Map((await tx.clubMember.findMany({ where: { id: { in: [...new Set(writes.flatMap(r => r.plan!.memberIds))] }, clubId: data.clubId }, select: { id: true, userId: true } })).map(m => [m.id, m.userId]));
     // Moves first: an old imported time is released before anything new is booked. A move within its
     // own room (same round, name, location and panel) isn't released: its booking changes time in place.
-    const staying = new Map<number, { id: string; slotId: string; roomId: string }>();
+    const staying = new Map<number, { id: string; slotId: string; roomId: string; released?: boolean }>();
+    const importedBooking = (id: string) => tx.interviewBooking.findUniqueOrThrow({ where: { id }, include: { slot: { include: { _count: { select: { bookings: true, availabilityOverrides: true } } } } } });
+    const release = async (row: SchedulePreviewRow, old: Awaited<ReturnType<typeof importedBooking>>) => {
+      await notifyInterviewBookingChange(tx, old);
+      await tx.interviewBooking.delete({ where: { id: old.id } });
+      await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: old.id, action: "interview.schedule-import.booking.move", details: { applicationId: row.applicationId, fileHash: hash, rowNumber: row.rowNumber } } });
+      // An imported slot left empty is removed, so its panel no longer counts as busy then.
+      if (old.slot._count.bookings === 1 && !old.slot._count.availabilityOverrides) await tx.interviewSlot.delete({ where: { id: old.slotId } });
+    };
     for (const row of writes.filter(r => r.status === "MOVE")) {
-      const old = await tx.interviewBooking.findUniqueOrThrow({ where: { id: row.expectedBookingId! }, include: { slot: { include: { _count: { select: { bookings: true, availabilityOverrides: true } } } } } });
+      const old = await importedBooking(row.expectedBookingId!);
       const oldRoom = old.slot.roomId ? openImportedRooms.get(old.slot.roomId) : undefined;
       if (oldRoom && scheduleRoomKey(oldRoom.roundId, oldRoom.name, oldRoom.location, oldRoom.panelMemberIds) === row.plan!.roomKey) {
         // An owner can publish a different panel for one time in a room. Moving to or from such a time changes
@@ -272,11 +282,20 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
           staying.set(row.rowNumber, { id: old.id, slotId: old.slotId, roomId: oldRoom.id }); continue;
         }
       }
-      await notifyInterviewBookingChange(tx, old);
-      await tx.interviewBooking.delete({ where: { id: old.id } });
-      await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: old.id, action: "interview.schedule-import.booking.move", details: { applicationId: row.applicationId, fileHash: hash, rowNumber: row.rowNumber } } });
-      // An imported slot left empty is removed, so its panel no longer counts as busy then.
-      if (old.slot._count.bookings === 1 && !old.slot._count.availabilityOverrides) await tx.interviewSlot.delete({ where: { id: old.slotId } });
+      await release(row, old);
+    }
+    // A time holds at most 20 applicants, so nobody can move into a full one, as in a swap, until someone leaves it.
+    // Whoever is leaving such a time gives up their seat first and is booked again in the same room.
+    const vacatedSlotIds = [...staying.values()].map(stay => stay.slotId);
+    for (const slot of vacatedSlotIds.length ? await tx.interviewSlot.findMany({ where: { id: { in: vacatedSlotIds } }, include: { _count: { select: { bookings: true } } } }) : []) {
+      const arriving = writes.filter(row => (staying.get(row.rowNumber)?.roomId ?? rooms.get(row.plan!.roomKey)?.id) === slot.roomId && +new Date(row.plan!.start) === +slot.startTime && +new Date(row.plan!.end) === +slot.endTime).length;
+      if (!arriving || slot._count.bookings + arriving <= SLOT_MAX_APPLICANTS) continue;
+      for (const row of writes) {
+        const stay = staying.get(row.rowNumber);
+        if (stay?.slotId !== slot.id) continue;
+        await release(row, await importedBooking(stay.id));
+        stay.released = true;
+      }
     }
     // Capacity raised to let a row in, by slot, with what it was: settled once every row is placed.
     const raised = new Map<string, number>();
@@ -311,7 +330,7 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
         if (!raised.has(slot.id)) raised.set(slot.id, slot.capacity);
         await tx.interviewSlot.update({ where: { id: slot.id }, data: { capacity: slot._count.bookings + 1 } });
       }
-      if (stay) {
+      if (stay && !stay.released) {
         // The same booking at a new time: the InterviewBooking trigger sends the applicant one "time changed"
         // notice, and the panel's grants (tied to this booking) are neither revoked nor granted again.
         const kept = (await tx.interviewPanelAssignment.findMany({ where: { applicationId: row.applicationId!, roundId: plan.roundId, revokedAt: null }, select: { id: true } })).map(g => g.id);
