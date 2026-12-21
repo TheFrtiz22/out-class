@@ -107,14 +107,34 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
     assert.equal(voter.status, 403);
     assert.equal(await prisma.auditLog.count({ where: { clubId: clubA.id, action: { in: ['club.export.answers', 'club.export.voting-results'] } } }), 2);
 
+    // Interview results: submitted reviews only, for interview leadership; drafts never leave OutClass.
+    const leaderMember = await prisma.clubMember.findUniqueOrThrow({ where: { userId_clubId: { userId: leader.id, clubId: clubA.id } } });
+    const interviewRound = await prisma.pipelineRound.create({ data: { clubId: clubA.id, name: 'Interview', order: 2, type: 'INTERVIEW' } });
+    const reviewDraft = { questionNotes: [], additionalQuestions: [], overallReview: '', score: 8.5, finalInterviewThoughts: 'Sharp on =markets', applicantQuestions: 'Asked about mentoring', additionalNotes: 'Draft-only text' };
+    const evaluation = await prisma.evaluation.create({ data: { applicationId: appAda.id, interviewerId: voters[0].id, roundId: interviewRound.id, round: 'Interview', score: 8.5, notes: 'Strong fit', applicantQuestions: 'Asked about mentoring', submittedAt: new Date('2030-02-04T23:40:00Z') } });
+    await prisma.interviewRecord.create({ data: { applicationId: appAda.id, interviewerId: voters[0].id, roundId: interviewRound.id, questions: [], draft: reviewDraft, anonymousReview: false, completedAt: new Date('2030-02-04T23:40:00Z'), evaluationId: evaluation.id } });
+    await prisma.interviewRecord.create({ data: { applicationId: appCal.id, interviewerId: voters[1].id, roundId: interviewRound.id, questions: [], draft: { ...reviewDraft, finalInterviewThoughts: 'Unsubmitted draft' }, anonymousReview: false } });
+    const refusedResults = await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&kind=interview-results`));
+    assert.equal(refusedResults.status, 403, 'an owner without an interview office has no interview rights');
+    await prisma.clubMember.update({ where: { id: leaderMember.id }, data: { interviewOffices: ['PRESIDENT'] } });
+    const [resultsHeader, ...resultRows] = await read(`clubId=${clubA.id}&kind=interview-results&roundId=${interviewRound.id}`);
+    assert.deepEqual(resultsHeader, ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Interviewer', 'Submitted', 'Score', 'Final thoughts', 'Applicant’s questions', 'Additional notes']);
+    assert.deepEqual(resultRows, [[appAda.id, `ada${tag}`, 'Ada', 'Test', 'Interview', 'Votera Test', '2030-02-04T23:40:00.000Z', '8.5', 'Sharp on =markets', 'Asked about mentoring', 'Strong fit']]);
+    assert.doesNotMatch(JSON.stringify(resultRows), /Unsubmitted draft|Draft-only text/);
+    assert.equal(await prisma.auditLog.count({ where: { clubId: clubA.id, action: 'club.export.interview-results' } }), 1, 'the refused attempt wrote no audit row');
+
     // The same two as one Excel workbook, read back from the real database: one tab each, same privacy, one audit row.
     const wb = await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&format=xlsx&kinds=answers,voting-results`));
     assert.equal(wb.status, 200);
     const buf = Buffer.from(await wb.arrayBuffer());
     const entry = name => { for (let i = 0; buf.readUInt32LE(i) === 0x04034b50;) { const size = buf.readUInt32LE(i + 18), n = buf.readUInt16LE(i + 26), start = i + 30 + n + buf.readUInt16LE(i + 28);
       if (buf.subarray(i + 30, i + 30 + n).toString() === name) return require('node:zlib').inflateRawSync(buf.subarray(start, start + size)).toString(); i = start + size } };
-    assert.match(entry('xl/workbook.xml'), /<sheet name="Answers"[^>]*\/><sheet name="Voting results"/);
-    const answersTab = entry('xl/worksheets/sheet1.xml'), votesTab = entry('xl/worksheets/sheet2.xml');
+    // Tabs in the workbook's fixed order (lib/club-export-workbook.ts), whatever order they were asked for.
+    assert.match(entry('xl/workbook.xml'), /<sheet name="Summary"[^>]*\/><sheet name="Voting results"[^>]*\/><sheet name="Answers"/);
+    const votesTab = entry('xl/worksheets/sheet2.xml'), answersTab = entry('xl/worksheets/sheet3.xml');
+    // Both applicant tabs start with the same seven columns.
+    for (const tab of [votesTab, answersTab]) assert.deepEqual([...tab.match(/<row r="1">.*?<\/row>/s)[0].matchAll(/<t[^>]*>(.*?)<\/t>/g)].slice(0, 7).map(m => m[1]),
+      ['Last name', 'First name', 'Computing ID', 'Email', 'Round', 'Status', 'Outcome']);
     assert.match(answersTab, />I love =markets</); assert.doesNotMatch(answersTab, /<f>|Bea Fund/);
     assert.match(votesTab, />Pass</); assert.ok(!voterNames.some(n => votesTab.includes(n)), 'no voter appears in the workbook');
     const wbAudit = await prisma.auditLog.findMany({ where: { clubId: clubA.id, action: 'club.export.workbook' } });

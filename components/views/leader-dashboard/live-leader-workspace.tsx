@@ -423,8 +423,10 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   const sheetDownload = csvOn && canExport(membership, "decision-sheet")
   const sheetUpload = csvOn && canDecide
   const answersExportable = csvOn && canExport(membership, "answers")
+  // Submitted interview reviews: interview leadership only (an interview office), as on the review screen.
+  const interviewResultsExportable = csvOn && canExport(membership, "interview-results")
   // "Export several…": every export this leader may download, as one workbook or separate CSVs.
-  const pickerKinds = csvOn ? (["applicants", "answers", "decision-sheet", "voting-results", "roster", "attendance", "rsvps"] as const satisfies readonly ClubExportKind[]).filter(kind => canExport(membership, kind)) : []
+  const pickerKinds = csvOn ? (["applicants", "answers", "interview-results", "decision-sheet", "voting-results", "roster", "attendance", "rsvps"] as const satisfies readonly ClubExportKind[]).filter(kind => canExport(membership, kind)) : []
   const settingsAllowed = canOpenRecruitingSettings(membership)
   const reviewButton = (canReview || canDecide) && !rejectedOnly && <Button disabled={busy} onClick={() => void startReview()}>{opening ? "Loading…" : decisionsOnly ? "Review applicants needing a decision" : "Review applicants"}</Button>
   const statusSelect = view !== "ranked" && !decisionsOnly && !rejectedOnly && <PillSelect label="Decision" prefix="Status" size="compact" className="oc-status-select" active={decisionGroup !== "all"} value={decisionGroup} onChange={value => setDecisionGroup(value as DecisionFilter)} options={decisionFilters.map(group => ({ value: group.id, label: `${group.label} (${group.id === "all" ? listData?.page.baseTotal ?? 0 : listData?.facets.decisions[group.id] ?? 0})` }))} />
@@ -489,11 +491,12 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
         {(scholar || scholarPrograms.length > 0) && !round && data?.rounds.some(r => r.anonymousReview) && <p className="text-xs text-muted-foreground">Applicants in blind rounds aren’t included.</p>}
       </div>}
         </FilterPopover>}
-        {!decisionsOnly && (exportable || answersExportable || sheetDownload || sheetUpload || pickerKinds.length > 1 || settingsAllowed) && <DropdownMenu>
+        {!decisionsOnly && (exportable || answersExportable || interviewResultsExportable || sheetDownload || sheetUpload || pickerKinds.length > 1 || settingsAllowed) && <DropdownMenu>
           <DropdownMenuTrigger asChild><IconButton ref={moreTools} variant="outline" aria-label="More applicant tools" title="More"><MoreHorizontal aria-hidden="true" /></IconButton></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-52">
             {exportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "applicants", round || null)} download><Download aria-hidden="true" />Export CSV</a></DropdownMenuItem>}
             {answersExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "answers", round || null)} download><Download aria-hidden="true" />Export answers</a></DropdownMenuItem>}
+            {interviewResultsExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "interview-results", round || null)} download><Download aria-hidden="true" />Export interview results</a></DropdownMenuItem>}
             {sheetDownload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetDownloadOpen(true))}><Download aria-hidden="true" />Download decision sheet</DropdownMenuItem>}
             {pickerKinds.length > 1 && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setPickerOpen(true))}><Download aria-hidden="true" />Export several…</DropdownMenuItem>}
             {sheetUpload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetOpen(true))}><Upload aria-hidden="true" />Upload decision sheet</DropdownMenuItem>}

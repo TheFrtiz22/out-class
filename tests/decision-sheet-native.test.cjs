@@ -70,14 +70,15 @@ test('native decision sheet: download, fill in, preview and stage; blind rounds,
     const downloaded = parseDecisionSheet(downloadedText);
     assert.equal((await prisma.auditLog.findFirst({ where: { clubId: clubA.id, action: 'club.export.decision-sheet' }, orderBy: { createdAt: 'desc' } })).details.rows, 3, 'the audit row counts applicants');
     assert.deepEqual(downloaded.map(r => r.outclassId).sort(), [appAda.id, appBen.id, appHidden.id].sort(), 'pending applicants only, this club only');
-    // The Excel workbook's Decision sheet tab carries the same hint in row 2, and counts applicants only.
+    // The Excel workbook is for reading: its Decision sheet tab (after Summary) has no hint row, and counts applicants only.
     const wb = await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&format=xlsx&kinds=decision-sheet`));
     assert.equal(wb.status, 200);
     const buf = Buffer.from(await wb.arrayBuffer());
     const entry = name => { for (let i = 0; buf.readUInt32LE(i) === 0x04034b50;) { const size = buf.readUInt32LE(i + 18), n = buf.readUInt16LE(i + 26), start = i + 30 + n + buf.readUInt16LE(i + 28);
       if (buf.subarray(i + 30, i + 30 + n).toString() === name) return require('node:zlib').inflateRawSync(buf.subarray(start, start + size)).toString(); i = start + size } };
-    const tab = entry('xl/worksheets/sheet1.xml');
-    assert.match(tab, /<row r="2"><c r="G2" t="inlineStr"><is><t xml:space="preserve">Write one of: Advance, Hold, Reject, Waitlist, Accept<\/t><\/is><\/c><c r="H2" t="inlineStr"><is><t xml:space="preserve">Optional<\/t><\/is><\/c><\/row><row r="3"><c r="A3"/);
+    const tab = entry('xl/worksheets/sheet2.xml');
+    assert.match(tab, /Outcome/); assert.doesNotMatch(tab, /Write one of|Optional/);
+    assert.equal((tab.match(/<row /g) || []).length, 4, 'header and three applicants');
     assert.deepEqual((await prisma.auditLog.findFirst({ where: { clubId: clubA.id, action: 'club.export.workbook' } })).details.rows, { 'decision-sheet': 3 });
     const blindRow = downloaded.find(r => r.outclassId === appHidden.id);
     assert.equal(blindRow.computingId, '', 'no identity in a blind round');
