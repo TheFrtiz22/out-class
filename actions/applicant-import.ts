@@ -226,8 +226,8 @@ async function withdrawImportedApplicationCommand(raw: unknown) {
 /** Queues claim emails for the chosen pending imports; delivery runs after the response and by cron. */
 async function sendClaimEmailsCommand(raw: unknown) {
   const data = z.object({ clubId: id, importIds: z.array(id).min(1).max(SEND_BATCH) }).strict().parse(raw);
-  if (process.env.COMMUNICATIONS_EMAIL_ENABLED === "false") throw new ActionError("OutClass email is paused right now. Nothing was sent; try again later.", "UNAVAILABLE");
   const { user } = await requireClubPermission(data.clubId, IMPORT_CAPS);
+  if (process.env.COMMUNICATIONS_EMAIL_ENABLED === "false") throw new ActionError("OutClass email is paused right now. Nothing was sent; try again later.", "UNAVAILABLE");
   await auditSupportAction("platform.impersonation.applicant-import.send", data.clubId);
   const result = await prisma.$transaction(async tx => {
     await authorizeClubTransaction(tx, data.clubId, user.id, IMPORT_CAPS, { sharedClubLock: true });

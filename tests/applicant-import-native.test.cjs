@@ -48,8 +48,12 @@ test('native applicant import: preview, import, score, send, claim via the norma
   assert.ok(['127.0.0.1', 'localhost'].includes(url.hostname) && url.pathname === '/outclass_recruitment_test', 'Requires disposable local outclass_recruitment_test');
   const { PrismaClient } = require('@prisma/client');
   const prisma = new PrismaClient({ datasourceUrl: databaseUrl });
+  const pausedBefore = process.env.COMMUNICATIONS_EMAIL_ENABLED;
   try {
     assert.equal((await prisma.$queryRaw`SELECT current_database() AS name`)[0].name, 'outclass_recruitment_test');
+    // CI pauses outgoing email; Send refuses while it is paused (checked below), so turn it on here.
+    // No email leaves: delivery after Send ('next/server' after) is replaced.
+    process.env.COMMUNICATIONS_EMAIL_ENABLED = 'true';
     const request = new AsyncLocalStorage();
     const load = loader(prisma, request);
     const actions = load('actions/applicant-import.ts'), applications = load('actions/applications.ts');
@@ -129,7 +133,7 @@ test('native applicant import: preview, import, score, send, claim via the norma
     assert.deepEqual(await ok(as(importer, () => actions.sendClaimEmails({ clubId: club.id, importIds: [adaImport.id, randomUUID()] }))), { queued: 0, skipped: 2, limited: 0 }, 'recently sent and unknown ids are skipped');
     process.env.COMMUNICATIONS_EMAIL_ENABLED = 'false';
     await assert.rejects(ok(as(importer, () => actions.sendClaimEmails({ clubId: club.id, importIds: [adaImport.id] }))), /email is paused/);
-    delete process.env.COMMUNICATIONS_EMAIL_ENABLED;
+    process.env.COMMUNICATIONS_EMAIL_ENABLED = 'true';
     assert.equal((await prisma.importedApplication.findUniqueOrThrow({ where: { id: adaImport.id } })).emailStatus, 'QUEUED');
 
     // 6. Claiming is bound to the account's email, proven by mailbox confirmation.
@@ -186,6 +190,7 @@ test('native applicant import: preview, import, score, send, claim via the norma
     assert.ok((await ok(as(reviewer, () => actions.listImportedApplications({ clubId: club.id })))).rows.length >= 1);
     assert.ok(await prisma.auditLog.count({ where: { clubId: club.id, action: 'club.applicant-import.confirm' } }) === 1);
   } finally {
+    if (pausedBefore === undefined) delete process.env.COMMUNICATIONS_EMAIL_ENABLED; else process.env.COMMUNICATIONS_EMAIL_ENABLED = pausedBefore;
     await prisma.$disconnect();
   }
 });

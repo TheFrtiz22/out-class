@@ -16,6 +16,11 @@ import { DECISION_NOTE_MAX_WORDS } from "@/lib/decision-sheet";
  * on the import, which the club still sees under Imported applicants › Claimed.
  */
 export async function claimImportedApplications(userId: string, clubId: string, applicationId: string) {
+  // Almost no submission has an import waiting: one indexed read, no transaction or lock, keeps the
+  // normal submit a single statement (tests/application-single-statement-native.test.cjs).
+  const [waitingHint] = await prisma.$queryRaw<{ id: string }[]>`SELECT i.id FROM "ImportedApplication" i JOIN "User" u ON lower(u."email") = i."email"
+    WHERE u."id" = ${userId} AND i."clubId" = ${clubId} AND i."status" = 'PENDING' LIMIT 1`;
+  if (!waitingHint) return [];
   const claimed = await prisma.$transaction(async tx => {
     const [account] = await tx.$queryRaw<{ email: string }[]>`SELECT lower("email") AS email FROM "User" WHERE "id" = ${userId}`;
     if (!account) return [];
