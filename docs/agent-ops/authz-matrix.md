@@ -310,3 +310,16 @@ Resource: `GET /api/club-exports?format=xlsx&kinds=<kind,…>` (optional `roundI
 
 ## 2026-12-19 · SCHEDULE-IMPORT · Interview schedule import (branch `interviews/schedule-import`)
 Resources: `actions/interview-schedule.ts` (preview, save, getPending, approve, discard) and the `interview-schedule` export. All need `interviews.import` + `applicants.identify` (export also `data.export`), checked by requireClubPermission and again in the transaction, plus the club's `csvExport` switch. InterviewScheduleImport is server-only (RLS on; anon/authenticated revoked; runtime SELECT/INSERT/UPDATE, no DELETE). Panel access stays owner-approved: approve sets `panelApprovedBy` only when the approver has `interviewCapabilities().manageGrants`; a non-owner's rows never join an owner-approved room and new rooms wait for `approveInterviewRoomPanel`. Conflict messages describe only this club's calendar.
+
+## 2026-12-18 · EXPORTS-WORKBOOK-LAYOUT · Readable workbook: shared applicant columns and a Summary tab (branch `claude/eager-albattani-jixwp0`)
+Resource: `GET /api/club-exports?format=xlsx&kinds=<kind,…>` only. Permissions, the `csvExport` switch, the all-or-nothing check, the audit row and the rate limit are unchanged, and so is every single-kind CSV (header and rows). What is new in the workbook (owner decision Dec 18, 2026): the four applicant tabs start with Last name, First name, Computing ID, Email, Round, Status, Outcome. So the Answers, Decision sheet and Voting results tabs gain Email, and Voting results also gains Computing ID, the applicant's current round and status. These values come from the same `pipelineSummaryProjection` each builder already used for the row.
+
+| Case | Result | Test |
+| --- | --- | --- |
+| Identified applicant, exporter holds `applicants.identify` (every applicant kind requires it) | name, computing ID and email filled; the projection already gives this member the email on screen | `club-export-workbook.test` |
+| Blind (anonymous-review) round | anonymous label only; computing ID and email blank on every tab; real name nowhere in the file | `club-export-workbook.test` |
+| Exporter's own application in Voting results, not leading the session | Status and Outcome blank; counted as "Not shown" in the Summary | `club-export-workbook.test` |
+| Summary tab | counted only from the rows of one ticked tab (Applicants, else Answers, else Decision sheet, else Voting results); no query of its own | `club-export-workbook.test` |
+| Round name in the Summary and file name | read with the club id; another club's round id is "Unknown round" and returns no rows | `club-export-workbook.test` |
+| Single-kind CSVs | unchanged: no Email in the answers, decision-sheet or voting-results CSV | `club-export-workbook.test`, existing export tests |
+
