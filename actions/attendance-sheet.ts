@@ -21,7 +21,7 @@ import { isAlumniProfile } from "@/lib/graduation";
 /**
  * Attendance from a sign-in sheet (lib/attendance-sheet.ts), for members with "meetings.attendance"
  * in clubs with the csvExport switch on. Preview reads only. Confirm classifies the same file again
- * under check-in's lock order (club, meeting, then each person's account), refuses if anything changed
+ * under check-in's lock order (club, meeting, then each person's account, shared), refuses if anything changed
  * since the preview, and marks each ready person present as a QR check-in would: one EventAttendance
  * row per person, at the meeting's start time. It only adds; nothing is removed or changed. Each person
  * must be someone check-in would admit to this meeting (actions/meetings.ts checkInMeeting): a member
@@ -62,12 +62,13 @@ async function classify(tx: AppTransactionClient, clubId: string, meetingId: str
   const ids = [...new Set(rows.map(r => r.computingId.toLowerCase()).filter(Boolean))], emails = [...new Set(rows.map(r => r.email.toLowerCase()).filter(Boolean))];
   const or = [...(ids.length ? [{ studentProfile: { is: { computingId: { in: ids, mode: "insensitive" as const } } } }] : []), ...(emails.length ? [{ email: { in: emails, mode: "insensitive" as const } }] : [])];
   const found = or.length ? await tx.user.findMany({ where: { disabledAt: null, OR: or }, select: { id: true } }) : [];
-  // Check-in's order: each person's own account row, so a concurrent QR check-in for them waits. The
-  // uploader's own row is already held FOR SHARE by authorizeClubTransaction; locking it again FOR UPDATE
-  // could deadlock two uploads that list each other's leader, so it is left out (the unique row and
-  // skipDuplicates still keep their attendance single).
-  const lockIds = found.map(u => u.id).filter(id => id !== userId).sort();
-  if (lock && lockIds.length) await tx.$queryRaw`SELECT id FROM "User" WHERE id=ANY(${lockIds}::text[]) ORDER BY id FOR UPDATE`;
+  // Check-in's order (club, meeting, then the person's account). Shared locks: an account can't be
+  // disabled or deleted mid-upload and a QR check-in for that person (FOR UPDATE on their own row)
+  // waits its turn, yet two uploads never block each other. authorizeClubTransaction already holds the
+  // uploader's row FOR SHARE, so an exclusive lock here deadlocked two uploads listing each other's
+  // leader (native test). The unique (eventId, studentId) row and skipDuplicates keep attendance single.
+  const lockIds = found.map(u => u.id).sort();
+  if (lock && lockIds.length) await tx.$queryRaw`SELECT id FROM "User" WHERE id=ANY(${lockIds}::text[]) ORDER BY id FOR SHARE`;
   const users = found.length ? await tx.user.findMany({ where: { id: { in: found.map(u => u.id) }, disabledAt: null },
     select: { id: true, email: true, studentProfile: { select: { computingId: true, graduatedAt: true } },
       memberships: { where: { clubId } }, attendances: { where: { eventId: meetingId }, select: { id: true } } } }) : [];
