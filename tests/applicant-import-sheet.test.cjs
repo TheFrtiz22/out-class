@@ -89,6 +89,17 @@ test('a question whose wording looks like a special column still counts as the q
   assert.deepEqual(classifyApplicantSheet(records, plan, qs, none)[0].answers, [{ questionId: 'q1', response: 'Pat' }])
 })
 
+test('the carried note always fits a reviewer note: the score prefix counts toward the 50-word limit', () => {
+  const { importedNoteBody, IMPORT_NOTE_WORDS, IMPORT_NOTE_CHARS } = sheet
+  const { wordCount } = load('lib/student-applications.ts')
+  assert.equal(IMPORT_NOTE_WORDS, 46)
+  const longest = importedNoteBody(10, 'word '.repeat(IMPORT_NOTE_WORDS).trim())
+  assert.equal(wordCount(longest), 50)
+  assert.ok(importedNoteBody(10, 'x'.repeat(IMPORT_NOTE_CHARS)).length <= 3000)
+  assert.equal(importedNoteBody(null, 'Only a note.'), 'Only a note.')
+  assert.equal(importedNoteBody(7, null), 'Score before claim: 7/10.')
+})
+
 test('refuses sheets with no way to tell who applied', () => {
   assert.throws(() => planApplicantSheet('Why?\nBecause', questions), /Email column/)
   assert.throws(() => planApplicantSheet('', questions), /empty/)
@@ -103,13 +114,14 @@ test('the actions: permissions, switch, plan check, send-only emails, claim boun
   assert.match(src, /csvExport/)
   assert.match(src, /planKey/)
   assert.match(src, /row\.email !== account\.email\.toLowerCase\(\)/, 'claim is bound to the signed-in account email')
+  assert.match(src, /requireAuth\(\{ verifyEmail: true \}\)[\s\S]*hasConfirmedUniversityEmail\(account\)[\s\S]*prepareVerifiedSchoolAccount\(account\)/, 'the claim needs a mailbox-proven school email, as invitations do')
   assert.match(src, /You can't review your own application/)
   assert.doesNotMatch(src, /export async function claimImportedApplications/, 'the userId-taking claim step must not be a server action')
   assert.doesNotMatch(src, /deleteMany|\.delete\(/)
   const exported = [...src.matchAll(/^export async function (\w+)/gm)].map(m => m[1]).sort()
   assert.deepEqual(exported, ['confirmApplicantImport', 'getImportedApplication', 'listImportedApplications', 'previewApplicantImport', 'scoreImportedApplication', 'sendClaimEmails', 'startImportedApplication', 'withdrawImportedApplication'])
   const submit = fs.readFileSync('actions/applications.ts', 'utf8')
-  assert.match(submit, /if \(submit\) await claimImportedApplications\(user\.id, parsed\.clubId, applicationId\)\.catch/)
+  assert.match(submit, /if \(submit && account\.supabaseUser && hasConfirmedUniversityEmail\(account\)\) await claimImportedApplications\(user\.id, parsed\.clubId, applicationId\)/)
 })
 
 test('claim email: the link names only the import, and is refused for anything but an id', () => {

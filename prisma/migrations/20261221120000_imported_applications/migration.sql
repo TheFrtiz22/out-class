@@ -14,7 +14,8 @@
 -- Locks: the foreign keys take SHARE ROW EXCLUSIVE on "Club", "PipelineRound", "User" and
 -- "Application" for an instant (the new table is empty); lock_timeout caps any wait at 5 s, and on
 -- timeout nothing changes. Apply before deploying the code that uses it. Rollback: revert the code
--- first, then DROP TABLE "ImportedApplication".
+-- first, then (SET lock_timeout = '5s') DROP TABLE "ImportedApplication". Once clubs have imported
+-- applicants, that drop loses their unclaimed applications, scores and these audit rows: export first.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -64,7 +65,8 @@ CREATE TABLE "ImportedApplication" (
  CONSTRAINT "ImportedApplication_email_state" CHECK (("emailStatus" = 'QUEUED') = ("emailNextAttemptAt" IS NOT NULL AND "emailRequestedById" IS NOT NULL)
    AND ("emailStatus" <> 'SENT' OR "lastEmailSentAt" IS NOT NULL)),
  -- Pending rows are open; claimed and already-applied rows name the student and their application;
- -- withdrawn rows name who closed them. Only pending rows can have an email queued.
+ -- withdrawn rows name who closed them. Only pending rows can have an email queued. A claimed row's
+-- applicationId may become NULL if that application is later deleted (ON DELETE SET NULL).
  CONSTRAINT "ImportedApplication_state" CHECK (
    ("status" = 'PENDING' AND "claimedUserId" IS NULL AND "claimedAt" IS NULL AND "applicationId" IS NULL AND "closedById" IS NULL AND "closedAt" IS NULL)
    OR ("status" IN ('CLAIMED', 'ALREADY_APPLIED') AND "claimedUserId" IS NOT NULL AND "claimedAt" IS NOT NULL AND "closedById" IS NULL AND "closedAt" IS NULL)
@@ -90,8 +92,9 @@ CREATE INDEX "ImportedApplication_claimedUserId_idx" ON "ImportedApplication"("c
 CREATE INDEX "ImportedApplication_closedById_idx" ON "ImportedApplication"("closedById");
 ALTER TABLE "ImportedApplication" ADD CONSTRAINT "ImportedApplication_clubId_fkey"
  FOREIGN KEY ("clubId") REFERENCES "Club"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+-- RESTRICT: a round holding imports is archived, not deleted (actions/club-settings.ts counts them).
 ALTER TABLE "ImportedApplication" ADD CONSTRAINT "ImportedApplication_roundId_fkey"
- FOREIGN KEY ("roundId") REFERENCES "PipelineRound"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ FOREIGN KEY ("roundId") REFERENCES "PipelineRound"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "ImportedApplication" ADD CONSTRAINT "ImportedApplication_importedById_fkey"
  FOREIGN KEY ("importedById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "ImportedApplication" ADD CONSTRAINT "ImportedApplication_scoredById_fkey"

@@ -926,15 +926,37 @@ model MeetingCheckInToken {
 /// Server-only (RLS on, no browser access). The file is cleared once approved or discarded.
 /// At most one PENDING row per club: the partial unique index InterviewScheduleImport_one_pending_per_club
 /// exists only in SQL (prisma/migrations/20261219120000_interview_schedule_imports).
+model InterviewScheduleImport {
+  id           String    @id @default(uuid())
+  clubId       String
+  club         Club      @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  status       String    @default("PENDING")
+  filename     String
+  fileHash     String
+  csv          String?
+  uploadedById String
+  uploadedBy   User      @relation("InterviewScheduleImportUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  uploadedAt   DateTime  @default(now())
+  decidedById  String?
+  decidedBy    User?     @relation("InterviewScheduleImportDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  decidedAt    DateTime?
+
+  @@index([clubId, uploadedAt])
+  @@index([uploadedById])
+  @@index([decidedById])
+}
+
 /// Applications collected outside OutClass, waiting for the student to claim them
 /// (prisma/migrations/20261221120000_imported_applications, actions/applicant-import.ts).
-/// Server-only. Rows are never deleted.
+/// Server-only. Rows are never deleted. SQL-only partial unique indexes (Prisma cannot express them):
+/// "ImportedApplication_one_pending_per_email" (clubId, email) WHERE PENDING and
+/// "ImportedApplication_claimed_applicationId" (applicationId) WHERE CLAIMED.
 model ImportedApplication {
   id                 String       @id @default(uuid())
   clubId             String
   club               Club         @relation(fields: [clubId], references: [id], onDelete: Cascade)
   roundId            String
-  round              PipelineRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  round              PipelineRound @relation(fields: [roundId], references: [id], onDelete: Restrict)
   email              String
   name               String       @default("")
   /// [{ questionId, response }] for the club's questions at import time.
@@ -980,26 +1002,6 @@ model ImportedApplication {
   @@index([claimedUserId])
   @@index([closedById])
   @@index([applicationId])
-}
-
-model InterviewScheduleImport {
-  id           String    @id @default(uuid())
-  clubId       String
-  club         Club      @relation(fields: [clubId], references: [id], onDelete: Cascade)
-  status       String    @default("PENDING")
-  filename     String
-  fileHash     String
-  csv          String?
-  uploadedById String
-  uploadedBy   User      @relation("InterviewScheduleImportUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
-  uploadedAt   DateTime  @default(now())
-  decidedById  String?
-  decidedBy    User?     @relation("InterviewScheduleImportDecider", fields: [decidedById], references: [id], onDelete: Restrict)
-  decidedAt    DateTime?
-
-  @@index([clubId, uploadedAt])
-  @@index([uploadedById])
-  @@index([decidedById])
 }
 
 // Door mode: a student's personal check-in pass (short-lived, single use, hash only).

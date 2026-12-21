@@ -15,6 +15,14 @@ export const APPLICANT_SHEET_MAX_COLUMNS = 120
 /** Same limits as an additional observation, which the note becomes when the student claims. */
 export { DECISION_NOTE_MAX_WORDS as IMPORT_NOTE_MAX_WORDS, DECISION_NOTE_MAX_CHARS as IMPORT_NOTE_MAX_CHARS } from "@/lib/decision-sheet"
 export const IMPORT_NOTE_CONTEXT = "Imported application"
+/** The reviewer note an import's score and note become when the student claims it. The prefix's words
+ * count toward the observation's limit, so a note may use IMPORT_NOTE_WORDS (DECISION_NOTE_MAX_WORDS
+ * less the prefix) and the carried note always fits. */
+export const importedNoteBody = (score: number | null, note: string | null) => [score !== null ? `Score before claim: ${score}/10.` : "", note ?? ""].filter(Boolean).join(" ")
+export const IMPORT_SCORE_PREFIX_WORDS = 4
+export const IMPORT_NOTE_WORDS = 50 - IMPORT_SCORE_PREFIX_WORDS
+/** Room for the prefix inside the observation's 3000-character limit. */
+export const IMPORT_NOTE_CHARS = 3000 - 30
 
 /** OutClass sign-in uses the school's own email, so only those emails can ever be claimed. UVA is the
  * only school at launch; a second school adds its domain here (as lib/onboarding-schemas.ts does). */

@@ -46,6 +46,9 @@ export function ClaimImportedApplication({ application }: { application: Claim }
       <dl className="space-y-4 text-sm">
         {application.answers.map((a, i) => <div key={i} className="border-t pt-3"><dt className="font-medium whitespace-pre-wrap">{a.prompt}</dt><dd className="mt-1 whitespace-pre-wrap text-muted-foreground">{a.response}</dd></div>)}
       </dl>
+      {application.reenter.length > 0 && <div className="space-y-3 rounded-xl border p-4 text-sm"><p className="font-medium">Re-enter these in the form</p>
+        <p className="text-muted-foreground">The club’s form has changed since you applied, so these answers don’t fit it as written. Your original answers are below to copy from.</p>
+        <dl className="space-y-3">{application.reenter.map((a, i) => <div key={i}><dt className="font-medium whitespace-pre-wrap">{a.prompt}</dt><dd className="mt-1 whitespace-pre-wrap text-muted-foreground">{a.response}</dd></div>)}</dl></div>}
       {application.toAnswer.length > 0 && <div className="rounded-xl border p-4 text-sm"><p className="font-medium">You’ll answer these in the form</p>
         <ul className="mt-2 list-disc space-y-1 pl-5">{application.toAnswer.map(p => <li key={p}>{p}</li>)}</ul></div>}
       {application.alsoOnForm.length > 0 && <div className="space-y-3 text-sm"><p className="font-medium">Also on your other form</p>

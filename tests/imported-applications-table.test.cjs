@@ -39,11 +39,8 @@ test('imported applications table: states, scores, email queue, erase, server-on
     await db.exec(`UPDATE "ImportedApplication" SET status='WITHDRAWN',"closedById"='u1',"closedAt"=now() WHERE id='i3'`)
     // The same rows and values utils/account-deletion.ts writes: everything tied to the person or their email loses their data.
     const del = fs.readFileSync(path.join(root, 'utils/account-deletion.ts'), 'utf8')
-    assert.match(del, /status: "ERASED", email: `erased\+\$\{row\.id\}@outclass\.invalid`, name: "", answers: \[\], extraAnswers: \[\], claimedUserId: null, applicationId: null/)
-    const sql = `UPDATE "ImportedApplication" i SET status='ERASED', email='erased+'||i.id||'@outclass.invalid', name='', answers='[]', "extraAnswers"='[]', "claimedUserId"=NULL, "applicationId"=NULL,
-      "emailNextAttemptAt"=NULL, revision=i.revision+1, "emailStatus"=CASE WHEN i."emailStatus"='QUEUED' THEN 'NONE' ELSE i."emailStatus" END,
-      "emailRequestedById"=CASE WHEN i."emailStatus"='QUEUED' THEN NULL ELSE i."emailRequestedById" END
-      FROM "User" u WHERE u.id='u2' AND (i."claimedUserId"=u.id OR i.email=lower(u.email)) AND i.status<>'ERASED'`
+    // utils/account-deletion.ts's erase, verbatim.
+    const sql = /\$executeRaw`(UPDATE "ImportedApplication"[\s\S]*?)`/.exec(del)[1].replace('${userId}', `'u2'`)
     await db.exec(sql)
     const rows = (await db.query(`SELECT id,status,email,name,answers,score,note,"claimedUserId","applicationId" FROM "ImportedApplication" ORDER BY id`)).rows
     assert.deepEqual(rows.map(r => [r.id, r.status]), [['i1', 'ERASED'], ['i3', 'ERASED'], ['i5', 'ERASED']], 'claimed, already-applied and withdrawn imports with their email, in any club')
@@ -53,6 +50,7 @@ test('imported applications table: states, scores, email queue, erase, server-on
     assert.deepEqual([rows[0].email, rows[0].claimedUserId, rows[0].applicationId, rows[0].score, rows[0].note], ['erased+i1@outclass.invalid', null, null, 7, 'Strong'], 'only the club’s score and note remain')
     await assert.rejects(db.exec(`UPDATE "ImportedApplication" SET name='Ada' WHERE id='i1'`), /ImportedApplication_state/, 'an erased row stays erased')
     await assert.rejects(db.exec(`DELETE FROM "User" WHERE id='u1'`), /foreign key/, 'an importer’s account isn’t deleted out from under the record')
+    await assert.rejects(db.exec(`DELETE FROM "PipelineRound" WHERE id='r1'`), /foreign key/, 'a round holding imports is archived, never deleted with them')
     await db.exec(`DELETE FROM "Application" WHERE id='a1'`)
     await db.exec(`DELETE FROM "Club" WHERE id='c2'`)
     assert.deepEqual((await db.query(`SELECT id FROM "ImportedApplication" ORDER BY id`)).rows.map(r => r.id), ['i1', 'i5', 'i6'], 'imports go with their club')

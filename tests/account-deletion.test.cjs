@@ -267,7 +267,8 @@ test('deletion procedure deletes personal data, anonymizes club records and dele
   const result = await h.run();
   assert.deepEqual(result, { userId, storageObjects: 4, deletedApplications: 1, anonymizedApplications: 1, deletedMemberships: 1, anonymizedMemberships: 1, retainedDecisionLetters: 0, retainedResumeSnapshots: 0, authDeleted: true });
   assert.deepEqual(h.removed, [['resumes', [`${userId}/resume.pdf`]], ['headshots', [`${userId}/face.png`]], ['task-submissions', ['assignment-1/file']], ['task-submissions', [`reports/${userId}/face.png`]]]);
-  const scrub = h.calls.find(c => c[0] === '$executeRaw');
+  const scrub = h.calls.find(c => c[0] === '$executeRaw' && c[1].includes('screenshotPath'));
+  assert.ok(h.calls.some(c => c[0] === '$executeRaw' && /UPDATE "ImportedApplication" i SET "status" = 'ERASED'/.test(c[1])), 'imported applications tied to the person are erased');
   assert.match(scrub[1], /"context" - 'screenshotPath' WHERE "reporterId" = \? AND "context" \? 'screenshotPath'/, 'retained feedback reports lose the screenshot reference');
   assert.deepEqual(scrub[2], [userId]);
   const find = (model, name) => h.calls.filter(c => c[0] === model && c[1] === name).map(c => c[2]);
@@ -375,7 +376,8 @@ test('relation plan covers every User relation in schema.prisma, and the procedu
   for (const [field, plan] of Object.entries(userRelationDeletionPlan)) {
     if (plan.treatment === 'retain') continue;
     const delegate = plan.model[0].toLowerCase() + plan.model.slice(1);
-    assert.match(procedure, new RegExp(`tx\\.${delegate}\\.(deleteMany|updateMany)`), `${field} (${plan.treatment}) is handled`);
+    // Prisma's deleteMany/updateMany, or one raw UPDATE where a single statement must be atomic.
+    assert.match(procedure, new RegExp(`tx\\.${delegate}\\.(deleteMany|updateMany)|\\$executeRaw\`UPDATE "${plan.model}"`), `${field} (${plan.treatment}) is handled`);
   }
   // Restrict relations can only be retained or unlinked: the User row is the tombstone.
   for (const [field, plan] of Object.entries(userRelationDeletionPlan)) if (plan.onDelete === 'Restrict') assert.ok(['retain', 'unlink'].includes(plan.treatment), field);

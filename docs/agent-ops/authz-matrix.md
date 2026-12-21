@@ -344,3 +344,9 @@ Resources: `actions/applicant-import.ts` (8 server actions), `utils/imported-app
 | Withdrawn import | can't be claimed; queued email cancelled | native |
 | Claim step with an arbitrary user ID from the browser | not reachable: not exported from a "use server" module | `applicant-import-sheet.test` |
 | Account deletion | rows claimed by or emailed to the person become ERASED; club's score and note stay | `imported-applications-table`, `account-deletion` |
+| Account whose school email isn't mailbox-proven (autoconfirm, skipped verification) opens, starts or submits | refused ("Verify your UVA email"); a submit never claims | native, `applicant-import-sheet.test` |
+| Reviewer lists an import of their own email | score, note and scorer hidden | native |
+| Score carried at claim | only with an active cycle, a non-blind round, a scorer who still reviews, and within limits; otherwise kept on the import (Claimed tab) and audited | native |
+| Recusal before claim | can't be known before the application exists; a carried note is an ordinary reviewer note (recused readers are still refused; moderators can remove it). Accepted | — |
+| Claim emails | Send refused while email is paused or the club's invitation emails are off; 15-min cooldown, 3 per person ever, 500/hour per club and 200/hour per sender counted from sent emails; an uncertain send is never repeated; sender's permission re-checked at send | native, `invitation-cron-route` |
+| Round deleted in Settings | a round holding imports is archived (counted in use); the FK is RESTRICT | `imported-applications-table` |

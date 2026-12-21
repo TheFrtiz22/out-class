@@ -16,9 +16,9 @@ function loader(prisma, request) {
     '@/utils/prisma': { prisma },
     // Synthetic session; capability checks read the real membership rows.
     '@/utils/auth': {
-      requireAuth: async () => ({ user: request.getStore() }),
+      requireAuth: async () => request.getStore(),
       requireClubPermission: async (clubId, permissions) => {
-        const userId = request.getStore().id;
+        const userId = request.getStore().user.id;
         const membership = await prisma.clubMember.findUnique({ where: { userId_clubId: { userId, clubId } } });
         if (!membership || membership.status !== 'ACTIVE' || !permissions.every(p => membership.isOwner || membership.permissions.includes(p))) throw Error('Denied');
         return { user: { id: userId }, membership };
@@ -26,6 +26,8 @@ function loader(prisma, request) {
     },
     '@/utils/school-scope': require('./helpers/school-scope.cjs').schoolScope(),
     '@/utils/support-audit': { auditSupportAction: async () => {}, supportContext: async () => null },
+    // The verified-email policy reads the Auth project's settings; the account-level proof is checked for real.
+    '@/utils/school-identity': { prepareVerifiedSchoolAccount: async () => {} },
     'next/cache': { revalidatePath() {}, revalidateTag() {}, unstable_cache: fn => fn },
     'next/headers': { cookies: async () => ({ has: () => false, get: () => undefined }), headers: async () => new Headers() },
     'next/server': { after() {} },
@@ -51,7 +53,10 @@ test('native applicant import: preview, import, score, send, claim via the norma
     const request = new AsyncLocalStorage();
     const load = loader(prisma, request);
     const actions = load('actions/applicant-import.ts'), applications = load('actions/applications.ts');
-    const as = (user, fn) => request.run({ id: user.id, email: user.email }, fn);
+    // A synthetic session whose Auth record proves the email by mailbox confirmation, unless skipped.
+    const session = (user, skipped = false) => ({ user: { id: user.id, email: user.email }, supabaseUser: { id: user.id, email: user.email,
+      confirmation_sent_at: '2026-09-01T00:00:00Z', email_confirmed_at: '2026-09-01T00:05:00Z', app_metadata: skipped ? { email_verification_skipped: true } : {} } });
+    const as = (user, fn, skipped) => request.run(session(user, skipped), fn);
     const ok = async promise => { const r = await promise; if (!r.ok) throw Object.assign(Error(r.error), r); return r.data; };
     const tag = randomUUID().slice(0, 8);
     const person = async first => {
@@ -59,13 +64,15 @@ test('native applicant import: preview, import, score, send, claim via the norma
       await prisma.studentProfile.create({ data: { userId: user.id, firstName: first, lastName: 'Test', computingId: `${first.toLowerCase()}${tag}`, major: 'Economics', gradYear: 2028, phone: '+14345550123' } });
       return user;
     };
-    const [owner, importer, reviewer, viewer, ada, bo, cy, eve] = await Promise.all(['Owner', 'Importer', 'Reviewer', 'Viewer', 'Ada', 'Bo', 'Cy', 'Eve'].map(person));
+    const [owner, importer, reviewer, viewer, ada, bo, cy, eve, fay] = await Promise.all(['Owner', 'Importer', 'Reviewer', 'Viewer', 'Ada', 'Bo', 'Cy', 'Eve', 'Fay'].map(person));
     const club = await prisma.club.create({ data: { name: `Import ${tag}`, slug: randomUUID(), tagline: '', description: '', color: '#fff', category: 'Other', applicationOpen: true, features: { csvExport: true } } });
     await prisma.clubMember.create({ data: { clubId: club.id, userId: owner.id, isOwner: true, accessRole: 'OWNER' } });
     await prisma.clubMember.create({ data: { clubId: club.id, userId: importer.id, accessRole: 'ADMIN', permissions: ['applicants.import', 'applicants.identify'] } });
     await prisma.clubMember.create({ data: { clubId: club.id, userId: reviewer.id, accessRole: 'MEMBER', permissions: ['applications.review', 'applicants.identify'] } });
     await prisma.clubMember.create({ data: { clubId: club.id, userId: viewer.id, accessRole: 'MEMBER', permissions: ['applicants.identify'] } });
     const round = await prisma.pipelineRound.create({ data: { clubId: club.id, name: 'Application', order: 0 } });
+    // Reviewer notes belong to a recruitment cycle; the score carries over only while one is active.
+    const cycle = await prisma.recruitmentCycle.create({ data: { clubId: club.id, name: 'Spring 2027' } });
     const why = await prisma.applicationQuestion.create({ data: { clubId: club.id, prompt: 'Why do you want to join?', type: 'ESSAY', required: true, order: 0 } });
     const year = await prisma.applicationQuestion.create({ data: { clubId: club.id, prompt: 'Year', type: 'MULTIPLE_CHOICE', options: ['First', 'Second'], required: false, order: 1 } });
     // Bo already applied in OutClass.
@@ -109,18 +116,26 @@ test('native applicant import: preview, import, score, send, claim via the norma
     await assert.rejects(as(importer, () => actions.scoreImportedApplication({ clubId: club.id, importId: adaImport.id, revision: adaImport.revision, score: 5, note: '' })), /Denied/);
     await ok(as(reviewer, () => actions.scoreImportedApplication({ clubId: club.id, importId: adaImport.id, revision: adaImport.revision, score: 8, note: 'Clear goals.' })));
     await assert.rejects(ok(as(reviewer, () => actions.scoreImportedApplication({ clubId: club.id, importId: adaImport.id, revision: adaImport.revision, score: 9, note: '' }))), /Someone else changed/);
+    await assert.rejects(ok(as(reviewer, () => actions.scoreImportedApplication({ clubId: club.id, importId: adaImport.id, revision: adaImport.revision + 1, score: 9, note: 'word '.repeat(47).trim() }))), /within 46 words/, 'the carried prefix leaves 46 words');
     const own = await prisma.importedApplication.create({ data: { clubId: club.id, roundId: round.id, email: reviewer.email, fileHash: 'b'.repeat(64), importedById: importer.id } });
     await assert.rejects(ok(as(reviewer, () => actions.scoreImportedApplication({ clubId: club.id, importId: own.id, revision: 1, score: 10, note: '' }))), /your own application/);
+    await ok(as(owner, () => actions.scoreImportedApplication({ clubId: club.id, importId: own.id, revision: 1, score: 3, note: 'Owner view.' })));
+    const ownRow = (await ok(as(reviewer, () => actions.listImportedApplications({ clubId: club.id })))).rows.find(r => r.id === own.id);
+    assert.deepEqual([ownRow.own, ownRow.score, ownRow.note, ownRow.scoredBy], [true, null, null, null], 'no one sees the club’s score on their own application');
 
     // 5. Send: only on press, only by importers, no repeat within the cooldown.
     await assert.rejects(as(reviewer, () => actions.sendClaimEmails({ clubId: club.id, importIds: [adaImport.id] })), /Denied/);
     assert.deepEqual(await ok(as(importer, () => actions.sendClaimEmails({ clubId: club.id, importIds: [adaImport.id, cyImport.id] }))), { queued: 2, skipped: 0, limited: 0 });
-    assert.deepEqual(await ok(as(importer, () => actions.sendClaimEmails({ clubId: club.id, importIds: [adaImport.id] }))), { queued: 0, skipped: 1, limited: 0 });
+    assert.deepEqual(await ok(as(importer, () => actions.sendClaimEmails({ clubId: club.id, importIds: [adaImport.id, randomUUID()] }))), { queued: 0, skipped: 2, limited: 0 }, 'recently sent and unknown ids are skipped');
+    process.env.COMMUNICATIONS_EMAIL_ENABLED = 'false';
+    await assert.rejects(ok(as(importer, () => actions.sendClaimEmails({ clubId: club.id, importIds: [adaImport.id] }))), /email is paused/);
+    delete process.env.COMMUNICATIONS_EMAIL_ENABLED;
     assert.equal((await prisma.importedApplication.findUniqueOrThrow({ where: { id: adaImport.id } })).emailStatus, 'QUEUED');
 
-    // 6. Claiming is bound to the account's email.
-    await assert.rejects(ok(as(eve, () => actions.getImportedApplication(adaImport.id))), /isn't available to your account/);
-    await assert.rejects(ok(as(eve, () => actions.startImportedApplication(adaImport.id))), /isn't available to your account/);
+    // 6. Claiming is bound to the account's email, proven by mailbox confirmation.
+    await assert.rejects(ok(as(ada, () => actions.getImportedApplication(adaImport.id), true)), /Verify your UVA email/);
+    await assert.rejects(ok(as(fay, () => actions.getImportedApplication(adaImport.id))), /isn't available to your account/);
+    await assert.rejects(ok(as(fay, () => actions.startImportedApplication(adaImport.id))), /isn't available to your account/);
     const view = await ok(as(ada, () => actions.getImportedApplication(adaImport.id)));
     assert.deepEqual(view.answers.map(a => a.prompt), ['Why do you want to join?', 'Year']);
     assert.deepEqual(view.alsoOnForm, [{ label: 'How did you hear?', response: 'A friend' }]);
@@ -136,7 +151,20 @@ test('native applicant import: preview, import, score, send, claim via the norma
     const claimed = await prisma.importedApplication.findUniqueOrThrow({ where: { id: adaImport.id } });
     assert.deepEqual([claimed.status, claimed.claimedUserId, claimed.applicationId, claimed.emailStatus], ['CLAIMED', ada.id, draft.id, 'NONE'], 'claimed; the queued email is cancelled');
     const observation = await prisma.applicantObservation.findFirstOrThrow({ where: { applicationId: draft.id } });
-    assert.deepEqual([observation.authorId, observation.kind, observation.body], [reviewer.id, 'ADDITIONAL', 'Score before the student claimed: 8/10. Clear goals.']);
+    assert.deepEqual([observation.authorId, observation.kind, observation.body, observation.cycleId], [reviewer.id, 'ADDITIONAL', 'Score before claim: 8/10. Clear goals.', cycle.id]);
+    // Pressing "Review and submit" again after submitting just opens their application.
+    assert.deepEqual(await ok(as(ada, () => actions.startImportedApplication(adaImport.id))), { href: `/applications?applicationId=${draft.id}` });
+
+    // 7b. With no active cycle the claim still succeeds; the score stays on the import (seen under Claimed).
+    await prisma.recruitmentCycle.update({ where: { id: cycle.id }, data: { archivedAt: new Date() } });
+    const eveImport = await prisma.importedApplication.create({ data: { clubId: club.id, roundId: round.id, email: eve.email, fileHash: 'd'.repeat(64), importedById: importer.id, answers: [{ questionId: why.id, response: 'Imported.' }] } });
+    await ok(as(reviewer, () => actions.scoreImportedApplication({ clubId: club.id, importId: eveImport.id, revision: 1, score: 6, note: '' })));
+    await ok(as(eve, () => actions.startImportedApplication(eveImport.id)));
+    const eveApp = await ok(as(eve, () => applications.submitApplication({ clubId: club.id, answers: [{ questionId: why.id, response: 'Imported.' }] })));
+    const eveAfter = await prisma.importedApplication.findUniqueOrThrow({ where: { id: eveImport.id } });
+    assert.deepEqual([eveAfter.status, eveAfter.applicationId, eveAfter.score], ['CLAIMED', eveApp.applicationId, 6]);
+    assert.equal(await prisma.applicantObservation.count({ where: { applicationId: eveApp.applicationId } }), 0);
+    assert.equal((await prisma.auditLog.findFirstOrThrow({ where: { targetId: eveImport.id, action: 'applicant-import.score-kept-on-import' } })).details.reason, 'no-cycle');
 
     // 8. Someone who already applied keeps that application.
     const boImport = await prisma.importedApplication.create({ data: { clubId: club.id, roundId: round.id, email: bo.email, fileHash: 'c'.repeat(64), importedById: importer.id, answers: [{ questionId: why.id, response: 'Old form' }] } });

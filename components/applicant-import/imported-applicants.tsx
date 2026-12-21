@@ -6,7 +6,7 @@ import {
   listImportedApplications as listAction, scoreImportedApplication as scoreAction,
   sendClaimEmails as sendAction, withdrawImportedApplication as withdrawAction,
 } from "@/actions/applicant-import"
-import { IMPORT_NOTE_MAX_CHARS, IMPORT_NOTE_MAX_WORDS } from "@/lib/applicant-import-sheet"
+import { IMPORT_NOTE_CHARS, IMPORT_NOTE_WORDS } from "@/lib/applicant-import-sheet"
 import { wordCount } from "@/lib/student-applications"
 import { formatDateTime, formatShortDate } from "@/lib/time-format"
 import { useTimeZone } from "@/contexts/time-zone"
@@ -25,7 +25,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 function emailState(row: Row, timeZone: string) {
   if (!("emailStatus" in row)) return null
   if (row.emailStatus === "QUEUED") return "Sending…"
-  if (row.emailStatus === "FAILED") return "Couldn’t send — try again"
+  if (row.emailStatus === "FAILED") return "Email not delivered"
   if (row.lastEmailSentAt) return `Emailed ${formatShortDate(row.lastEmailSentAt, timeZone)}${row.emailSendCount > 1 ? ` (${row.emailSendCount} times)` : ""}`
   return "Not emailed yet"
 }
@@ -44,17 +44,22 @@ export function ImportedApplicants({ clubId }: { clubId: string }) {
   const [open, setOpen] = useState<string | null>(null)
   const working = useRef(false)
 
+  /** Refreshes the list; returns a load error rather than clearing an action's message. */
   const reload = useCallback(async () => {
-    try { setList(await listImported({ clubId })); setError("") }
-    catch (e) { setError(userMessage(e, "Couldn't load imported applicants. Try again.")) }
+    try { setList(await listImported({ clubId })); return "" }
+    catch (e) { return userMessage(e, "Couldn't load imported applicants. Try again.") }
   }, [clubId])
-  useEffect(() => { void reload() }, [reload])
+  useEffect(() => { void reload().then(message => { if (message) setError(message) }) }, [reload])
 
   async function run(work: () => Promise<string>) {
     if (working.current) return
     working.current = true; setBusy(true); setError(""); setNotice("")
-    try { setNotice(await work()) } catch (e) { setError(userMessage(e, "That didn't work. Try again.")) }
-    finally { await reload(); working.current = false; setBusy(false) }
+    let notice = "", failure = ""
+    try { notice = await work() } catch (e) { failure = userMessage(e, "That didn't work. Try again.") }
+    // Reload first, then show the outcome, so a refreshed list never hides why an action failed.
+    const loadError = await reload()
+    setNotice(notice); setError(failure || loadError)
+    working.current = false; setBusy(false)
   }
   const send = (ids: string[]) => run(async () => {
     const r = await sendClaims({ clubId, importIds: ids })
@@ -101,7 +106,8 @@ export function ImportedApplicants({ clubId }: { clubId: string }) {
           </div>
           <Button size="sm" variant="ghost" aria-expanded={open === row.id} onClick={() => setOpen(o => o === row.id ? null : row.id)}>{open === row.id ? "Hide" : "Open"}<span className="sr-only"> {row.name || row.email}</span></Button>
         </div>
-        {open === row.id && <ImportedDetail row={row} canScore={list.canReview && tab === "waiting" && !row.own} canWithdraw={list.canImport && tab === "waiting"} busy={busy} timeZone={timeZone}
+        {/* Keyed by revision: after someone else's change the form shows their saved score and note. */}
+        {open === row.id && <ImportedDetail key={`${row.id}-${row.revision}`} row={row} canScore={list.canReview && tab === "waiting" && !row.own} canWithdraw={list.canImport && tab === "waiting"} busy={busy} timeZone={timeZone}
           onScore={(score, note) => run(async () => { await scoreImported({ clubId, importId: row.id, revision: row.revision, score, note }); return score === null && !note ? "Score cleared." : "Score saved." })}
           onWithdraw={() => void withdraw(row)} onSend={list.canImport && sendable.includes(row) ? () => void send([row.id]) : undefined} />}
       </li>)}
@@ -114,7 +120,7 @@ function ImportedDetail({ row, canScore, canWithdraw, busy, timeZone, onScore, o
   onScore: (score: number | null, note: string) => Promise<void>; onWithdraw: () => void; onSend?: () => void
 }) {
   const [score, setScore] = useState(row.score === null ? "" : String(row.score)), [note, setNote] = useState(row.note ?? "")
-  const words = wordCount(note), tooLong = words > IMPORT_NOTE_MAX_WORDS
+  const words = wordCount(note), tooLong = words > IMPORT_NOTE_WORDS
   const changed = score !== (row.score === null ? "" : String(row.score)) || note !== (row.note ?? "")
   return <div className="mt-3 space-y-4 border-t pt-3" data-unsaved={changed ? "true" : "false"}>
     <dl className="space-y-3 text-sm">
@@ -130,8 +136,8 @@ function ImportedDetail({ row, canScore, canWithdraw, busy, timeZone, onScore, o
           <option value="">No score</option>{Array.from({ length: 10 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1} / 10</option>)}
         </NativeSelect></label>
       <label className="block space-y-1 text-sm"><span>Note (carried into the pipeline when they claim)</span>
-        <Textarea value={note} maxLength={IMPORT_NOTE_MAX_CHARS} disabled={busy} aria-invalid={tooLong} aria-describedby={`note-count-${row.id}`} onChange={e => setNote(e.target.value)} rows={3} /></label>
-      <p id={`note-count-${row.id}`} className={tooLong ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{words} / {IMPORT_NOTE_MAX_WORDS} words</p>
+        <Textarea value={note} maxLength={IMPORT_NOTE_CHARS} disabled={busy} aria-invalid={tooLong} aria-describedby={`note-count-${row.id}`} onChange={e => setNote(e.target.value)} rows={3} /></label>
+      <p id={`note-count-${row.id}`} className={tooLong ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{words} / {IMPORT_NOTE_WORDS} words</p>
       <Button size="sm" type="submit" disabled={busy || !changed || tooLong}>Save score</Button>
     </form>}
     {(onSend || canWithdraw) && <div className="flex flex-wrap gap-2">

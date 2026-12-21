@@ -4,6 +4,9 @@ import { getImportedApplication } from "@/actions/applicant-import";
 import { SignInCard } from "@/components/landing/sign-in-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { ClaimImportedApplication } from "@/components/applicant-import/claim-imported-application";
+import { UNIVERSITY_VERIFICATION_HREF, verificationTitle } from "@/lib/invitation-access";
+import { Button } from "@/components/ui/button";
+import Link from "next/link";
 
 export const metadata = { title: "Your application", robots: { index: false, follow: false } };
 
@@ -22,9 +25,13 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
   const account = await requireAuth({ verifyEmail: true });
   await requireCompletedStudentProfile(account.user.id, next);
   const result = await getImportedApplication(id);
-  if (!result.ok) return <div className="max-w-xl space-y-4">
-    <PageHeader title="This application isn’t available" />
-    <p role="alert">{result.error}</p>
-  </div>;
+  if (!result.ok) {
+    const verify = result.code === "UNIVERSITY_VERIFICATION_REQUIRED" || result.code === "FORBIDDEN";
+    return <div className="max-w-xl space-y-4">
+      <PageHeader title={verify ? verificationTitle() : "This application isn’t available"} />
+      <p role="alert">{result.error}</p>
+      {verify && <Button variant="outline" asChild><Link href={UNIVERSITY_VERIFICATION_HREF}>Verify your email</Link></Button>}
+    </div>;
+  }
   return <ClaimImportedApplication application={result.data} />;
 }

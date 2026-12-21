@@ -1,5 +1,6 @@
 "use server"
 import { claimImportedApplications } from "@/utils/imported-application-claim"
+import { hasConfirmedUniversityEmail } from "@/utils/verified-email-policy"
 import type { Prisma } from "@prisma/client"
 import { ownPanelAssignments } from "@/utils/official-panel-schedule"
 
@@ -149,7 +150,7 @@ async function persistApplication(input: ApplicationInput, submit: boolean) {
     // busy result as the save, so the browser retries (lib/busy-retry.ts) instead of seeing a thrown
     // 500. The maintenance check is not one of them: getSiteNotices fails open (no maintenance) when
     // its read fails. Redirects and every other error are rethrown unchanged below.
-    const { user } = await requireAuth()
+    const account = await requireAuth(), { user } = account
     if (!answersWithinLimit(input)) throw new ActionError(ANSWER_TOO_LONG_MESSAGE, "TOO_LONG")
     const parsed = boundedParse(applicationInputSchema, input)
     // The school whose clubs this account may list (utils/school-scope.ts): a student applies only there.
@@ -219,7 +220,10 @@ async function persistApplication(input: ApplicationInput, submit: boolean) {
     // browser can compare it with the answers on its screen before it reports success.
     // A submission claims the student's imported application to this club, if one waits
     // (utils/imported-application-claim.ts). Never fails the submission: it has already committed.
-    if (submit) await claimImportedApplications(user.id, parsed.clubId, applicationId).catch(() => console.error(JSON.stringify({ event: "applicant-import.claim.failed" })))
+    // Only for a school email proven by mailbox confirmation, as for invitations; a failure is logged and
+    // repaired when the student next opens the import ("Review and submit" claims it then).
+    if (submit && account.supabaseUser && hasConfirmedUniversityEmail(account)) await claimImportedApplications(user.id, parsed.clubId, applicationId)
+      .catch(error => console.error(JSON.stringify({ event: "applicant-import.claim.failed", clubId: parsed.clubId, applicationId, code: (error as { code?: string })?.code ?? null })))
     return { success: true, applicationId, receipt: await applicationReceipt(applicationId, written, writtenVersion) }
   } catch (error) {
     // Contention is returned with the shared write-contention wording (lib/write-contention.ts),

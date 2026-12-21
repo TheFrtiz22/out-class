@@ -7,8 +7,10 @@ import { processApplicationClaimEmails } from '@/utils/application-claim-deliver
 const CLAIM_EMAIL_START_BUDGET_MS = 25_000; // its own loop stops by 25 s, inside maxDuration
 async function claimEmails(started: number) {
   if (Date.now() - started > CLAIM_EMAIL_START_BUDGET_MS) return {};
-  try { const r = await processApplicationClaimEmails(10); return r.sent ? { claimEmailsSent: r.sent } : {}; }
-  catch { return { claimEmailsSent: 0, claimEmailsUnavailable: true }; }
+  // An absolute deadline inside maxDuration; a send cut off by the platform is never repeated (it is
+  // marked FAILED on the next run), so the cost of a late kill is one email the leader may resend.
+  try { const r = await processApplicationClaimEmails(10, undefined, started + 40_000); return r.sent ? { claimEmailsSent: r.sent } : {}; }
+  catch (error) { console.error(JSON.stringify({ event: "applicant-import.email.cron-failed", code: (error as { code?: string })?.code ?? null })); return { claimEmailsUnavailable: true }; }
 }
 
 export const runtime = 'nodejs';

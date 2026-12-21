@@ -134,11 +134,13 @@ export async function performAccountDeletion(
     await tx.rosterImportRow.updateMany({ where: { matchedUserId: userId }, data: { matchedUserId: null } })
     // Imported applications claimed by them, or still waiting under their email, lose the person's data;
     // only the club's own score and note remain. Runs before the account's email is replaced below.
-    const [erase] = await tx.$queryRaw<{ email: string }[]>`SELECT lower("email") AS email FROM "User" WHERE "id" = ${userId}`
-    const importedRows = await tx.importedApplication.findMany({ where: { status: { not: "ERASED" }, OR: [{ claimedUserId: userId }, ...(erase ? [{ email: erase.email }] : [])] }, select: { id: true, emailStatus: true } })
-    for (const row of importedRows) await tx.importedApplication.updateMany({ where: { id: row.id }, data: {
-      status: "ERASED", email: `erased+${row.id}@outclass.invalid`, name: "", answers: [], extraAnswers: [], claimedUserId: null, applicationId: null,
-      emailNextAttemptAt: null, revision: { increment: 1 }, ...(row.emailStatus === "QUEUED" ? { emailStatus: "NONE", emailRequestedById: null } : {}) } })
+    // One statement, so a claim email queued at the same moment can't leave a row both ERASED and QUEUED
+    // (Postgres re-reads each locked row before writing it).
+    await tx.$executeRaw`UPDATE "ImportedApplication" i SET "status" = 'ERASED', "email" = 'erased+' || i."id" || '@outclass.invalid',
+      "name" = '', "answers" = '[]'::jsonb, "extraAnswers" = '[]'::jsonb, "claimedUserId" = NULL, "applicationId" = NULL, "emailNextAttemptAt" = NULL,
+      "emailStatus" = CASE WHEN i."emailStatus" = 'QUEUED' THEN 'NONE' ELSE i."emailStatus" END,
+      "emailRequestedById" = CASE WHEN i."emailStatus" = 'QUEUED' THEN NULL ELSE i."emailRequestedById" END, "revision" = i."revision" + 1
+      FROM "User" u WHERE u."id" = ${userId} AND (i."claimedUserId" = u."id" OR i."email" = lower(u."email")) AND i."status" <> 'ERASED'`
     // Their issue/feedback reports stay as moderation history; the screenshot reference goes (objects below).
     await tx.$executeRaw`UPDATE "PlatformReport" SET "context" = "context" - 'screenshotPath' WHERE "reporterId" = ${userId} AND "context" ? 'screenshotPath'`
 

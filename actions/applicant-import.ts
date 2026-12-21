@@ -11,12 +11,16 @@ import { clubHasFeature } from "@/utils/club-features";
 import { resolveAccountSchool } from "@/utils/school-scope";
 import { ActionError, actionResult } from "@/lib/action-result";
 import { hasPermission, type ClubPermission } from "@/lib/permissions";
-import { answerErrors, wordCount, type ApplicationQuestion } from "@/lib/student-applications";
+import { answerErrors, applicationAnswersKey, wordCount, type ApplicationQuestion } from "@/lib/student-applications";
+import { applicationFormVersion } from "@/lib/application-form-version";
+import { hasConfirmedUniversityEmail } from "@/utils/verified-email-policy";
+import { prepareVerifiedSchoolAccount } from "@/utils/school-identity";
+import { claimImportedApplications } from "@/utils/imported-application-claim";
 import { saveApplicationDraft } from "@/actions/applications";
 import { processApplicationClaimEmails } from "@/utils/application-claim-delivery";
 import { after } from "next/server";
 import {
-  APPLICANT_SHEET_MAX_BYTES, IMPORT_NOTE_MAX_CHARS, IMPORT_NOTE_MAX_WORDS,
+  APPLICANT_SHEET_MAX_BYTES, IMPORT_NOTE_CHARS, IMPORT_NOTE_WORDS,
   applicantSheetPlanKey, applicantSheetSummary, classifyApplicantSheet, planApplicantSheet,
   type ApplicantRowStatus, type ExtraAnswer, type ImportedAnswer, type SheetQuestion,
 } from "@/lib/applicant-import-sheet";
@@ -35,9 +39,12 @@ import {
  *   as a reviewer observation (utils/imported-application-claim.ts, called from actions/applications.ts).
  * - A student who already applied in OutClass keeps that application; the import is ALREADY_APPLIED.
  */
-const RATE_LIMIT = 30, HOUR = 3_600_000, SEND_COOLDOWN_MS = 15 * 60_000, CLUB_SENDS_PER_HOUR = 500, SEND_BATCH = 500;
+// Email limits, at least as strict as club invitations (utils/invitation-delivery.ts): per person a
+// 15-minute cooldown and at most MAX_SENDS_PER_PERSON emails ever; per club and per sender an hourly cap
+// counted from emails actually sent (audit rows) plus those queued.
+const RATE_LIMIT = 30, HOUR = 3_600_000, SEND_COOLDOWN_MS = 15 * 60_000, CLUB_SENDS_PER_HOUR = 500, SENDER_SENDS_PER_HOUR = 200, MAX_SENDS_PER_PERSON = 3, SEND_BATCH = 500;
 const AUDIT = { preview: "club.applicant-import.preview", import: "club.applicant-import.confirm", send: "club.applicant-import.email.request",
-  score: "club.applicant-import.score", withdraw: "club.applicant-import.withdraw", claim: "applicant-import.claim", alreadyApplied: "applicant-import.already-applied" } as const;
+  sent: "club.applicant-import.email.sent", score: "club.applicant-import.score", withdraw: "club.applicant-import.withdraw", claim: "applicant-import.claim", alreadyApplied: "applicant-import.already-applied" } as const;
 const IMPORT_CAPS: ClubPermission[] = ["applicants.import", "applicants.identify"];
 const REVIEW_CAPS: ClubPermission[] = ["applications.review", "applicants.identify"];
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -50,6 +57,10 @@ async function assertUnderRateLimit(userId: string) {
 }
 async function assertSwitch(tx: AppTransactionClient, clubId: string) {
   if (!(await clubHasFeature(tx, clubId, "csvExport"))) throw new ActionError("Applicant imports aren't turned on for this club yet.", "FORBIDDEN");
+  // Imported rows must carry an email the club's own students sign in with; only UVA's is known so far
+  // (lib/applicant-import-sheet.ts). Another school's club can't import until its domain is added there.
+  const club = await tx.club.findUniqueOrThrow({ where: { id: clubId }, select: { school: { select: { key: true } } } });
+  if (club.school.key !== "uva") throw new ActionError("Applicant imports aren't available for this school yet.", "FORBIDDEN");
 }
 /** The club's form as students see it now, in order. */
 const formQuestions = (tx: AppTransactionClient, clubId: string) =>
@@ -156,9 +167,11 @@ async function listImportedApplicationsCommand(raw: unknown) {
         own: r.email === own,
         answers: (r.answers as ImportedAnswer[]).map(a => ({ prompt: prompt.get(a.questionId) ?? "Removed question", response: a.response })),
         extraAnswers: r.extraAnswers as ExtraAnswer[],
-        score: r.score, note: r.note,
-        scoredBy: r.scoredBy ? (r.scoredBy.studentProfile ? `${r.scoredBy.studentProfile.firstName} ${r.scoredBy.studentProfile.lastName}` : r.scoredBy.email) : null,
-        scoredAt: r.scoredAt?.toISOString() ?? null,
+        // No one sees the club's score and note on their own application (as with reviewer notes).
+        ...(r.email === own ? { score: null, note: null, scoredBy: null, scoredAt: null } : {
+          score: r.score, note: r.note,
+          scoredBy: r.scoredBy ? (r.scoredBy.studentProfile ? `${r.scoredBy.studentProfile.firstName} ${r.scoredBy.studentProfile.lastName}` : r.scoredBy.email) : null,
+          scoredAt: r.scoredAt?.toISOString() ?? null }),
         ...(canImport ? { emailStatus: r.emailStatus, emailSendCount: r.emailSendCount, lastEmailSentAt: r.lastEmailSentAt?.toISOString() ?? null } : {}),
         applicationId: r.applicationId,
       })),
@@ -177,8 +190,8 @@ async function lockedImport(tx: AppTransactionClient, clubId: string, importId: 
 
 async function scoreImportedApplicationCommand(raw: unknown) {
   const data = z.object({ clubId: id, importId: id, revision: z.number().int().min(1),
-    score: z.number().int().min(1).max(10).nullable(), note: z.string().trim().max(IMPORT_NOTE_MAX_CHARS) }).strict().parse(raw);
-  if (data.note && wordCount(data.note) > IMPORT_NOTE_MAX_WORDS) throw new ActionError(`Keep the note within ${IMPORT_NOTE_MAX_WORDS} words.`, "TOO_LONG");
+    score: z.number().int().min(1).max(10).nullable(), note: z.string().trim().max(IMPORT_NOTE_CHARS) }).strict().parse(raw);
+  if (data.note && wordCount(data.note) > IMPORT_NOTE_WORDS) throw new ActionError(`Keep the note within ${IMPORT_NOTE_WORDS} words.`, "TOO_LONG");
   const { user } = await requireClubPermission(data.clubId, REVIEW_CAPS);
   await auditSupportAction("platform.impersonation.applicant-import.score", data.clubId);
   return prisma.$transaction(async tx => {
@@ -213,34 +226,43 @@ async function withdrawImportedApplicationCommand(raw: unknown) {
 /** Queues claim emails for the chosen pending imports; delivery runs after the response and by cron. */
 async function sendClaimEmailsCommand(raw: unknown) {
   const data = z.object({ clubId: id, importIds: z.array(id).min(1).max(SEND_BATCH) }).strict().parse(raw);
+  if (process.env.COMMUNICATIONS_EMAIL_ENABLED === "false") throw new ActionError("OutClass email is paused right now. Nothing was sent; try again later.", "UNAVAILABLE");
   const { user } = await requireClubPermission(data.clubId, IMPORT_CAPS);
   await auditSupportAction("platform.impersonation.applicant-import.send", data.clubId);
   const result = await prisma.$transaction(async tx => {
     await authorizeClubTransaction(tx, data.clubId, user.id, IMPORT_CAPS, { sharedClubLock: true });
     await assertClubOperational(tx, data.clubId);
     await assertSwitch(tx, data.clubId);
+    const club = await tx.club.findUniqueOrThrow({ where: { id: data.clubId }, select: { invitationEmailEnabled: true } });
+    if (!club.invitationEmailEnabled) throw new ActionError("This club has invitation emails turned off. Turn them on in the club's settings to send claim emails.", "FORBIDDEN");
     const ids = [...new Set(data.importIds)].sort();
     await tx.$queryRaw`SELECT id FROM "ImportedApplication" WHERE id = ANY(${ids}::text[]) AND "clubId" = ${data.clubId} ORDER BY id FOR UPDATE`;
     const rows = await tx.importedApplication.findMany({ where: { id: { in: ids }, clubId: data.clubId } });
-    const now = Date.now();
-    const sentLastHour = await tx.importedApplication.count({ where: { clubId: data.clubId, OR: [{ emailStatus: "QUEUED" }, { lastEmailSentAt: { gte: new Date(now - HOUR) } }] } });
-    let room = Math.max(0, CLUB_SENDS_PER_HOUR - sentLastHour);
-    const queue: string[] = [];
-    let skipped = 0, limited = 0;
+    const applied = await appliedEmails(tx, data.clubId, rows.map(r => r.email));
+    const since = new Date(Date.now() - HOUR);
+    const [clubSent, clubQueued, senderSent, senderQueued] = await Promise.all([
+      tx.auditLog.count({ where: { clubId: data.clubId, action: AUDIT.sent, createdAt: { gte: since } } }),
+      tx.importedApplication.count({ where: { clubId: data.clubId, emailStatus: "QUEUED" } }),
+      tx.auditLog.count({ where: { actorId: user.id, action: AUDIT.sent, createdAt: { gte: since } } }),
+      tx.importedApplication.count({ where: { emailRequestedById: user.id, emailStatus: "QUEUED" } }),
+    ]);
+    let room = Math.max(0, Math.min(CLUB_SENDS_PER_HOUR - clubSent - clubQueued, SENDER_SENDS_PER_HOUR - senderSent - senderQueued));
+    const now = Date.now(), queue: string[] = [];
+    let skipped = ids.length - rows.length, limited = 0;
     for (const row of rows) {
       const recent = row.lastEmailSentAt && now - +row.lastEmailSentAt < SEND_COOLDOWN_MS;
-      if (row.status !== "PENDING" || row.emailStatus === "QUEUED" || recent) { skipped++; continue; }
+      if (row.status !== "PENDING" || row.emailStatus === "QUEUED" || recent || row.emailSendCount >= MAX_SENDS_PER_PERSON || applied.has(row.email)) { skipped++; continue; }
       if (!room) { limited++; continue; }
       room--; queue.push(row.id);
     }
     if (queue.length) await tx.importedApplication.updateMany({ where: { id: { in: queue } },
       data: { emailStatus: "QUEUED", emailRequestedById: user.id, emailNextAttemptAt: new Date(), emailAttemptCount: 0, revision: { increment: 1 } } });
     await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: data.clubId, action: AUDIT.send, details: { queued: queue.length, skipped, limited } } });
-    return { queued: queue.length, skipped, limited: limited + (data.importIds.length - rows.length) };
+    return { queued: queue.length, skipped, limited };
   }, { maxWait: 5_000, timeout: 30_000 });
   if (result.queued) after(async () => {
     try { await processApplicationClaimEmails(Math.min(result.queued, 10), data.clubId) }
-    catch { console.error("Claim email background delivery unavailable; queued emails retained.") }
+    catch (error) { console.error(JSON.stringify({ event: "applicant-import.email.background-failed", clubId: data.clubId, code: (error as { code?: string })?.code ?? null })) }
   });
   return result;
 }
@@ -249,8 +271,19 @@ async function sendClaimEmailsCommand(raw: unknown) {
 
 type ClaimView = {
   id: string; status: "PENDING" | "CLAIMED" | "ALREADY_APPLIED"; club: { id: string; name: string; logoUrl: string | null }
-  submittedAt: string | null; answers: { prompt: string; response: string }[]; alsoOnForm: ExtraAnswer[]; toAnswer: string[]; applicationId: string | null
+  submittedAt: string | null; answers: { prompt: string; response: string }[]
+  /** Answers that no longer fit the form (a changed choice or limit): shown so the student can re-enter them. */
+  reenter: { prompt: string; response: string }[]
+  alsoOnForm: ExtraAnswer[]; toAnswer: string[]; applicationId: string | null
 };
+/** The student's identity, as strong as accepting a club invitation (actions/club-access.ts): a school
+ * email proven by mailbox confirmation, under the verified-email policy. */
+async function verifiedStudent() {
+  const account = await requireAuth({ verifyEmail: true });
+  if (!hasConfirmedUniversityEmail(account)) throw new ActionError("Verify your UVA email to open this application.", "FORBIDDEN");
+  await prepareVerifiedSchoolAccount(account);
+  return account.user;
+}
 /** The import for the signed-in account: its school email must be the one the application was sent
  * with, and its school the club's. Anything else reads as not found. */
 async function claimableImport(tx: AppTransactionClient, userId: string, importId: string) {
@@ -262,22 +295,34 @@ async function claimableImport(tx: AppTransactionClient, userId: string, importI
     throw new ActionError("This application link isn't available to your account. Sign in with the school email you applied with.", "NOT_FOUND");
   return row;
 }
+/** Imported answers split into those the current form accepts and those it no longer does. */
+function fitAnswers(questions: ApplicationQuestion[], answers: ImportedAnswer[], kept: ImportedAnswer[] = []) {
+  const current = new Map(questions.map(q => [q.id, q]));
+  const fit: ImportedAnswer[] = [], misfit: ImportedAnswer[] = [];
+  for (const a of answers) {
+    if (!current.has(a.questionId)) continue;
+    (Object.keys(answerErrors(questions, [...kept, a], false)).includes(a.questionId) ? misfit : fit).push(a);
+  }
+  return { fit, misfit, prompt: (id: string) => current.get(id)?.prompt ?? "" };
+}
 
 async function getImportedApplicationCommand(raw: unknown): Promise<ClaimView> {
   const importId = id.parse(raw);
-  const { user } = await requireAuth();
+  const user = await verifiedStudent();
+  await auditSupportAction("platform.impersonation.applicant-import.view", importId);
   return prisma.$transaction(async tx => {
     const row = await claimableImport(tx, user.id, importId);
-    const questions = await formQuestions(tx, row.clubId);
-    const prompt = new Map(questions.map(q => [q.id, q.prompt]));
-    const answers = (row.answers as ImportedAnswer[]);
-    const answered = new Set(answers.map(a => a.questionId));
+    const questions = await formQuestions(tx, row.clubId) as unknown as ApplicationQuestion[];
+    const answers = row.answers as ImportedAnswer[];
+    const { fit, misfit, prompt } = fitAnswers(questions, answers);
+    const answered = new Set(fit.map(a => a.questionId));
     return {
       id: row.id, status: row.status as ClaimView["status"], club: { id: row.club.id, name: row.club.name, logoUrl: row.club.logoUrl },
       submittedAt: row.submittedAt?.toISOString() ?? null,
-      answers: answers.filter(a => prompt.has(a.questionId)).map(a => ({ prompt: prompt.get(a.questionId)!, response: a.response })),
+      answers: fit.map(a => ({ prompt: prompt(a.questionId), response: a.response })),
+      reenter: misfit.map(a => ({ prompt: prompt(a.questionId), response: a.response })),
       alsoOnForm: row.extraAnswers as ExtraAnswer[],
-      toAnswer: questions.filter(q => !answered.has(q.id)).map(q => q.prompt),
+      toAnswer: questions.filter(q => !answered.has(q.id) && !misfit.some(m => m.questionId === q.id)).map(q => q.prompt),
       applicationId: row.applicationId,
     };
   }, { timeout: 15_000 });
@@ -285,35 +330,42 @@ async function getImportedApplicationCommand(raw: unknown): Promise<ClaimView> {
 
 /**
  * Opens the imported answers in the club's normal form, as a draft the student reviews and submits.
- * A student who already applied keeps that application (the import becomes ALREADY_APPLIED). A draft
- * they started keeps its answers; the import fills only the questions it left blank. Answers that no
- * longer fit the form (changed choices) are left for the student.
+ * A student who applied in OutClass before the import keeps that application (ALREADY_APPLIED); one who
+ * submitted after it was imported is claiming it (the claim step runs again, in case it failed after
+ * that submission). A draft they started keeps its answers; the import fills only the questions it left
+ * blank, guarded by the draft's own answers and form version so another tab's save isn't overwritten.
  */
 async function startImportedApplicationCommand(raw: unknown) {
   const importId = id.parse(raw);
-  const { user } = await requireAuth();
+  const user = await verifiedStudent();
   const plan = await prisma.$transaction(async tx => {
+    const hint = await claimableImport(tx, user.id, importId);
+    await tx.$queryRaw`SELECT id FROM "ImportedApplication" WHERE id = ${hint.id} FOR UPDATE`;
     const row = await claimableImport(tx, user.id, importId);
-    const existing = await tx.application.findFirst({ where: { studentId: user.id, clubId: row.clubId, status: { not: "REJECTED" } }, orderBy: { createdAt: "desc" },
-      select: { id: true, status: true, answers: { select: { questionId: true, response: true } } } });
     if (row.status !== "PENDING") return { href: row.applicationId ? `/applications?applicationId=${row.applicationId}` : "/applications" };
+    const existing = await tx.application.findFirst({ where: { studentId: user.id, clubId: row.clubId, status: { not: "REJECTED" } }, orderBy: { createdAt: "desc" },
+      select: { id: true, status: true, submittedAt: true, answers: { select: { questionId: true, response: true, question: { select: { archivedAt: true } } } } } });
     if (existing && existing.status !== "DRAFTING") {
-      await tx.$queryRaw`SELECT id FROM "ImportedApplication" WHERE id = ${row.id} FOR UPDATE`;
-      const marked = await tx.importedApplication.updateMany({ where: { id: row.id, status: "PENDING" }, data: { status: "ALREADY_APPLIED", claimedUserId: user.id, claimedAt: new Date(), applicationId: existing.id,
-        emailStatus: row.emailStatus === "QUEUED" ? "NONE" : row.emailStatus, emailNextAttemptAt: null, ...(row.emailStatus === "QUEUED" ? { emailRequestedById: null } : {}), revision: { increment: 1 } } });
-      if (marked.count) await tx.auditLog.create({ data: { actorId: user.id, clubId: row.clubId, targetId: row.id, action: AUDIT.alreadyApplied, details: { applicationId: existing.id } } });
+      if (existing.submittedAt && existing.submittedAt >= row.importedAt) return { recover: existing.id, clubId: row.clubId };
+      await tx.importedApplication.update({ where: { id: row.id }, data: { status: "ALREADY_APPLIED", claimedUserId: user.id, claimedAt: new Date(), applicationId: existing.id,
+        emailNextAttemptAt: null, ...(row.emailStatus === "QUEUED" ? { emailStatus: "NONE", emailRequestedById: null } : {}), revision: { increment: 1 } } });
+      await tx.auditLog.create({ data: { actorId: user.id, clubId: row.clubId, targetId: row.id, action: AUDIT.alreadyApplied, details: { applicationId: existing.id } } });
       return { href: `/applications?applicationId=${existing.id}`, alreadyApplied: true };
     }
     const questions = await formQuestions(tx, row.clubId) as unknown as ApplicationQuestion[];
-    const current = new Map(questions.map(q => [q.id, q]));
-    const kept = (existing?.answers ?? []).filter(a => current.has(a.questionId) && a.response.trim());
+    const current = (existing?.answers ?? []).filter(a => !a.question.archivedAt).map(({ questionId, response }) => ({ questionId, response }));
+    const kept = current.filter(a => a.response.trim());
     const filled = new Set(kept.map(a => a.questionId));
-    const imported = (row.answers as ImportedAnswer[]).filter(a => current.has(a.questionId) && !filled.has(a.questionId))
-      .filter(a => !Object.keys(answerErrors(questions, [...kept, a], false)).includes(a.questionId));
-    return { clubId: row.clubId, answers: [...kept, ...imported] };
+    const { fit } = fitAnswers(questions, (row.answers as ImportedAnswer[]).filter(a => !filled.has(a.questionId)), kept);
+    return { clubId: row.clubId, answers: [...kept, ...fit], formVersion: applicationFormVersion(questions as never),
+      expectedAnswers: existing ? applicationAnswersKey(current) : undefined };
   }, { timeout: 15_000 });
   if ("href" in plan) return plan;
-  const saved = await saveApplicationDraft({ clubId: plan.clubId, answers: plan.answers });
+  if ("recover" in plan) {
+    await claimImportedApplications(user.id, plan.clubId, plan.recover);
+    return { href: `/applications?applicationId=${plan.recover}` };
+  }
+  const saved = await saveApplicationDraft({ clubId: plan.clubId, answers: plan.answers, formVersion: plan.formVersion, ...(plan.expectedAnswers !== undefined ? { expectedAnswers: plan.expectedAnswers } : {}) });
   if (!saved.ok) throw new ActionError(saved.error, saved.code);
   return { href: `/applications?applicationId=${saved.data.applicationId}` };
 }
