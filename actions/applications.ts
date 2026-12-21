@@ -1,4 +1,5 @@
 "use server"
+import { claimImportedApplications } from "@/utils/imported-application-claim"
 import type { Prisma } from "@prisma/client"
 import { ownPanelAssignments } from "@/utils/official-panel-schedule"
 
@@ -216,6 +217,9 @@ async function persistApplication(input: ApplicationInput, submit: boolean) {
     // "/" + "layout", expire every shared cache (directory, site notices, launch clubs) app-wide.
     // The receipt is computed from the rows this call wrote (or found already equal), so the
     // browser can compare it with the answers on its screen before it reports success.
+    // A submission claims the student's imported application to this club, if one waits
+    // (utils/imported-application-claim.ts). Never fails the submission: it has already committed.
+    if (submit) await claimImportedApplications(user.id, parsed.clubId, applicationId).catch(() => console.error(JSON.stringify({ event: "applicant-import.claim.failed" })))
     return { success: true, applicationId, receipt: await applicationReceipt(applicationId, written, writtenVersion) }
   } catch (error) {
     // Contention is returned with the shared write-contention wording (lib/write-contention.ts),

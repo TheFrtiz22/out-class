@@ -57,7 +57,7 @@ CREATE TABLE "ImportedApplication" (
  CONSTRAINT "ImportedApplication_answers_size" CHECK (jsonb_typeof("answers") = 'array' AND jsonb_typeof("extraAnswers") = 'array'
    AND octet_length("answers"::text) + octet_length("extraAnswers"::text) <= 1048576),
  CONSTRAINT "ImportedApplication_score_range" CHECK ("score" IS NULL OR "score" BETWEEN 1 AND 10),
- CONSTRAINT "ImportedApplication_note_length" CHECK ("note" IS NULL OR char_length("note") <= 5000),
+ CONSTRAINT "ImportedApplication_note_length" CHECK ("note" IS NULL OR char_length("note") <= 3000),
  CONSTRAINT "ImportedApplication_scored" CHECK (("score" IS NULL AND "note" IS NULL) = ("scoredById" IS NULL) AND ("scoredById" IS NULL) = ("scoredAt" IS NULL)),
  CONSTRAINT "ImportedApplication_counts" CHECK ("revision" >= 1 AND "emailSendCount" >= 0 AND "emailAttemptCount" >= 0),
  -- A queued email has a due time; a sent email has a send time.

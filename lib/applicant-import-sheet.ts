@@ -12,7 +12,9 @@ import { encodeSelections, type ApplicationQuestion } from "@/lib/student-applic
 export const APPLICANT_SHEET_MAX_BYTES = 1024 * 1024
 export const APPLICANT_SHEET_MAX_ROWS = 1000
 export const APPLICANT_SHEET_MAX_COLUMNS = 120
-export const IMPORT_NOTE_MAX_CHARS = 5000
+/** Same limits as an additional observation, which the note becomes when the student claims. */
+export { DECISION_NOTE_MAX_WORDS as IMPORT_NOTE_MAX_WORDS, DECISION_NOTE_MAX_CHARS as IMPORT_NOTE_MAX_CHARS } from "@/lib/decision-sheet"
+export const IMPORT_NOTE_CONTEXT = "Imported application"
 
 /** OutClass sign-in uses the school's own email, so only those emails can ever be claimed. UVA is the
  * only school at launch; a second school adds its domain here (as lib/onboarding-schemas.ts does). */

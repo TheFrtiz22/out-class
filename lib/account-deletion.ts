@@ -121,7 +121,7 @@ export const userRelationDeletionPlan: Record<string, { model: string; onDelete:
   importedApplicationsImported: { model: "ImportedApplication", onDelete: "Restrict", treatment: "retain", note: "Applicants this person imported from another form for a club." },
   importedApplicationsScored: { model: "ImportedApplication", onDelete: "Restrict", treatment: "retain", note: "The club's score and note on an imported application; the club's own record." },
   importedApplicationsEmailed: { model: "ImportedApplication", onDelete: "Restrict", treatment: "retain", note: "Claim emails this person asked OutClass to send." },
-  importedApplicationsClaimed: { model: "ImportedApplication", onDelete: "Restrict", treatment: "anonymize", note: "Imports claimed by this person, and any matching their email, become ERASED: email, name and answers replaced; the club's score and note stay." },
+  importedApplicationsClaimed: { model: "ImportedApplication", onDelete: "Restrict", treatment: "unlink", note: "Imports claimed by this person, and any matching their email, are unlinked and ERASED: email, name and answers replaced; the club’s score and note stay." },
   importedApplicationsClosed: { model: "ImportedApplication", onDelete: "Restrict", treatment: "retain", note: "Imported applications this person withdrew." },
   authoredAnnouncements: { model: "ClubAnnouncement", onDelete: "Restrict", treatment: "retain", note: "Club announcements; authorship shows the tombstone." },
   sentClubMessages: { model: "ClubMessage", onDelete: "Restrict", treatment: "retain", note: "Messages sent on a club's behalf in other students' threads." },

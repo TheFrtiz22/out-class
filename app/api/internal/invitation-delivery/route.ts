@@ -7,7 +7,7 @@ import { processApplicationClaimEmails } from '@/utils/application-claim-deliver
 const CLAIM_EMAIL_START_BUDGET_MS = 25_000; // its own loop stops by 25 s, inside maxDuration
 async function claimEmails(started: number) {
   if (Date.now() - started > CLAIM_EMAIL_START_BUDGET_MS) return {};
-  try { const r = await processApplicationClaimEmails(10); return { claimEmailsSent: r.sent }; }
+  try { const r = await processApplicationClaimEmails(10); return r.sent ? { claimEmailsSent: r.sent } : {}; }
   catch { return { claimEmailsSent: 0, claimEmailsUnavailable: true }; }
 }
 

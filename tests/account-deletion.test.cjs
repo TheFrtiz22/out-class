@@ -225,9 +225,10 @@ function procedureHarness({ apps = [], members = [], authFails = 0, txFails = fa
     if (model === 'application' && name === 'updateMany') { for (const app of apps) if (args.where.id.in.includes(app.id)) Object.assign(app, args.data); return { count: 1 }; }
     if (model === 'applicationAnswer' && name === 'deleteMany') { store.answers = store.answers.filter(a => !args.where.applicationId.in.includes(a.applicationId)); return { count: 1 }; }
     if (model === 'clubMember' && name === 'findMany') return members;
+    if (model === 'importedApplication' && name === 'findMany') return [];
     return { count: 1 };
   };
-  const models = ['studentProfile', 'eventRsvp', 'savedCampusEvent', 'corkboardClub', 'userTutorial', 'userAvailability', 'studentInterestProfile', 'resumeSummary', 'editorDraft', 'calendarFeedToken', 'webPushSubscription', 'meetingCheckInPass', 'recipientGroupEntry', 'userNotification', 'notificationEmailDelivery', 'userNotificationPreference', 'clubConversation', 'taskAssignment', 'clubTask', 'clubClaim', 'adminElevationChallenge', 'platformAdmin', 'rosterImportRow', 'application', 'applicationAnswer', 'clubMember', 'platformReport'];
+  const models = ['importedApplication', 'studentProfile', 'eventRsvp', 'savedCampusEvent', 'corkboardClub', 'userTutorial', 'userAvailability', 'studentInterestProfile', 'resumeSummary', 'editorDraft', 'calendarFeedToken', 'webPushSubscription', 'meetingCheckInPass', 'recipientGroupEntry', 'userNotification', 'notificationEmailDelivery', 'userNotificationPreference', 'clubConversation', 'taskAssignment', 'clubTask', 'clubClaim', 'adminElevationChallenge', 'platformAdmin', 'rosterImportRow', 'application', 'applicationAnswer', 'clubMember', 'platformReport'];
   const auditModel = { create: async ({ data }) => { audit.push(data); }, findMany: async ({ where }) => audit.filter(r => r.targetId === where.targetId && r.action === where.action) };
   const db = {
     $transaction: async fn => {

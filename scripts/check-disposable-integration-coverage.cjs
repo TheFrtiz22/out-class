@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 
 const expected = [
   "account-data-e2e", "account-password-retry-e2e", "admin-session-e2e", "admin-workspace-e2e",
-  "availability-schedules-native", "campus-event-discovery-browser", "club-exports-native", "decision-sheet-native", "answers-voting-exports-native", "interview-schedule-native",
+  "availability-schedules-native", "campus-event-discovery-browser", "club-exports-native", "decision-sheet-native", "answers-voting-exports-native", "interview-schedule-native", "applicant-import-native",
   "campus-event-discovery", "club-assets-e2e", "communication-schedules-e2e",
   "communication-schedules-native", "communications-e2e", "communications-native",
   "corkboard-e2e", "decision-communications-e2e", "decision-publication-e2e",
@@ -49,7 +49,7 @@ const runners = {
   ],
   "scripts/test-decision-transactions-local.cjs": [
     "club-exports-native", "communications-native", "decision-transactions-native",
-    "recruitment-native", "recruitment-offers-native", "decision-sheet-native", "answers-voting-exports-native", "interview-schedule-native",
+    "recruitment-native", "recruitment-offers-native", "decision-sheet-native", "answers-voting-exports-native", "interview-schedule-native", "applicant-import-native",
   ],
   "scripts/test-scheduler-polling-local.cjs": [
     "scheduler-polling-native", "scheduler-release-native",
@@ -65,8 +65,8 @@ const gates = {
   "interview-booking-contention-native": ["OUTCLASS_CONTENTION_TEST_DATABASE_URL"],
 };
 const expectedSet = new Set(expected);
-assert.equal(expected.length, 54, "The inventory must track all 54 environment-gated top-level suites");
-assert.equal(expectedSet.size, expected.length, "Duplicate suite in the 54-test inventory");
+assert.equal(expected.length, 55, "The inventory must track all 55 environment-gated top-level suites");
+assert.equal(expectedSet.size, expected.length, "Duplicate suite in the 55-test inventory");
 const covered = new Set();
 for (const [runner, suites] of Object.entries(runners)) {
   const source = fs.readFileSync(runner, "utf8");
