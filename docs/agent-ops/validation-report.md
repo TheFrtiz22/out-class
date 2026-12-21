@@ -698,6 +698,15 @@ deploy dpl_bAfUbTof5qpHP8ZaCJRX5ebJZgXs READY yes | new runtime error classes 0 
 - What the #772 bug did before the fix (traced by running the pre-fix code, 4e0a4412): for an Outcome of `constructor` or `__proto__`, `resolveStagedTarget` matched no case and returned nothing, so the preview showed the row as Ready with the decision "Hold". On confirm, `actions/decision-sheet.ts` reads `row.target!.targetStatus` before any write for that row and throws; the whole upload is one transaction, so nothing from that file would be staged and no note saved. The leader would see a failure, not a wrong decision. The confirm step was traced by reading the code, not run against a database.
 - Whether any past upload was affected (read-only counts, both Supabase projects): staged decisions with an outcome outside the allowed values 0; decision-sheet imports ever confirmed 0; decision-sheet staged audit rows with an outcome outside the five 0. No runtime error or log record mentions `confirmDecisionSheet`. No past upload was affected.
 
+## EXPORTS-WORKBOOK-LAYOUT (PR #774, 2026-12-18)
+- `node --test tests/club-export-workbook.test.cjs`: 18 pass, 0 fail, 0 skipped. The tests read the generated .xlsx back.
+- A generated workbook was also opened with openpyxl 3.1.5 and LibreOffice (headless convert): tabs, frozen pane, filter range, widths, header fill, dates and numbers read as expected. Not opened in Excel or Google Sheets.
+- Non-browser test files (645 of 785) in the cloud sandbox: stopped by the 20-minute limit before the last files finished; 3,493 tests passed, 0 failed, 46 skipped (database-backed tests need PostgreSQL) at that point.
+- `tsc --noEmit`: clean. `pnpm run lint`: 0 errors, 16 existing warnings.
+- Not run locally: browser and e2e test files (they stall in the sandbox), `test:migrations`, `build`.
+- CI on 3bb37ffd: every check run passed or was skipped by its path filter, including `validate`, Native PostgreSQL transactions and security, and the Vercel preview build. Codex review: no findings.
+- authz-reviewer: no blocking findings. test-gap-reviewer: gaps closed with added tests (non-identifying member, fixed clock, more than 26 columns, digit-only text).
+
 ## Post-merge release check for #773 (collected 2026-12-20 01:33, 01:51 and ~17:00 UTC, read-only)
 2026-12-20 #773/624b97ad app gates: CI validate (test, migrations, lint, types, build) success on head 31d620be (fifth head: one test-harness fix, then main merged in four times for conflicts in the task ledger and this report); 11 checks success, 5 skipped by path filter | integration skips 5 jobs (accessibility, authenticated-accessibility, native-application-transactions, Local Auth, Private Storage: path filters, not gaps for a label and link change) | agent-hook tests n/a
 deploy dpl_779PQg4Zk3jCjRJevGh2YRSSsreT READY yes | new runtime error classes 0 | advisor delta security 0, performance +3 unused_index (not this PR, see below) | rollback target dpl_4q9Hapb9iwGzcpS5c8qZeSyEZDHT (stale: production moved to dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4, #766, about 7 minutes later) | verdict OK
