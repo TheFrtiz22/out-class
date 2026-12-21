@@ -2,13 +2,15 @@ import { z } from "zod"
 import { prisma } from "@/utils/prisma"
 import { requireClubPermission } from "@/utils/auth"
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization"
-import { answersExport, applicantExport, attendanceExport, decisionSheetExport, interviewScheduleExport, rosterExport, rsvpExport, votingResultsExport } from "@/lib/club-exports"
-import { clubExportFilter, clubExportKinds, clubExportLabels, clubExportPermissions, type ClubExportKind } from "@/lib/club-exports-access"
+import { answersExport, applicantExport, attendanceExport, decisionSheetExport, interviewScheduleExport, interviewResultsExport, rosterExport, rsvpExport, votingResultsExport } from "@/lib/club-exports"
+import { clubExportFilter, clubExportKinds, clubExportPermissions, type ClubExportKind } from "@/lib/club-exports-access"
 import { buildWorkbook } from "@/lib/xlsx"
+import { exportWorkbookSheets, recruitingExportKinds, workbookFilename } from "@/lib/club-export-workbook"
+import { resolveTimeZone } from "@/lib/time-format"
 import { hasPermission } from "@/lib/permissions"
 import type { AppTransactionClient } from "@/utils/prisma"
 import type { ProfileFieldVisibility } from "@/lib/profile-field-visibility"
-import { csvFilename, exportFilename, toCsv } from "@/lib/csv"
+import { csvFilename, toCsv } from "@/lib/csv"
 import { normalizeProfileFieldVisibility } from "@/lib/profile-field-visibility"
 import { auditSupportAction } from "@/utils/support-audit"
 import { RATE_LIMITS, rateLimitedResponse, limitRequest } from "@/lib/rate-limit"
@@ -43,6 +45,7 @@ async function exportTable(tx: AppTransactionClient, kind: ClubExportKind, clubI
   return kind === "applicants" ? applicantExport(tx, clubId, member, profileFields, f.roundId)
     : kind === "decision-sheet" ? decisionSheetExport(tx, clubId, member, f.roundId)
     : kind === "interview-schedule" ? interviewScheduleExport(tx, clubId, member, f.roundId)
+    : kind === "interview-results" ? interviewResultsExport(tx, clubId, member, f.roundId)
     : kind === "answers" ? answersExport(tx, clubId, member, f.roundId)
     : kind === "voting-results" ? votingResultsExport(tx, clubId, member, f.sessionId)
     : kind === "roster" ? rosterExport(tx, clubId, profileFields)
@@ -60,7 +63,8 @@ async function exportRateLimited(request: Request, userId: string) {
 }
 
 /** One workbook, one tab per chosen export. Every tab needs exactly what its own CSV needs; if any
- * chosen export isn't allowed, nothing is built. One snapshot, one audit row, one rate-limit unit. */
+ * chosen export isn't allowed, nothing is built. One snapshot, one audit row, one rate-limit unit.
+ * Tab order, columns, sorting and the Summary tab are lib/club-export-workbook.ts. */
 async function workbook(request: Request, params: URLSearchParams) {
   // Any other parameter (an event or session filter, a repeated key) is refused rather than ignored.
   const keys = [...params.keys()]
@@ -73,7 +77,7 @@ async function workbook(request: Request, params: URLSearchParams) {
     const { user } = await requireClubPermission(clubId, needed, { allowSuspendedRead: true })
     const limited = await exportRateLimited(request, user.id)
     if (limited) return limited
-    const { sheets, clubName } = await prisma.$transaction(async tx => {
+    const { sheets, clubName, rounds } = await prisma.$transaction(async tx => {
       const member = await authorizeClubTransaction(tx, clubId, user.id, needed, { readOnly: true, allowSuspendedRead: true })
       if (!kinds.every(kind => clubExportPermissions[kind].every(p => hasPermission(member, p)))) throw new Error("Export permission")
       if (!(await clubHasFeature(tx, clubId, "csvExport"))) throw new ExportFeatureOff()
@@ -82,15 +86,23 @@ async function workbook(request: Request, params: URLSearchParams) {
       const sheets = []
       for (const kind of kinds) {
         const filters = roundId && clubExportFilter[kind] === "roundId" ? { roundId } : {}
-        sheets.push({ kind, name: clubExportLabels[kind], ...(await exportTable(tx, kind, clubId, member, profileFields, filters)) })
+        sheets.push({ kind, table: await exportTable(tx, kind, clubId, member, profileFields, filters) })
       }
+      // Round names for the Summary and the file name; read with the club id, so another club's round is never named.
+      const rounds = kinds.some(kind => recruitingExportKinds.includes(kind))
+        ? await tx.pipelineRound.findMany({ where: { clubId }, select: { id: true, name: true }, orderBy: [{ order: "asc" }, { id: "asc" }] }) : []
       await tx.auditLog.create({ data: { actorId: user.id, action: "club.export.workbook", targetId: clubId, clubId,
-        details: { kinds, rows: Object.fromEntries(sheets.map(s => [s.kind, s.rows.length])), ...(roundId ? { roundId } : {}) } } })
-      return { sheets, clubName: club.name }
+        details: { kinds, rows: Object.fromEntries(sheets.map(s => [s.kind, s.table.rows.length])), ...(roundId ? { roundId } : {}) } } })
+      return { sheets, clubName: club.name, rounds }
     }, { isolationLevel: "RepeatableRead", timeout: 20000 })
     await auditSupportAction("platform.impersonation.club-export.workbook", clubId)
-    return new Response(new Uint8Array(buildWorkbook(sheets)), { headers: { ...privateHeaders,
-      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${exportFilename(clubName, "export", "xlsx")}"` } })
+    // Dates and times in the workbook are the reader's (User.timezone), as on screen.
+    const timeZone = resolveTimeZone((user as { timezone?: unknown }).timezone)
+    // Named only when a ticked tab is actually narrowed to it (voting results never is).
+    const round = roundId && kinds.some(kind => clubExportFilter[kind] === "roundId") ? rounds.find(r => r.id === roundId)?.name ?? "Unknown round" : null
+    const workbookSheets = exportWorkbookSheets({ exports: sheets, clubName, round, roundOrder: rounds.map(r => r.name), timeZone })
+    return new Response(new Uint8Array(buildWorkbook(workbookSheets)), { headers: { ...privateHeaders,
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${workbookFilename({ clubName, kinds, round, timeZone })}"` } })
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error && String(error.digest).startsWith("NEXT_REDIRECT")) throw error
     if (error instanceof ExportFeatureOff) return new Response("CSV export is not enabled for this club.", { status: 403, headers: privateHeaders })
