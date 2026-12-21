@@ -261,19 +261,39 @@ function markConflicts(rows: SchedulePreviewRow[], ctx: ScheduleContext) {
   const students = new Map(ctx.candidates.map(c => [c.id, c.studentId]))
   const byMember = new Map([...ctx.members.values()].map(m => [m.id, m]))
   const planned = rows.filter(r => r.plan && (scheduleWrites.includes(r.status) || r.status === "UNCHANGED"))
-  const claims = (r: SchedulePreviewRow) => {
+  type Claim = { who: string; kind: "applicant" | "interviewer" | "location"; name: string; start: Date; end: Date }
+  const claimsOf = new Map(planned.map((r): [SchedulePreviewRow, Claim[]] => {
     const p = r.plan!, at = { start: new Date(p.start), end: new Date(p.end) }
-    return [`user:${students.get(r.applicationId!)}`, ...p.memberIds.map(id => `user:${byMember.get(id)?.userId}`), `location:${p.location.toLowerCase()}`].map(who => ({ who, ...at }))
-  }
+    return [r, [
+      { who: `user:${students.get(r.applicationId!)}`, kind: "applicant", name: r.applicant, ...at },
+      ...p.memberIds.map((id): Claim => ({ who: `user:${byMember.get(id)?.userId}`, kind: "interviewer", name: byMember.get(id)?.name ?? "An interviewer", ...at })),
+      { who: `location:${p.location.toLowerCase()}`, kind: "location", name: p.location, ...at },
+    ]]
+  }))
   for (const row of rows) {
     if (!scheduleWrites.includes(row.status)) continue
-    const mine = claims(row)
+    const mine = claimsOf.get(row)!
     const outside = ctx.busy.find(b => !(b.bookingId && moving.has(b.bookingId)) && b.slotKey !== row.plan!.slotKey && mine.some(c => c.who === b.who && overlaps(c, b)))
     if (outside) { Object.assign(row, { status: "CONFLICT", message: `Overlaps ${outside.label}.` }); continue }
-    const clash = planned.find(other => other !== row && other.plan!.slotKey !== row.plan!.slotKey && claims(other).some(c => mine.some(m => m.who === c.who && overlaps(m, c))))
-    if (clash) Object.assign(row, { status: "CONFLICT", message: `Overlaps row ${clash.rowNumber} (same applicant, interviewer or location at another time).` })
+    // Every cause, in the row's own order (applicant, interviewers, location), each with the rows it clashes with.
+    const causes = new Map<string, { subject: string; rows: number[] }>()
+    for (const other of planned) {
+      if (other === row || other.plan!.slotKey === row.plan!.slotKey) continue
+      for (const theirs of claimsOf.get(other)!) {
+        const m = mine.find(c => c.who === theirs.who && overlaps(c, theirs))
+        if (!m) continue
+        const subject = m.kind === "location" ? `${m.name} is also used in`
+          : m.kind === theirs.kind ? `${m.name} is also in`
+          : m.kind === "applicant" ? `${m.name} is also an interviewer in` : `${m.name} is also the applicant in`
+        const key = `${mine.indexOf(m)}:${theirs.kind}`
+        causes.set(key, { subject, rows: [...(causes.get(key)?.rows ?? []), other.rowNumber] })
+      }
+    }
+    if (causes.size) Object.assign(row, { status: "CONFLICT", message: [...causes].sort(([a], [b]) => parseInt(a) - parseInt(b) || a.localeCompare(b))
+      .map(([, c]) => `${c.subject} ${c.rows.length > 1 ? "rows" : "row"} ${rowList.format(c.rows.sort((x, y) => x - y).map(String))} at this time.`).join(" ") })
   }
 }
+const rowList = new Intl.ListFormat("en-US", { type: "conjunction" })
 
 export function scheduleSheetSummary(rows: readonly SchedulePreviewRow[]) {
   return {

@@ -125,5 +125,41 @@ test('conflicts: other commitments of the applicant, an interviewer or the locat
   assert.match(out[0].message, /their interview with another club/)
   assert.match(out[1].message, /Member 3’s other interview/)
   assert.match(out[2].message, /another room at Clark 107/)
-  assert.match(out[3].message, /row 6/); assert.match(out[4].message, /row 5/)
+  assert.equal(out[3].message, 'Member 3 is also in row 6 at this time.'); assert.equal(out[4].message, 'Member 3 is also in row 5 at this time.')
+})
+
+test('conflicts inside the file name the cause: the interviewer, the location or the applicant, each with its rows', () => {
+  const people = [candidate(1), candidate(2), candidate(3), candidate(4), candidate(5), candidate(6), candidate(7, { studentId: 'user-3', label: 'Quinn Lee' })]
+  const members = new Map([member(1, { name: 'Ada Park' }), member(2, { name: 'Ben Ortiz' }), member(3, { name: 'Quinn Lee' })])
+  const out = classifyScheduleSheet(parseScheduleSheet(csv([
+    // Rows 2 and 3: one interviewer in two places. Rows 3 and 4: one place, two panels, overlapping times.
+    row(1, { interviewers: 'm1@virginia.edu', location: 'Rice 120' }),
+    row(2, { interviewers: 'm1@virginia.edu; m2@virginia.edu', location: 'rotunda 103', room: 'Room B' }),
+    row(3, { interviewers: 'm2@virginia.edu', location: 'Rotunda 103', room: 'Room C', start: '6:15 PM', end: '6:45 PM' }),
+    // Rows 5 and 6 share one slot (a group interview): no clash between them.
+    row(4, { start: '8:00 PM', end: '8:30 PM' }), row(5, { start: '8:00 PM', end: '8:30 PM' }),
+    // Row 7's interviewer is the applicant of row 8 at the same time.
+    row(6, { start: '9:00 PM', end: '9:30 PM', interviewers: 'm3@virginia.edu', location: 'Gilmer 1' }),
+    row(7, { start: '9:00 PM', end: '9:30 PM', interviewers: 'm1@virginia.edu', location: 'Gilmer 2' }),
+  ])), ctx(people, { members }))
+  assert.deepEqual(out.map(r => [r.rowNumber, r.status, r.message]), [
+    [2, 'CONFLICT', 'Ada Park is also in row 3 at this time.'],
+    [3, 'CONFLICT', 'Ada Park is also in row 2 at this time. Ben Ortiz is also in row 4 at this time. rotunda 103 is also used in row 4 at this time.'],
+    [4, 'CONFLICT', 'Ben Ortiz is also in row 3 at this time. Rotunda 103 is also used in row 3 at this time.'],
+    [5, 'READY', ''], [6, 'READY', ''],
+    [7, 'CONFLICT', 'Quinn Lee is also the applicant in row 8 at this time.'],
+    [8, 'CONFLICT', 'Quinn Lee is also an interviewer in row 7 at this time.'],
+  ])
+  // One cause, several rows: listed once, rows in order.
+  const many = classifyScheduleSheet(parseScheduleSheet(csv([1, 2, 3].map(n => row(n, { interviewers: 'm1@virginia.edu', location: `Clark ${n}`, room: `Room ${n}` })))), ctx(people, { members }))
+  assert.deepEqual(many.map(r => r.message), ['Ada Park is also in rows 3 and 4 at this time.', 'Ada Park is also in rows 2 and 4 at this time.', 'Ada Park is also in rows 2 and 3 at this time.'])
+  // One student with two applications, booked in two places at once.
+  const twice = classifyScheduleSheet(parseScheduleSheet(csv([row(1, { interviewers: 'm1@virginia.edu', location: 'Clark 1' }), row(2, { interviewers: 'm2@virginia.edu', location: 'Clark 2', room: 'Room B' })])),
+    ctx([candidate(1, { label: 'Dana Reed' }), candidate(2, { label: 'Dana Reed', studentId: 'student-1' })], { members }))
+  assert.deepEqual(twice.map(r => r.message), ['Dana Reed is also in row 3 at this time.', 'Dana Reed is also in row 2 at this time.'])
+  // A row already booked at its time stays as it is, and still blocks a new row.
+  const kept = classifyScheduleSheet(parseScheduleSheet(csv([row(1, { interviewers: 'm1@virginia.edu', location: 'Clark 1' }), row(2, { interviewers: 'm1@virginia.edu', location: 'Clark 2', room: 'Room B' })])),
+    ctx([candidate(1, { booking: { id: 'kept', slotId: 's1', roomId: 'r1', start: new Date('2027-02-03T23:00:00Z'), end: new Date('2027-02-03T23:30:00Z'), imported: false, roomKey: null } }), candidate(2)], { members }))
+  assert.deepEqual(kept.map(r => [r.status, r.message]), [['UNCHANGED', 'Booked this time in OutClass.'], ['CONFLICT', 'Ada Park is also in row 2 at this time.']])
+  for (const r of [...out, ...many, ...twice, ...kept]) assert.doesNotMatch(r.message, /same applicant, interviewer or location/)
 })
