@@ -25,7 +25,7 @@ function loader(prisma, request) {
       },
     },
     '@/utils/school-scope': require('./helpers/school-scope.cjs').schoolScope(),
-    '@/utils/support-audit': { auditSupportAction: async () => {}, supportContext: async () => null },
+    '@/utils/support-audit': { auditSupportAction: async () => {}, supportContext: async () => null, supportRequested: async () => false, supportTransactionScope: new AsyncLocalStorage() },
     // The verified-email policy reads the Auth project's settings; the account-level proof is checked for real.
     '@/utils/school-identity': { prepareVerifiedSchoolAccount: async () => {} },
     'next/cache': { revalidatePath() {}, revalidateTag() {}, unstable_cache: fn => fn },
