@@ -12,16 +12,19 @@ export function decisionSheetRound(rounds: readonly RoundOption[], filterRoundId
 }
 
 /** Asks which round's decision sheet to download, then downloads it (lib/decision-sheet.ts).
+ * A club with several rounds can also choose "All rounds" (round ""): one sheet for every round, which the
+ * export route gives when no round is named. It is never the starting choice.
  * The caller offers this only with export access and the csvExport switch; the server checks both again. */
 export function DecisionSheetDownload({ clubId, rounds, filterRoundId, onDone }: { clubId: string; rounds: RoundOption[]; filterRoundId?: string | null; onDone: () => void }) {
   const [roundId, setRoundId] = useState(() => decisionSheetRound(rounds, filterRoundId))
+  const ready = rounds.length > 0
   return <>
-    {rounds.length ? <RoundSelect rounds={rounds} value={roundId} onChange={setRoundId} includeAll={false} />
+    {ready ? <RoundSelect rounds={rounds} value={roundId} onChange={setRoundId} includeAll={rounds.length > 1} allLabel="All rounds" />
       : <p className="text-sm text-muted-foreground">This club has no rounds yet.</p>}
     <div className="oc-form-actions">
       <Button type="button" variant="outline" onClick={onDone}>Cancel</Button>
-      <Button asChild={!!roundId} disabled={!roundId}>
-        {roundId ? <a href={clubExportHref(clubId, "decision-sheet", roundId)} download onClick={onDone}><Download aria-hidden="true" />Download</a> : <span><Download aria-hidden="true" />Download</span>}
+      <Button asChild={ready} disabled={!ready}>
+        {ready ? <a href={clubExportHref(clubId, "decision-sheet", roundId || null)} download onClick={onDone}><Download aria-hidden="true" />Download</a> : <span><Download aria-hidden="true" />Download</span>}
       </Button>
     </div>
   </>
