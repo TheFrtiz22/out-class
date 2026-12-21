@@ -445,3 +445,20 @@ test('every export kind has a tab; the interview schedule sits after the decisio
   assert.ok(tab.frozenHeader); assert.equal(tab.filter, 'A1:L3'); assert.equal(tab.widths.length, 12)
   assert.equal(workbookFilename({ clubName: 'Club', kinds: ['interview-schedule'], round: 'Interviews', now: new Date('2026-12-18T15:00:00Z'), timeZone: 'America/New_York' }), 'Club - Interviews - export - 2026-12-18.xlsx')
 })
+
+test('interview results tab: after the interview schedule, export order kept, submitted time in the reader’s zone, notes wrap', () => {
+  const { workbookTabOrder } = load('lib/club-export-workbook.ts')
+  assert.equal(workbookTabOrder.indexOf('interview-results'), workbookTabOrder.indexOf('interview-schedule') + 1)
+  const header = ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Interviewer', 'Submitted', 'Score', 'Final thoughts', 'Applicant’s questions', 'Additional notes']
+  const rows = [[id(2), 'zz9z', 'Zed', 'Young', 'Interview', 'Ivy Chen', '2026-12-18T23:40:00.000Z', '8.5', 'Sharp on markets', 'Mentoring?', 'Strong fit'],
+    [id(1), '', 'Applicant 1A2B', '', 'Interview review', 'Ivy Chen', '', '7', '', '', '']]
+  const sheets = exportWorkbookSheets({ clubName: 'Club', round: 'Interview', timeZone: 'America/New_York', exports: [{ kind: 'interview-results', table: { header, rows } }] })
+  const book = openWorkbook(buildWorkbook(sheets))
+  assert.deepEqual(book.sheets.map(s => s.name), ['Interview results'], 'no Summary without an applicant tab')
+  const tab = book.sheet('Interview results')
+  assert.deepEqual(tab.header, [...header.slice(0, 6), 'Submitted (Eastern Time)', ...header.slice(7)])
+  assert.deepEqual(tab.rows.slice(1).map(row => row[0]?.value), [id(2), id(1)], 'kept in export order, not re-sorted by name')
+  assert.equal(tab.rows[1][6].type, 'date', 'a real date and time'); assert.equal(tab.rows[2][6] ?? null, null)
+  assert.equal(tab.rows[1][7].value, '8.5', 'the score as written')
+  assert.equal(workbookFilename({ clubName: 'Club', kinds: ['interview-results'], round: 'Interview', now: new Date('2026-12-18T15:00:00Z'), timeZone: 'America/New_York' }), 'Club - Interview - export - 2026-12-18.xlsx')
+})

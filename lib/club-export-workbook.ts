@@ -15,7 +15,7 @@ import type { WorkbookCell, WorkbookColumn, WorkbookSheet } from "@/lib/xlsx"
 
 /** Tab order, whatever order the exports were ticked in. Summary goes first when a recruiting export is included.
  * An export kind added later and not placed here still gets its tab, after these. */
-const placedTabs: readonly ClubExportKind[] = ["applicants", "voting-results", "answers", "decision-sheet", "interview-schedule", "roster", "attendance", "rsvps"]
+const placedTabs: readonly ClubExportKind[] = ["applicants", "voting-results", "answers", "decision-sheet", "interview-schedule", "interview-results", "roster", "attendance", "rsvps"]
 export const workbookTabOrder: readonly ClubExportKind[] = [...placedTabs, ...clubExportKinds.filter(kind => !placedTabs.includes(kind))]
 /** The applicant tabs. Each starts with `applicantLeadHeader`. */
 export const recruitingExportKinds: readonly ClubExportKind[] = ["applicants", "voting-results", "answers", "decision-sheet"]
@@ -120,6 +120,16 @@ function plainSheet(kind: ClubExportKind, table: ExportTable, timeZone: string) 
   }), table.rows, timeZone)
 }
 
+/** Interview results keep their order (round, applicant, then when each review was submitted); the submitted time is in the reader's zone, named in the header. */
+const interviewResultTypes: ColumnType[] = ["id", "computingId", "name", "name", "short", "name", "dateTime", "short", "long", "long", "long"]
+function interviewResultsSheet(table: ExportTable, timeZone: string) {
+  const zone = TIMEZONE_NAMES[timeZone]?.generic ?? timeZone
+  return tableSheet(clubExportLabels["interview-results"], table.header.map((header, c) => {
+    const type = interviewResultTypes[c] ?? "text"
+    return { header: type === "dateTime" ? `${header} (${zone})` : header, type }
+  }), table.rows, timeZone)
+}
+
 /** Attendance and RSVPs keep their order (by meeting, then time). Times are in the reader's zone, named in the header. */
 function eventSheet(kind: ClubExportKind, table: ExportTable, timeZone: string) {
   const zone = TIMEZONE_NAMES[timeZone]?.generic ?? timeZone
@@ -170,7 +180,8 @@ export function exportWorkbookSheets(input: { exports: WorkbookExport[]; clubNam
   const timeZone = resolveTimeZone(input.timeZone), now = input.now ?? new Date()
   const chosen = workbookTabOrder.flatMap(kind => input.exports.filter(e => e.kind === kind))
   const sheets = chosen.map(({ kind, table }) => recruitingExportKinds.includes(kind) ? applicantSheet(kind, table, timeZone)
-    : kind === "roster" ? rosterSheet(table, timeZone) : kind === "attendance" || kind === "rsvps" ? eventSheet(kind, table, timeZone) : plainSheet(kind, table, timeZone))
+    : kind === "roster" ? rosterSheet(table, timeZone) : kind === "attendance" || kind === "rsvps" ? eventSheet(kind, table, timeZone)
+    : kind === "interview-results" ? interviewResultsSheet(table, timeZone) : plainSheet(kind, table, timeZone))
   const source = summarySources.map(s => ({ label: s.label, table: chosen.find(e => e.kind === s.kind)?.table })).find(s => s.table)
   if (!source) return sheets
   return [summarySheet({ clubName: input.clubName, round: input.round ?? null, exportedOn: dayKeyIn(now, timeZone),
@@ -185,7 +196,7 @@ function fileNamePart(value: string, fallback: string) {
 }
 /** "<club> - <round> - export - <date>.xlsx". The round ("All rounds" without a filter) is named only when a tab that takes a round is included. */
 export function workbookFilename(input: { clubName: string; kinds: readonly ClubExportKind[]; round?: string | null; timeZone?: string | null; now?: Date }) {
-  const recruiting = input.kinds.some(kind => recruitingExportKinds.includes(kind) || kind === "interview-schedule")
+  const recruiting = input.kinds.some(kind => recruitingExportKinds.includes(kind) || kind === "interview-schedule" || kind === "interview-results")
   return [fileNamePart(input.clubName, "Club"), ...(recruiting ? [fileNamePart(input.round ?? "All rounds", "Round")] : []), "export",
     dayKeyIn(input.now ?? new Date(), resolveTimeZone(input.timeZone))].join(" - ") + ".xlsx"
 }
