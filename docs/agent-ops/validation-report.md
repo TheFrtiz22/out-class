@@ -715,3 +715,12 @@ deploy dpl_779PQg4Zk3jCjRJevGh2YRSSsreT READY yes | new runtime error classes 0 
 - Advisors (01:31 UTC): security 0 lints; performance unindexed_foreign_keys 4, unused_index 85, auth_db_connections_absolute 1 (all INFO). Against the last row, unused_index is +3: the three indexes of `InterviewScheduleImport`, the table added by #775, which merged before #773. #773 has no migration.
 - release-verifier: OK. It judged the evidence the main session collected; it ran nothing itself.
 - Not covered: the Export results button was not seen in a real browser (the browser fixture is Demo, where exports are hidden); it has rendered-markup tests only. #773 was the serving deployment for about 7 minutes on a Saturday evening.
+
+## SCHEDULE-APPROVAL-RESULT (2026-12-21)
+- `node --test tests/interview-schedule-approval-result-browser.test.cjs`: 1 pass with the change; on main's components (286a43bc) the same test fails waiting for the result in the panel.
+- Related scheduling files (interview-tab-retention, scheduling-simplification, panel-draft-stale, interview-round-workflow browser tests; interview-schedule-sheet): 14 pass, 0 fail, 0 skipped, run before the last two small edits to the panel; the new test was re-run after them.
+- `tsc --noEmit`: clean. `pnpm run lint`: 0 errors, 16 existing warnings (none in the changed files).
+- Full `pnpm run test` in the cloud sandbox: not finished when this was written (262 of 796 files, 0 failures at that point). `test:migrations` and `build` not run locally; no schema or server change. CI is the full gate.
+- Browser tests ran on the sandbox's Chromium through a local launch shim (the pinned Playwright's browser isn't installed there); the committed test is unchanged by that.
+- Not covered: the approval against a real server and database with a signed-in non-owner (the browser fixture stands in for the action and for the access refresh); the two edge cases from review (a failure, or a still-running approval, overlapping the reload) have no test.
+- nextjs-reviewer (read the code, ran nothing): no blocking findings.
