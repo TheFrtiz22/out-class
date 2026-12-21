@@ -715,3 +715,10 @@ deploy dpl_779PQg4Zk3jCjRJevGh2YRSSsreT READY yes | new runtime error classes 0 
 - Advisors (01:31 UTC): security 0 lints; performance unindexed_foreign_keys 4, unused_index 85, auth_db_connections_absolute 1 (all INFO). Against the last row, unused_index is +3: the three indexes of `InterviewScheduleImport`, the table added by #775, which merged before #773. #773 has no migration.
 - release-verifier: OK. It judged the evidence the main session collected; it ran nothing itself.
 - Not covered: the Export results button was not seen in a real browser (the browser fixture is Demo, where exports are hidden); it has rendered-markup tests only. #773 was the serving deployment for about 7 minutes on a Saturday evening.
+
+## ROOM-PANEL-PICKER (2026-12-21)
+- `node --test tests/interview-room-panel-picker-browser.test.cjs`: 1 pass. Real components with Demo actions in Chromium, 25 members, at 390 px (touch) and 1280 px. Screenshots also viewed at 320 and 390 px: no sideways scroll.
+- Ten related test files, run one at a time: all pass, 0 skipped. `interview-tab-retention-browser` needed the sandbox's own Chromium, set by a preload outside the repository.
+- `test:migrations`, `test:agent-hooks` (31), `typecheck`, `build`: pass. `lint`: 0 errors, 16 existing warnings. The build ran before the Former member row was added; typecheck, lint and the picker test ran after it.
+- Full `pnpm run test`: not completed in the cloud sandbox. It stalled after 37 results on a browser test that could not find its Chromium. CI is the authority for the whole suite.
+- Not run: signed-in E2E against a real database, a physical phone. No server code changed.
