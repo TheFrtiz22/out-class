@@ -731,6 +731,17 @@ deploy dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4 READY yes | new runtime error classes 0 
 - Not done: the 2 warn lines on each deployment were not read (the level filter returned nothing); cron HTTP statuses were not read; no advisor reading was taken at the merge; nobody has uploaded a decision sheet on production since the deploy and no signed-in browser check was made, so the new preview layout is proven by unit and rendered-markup tests only (`tests/decision-sheet-preview-list.test.cjs`).
 - CI note: the first `validate` run on this PR failed at lint (two `react/display-name` errors in the new test code; fixed in 861ee188). The PR was brought up to date with main five times before it merged, because other decision sheet PRs landed while `validate` ran; on the last pass its tests moved to their own file and its ledger row away from the end of the file so later merges stopped conflicting.
 
+## SCHEDULE-APPROVAL-RESULT (2026-12-21)
+- `node --test tests/interview-schedule-approval-result-browser.test.cjs`: 1 pass with the change; on main's components (286a43bc) the same test fails waiting for the result in the panel.
+- Related scheduling files (interview-tab-retention, scheduling-simplification, panel-draft-stale, interview-round-workflow browser tests; interview-schedule-sheet): 14 pass, 0 fail, 0 skipped, run before the last two small edits to the panel; the new test was re-run after them.
+- `tsc --noEmit`: clean. `pnpm run lint`: 0 errors, 16 existing warnings (none in the changed files).
+- Full `pnpm run test` in the cloud sandbox: 3769 pass, 0 fail, 112 skipped of 3881. It started before the last two small edits to the panel.
+- CI on 5e9c6d0a (the complete change, before main was merged in): 11 checks success, including `validate` and both Native PostgreSQL jobs; 5 skipped by path filter. `test:migrations` and `build` not run locally; no schema or server change.
+- Browser tests ran on the sandbox's Chromium through a local launch shim (the pinned Playwright's browser isn't installed there); the committed test is unchanged by that.
+- Not covered: the approval against a real server and database with a signed-in non-owner (the browser fixture stands in for the action and for the access refresh); the two edge cases from review (a failure, or a still-running approval, overlapping the reload) have no test.
+- nextjs-reviewer (read the code, ran nothing): no blocking findings.
+- 2026-12-22, after merging main (#805 changed the same panel): the new test plus related scheduling and panel-approval files, 42 pass, 0 fail, 0 skipped; typecheck clean; lint 0 errors.
+
 ## Post-merge release check for #774 (collected 2026-12-21 03:52–05:01 UTC)
 2026-12-21 #774/0a623aa5 app gates: CI validate success on PR head 98cd233d (local: export test files 122/0/0; full suite, test:migrations and build not run locally) migrations n/a (none in the PR) lint ok types ok | integration skips: CI jobs skipped by path filter (accessibility, authenticated-accessibility, Local Auth, Private Storage, native-application-transactions) | agent-hook tests n/a
 deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 | advisor delta +0 from this PR | rollback target dpl_7gFEtGcEkFzoY3yAy3NHGry4Dzjc | verdict WATCH (see notes)
@@ -748,12 +759,11 @@ deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 
 - New: `tests/demo-pitch-ready.test.cjs` (10 tests: dates from today, copy, counts, events, voting simulation through the real voting API with mocked timers, provider wiring, LEGACY filter, bell count) and `tests/demo-presenter-guide-browser.test.cjs` (real Chrome: pre-flight, Go, keyboard, presenter window drives the main window without opening its guide, axe clean).
 - Not verified here: the gated real-stack Demo e2e (`tests/demo-browser-e2e.test.cjs`, marker updated) and a live allowlisted browser session; to check on production after deploy.
 
-## SCHEDULE-APPROVAL-RESULT (2026-12-21)
-- `node --test tests/interview-schedule-approval-result-browser.test.cjs`: 1 pass with the change; on main's components (286a43bc) the same test fails waiting for the result in the panel.
-- Related scheduling files (interview-tab-retention, scheduling-simplification, panel-draft-stale, interview-round-workflow browser tests; interview-schedule-sheet): 14 pass, 0 fail, 0 skipped, run before the last two small edits to the panel; the new test was re-run after them.
-- `tsc --noEmit`: clean. `pnpm run lint`: 0 errors, 16 existing warnings (none in the changed files).
-- Full `pnpm run test` in the cloud sandbox: 3769 pass, 0 fail, 112 skipped of 3881. It started before the last two small edits to the panel.
-- CI on 5e9c6d0a (the complete change, before main was merged in): 11 checks success, including `validate` and both Native PostgreSQL jobs; 5 skipped by path filter. `test:migrations` and `build` not run locally; no schema or server change.
-- Browser tests ran on the sandbox's Chromium through a local launch shim (the pinned Playwright's browser isn't installed there); the committed test is unchanged by that.
-- Not covered: the approval against a real server and database with a signed-in non-owner (the browser fixture stands in for the action and for the access refresh); the two edge cases from review (a failure, or a still-running approval, overlapping the reload) have no test.
-- nextjs-reviewer (read the code, ran nothing): no blocking findings.
+## 2026-12-22 — SENTRY-TRACE-SCRUB
+
+- Before, intercepted in Chromium with made-up data: 2 `span` envelopes carrying an email, a share code and a button's class name. With `traceLifecycle: "static"` alone, one interaction (INP) span still leaked. With both settings: 2 transactions, none of those values.
+- Sentry-related and web-vitals test files: 52 pass, 0 fail, 0 skipped. Lint, typecheck and `pnpm run build` (placeholder DSN) pass; no public source maps.
+- Each new test was seen to fail with its setting removed (static: Node, edge and browser; INP: browser).
+- `@sentry/core` 11.8.0, the version when timings were added on Nov 10, also defaults to `"stream"` (read in its source, not run).
+- Reviewers: nextjs-reviewer no critical or high findings; test-gap-reviewer asked for browser and edge runs, added.
+- Not verified: what Sentry has stored since Nov 10; the full unit suite locally (CI `validate`); production after deploy.
