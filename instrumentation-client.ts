@@ -5,7 +5,12 @@ let sdk: typeof import("@sentry/nextjs") | undefined
 if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
   void Promise.all([import("@sentry/nextjs"), import("@/lib/sentry-scrub")])
     .then(([Sentry, { sentryOptions }]) => {
-      Sentry.init(sentryOptions(process.env.NEXT_PUBLIC_SENTRY_DSN, process.env.NEXT_PUBLIC_VERCEL_ENV))
+      Sentry.init({
+        ...sentryOptions(process.env.NEXT_PUBLIC_SENTRY_DSN, process.env.NEXT_PUBLIC_VERCEL_ENV),
+        // Interaction (INP) spans name the clicked element and can be sent outside a transaction,
+        // past scrubTransaction. The web_vital.inp metric already records the timing.
+        integrations: [Sentry.browserTracingIntegration({ enableInp: false })],
+      })
       sdk = Sentry
     })
     .catch(() => {})
