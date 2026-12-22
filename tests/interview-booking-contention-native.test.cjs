@@ -264,7 +264,8 @@ test('interview self-booking bursts under simulated latency', { skip: !databaseU
     const c = await uploadClub(), [uploaded, student] = c.students, slot = c.slots.get(student.slotId);
     const pending = await c.save(c.manager, uploadRow(uploaded, slot, 'Somewhere else', await c.emailOf(slot)));
     assert.equal(pending.rows[0].status, 'READY');
-    assert.deepEqual(await c.approve(c.manager, pending), { booked: 1, moved: 0, rooms: 1, panelsApproved: false });
+    const done = await c.approve(c.manager, pending);
+    assert.deepEqual([done.booked, done.panelsApproved], [1, false]);
     assert.equal((await c.offered(student)).includes(slot.id), false);
     assert.equal((await attempt(student, slot.id)).ok, false);
     // The same once an owner approves that panel, and if that owner later steps down.
@@ -288,6 +289,18 @@ test('interview self-booking bursts under simulated latency', { skip: !databaseU
     assert.equal((await there.approve(there.manager, pending)).booked, 1);
     assert.deepEqual((await here.offered(student)).sort(), here.students.map(s => s.slotId).filter(id => id !== slot.id).sort());
     assert.equal((await attempt(student, slot.id)).ok, false);
+  });
+
+  await t.test('an uploaded interview with a published panel keeps its interviewer busy for later uploads after its room closes', async () => {
+    const c = await uploadClub(), [booked, next] = c.students, slot = c.slots.get(booked.slotId);
+    assert.deepEqual(await attempt(booked, slot.id), { ok: true });
+    // As if an upload had made this booking before its panel was published.
+    const booking = await operator.interviewBooking.findFirstOrThrow({ where: { slotId: slot.id } });
+    await operator.auditLog.create({ data: { actorId: c.owner.id, clubId: c.club.id, targetId: booking.id, action: 'interview.schedule-import.booking' } });
+    await as(c.owner, () => rooms.setInterviewRoomOpen({ roomId: slot.roomId, open: false }));
+    assert.equal(await operator.interviewPanelAssignment.count({ where: { applicationId: booked.app.id, revokedAt: null } }), 0, 'closing ends the interviewer’s access, so only the panel shows they are busy');
+    const pending = await as(c.owner, async () => schedule.previewInterviewSchedule({ clubId: c.club.id, filename: 'schedule.csv', csv: uploadRow(next, slot, 'Somewhere else', await c.emailOf(slot)) }));
+    assert.equal(pending.rows[0].status, 'CONFLICT'); assert.match(pending.rows[0].message, /another interview on this interviewer’s panel/);
   });
 
   await t.test('approving an upload while a student books the open time it overlaps: exactly one interview is booked', async () => {

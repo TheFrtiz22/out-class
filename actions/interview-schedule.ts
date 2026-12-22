@@ -133,7 +133,8 @@ async function commitments(tx: AppTransactionClient, clubId: string, rows: Sched
       { clubId, room: { isOpen: true } },
       ...(memberIds.length ? [{ room: { isOpen: true }, panelScheduleVersionId: { not: null }, publishedPanelMemberIds: { hasSome: memberIds } }, { panelScheduleVersionId: null, room: { isOpen: true, panelApprovedBy: { not: null }, approvedPanelMemberIds: { hasSome: memberIds } } },
         // Booked, whoever approved the panel and even if the room closed since: kept below only if an upload booked it.
-        { panelScheduleVersionId: null, bookings: { some: {} }, room: { panelMemberIds: { hasSome: memberIds } } }] : []),
+        { panelScheduleVersionId: null, bookings: { some: {} }, room: { panelMemberIds: { hasSome: memberIds } } },
+        { panelScheduleVersionId: { not: null }, bookings: { some: {} }, publishedPanelMemberIds: { hasSome: memberIds } }] : []),
     ] }, select: { id: true, clubId: true, startTime: true, endTime: true, panelScheduleVersionId: true, publishedPanelMemberIds: true,
       room: { select: { roundId: true, name: true, location: true, isOpen: true, panelMemberIds: true, approvedPanelMemberIds: true } }, bookings: { select: { id: true } } } }),
     interviewerUserIds.length ? tx.interviewPanelAssignment.findMany({ where: { revokedAt: null, member: { userId: { in: interviewerUserIds } }, application: { bookings: { some: { slot: window } } } },
@@ -144,6 +145,8 @@ async function commitments(tx: AppTransactionClient, clubId: string, rows: Sched
   // Another club's calendar is never described: no time, no club, just that the time is taken.
   const when = (s: { startTime: Date; endTime: Date }, club: string) => club === clubId ? ` (${scheduleWhen(s.startTime, s.endTime, zone)})` : " at that time";
   const busy: ScheduleBusy[] = [];
+  // The interviewers' grants for an imported slot carry its key too, so a row can join a group whose panel is approved.
+  const slotKeys = new Map<string, string>();
   for (const b of studentBookings) busy.push({ who: `user:${b.application.studentId}`, start: b.slot.startTime, end: b.slot.endTime, label: `another interview the applicant has${when(b.slot, b.slot.clubId)}`, bookingId: b.id });
   for (const slot of slots) {
     const uploaded = slot.bookings.some(b => imported.has(b.id));
@@ -158,12 +161,12 @@ async function commitments(tx: AppTransactionClient, clubId: string, rows: Sched
     const importedBookings = slot.bookings.filter(b => imported.has(b.id));
     if (mine && importedBookings.length && importedBookings.length === slot.bookings.length) {
       const slotKey = JSON.stringify([roomKeyOf(slot.room!), slot.startTime.toISOString(), slot.endTime.toISOString()]);
-      for (const b of importedBookings) entries({ bookingId: b.id, slotKey });
+      for (const b of importedBookings) { slotKeys.set(b.id, slotKey); entries({ bookingId: b.id, slotKey }); }
     } else if (!slot.bookings.length) entries({ open: { room: mine ? slot.room!.name : null } }); // an open time nobody has booked: a note, not a clash
     else entries({});
   }
   for (const g of grants) for (const b of g.application.bookings.filter(b => b.roundId === g.roundId))
-    busy.push({ who: `user:${g.member.userId}`, start: b.slot.startTime, end: b.slot.endTime, label: `another interview this interviewer is assigned to${when(b.slot, g.application.clubId)}`, bookingId: b.id });
+    busy.push({ who: `user:${g.member.userId}`, start: b.slot.startTime, end: b.slot.endTime, label: `another interview this interviewer is assigned to${when(b.slot, g.application.clubId)}`, bookingId: b.id, slotKey: slotKeys.get(b.id) });
   return busy;
 }
 
