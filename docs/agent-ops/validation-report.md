@@ -747,3 +747,12 @@ deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 
 - Targeted run, 264 test files that load or reference the changed modules: 1654 tests, 1621 pass, 31 skipped (gated disposable-stack and e2e suites), 2 fail: `integration-audit` and `performance-regressions`, which fail identically on a clean checkout of main in this sandbox (Prisma query engine not downloadable here). The full `pnpm run test` gate runs in CI.
 - New: `tests/demo-pitch-ready.test.cjs` (10 tests: dates from today, copy, counts, events, voting simulation through the real voting API with mocked timers, provider wiring, LEGACY filter, bell count) and `tests/demo-presenter-guide-browser.test.cjs` (real Chrome: pre-flight, Go, keyboard, presenter window drives the main window without opening its guide, axe clean).
 - Not verified here: the gated real-stack Demo e2e (`tests/demo-browser-e2e.test.cjs`, marker updated) and a live allowlisted browser session; to check on production after deploy.
+
+## 2026-12-22 — SENTRY-TRACE-SCRUB
+
+- Before, intercepted in Chromium with made-up data: 2 `span` envelopes carrying an email, a share code and a button's class name. With `traceLifecycle: "static"` alone, one interaction (INP) span still leaked. With both settings: 2 transactions, none of those values.
+- Sentry-related and web-vitals test files: 52 pass, 0 fail, 0 skipped. Lint, typecheck and `pnpm run build` (placeholder DSN) pass; no public source maps.
+- Each new test was seen to fail with its setting removed (static: Node, edge and browser; INP: browser).
+- `@sentry/core` 11.8.0, the version when timings were added on Nov 10, also defaults to `"stream"` (read in its source, not run).
+- Reviewers: nextjs-reviewer no critical or high findings; test-gap-reviewer asked for browser and edge runs, added.
+- Not verified: what Sentry has stored since Nov 10; the full unit suite locally (CI `validate`); production after deploy.
