@@ -77,7 +77,7 @@ export function ClubTasks({clubId,embedded=false,initialScope="team",personalOnl
   if(manager&&workspace)return <div>{!embedded&&<PageHeader eyebrow={membership?.club.name??"Club workspace"} title="Tasks"/>}{demo.isDemoEnabled&&<p className="mb-4 text-xs text-muted-foreground">Fictional demo work · files stay on this device.</p>}{staleNote}<TaskManagerWorkspace initialStatus={taskStatusParam} workspace={workspace} run={run} busy={busy} error={error} onPersonal={()=>{setScope("mine");setFilter("open")}} onDirty={setDirty}/></div>
   return <div className="oc-personal-tasks space-y-4" data-unsaved={dirty} data-saving={busy}>
     {!embedded&&<><nav aria-label="Club workspace" className="mb-3 flex flex-wrap gap-3 text-sm"><Link className="underline" href={`/club/${clubId}/workspace`}>Club workspace</Link></nav><PageHeader eyebrow={membership?.club.name??"Your club"} title="Tasks"/></>}
-    {demo.isDemoEnabled&&<p className="text-xs text-muted-foreground">Fictional demo work. File uploads are disabled in Demo Mode.</p>}
+    {demo.isDemoEnabled&&<p className="text-xs text-muted-foreground">File uploads are off in Demo Mode.</p>}
     {error&&<div role="alert" className="oc-task-error"><p>{error}</p><Button variant="outline" size="sm" disabled={busy} onClick={()=>setRefresh(value=>value+1)}>Try again</Button></div>}
     {!loaded && workspace && <LoadingState label="Refreshing tasks…" layout="inline" />}
     {staleNote}
