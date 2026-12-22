@@ -108,8 +108,9 @@ export function Navigation() {
         router.replace("/two-step");
       }
     }
-    // The code step stays until the account reads again with the verified session.
-    else if (onTwoStep && !me.data && !me.isError) return;
+    // The code step stays until the account reads again with the verified session (going offline there
+    // keeps it, rather than dropping into tabs that would only refuse; reconnecting reads `me` again).
+    else if (onTwoStep && !me.data) return;
     else if (needsProfile) { if (!onProfile) router.replace("/complete-profile"); }
     // Wait for `me` before leaving, so a new account never flashes the tabs on its way to its profile.
     else if ((onAuth || onProfile || onTwoStep) && (me.data || me.isError)) {

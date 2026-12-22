@@ -40,8 +40,11 @@ export function bearerSessionClient(token: string, user: User, env: Record<strin
   const url = env.NEXT_PUBLIC_SUPABASE_URL, key = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
   const expiresAt = tokenExpiry(token);
+  // No `expires_at`: supabase-js treats a session within 90 s of expiry as expired and would try to
+  // refresh it (there is no refresh token here, so that would sign the person out mid-step). The token
+  // was verified remotely for this request, and the provider still refuses one that has really expired.
   const store = new Map<string, string>([[STORAGE_KEY, JSON.stringify({
-    access_token: token, refresh_token: "", token_type: "bearer", expires_at: expiresAt,
+    access_token: token, refresh_token: "", token_type: "bearer", expires_at: null,
     expires_in: expiresAt ? Math.max(0, expiresAt - Math.round(Date.now() / 1000)) : 0, user,
   })]]);
   const client = createClient(url, key, {

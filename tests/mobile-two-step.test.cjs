@@ -84,6 +84,19 @@ test('the bearer-session client sends the app\'s own token to the provider, neve
   assert.deepEqual(calls.find(call => /verify$/.test(call.path)).body, { challenge_id: 'challenge-1', code: '123456' })
 })
 
+test('a token close to expiry is still used as sent: the server never tries to refresh it', async () => {
+  const calls = provider()
+  const { bearerSessionClient } = loader(light)('@/lib/mobile-api/two-step')
+  const soon = jwt({ sub: USER.id, aal: 'aal1', exp: Math.floor(Date.now() / 1000) + 60, session_id: 'session-1' })
+  const session = bearerSessionClient(soon, USER)
+  assert.equal((await session.client.auth.mfa.listFactors()).error, null)
+  const verified = await session.client.auth.mfa.challengeAndVerify({ factorId: 'factor-1', code: '123456' })
+  assert.equal(verified.error, null)
+  assert.equal(session.issued().accessToken, NEW_TOKEN)
+  for (const call of calls) assert.equal(call.auth, `Bearer ${soon}`)
+  assert.ok(!calls.some(call => /\/token/.test(call.path)))
+})
+
 test('a refused code leaves no new session; a missing configuration builds no client', async () => {
   provider({ verifyOk: false })
   const { bearerSessionClient } = loader(light)('@/lib/mobile-api/two-step')

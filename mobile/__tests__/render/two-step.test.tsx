@@ -127,6 +127,12 @@ describe("the sign-in gate", () => {
     expect(routerState.router.replace).not.toHaveBeenCalledWith("/two-step");
   });
 
+  test("going offline on the code step keeps it rather than dropping into the tabs", async () => {
+    await renderRoute(RootLayout, { segments: ["two-step"], pathname: "/two-step", overrides: { me: () => { throw new ApiError(0, "OFFLINE", "You're offline."); } } });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    expect(routerState.router.replace).not.toHaveBeenCalled();
+  });
+
   test("while the code is still pending the code step stays put", async () => {
     await renderRoute(RootLayout, { segments: ["two-step"], pathname: "/two-step", overrides: { me: twoStepRequired } });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
