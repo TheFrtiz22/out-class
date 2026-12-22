@@ -279,3 +279,70 @@ Resource: `getApplicationReceipt({ clubId })` (`actions/applications.ts`), a new
 | Logged-out / expired session | deny at `requireAuth` | existing `requireAuth` contract (not re-tested here) |
 
 Untested cells: none on the P0 path. The form treats a receipt as a confirmation only when its application id is the one on screen.
+## 2026-12-17 · DECISION-SHEET · Decision sheet download and upload (branch `recruiting/decision-sheet`)
+Resources: `GET /api/club-exports?kind=decision-sheet` (download) and `previewDecisionSheet` / `confirmDecisionSheet` (actions/decision-sheet.ts, upload). Download needs `data.export` + `decisions.manage` + `applicants.identify`; upload needs `decisions.manage` + `applicants.identify` (the staging capability, `decideCaps`). Both need the club's `csvExport` switch, read on the server. Upload writes staged decisions (same rules as `stageDecision`) and, for a note, an additional observation; nothing is sent.
+| Actor / case | Download | Upload preview | Upload confirm | Test |
+|---|---|---|---|---|
+| Owner, or member with the listed capabilities | allow, audited `club.export.decision-sheet` | allow, reads only | stages ready rows, audited per row + `recruitment.decision-sheet.import` | `decision-sheet.test`, `decision-sheet-native.test` |
+| Member without them / other club's leader | 403 | refused at `requireClubPermission`, nothing read | same | `decision-sheet.test`, `decision-sheet-native.test` |
+| `csvExport` off | 403 | refused, nothing staged | refused | `decision-sheet.test` |
+| Applicant in a blind round | OutClass ID + anonymous label only, no computing ID | matched by OutClass ID only; a computing ID never matches; no note saved | staged by OutClass ID; no note | `decision-sheet.test`, `decision-sheet-native.test` |
+| Importer's own application / recused applicant | row exported | `NOT_ALLOWED`, not staged, no note | same | `decision-sheet.test` |
+| Final decision (Accepted / Not selected) | not exported | `FINAL`, not staged | same | `decision-sheet.test`, native |
+| Another club's OutClass ID | never exported (club-scoped query) | `NOT_FOUND` | same | `decision-sheet-native.test` |
+| Applicant changed between preview and confirm | n/a | n/a | refused, nothing staged (plan key) | `decision-sheet.test`, native |
+| Note without “Review applications” or outside a cycle | n/a | warning, outcome still staged | outcome staged, no observation | `decision-sheet.test` |
+## 2026-12-17 · EXPORTS-P3 · Answers and voting-results exports (branch `exports/answers-and-votes`)
+Resource: `GET /api/club-exports?kind=answers` (optional `roundId`) and `?kind=voting-results` (optional `sessionId`). Answers need `data.export` + `recruitment.manage` + `applicants.identify` (as the applicant export); voting results need `data.export` + `decisions.manage` + `applicants.identify`. Both need the club's `csvExport` switch, read on the server; both audited (`club.export.answers`, `club.export.voting-results`).
+| Case | Answers | Voting results | Test |
+|---|---|---|---|
+| Member without the listed capabilities / a voter / another club | 403, nothing read | 403; another club's session id yields no rows | `answers-voting-exports.test`, `answers-voting-exports-native.test` |
+| Applicant in a blind round | anonymous label, no computing ID, **no answers**, only the manager-reviewed anonymous summary (same as `anonymousApplication`) | anonymous label | both |
+| Member recused from an applicant | row and name kept, answers blank (as the pipeline detail) | n/a | `answers-voting-exports.test` |
+| Follow-up question the applicant can no longer see | left out (`visibleQuestionIds`) | n/a | `answers-voting-exports.test` |
+| Uploaded document | "Uploaded file (open in OutClass)", never the storage path or a link | n/a | both |
+| Ballots | n/a | counts only, and only once that applicant's ballot closed or the session ended; the query reads `decision` alone, never `memberId` | both |
+| (review fix) Board (legacy) session | n/a | outcomes from the session's rule or the leader's override once the pass completes; no per-choice counts, as on its screens | `answers-voting-exports.test`, native |
+| (review fix) Exporter is an applicant in the session | n/a | own row: never counts; no outcome unless they lead the session (`getLiveVotingRoom`) | `answers-voting-exports.test` |
+
+## 2026-12-18 · EXPORTS-MULTI · Several exports in one workbook (branch `exports/workbook`)
+Resource: `GET /api/club-exports?format=xlsx&kinds=<kind,…>` (optional `roundId`, applied only to kinds that take a round). Authorization is the union of every chosen kind's `clubExportPermissions`, asked once at the request and again inside the snapshot; if the member lacks any one kind's permissions the whole request is refused (403, no rows, no audit). Same `csvExport` switch, same builders (so the same blind-round, recusal, hidden-question and own-application masking), one audit row `club.export.workbook` `{ kinds, rows, roundId? }`, support view-as audited. Counts as one export against the shared 10-per-10-minutes limit. Separate CSVs from the picker are ordinary single exports.
+
+## 2026-12-19 · SCHEDULE-IMPORT · Interview schedule import (branch `interviews/schedule-import`)
+Resources: `actions/interview-schedule.ts` (preview, save, getPending, approve, discard) and the `interview-schedule` export. All need `interviews.import` + `applicants.identify` (export also `data.export`), checked by requireClubPermission and again in the transaction, plus the club's `csvExport` switch. InterviewScheduleImport is server-only (RLS on; anon/authenticated revoked; runtime SELECT/INSERT/UPDATE, no DELETE). Panel access stays owner-approved: approve sets `panelApprovedBy` only when the approver has `interviewCapabilities().manageGrants`; a non-owner's rows never join an owner-approved room and new rooms wait for `approveInterviewRoomPanel`. Conflict messages describe only this club's calendar.
+
+## 2026-12-18 · EXPORTS-WORKBOOK-LAYOUT · Readable workbook: shared applicant columns and a Summary tab (branch `claude/eager-albattani-jixwp0`)
+Resource: `GET /api/club-exports?format=xlsx&kinds=<kind,…>` only. Permissions, the `csvExport` switch, the all-or-nothing check, the audit row and the rate limit are unchanged, and so is every single-kind CSV (header and rows). What is new in the workbook (owner decision Dec 18, 2026): the four applicant tabs start with Last name, First name, Computing ID, Email, Round, Status, Outcome. So the Answers, Decision sheet and Voting results tabs gain Email, and Voting results also gains Computing ID, the applicant's current round and status. These values come from the same `pipelineSummaryProjection` each builder already used for the row.
+
+| Case | Result | Test |
+| --- | --- | --- |
+| Identified applicant, exporter holds `applicants.identify` (every applicant kind requires it) | name, computing ID and email filled; the projection already gives this member the email on screen | `club-export-workbook.test` |
+| Blind (anonymous-review) round | anonymous label only; computing ID and email blank on every tab; real name nowhere in the file | `club-export-workbook.test` |
+| Exporter's own application in Voting results, not leading the session | Status and Outcome blank; counted as "Not shown" in the Summary | `club-export-workbook.test` |
+| Summary tab | counted only from the rows of one ticked tab (Applicants, else Answers, else Decision sheet, else Voting results); no query of its own | `club-export-workbook.test` |
+| Round name in the Summary and file name | read with the club id; another club's round id is "Unknown round" and returns no rows | `club-export-workbook.test` |
+| Single-kind CSVs | unchanged: no Email in the answers, decision-sheet or voting-results CSV | `club-export-workbook.test`, existing export tests |
+
+## 2026-12-19 · EXPORT-INTERVIEW-RESULTS · Interview results export (branch `exports/interview-results`)
+`/api/club-exports?kind=interview-results[&roundId]`: `data.export` + `applicants.identify`, and `interviewCapabilities(member).readClosing` (an interview office; owners without one are refused), checked by `canExport` for the menu and by the builder inside the export transaction. Rows follow actions/interview-kits.ts getSubmittedInterviewReview and listRoundScores: submitted records only, this club, not the reader's own application, recusals excluded, peers hidden on the reader's own current-round panel until they submit, anonymous reviews score-only.
+
+## 2026-12-21 · PANEL-APPROVAL-NOTICE · Waiting for panel approval (branch `claude/stoic-ride-vtpcer`)
+`resolveInterviewRoomEntry` may answer `waitingForApproval` after a denial (utils/interview-panel-approval.ts). Only for a current interviewer of this club named on the open, booked room's own panel, for an INTERVIEWING applicant in an identified, unarchived round. Not on the panel, unknown application, other club or round, own application, recused, access removed by hand, per-slot panels and stale links keep the uniform denial. It grants nothing. Notice recipients: other active owners who aren't graduates; text has the approver's name and a room count only. Tests: `tests/interview-panel-approval.test.cjs`, `tests/interview-schedule-native.test.cjs`.
+## 2026-12-21 · ATTENDANCE-SHEET-IMPORT · Attendance from a sign-in sheet (branch `meetings/attendance-import`)
+Resources: `actions/attendance-sheet.ts` (previewAttendanceSheet reads only; confirmAttendanceSheet inserts EventAttendance rows and one audit row). Both need `meetings.attendance`, checked by requireClubPermission and again by authorizeClubTransaction, plus the club's `csvExport` switch; demo mode hides the button. No new table, grant or permission.
+
+| Case | Result | Test |
+| --- | --- | --- |
+| Member without `meetings.attendance` | refused before any read | native |
+| `csvExport` off | refused ("aren't turned on") | native |
+| Meeting of another club | "Meeting unavailable", nothing read | native |
+| Meeting not yet started | refused | native |
+| Person at another school | same row as no account: "Not found" | native |
+| Non-member at a members-only meeting | "Can't attend", not marked (reveals only that a same-school account exists; accepted) | native |
+| Alumni account | "Can't attend", as `assertNotAlumni` at check-in | native |
+| Meeting ended over 14 days ago | refused (check-in's own window is 1 h before to 6 h after) | native |
+| Any preview | shows only what the sheet said: no profile names, membership or review status (an anonymous-review applicant looks like any student); no account IDs sent; plan key is a SHA-256 | `attendance-sheet.test`, native |
+| Many uploads | every preview and confirm audited; 30 an hour per account, counted from audit rows | native |
+| Two uploads at once listing each other's leader | attendee rows locked FOR SHARE (CI caught a deadlock with FOR UPDATE): no deadlock; one marks, the other is told the sheet changed | native |
+| Already checked in / listed twice | not marked again (`skipDuplicates`, unique eventId+studentId) | native |
+| Attendance or membership changed after preview | whole confirm refused, nothing written | native |

@@ -14,7 +14,7 @@ function setup({permissions=ALL,search='cycleId=c1&roundId=r1',setup:setupRead}=
   '@/contexts/auth-context':{useAuth:()=>({user,loading:false})},'@/contexts/demo-context':{useDemoMode:()=>({ready:true,isDemoEnabled:false})},
   '@/lib/voting-room-api':{listLiveVotingRooms:async()=>{calls.push('list');return[]},listVotingSetupDrafts:async()=>[],discardVotingSetupDraft:async()=>{},getLiveVotingSetup:async input=>{calls.push(['setup',input]);return setupRead?setupRead():{rounds:[{id:'r1',name:'First interview'}],applicants:[{id:'a'},{id:'b'},{id:'c'}]}}},
   '@/components/ui/alert-dialog':Object.fromEntries(['AlertDialog','AlertDialogCancel','AlertDialogContent','AlertDialogDescription','AlertDialogFooter','AlertDialogHeader','AlertDialogTitle'].map(n=>[n,n])),
-  '@/components/ui/button':{Button:'Button'},'@/components/ui/loading-state':{LoadingState:'LoadingState'}}
+  '@/components/icons':require('./helpers/icons.cjs'),'@/components/ui/button':{Button:'Button'},'@/components/ui/loading-state':{LoadingState:'LoadingState'}}
  const {VotingRoomLanding}=load('components/live-voting/room-landing.tsx',mocks)
  const render=()=>{cursor=0;return VotingRoomLanding({clubId:'club'})}
  const flush=async()=>{for(let n=0;n<4;n++){for(const[i,fn]of effects.splice(0)){cleanups.get(i)?.();cleanups.set(i,fn())}await tick();render()}}

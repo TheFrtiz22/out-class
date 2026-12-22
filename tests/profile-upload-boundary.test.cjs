@@ -84,3 +84,14 @@ test('upload reference persists only on explicit profile save and is reloadable'
 test('signing/upload failures do not return a successful reference', async () => {
   for (const options of [{ signingError: true }, { uploadError: true }]) await assert.rejects(harness(options).api.uploadProfileFile(form()), /upload/i);
 });
+test('uploads stay within one hosted request: files over 4 MiB never sign, a 4 MiB resumé does', async () => {
+  // Uploads travel in a Server Action body; the hosting platform refuses bodies over 4.5 MB.
+  const limit = 4 * 1024 * 1024;
+  const pdf = size => { const bytes = new Uint8Array(size); bytes.set([37,80,68,70,45]); return bytes; };
+  const resume = bytes => { const input = new FormData(); input.set('kind', 'resume'); input.set('file', new Blob([bytes], { type: 'application/pdf' }), 'resume.pdf'); return input; };
+  for (const input of [resume(pdf(limit + 1)), form('image/png', (() => { const b = new Uint8Array(limit + 1); b.set(images['image/png'].bytes); return b; })())]) {
+    const h = harness(); await assert.rejects(h.api.uploadProfileFile(input), /up to 4 MB/); assert.deepEqual(h.calls.filter(c => c.step === 'sign'), []);
+  }
+  const h = harness(); const { reference } = await h.api.uploadProfileFile(resume(pdf(limit)));
+  assert.match(reference, new RegExp(`^${owner}/[a-f0-9-]+\\.pdf$`));
+});

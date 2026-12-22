@@ -43,6 +43,7 @@ export function anonymousApplication(
     recruitmentCycleId: null,
     studentId: `anonymous-${app.id}`,
     submittedAt: null,
+    formVersion: null,
     anonymousReviewText: null,
     student: {
       id: `anonymous-${app.id}`,

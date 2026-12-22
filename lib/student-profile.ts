@@ -38,6 +38,9 @@ export const webUrlSchema = z.string().transform((value, ctx) => {
 })
 export const headshotUrlSchema = z.string().trim().refine(value => !!value && storagePathSchema.safeParse(value).success, "Use an uploaded OutClass profile photo")
 export const linkedinUrlSchema = webUrlSchema.refine(value => { try { return /(^|\.)linkedin\.com$/i.test(new URL(value).hostname) } catch { return false } }, "Use a LinkedIn URL")
+// Validates file bytes for uploads and for files already in Storage (interview pins, recruiter reads).
+// Its size ceiling is the stored-file limit; the smaller one-request upload limit (lib/upload-limits.ts)
+// is enforced at each upload entry point, so earlier uploads up to this size stay readable.
 export function validateProfileFile(bytes: Uint8Array, type: string, kind: 'resume' | 'headshot' | 'flyer') {
   if (!bytes.length) throw new ActionError("Choose a file")
   if (bytes.length > (kind === 'headshot' ? 5 : 10) * 1024 * 1024) throw new ActionError(kind === 'resume' ? "Choose a PDF up to 10 MB" : kind === 'flyer' ? "Choose an image up to 10 MB" : "Choose an image up to 5 MB")

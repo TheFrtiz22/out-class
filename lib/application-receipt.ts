@@ -11,6 +11,9 @@ export type ApplicationReceipt = {
   serverTime: string
   /** `sha256:` and the hex SHA-256 of applicationAnswersKey(stored answers). */
   digest: string
+  /** The form version (lib/application-form-version.ts) the stored answers were saved against, or
+   * null for an application saved before form versions were recorded. */
+  formVersion: string | null
 }
 
 const hex = (bytes: ArrayBuffer) => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("")
@@ -29,8 +32,8 @@ export async function compareToken(key: string) {
 }
 export const answersDigest = (answers: { questionId: string; response: string }[]) => keyDigest(applicationAnswersKey(answers))
 
-export async function applicationReceipt(applicationId: string, stored: { questionId: string; response: string }[], at = new Date()): Promise<ApplicationReceipt> {
-  return { submissionId: applicationId, serverTime: at.toISOString(), digest: await answersDigest(stored) }
+export async function applicationReceipt(applicationId: string, stored: { questionId: string; response: string }[], formVersion: string | null = null, at = new Date()): Promise<ApplicationReceipt> {
+  return { submissionId: applicationId, serverTime: at.toISOString(), digest: await answersDigest(stored), formVersion }
 }
 
 /** A receipt that proves `answers` (as the server stores them) are what was stored, for

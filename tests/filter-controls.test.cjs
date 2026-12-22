@@ -32,8 +32,8 @@ test('stepper numbers steps and marks the current one', () => {
   assert.match(html, /aria-current="step"><span class="oc-stepper-marker" aria-hidden="true">2<\/span><span class="oc-stepper-label">Set interview times<\/span>/)
   assert.match(html, /Availability<\/span><span class="sr-only"> \(done\)<\/span>/)
   assert.match(html, /<li data-complete="true"><button type="button" class="oc-stepper-step" data-step="availability"><span class="oc-stepper-marker" aria-hidden="true"><svg/, 'finished steps show a check')
-  const badge = renderToStaticMarkup(h(Stepper, { label: 'Decide steps', current: 'voting', steps: [{ id: 'voting', label: 'Vote', badge: 2 }] }))
-  assert.match(badge, /aria-current="step"><span class="oc-stepper-marker" aria-hidden="true">1<\/span><span class="oc-stepper-label">Vote<\/span><span class="oc-stepper-badge" aria-hidden="true">2<\/span>/)
+  const badge = renderToStaticMarkup(h(Stepper, { label: 'Decide steps', current: 'voting', steps: [{ id: 'voting', label: 'Voting room', badge: 2 }] }))
+  assert.match(badge, /aria-current="step"><span class="oc-stepper-marker" aria-hidden="true">1<\/span><span class="oc-stepper-label">Voting room<\/span><span class="oc-stepper-badge" aria-hidden="true">2<\/span>/)
 })
 
 test('stepper nav: Back and Next, each side optional', () => {

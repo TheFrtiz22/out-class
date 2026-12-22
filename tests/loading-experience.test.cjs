@@ -210,7 +210,8 @@ function staticSpecifiers(text) {
 }
 // Only modules without demo records may load statically outside lib/demo: the gate
 // (loader, activation), server-side access/validation, and the monogram glyph generator (assets).
-const allowedDemo = new Set(["loader", "activation", "access", "validate", "assets"])
+// presenter-script: the pitch script only (no records), reached through the lazily loaded presenter guide.
+const allowedDemo = new Set(["loader", "activation", "access", "validate", "assets", "presenter-script"])
 function demoTarget(file, specifier) {
   const resolved = specifier.startsWith("@/") ? specifier.slice(2) : specifier.startsWith(".") ? path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier)) : null
   const match = resolved?.match(/^lib\/demo\/([^/]+?)(\.tsx?)?$/)

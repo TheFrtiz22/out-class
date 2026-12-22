@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { REQUEST_UPLOAD_MAX_BYTES, REQUEST_UPLOAD_MAX_LABEL } from "@/lib/upload-limits"
 
 type Review = Extract<Awaited<ReturnType<typeof prepareResumeImport>>, { ok: true }>
 export function ResumeImportDialog({ profile, onSaved, label = "Import from resumé" }: { profile: FullStudentProfile; onSaved: (profile: FullStudentProfile) => void; label?: string }) {
@@ -19,6 +20,8 @@ export function ResumeImportDialog({ profile, onSaved, label = "Import from resu
   function close(next: boolean) { if (busy) return; setOpen(next); setError(""); if (!next) { setReview(null); setSelected([]); setEntries([]); setAttach(false) } }
   async function process(file?: File) {
     if (!file || busy) return
+    // Checked here: a file over the limit would be refused by the host before the server could say why.
+    if (file.size > REQUEST_UPLOAD_MAX_BYTES) { setError(`Choose a PDF up to ${REQUEST_UPLOAD_MAX_LABEL}.`); return }
     setBusy(true); setError("")
     try {
       const form = new FormData(); form.set("file", file)
@@ -54,7 +57,7 @@ export function ResumeImportDialog({ profile, onSaved, label = "Import from resu
       <DialogHeader><DialogTitle>Import your resumé</DialogTitle><DialogDescription>Upload a text-based PDF and we fill in what we can find. Review the ticked suggestions, then confirm. Nothing changes in your profile before confirmation.</DialogDescription></DialogHeader>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {busy && <p role="status" aria-live="polite">{review ? "Saving confirmed changes…" : "Processing PDF and preparing suggestions…"}</p>}
-      {!review ? <div className="space-y-3"><Label htmlFor="resume-import-file">PDF resumé · up to 10 MB and 10 pages</Label><Input id="resume-import-file" type="file" accept="application/pdf,.pdf" disabled={busy} onChange={e => { void process(e.target.files?.[0]); e.target.value = "" }} /><p className="text-xs text-muted-foreground">Scanned/image-only PDFs are unsupported. The document is stored privately after extraction; attaching it to your profile is optional.</p></div> : <div className="space-y-5">
+      {!review ? <div className="space-y-3"><Label htmlFor="resume-import-file">PDF resumé · up to {REQUEST_UPLOAD_MAX_LABEL} and 10 pages</Label><Input id="resume-import-file" type="file" accept="application/pdf,.pdf" disabled={busy} onChange={e => { void process(e.target.files?.[0]); e.target.value = "" }} /><p className="text-xs text-muted-foreground">Scanned/image-only PDFs are unsupported. The document is stored privately after extraction; attaching it to your profile is optional.</p></div> : <div className="space-y-5">
         <p className="text-sm">{selected.length || entries.some(v => v.accepted) ? "We ticked what we found for empty fields. Untick anything that's wrong, edit any value, then confirm." : "Tick the changes you want. Ticked fields replace their existing values; unticked fields stay unchanged."}</p>
         <fieldset disabled={busy} className="space-y-4">{review.proposal.fields.map(item => <div key={item.field} className="space-y-2 rounded-lg border p-3">
           <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="oc-checkbox" checked={selected.includes(item.field)} onChange={e => setSelected(v => e.target.checked ? [...v, item.field] : v.filter(f => f !== item.field))} />Change {resumeLabels[item.field]}</label>

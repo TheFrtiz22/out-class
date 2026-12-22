@@ -12,6 +12,7 @@ import { authRedirectOrigin } from "@/lib/site-origin";
 import { RATE_LIMITS, limitRequest } from "@/lib/rate-limit";
 import { passwordIssue } from "@/lib/password-policy";
 import { completePasswordReset } from "@/lib/password-reset-complete";
+import { RESET_RETRY_COOKIE, openPasswordRetry, passwordRetryAvailable, passwordRetryCookieOptions, passwordRetryMaxAge, sealPasswordRetry } from "@/lib/auth-password-retry";
 
 const reply = (body: object, status = 200) =>
   NextResponse.json(body, {
@@ -120,5 +121,18 @@ export async function POST(request: NextRequest) {
     return reply({ message: recoveryConfirmation });
   }
   if (!reset.success) return reply({ error: "Invalid request." }, 400);
-  const completed = await completePasswordReset(client, reset.data, url);
-  return reply(completed.body, completed.status);}
+  // A password Auth refused earlier in this browser kept this link's session in a sealed cookie.
+  const retained = openPasswordRetry("reset", reset.data.tokenHash, request.cookies.get(RESET_RETRY_COOKIE)?.value);
+  const completed = await completePasswordReset(client, reset.data, url, { retained, keepOnRefusal: passwordRetryAvailable("reset") });
+  const sealed = completed.retain ? sealPasswordRetry("reset", reset.data.tokenHash, completed.retain) : null;
+  let body = completed.body;
+  if (completed.retain && !sealed) {
+    // The session could not be kept for this browser, so another try cannot use this link.
+    await client.auth.signOut({ scope: "local" }).catch(() => undefined);
+    body = { error: `${completed.body.error} Request a new link to try again.`, needsNewLink: true };
+  }
+  const response = reply(body, completed.status);
+  if (sealed) response.cookies.set(RESET_RETRY_COOKIE, sealed, passwordRetryCookieOptions(passwordRetryMaxAge(completed.retain?.exp)));
+  else if (request.cookies.has(RESET_RETRY_COOKIE)) response.cookies.set(RESET_RETRY_COOKIE, "", passwordRetryCookieOptions(0));
+  return response;
+}

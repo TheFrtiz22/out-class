@@ -8,6 +8,7 @@ import { hasPermission, type ClubAccess } from "@/lib/permissions";
 import { canLeaveWorkspace, decideAccess } from "@/lib/product-navigation";
 import { decisionsHref, legacyVotingHistoryHref } from "@/lib/voting-navigation";
 import { useStagedDecisions } from "@/hooks/use-staged-decisions";
+import { stagedToSend } from "@/lib/staged-decisions";
 import { decideCounts, decideTab, decideTabs, overviewDefaultRound, pendingApplicantsHref, readyToSend, roundsFromRooms, type DecideStep, type DecideTab } from "@/lib/decide";
 import { listLiveVotingRooms } from "@/lib/voting-room-api";
 import { getWorkspaceRounds } from "@/lib/workspace-api";
@@ -30,7 +31,7 @@ type Rooms = Awaited<ReturnType<typeof listLiveVotingRooms>>;
 
 const noRounds: never[] = [];
 /**
- * Decide: pick a round, see its Overview (the default tab), then Review, Vote and Send as ordered steps. The round
+ * Decide: pick a round, see its Overview (the default tab), then Review, Voting room and Send as ordered steps. The round
  * lives in the URL (`roundId`), as does the tab (`decisionTab`). Each step reuses the existing screen: the shared
  * applicant review (decisions are saved, not sent), the Voting room, and Send (saved decisions, letters, scheduled
  * sends). Board sessions are read-only history (FE-27).
@@ -67,7 +68,8 @@ export function DecidePage({ clubId, member }: { clubId: string; member: ClubAcc
   const rows = rooms?.identity === identity ? rooms.rows : null, roomsFailed = !!rooms?.failed && rooms.identity === identity;
   // Decisions saved during review wait on Send too, so the Send badge counts them with closed sessions.
   const staged = useStagedDecisions(clubId, { enabled: access.canSend && !!access.canDecide, rounds: noRounds });
-  const stagedCount = [...staged.items.values()].filter(row => !roundId || row.expectedRoundId === roundId).length;
+  // Out-of-date decisions are skipped by Send, so the badge leaves them out, like the panel's "Send all N".
+  const stagedCount = stagedToSend(staged.items.values(), roundId).length;
   const counts = rows || staged.loaded ? decideCounts(rows ?? [], stagedCount) : null;
   const rounds = managedRounds ?? (allRooms ? roundsFromRooms(allRooms) : []);
   const search = params.toString();
@@ -95,7 +97,7 @@ export function DecidePage({ clubId, member }: { clubId: string; member: ClubAcc
     const count = counts?.[step];
     return count == null ? undefined : step === "voting" ? `${pluralize(count, "session")} to run` : `${pluralize(count, "applicant")} ready to send`;
   };
-  // Overview (the default tab) leads the stepper; Review, Vote and Send follow as ordered steps.
+  // Overview (the default tab) leads the stepper; Review, Voting room and Send follow as ordered steps.
   const steps = decideTabs.filter(step => decideTab(step.id, access) === step.id);
   const index = steps.findIndex(step => step.id === tab);
   const open = (step: DecideTab) => go(decisionsHref(clubId, step, search));

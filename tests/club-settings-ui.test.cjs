@@ -25,3 +25,17 @@ test('builder offers a short answer with a 150-character default and saves the l
  limit().props.onChange({target:{value:'80'}});button(h.render(),'Publish application changes').props.onClick();await h.flush();assert.equal(payload.questions[0].type,'SHORT_ANSWER');assert.equal(payload.questions[0].characterLimit,80);
  }finally{restore()}
 });
+test('after a save replaces a reworded answered question, the editor sends the replacement id next time',async()=>{
+ const restore=environment();try{const payloads=[];const fresh=randomUUID();const questions=[{id:q1,prompt:'Why join?',type:'ESSAY',required:true,wordLimit:null,characterLimit:null,options:[],showIf:null},{id:q2,prompt:'Anything else?',type:'ESSAY',required:false,wordLimit:null,characterLimit:null,options:[],showIf:null}];
+ const h=harness('components/views/club-manager/application-builder-view.tsx',{getApplicationSettings:async()=>({name:'Club',questions,applicationOpen:true,applicationDeadline:null,applicationVersion:2}),saveApplicationSettings:async data=>{payloads.push(structuredClone(data));const v=2+payloads.length;return{version:v,formVersion:'fv1:'+String(v).repeat(64),questions:data.questions.map(q=>q.id===q1?{...q,id:fresh}:q)}}});
+ h.render();await h.flush();
+ const prompt=()=>nodes(h.render()).find(n=>(n.type==='Textarea'||n.type==='Input')&&n.props.value==='Why join?');
+ assert.ok(prompt(),'the first prompt is editable');prompt().props.onChange({target:{value:'Why join, and what will you build?'}});
+ button(h.render(),'Publish application changes').props.onClick();await h.flush();
+ assert.equal(payloads[0].questions[0].id,q1,'the first save names the answered question');
+ assert.match(JSON.stringify(nodes(h.render()).map(n=>n.props?.children)),/keep the wording they answered/,'the leader is told answered students keep their wording');
+ button(h.render(),'Publish application changes').props.onClick();await h.flush();
+ assert.equal(payloads.length,2);assert.deepEqual(payloads[1].questions.map(q=>q.id),[fresh,q2],'the next save names the replacement, not the archived question');
+ assert.equal(payloads[1].version,3);
+ }finally{restore()}
+});

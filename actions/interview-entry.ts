@@ -8,6 +8,8 @@ import { ownPanelAssignments } from "@/utils/official-panel-schedule";
 import { approvedBookingPanel, approvedBookingPanels } from "@/utils/interview-collaboration";
 import { anonymousApplicantLabel } from "@/lib/anonymous-review";
 import { sortInterviewEntries, type InterviewRoomEntry } from "@/lib/interview-entry";
+import { waitingForPanelApproval } from "@/utils/interview-panel-approval";
+import { PANEL_WAITING_MESSAGE } from "@/lib/interview-panel-approval";
 
 /** Current official slots plus this member's retained submitted interviews. No manager-wide booking projection. */
 export async function getAssignedInterviewRooms(clubId: string): Promise<InterviewRoomEntry[]> {
@@ -65,9 +67,10 @@ export async function getAssignedInterviewRooms(clubId: string): Promise<Intervi
 
 /** Exact URL validation on every entry/refresh. A stale booking must never fall back to another candidate. */
 class InterviewEntryUnavailable extends Error {}
+class InterviewRoomAssignmentUnavailable extends InterviewEntryUnavailable {}
 const INTERVIEW_ENTRY_ACCESS_DENIED = "This interview isn’t available with your current access.";
 
-export async function resolveInterviewRoomEntry(input: { clubId: string; applicationId: string; roundId: string; bookingId?: string; slotId?: string; roomId?: string }): Promise<{ applicationId: string; roundId: string } | { unavailable: string }> {
+export async function resolveInterviewRoomEntry(input: { clubId: string; applicationId: string; roundId: string; bookingId?: string; slotId?: string; roomId?: string }): Promise<{ applicationId: string; roundId: string } | { unavailable: string; waitingForApproval?: true }> {
   const data = z.object({ clubId: z.string().uuid(), applicationId: z.string().uuid(), roundId: z.string().uuid(), bookingId: z.string().uuid().optional(), slotId: z.string().uuid().optional(), roomId: z.string().uuid().optional() }).parse(input);
   const { user } = await requireAuth();
   try {
@@ -77,7 +80,7 @@ export async function resolveInterviewRoomEntry(input: { clubId: string; applica
       if (data.bookingId || data.slotId || data.roomId) {
         if (!booking || data.bookingId && data.bookingId !== booking.id || data.slotId && data.slotId !== booking.slotId || data.roomId && data.roomId !== booking.slot.roomId) throw new InterviewEntryUnavailable("This interview changed or was cancelled. Go back to Interview rooms.");
       }
-      if (booking && !(await approvedBookingPanel(tx, data, booking))?.includes(actor.member.id)) throw new InterviewEntryUnavailable("This room assignment is no longer available.");
+      if (booking && !(await approvedBookingPanel(tx, data, booking))?.includes(actor.member.id)) throw new InterviewRoomAssignmentUnavailable("This room assignment is no longer available.");
       const record = await tx.interviewRecord.findUnique({ where: { applicationId_interviewerId_roundId: { applicationId: data.applicationId, roundId: data.roundId, interviewerId: actor.member.id } } });
       if ((!record?.completedAt && (actor.app.roundId !== data.roundId || actor.round.archivedAt)) || record?.anonymousReview) throw new InterviewEntryUnavailable("This interview is no longer available.");
       return { applicationId: data.applicationId, roundId: data.roundId };
@@ -85,6 +88,15 @@ export async function resolveInterviewRoomEntry(input: { clubId: string; applica
   } catch (error) {
     // Expected access/availability outcomes are a result, not a server failure (no 500 or runtime error log).
     // Access denials share one message so a non-panel member cannot probe which applications exist.
+    // One denial has a remedy the interviewer can wait for: they are named on the booked room's panel and
+    // only an owner's approval is missing. Re-read on its own; any failure there keeps the ordinary denial.
+    if (isInterviewAccessDenial(error) || error instanceof InterviewRoomAssignmentUnavailable) {
+      const waiting = await prisma.$transaction(tx => waitingForPanelApproval(tx, data, user.id), interviewTransactionOptions).catch(failure => {
+        console.error("interview.entry.waiting_check_failed", { kind: failure instanceof Error ? failure.name : "Unknown" });
+        return false;
+      });
+      if (waiting) return { unavailable: PANEL_WAITING_MESSAGE, waitingForApproval: true };
+    }
     if (isInterviewAccessDenial(error)) return { unavailable: INTERVIEW_ENTRY_ACCESS_DENIED };
     if (error instanceof InterviewEntryUnavailable) return { unavailable: error.message };
     throw error;

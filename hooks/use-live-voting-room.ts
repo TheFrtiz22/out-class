@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { getLiveVotingRoom } from "@/lib/voting-room-api";
 import { votingRoomSubscription, coalescedRefresh } from "@/lib/voting-room-subscription";
 import { newerByRevision } from "@/lib/voting-target-summary";
+import { isDemoActive } from "@/lib/demo/activation";
 type Snapshot=Awaited<ReturnType<typeof getLiveVotingRoom>>;
 /** Part 2 supplies current authenticated user ID; QR/session IDs are never identities. */
 export function useLiveVotingRoom(clubId:string,sessionId:string,userId:string|null,demoMemberId?:string){
@@ -14,7 +15,8 @@ export function useLiveVotingRoom(clubId:string,sessionId:string,userId:string|n
     if(!userId)return;
     // An older room revision (e.g. a slow read landing after a command's refresh) never replaces a newer one,
     // so decision counts and the target summary cannot regress or double-apply. A failed read still clears state.
-    const subscription=votingRoomSubscription(()=>getLiveVotingRoom({clubId,sessionId},demoMemberId),(room,error)=>setState(prev=>({identity,room:room&&prev.identity===identity?newerByRevision(prev.room,room):room,error})));
+    // Demo rooms change in this browser as simulated members vote: read them every second.
+    const subscription=votingRoomSubscription(()=>getLiveVotingRoom({clubId,sessionId},demoMemberId),(room,error)=>setState(prev=>({identity,room:room&&prev.identity===identity?newerByRevision(prev.room,room):room,error})),isDemoActive()?1000:undefined);
     connection.current=subscription;
     // focus and visibilitychange usually fire together on a tab switch: one refresh, not two.
     const refresh=coalescedRefresh(()=>subscription.refresh());
