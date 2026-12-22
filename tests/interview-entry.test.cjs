@@ -31,7 +31,9 @@ test('server exact entry returns unavailable (no thrown 500) for revoked, cross-
  h.tx.interviewBooking.findUnique=async()=>booking;h.tx.clubMember.findFirst=async({where})=>h.members.find(m=>m.userId===where.userId&&m.clubId===where.clubId&&m.isOwner&&m.status==='ACTIVE');
  const request={...h.scope,bookingId:booking.id,slotId:booking.slotId,roomId:room.id};await api.resolveInterviewRoomEntry(request);
  assert.match((await api.resolveInterviewRoomEntry({...request,slotId:id(7)})).unavailable,/changed/);room.isOpen=false;assert.match((await api.resolveInterviewRoomEntry(request)).unavailable,/assignment/);room.isOpen=true;
- room.approvedPanelMemberIds=[];assert.match((await api.resolveInterviewRoomEntry(request)).unavailable,/assignment/);
+ // Still named on the room's panel but not in the approved one: waiting for an owner. Dropped from the panel: the assignment is gone.
+ room.approvedPanelMemberIds=[];assert.deepEqual(await api.resolveInterviewRoomEntry(request),{unavailable:'Waiting for an owner to approve this room’s interviewers.',waitingForApproval:true});
+ room.panelMemberIds=[];assert.match((await api.resolveInterviewRoomEntry(request)).unavailable,/assignment/);
 });
 test('assignment notification projects the identical current booking destination and never adds a time gate',async()=>{
  const h=harness(),member=h.members[0];h.tx.clubMember.findFirst=async()=>member;h.tx.interviewPanelAssignment.findFirst=async()=>h.assignments[0];
