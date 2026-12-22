@@ -98,7 +98,8 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     const managerActions = loader(prisma, manager.id)('actions/interview-schedule.ts');
     const preview = await managerActions.previewInterviewSchedule(input);
     assert.equal(preview.ok, true, preview.error);
-    assert.deepEqual(preview.data.rows.map(r => r.status), ['READY', 'READY', 'UNCHANGED', 'CHANGED']);
+    assert.deepEqual(preview.data.rows.map(r => r.status), ['READY', 'READY', 'UNCHANGED', 'NOT_INTERVIEWING']);
+    assert.match(preview.data.rows[3].message, /^Only applicants invited to interview can be scheduled/, 'Dan is still in Application Review, whatever the Round cell says');
     assert.equal(preview.data.rows[0].when, 'Mon, Feb 4, 6:00 PM EST – 6:30 PM');
     assert.deepEqual(preview.data.rows[0].interviewers, ['Ivy Test', 'Ian Test']);
     const saved = await managerActions.saveInterviewSchedule(input);

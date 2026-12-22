@@ -6,7 +6,7 @@ import { applicationStatusLabel } from "@/lib/application-status"
 import type { CsvCell } from "@/lib/csv"
 import { membershipRoleLabel } from "@/lib/copy/terms"
 import { defaultProfileFieldVisibility, restrictApplicationProfile, type ProfileFieldVisibility } from "@/lib/profile-field-visibility"
-import { DECISION_SHEET_HEADER } from "@/lib/decision-sheet"
+import { DECISION_SHEET_HEADER, DECISION_SHEET_HINT } from "@/lib/decision-sheet"
 import { compareApplicants } from "@/lib/live-applicant-sorting"
 import { SCHEDULE_SHEET_HEADER } from "@/lib/interview-schedule-sheet"
 import { interviewCapabilities, type InterviewAccess } from "@/lib/interview-access"
@@ -27,8 +27,9 @@ type Member = ClubAccess & { id: string; userId: string }
  * computing ID or email here either). `id` (the application) and `group` (the Applicants screen's decision group) are for the Summary's counts; the id is never written. */
 export type ApplicantCells = { id: string; lastName: string; firstName: string; computingId: string; email: string; round: string; status: string; outcome: string; group: string }
 /** `applicants` and `shared` (the CSV columns the workbook's leading columns replace) are read by the
- * workbook alone; a CSV is always exactly `header` and `rows`. */
-export type ExportTable = { header: string[]; rows: CsvCell[][]; applicants?: ApplicantCells[]; shared?: number[] }
+ * workbook alone. `hint` is a row of guidance a CSV writes under its header; it is not data, is not
+ * counted, and is left out of the workbook. */
+export type ExportTable = { header: string[]; rows: CsvCell[][]; hint?: string[]; applicants?: ApplicantCells[]; shared?: number[] }
 
 /** `status` is the stored status, or "" where the row may not show it. Without `outcome`, Outcome is the decision group. */
 function applicantCells(id: string, name: { firstName?: string | null; lastName?: string | null } | null | undefined, computingId: string, email: string, round: string, status: string, outcome?: string): ApplicantCells {
@@ -152,7 +153,7 @@ export async function decisionSheetExport(tx: AppTransactionClient, clubId: stri
       roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status), "", ""]
   })
   // Everything but OutClass ID and Note.
-  return { header: [...DECISION_SHEET_HEADER], rows, applicants, shared: [1, 2, 3, 4, 5, 6] }
+  return { header: [...DECISION_SHEET_HEADER], hint: [...DECISION_SHEET_HINT], rows, applicants, shared: [1, 2, 3, 4, 5, 6] }
 }
 
 export const INTERVIEW_RESULTS_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Interviewer", "Submitted", "Score", "Final thoughts", "Applicant’s questions", "Additional notes"] as const
