@@ -4,7 +4,8 @@ import { APPLICATIONS_CLOSED_MESSAGE, APPLICATION_ALREADY_SUBMITTED_MESSAGE } fr
 
 /**
  * The application save as one statement: public.outclass_save_application (migration
- * 20261130120000_application_single_statement_save). The action reads and validates first,
+ * 20261130120000_application_single_statement_save; the 15-argument version with the prompt in its
+ * question fingerprint and the stored form version, 20261217120000_question_replacement_form_version). The action reads and validates first,
  * outside any transaction; this call then takes the club and student locks, re-checks what that
  * read used and writes, in one round trip that holds a pooled server connection only while it
  * runs. Nothing here decides who may apply: identity, school scope and answer validation stay in
@@ -21,7 +22,7 @@ export type ApplicationStatementInput = {
   /** The profile facts the early read used, or null when the student has no profile. */
   profile: { alumni: boolean; phone: string | null; sat: number | null; act: number | null } | null
   /** The questions the answers were validated against, in form order. */
-  questions: { id: string; type: string; required: boolean; options: string[]; wordLimit: number | null; characterLimit: number | null; showIf: unknown }[]
+  questions: { id: string; prompt: string; type: string; required: boolean; options: string[]; wordLimit: number | null; characterLimit: number | null; showIf: unknown }[]
   roundId: string
   /** The student's open application the early read found, or null for none. */
   applicationId: string | null
@@ -31,6 +32,8 @@ export type ApplicationStatementInput = {
   /** The stored answers the other-tab check compared against, or null when none was made. */
   expectedAnswers: { questionId: string; response: string }[] | null
   answers: { questionId: string; response: string }[]
+  /** The form version of `questions` (lib/application-form-version.ts), stored on the application. */
+  formVersion: string
 }
 
 /** `written`: saved. `stale`: something the early read used changed and nothing was written; run the
@@ -118,7 +121,8 @@ export async function runApplicationStatement(db: RawClient, input: ApplicationS
         ${JSON.stringify(input.profile)}::text, ${JSON.stringify(input.questions)}::text,
         ${input.roundId}::text, ${input.applicationId ?? ""}::text,
         ${input.checkCycle}::boolean, ${input.cycleId ?? ""}::text,
-        ${input.expectedAnswers === null ? "null" : pairs(input.expectedAnswers)}::text, ${pairs(input.answers)}::text)`
+        ${input.expectedAnswers === null ? "null" : pairs(input.expectedAnswers)}::text, ${pairs(input.answers)}::text,
+        ${input.formVersion}::text)`
   } catch (error) {
     if (rawQuerySqlState(error) === "57014") throw new StatementTimeoutError(error)
     if (!isStatementUnavailable(error)) throw error

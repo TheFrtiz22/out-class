@@ -22,6 +22,7 @@ const suites = {
       "tests/new-user-trigger-execute-native.test.cjs",
       "tests/application-submit-race-native.test.cjs",
       "tests/application-single-statement-native.test.cjs",
+      "tests/application-question-version-native.test.cjs",
       "tests/invitation-accept-race-native.test.cjs",
       "tests/meeting-check-in-race-native.test.cjs",
       "tests/club-claim-race-native.test.cjs",

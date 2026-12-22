@@ -28,6 +28,7 @@ import { Label } from "@/components/ui/label"
 import { scholarPrograms, scholarLabels, toggleScholar } from "@/lib/scholar-status";
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { NativeSelect } from "@/components/ui/native-select"
+import { REQUEST_UPLOAD_MAX_BYTES, REQUEST_UPLOAD_MAX_LABEL } from "@/lib/upload-limits"
 
 const titles = {
   identity: "Name & photo",
@@ -140,6 +141,8 @@ export function EditStudentProfileDialog({
   }
   async function upload(file?: File, kind: "resume" | "headshot" = "resume") {
     if (!file || !draft) return
+    // Checked here: a file over the limit would be refused by the host before the server could say why.
+    if (kind === "resume" && file.size > REQUEST_UPLOAD_MAX_BYTES) { setError(`Choose a PDF up to ${REQUEST_UPLOAD_MAX_LABEL}.`); return }
     setBusy(true); setError("")
     try {
       const payload = new FormData(); payload.set("file", file); payload.set("kind", kind)
@@ -404,7 +407,7 @@ export function EditStudentProfileDialog({
                   {field("linkedinUrl", "LinkedIn URL")}
                   {field("resumeUrl", "Resumé URL")}
                   <div className="space-y-2">
-                    <Label htmlFor="profile-upload">Or upload a resumé (PDF, up to 10 MB)</Label>
+                    <Label htmlFor="profile-upload">Or upload a resumé (PDF, up to {REQUEST_UPLOAD_MAX_LABEL})</Label>
                     <input
                       ref={resumeInput}
                       id="profile-upload"

@@ -1,30 +1,49 @@
 import { hasPermission, type ClubAccess, type ClubPermission } from "@/lib/permissions"
+import { interviewCapabilities, type InterviewAccess } from "@/lib/interview-access"
 
-export const clubExportKinds = ["applicants", "roster", "attendance", "rsvps"] as const
+export const clubExportKinds = ["applicants", "roster", "attendance", "rsvps", "decision-sheet", "answers", "voting-results", "interview-schedule", "interview-results"] as const
 export type ClubExportKind = (typeof clubExportKinds)[number]
 
-/** Every permission listed is required. Applicant exports need identified access,
- * the same pair that lets a leader move identified applicants between rounds.
- * Attendance and RSVPs use the capability that opens those lists on screen
- * (`meetingAttendance`, `getCampusEventRsvpDashboard`). */
+/** Every permission listed is required. Each export needs `data.export`, which a leader grants
+ * member by member (owners hold it), plus the capability that shows the same data on screen:
+ * identified applicant access (the pair that lets a leader move identified applicants between
+ * rounds), member management, or attendance (`meetingAttendance`, `getCampusEventRsvpDashboard`).
+ * So `data.export` alone never reveals data its holder could not already see. */
 export const clubExportPermissions: Record<ClubExportKind, ClubPermission[]> = {
-  applicants: ["recruitment.manage", "applicants.identify"],
-  roster: ["members.manage"],
-  attendance: ["meetings.attendance"],
-  rsvps: ["meetings.attendance"],
+  applicants: ["data.export", "recruitment.manage", "applicants.identify"],
+  roster: ["data.export", "members.manage"],
+  attendance: ["data.export", "meetings.attendance"],
+  rsvps: ["data.export", "meetings.attendance"],
+  // The people who can record decisions (actions/review-decisions.ts decideCaps), with export granted.
+  "decision-sheet": ["data.export", "decisions.manage", "applicants.identify"],
+  // The sheet the "Upload and approve interview schedules" permission fills in and uploads.
+  "interview-schedule": ["data.export", "interviews.import", "applicants.identify"],
+  // Also needs an interview office (interviewCapabilities().readClosing), checked by the builder and canExport.
+  "interview-results": ["data.export", "applicants.identify"],
+  // Same pair as the applicant export: answers belong to identified applicants.
+  answers: ["data.export", "recruitment.manage", "applicants.identify"],
+  // The people who can confirm outcomes in a voting room, with export granted.
+  "voting-results": ["data.export", "decisions.manage", "applicants.identify"],
 }
 
-/** Optional narrowing filter each kind accepts: a recruiting round for applicants,
- * one meeting or event for attendance and RSVPs. Always combined with the club id. */
-export const clubExportFilter: Record<ClubExportKind, "roundId" | "eventId" | null> = {
+/** Optional narrowing filter each kind accepts: a recruiting round for applicants and answers,
+ * one meeting or event for attendance and RSVPs, one session for voting results.
+ * Always combined with the club id. */
+export const clubExportFilter: Record<ClubExportKind, "roundId" | "eventId" | "sessionId" | null> = {
   applicants: "roundId",
   roster: null,
   attendance: "eventId",
   rsvps: "eventId",
+  "decision-sheet": "roundId",
+  "interview-schedule": "roundId",
+  "interview-results": "roundId",
+  answers: "roundId",
+  "voting-results": "sessionId",
 }
 
-export function canExport(member: ClubAccess | null | undefined, kind: ClubExportKind) {
+export function canExport(member: InterviewAccess | null | undefined, kind: ClubExportKind) {
   return clubExportPermissions[kind].every(permission => hasPermission(member, permission))
+    && (kind !== "interview-results" || interviewCapabilities(member).readClosing)
 }
 
 export function clubExportHref(clubId: string, kind: ClubExportKind, filter?: string | null) {
@@ -32,4 +51,17 @@ export function clubExportHref(clubId: string, kind: ClubExportKind, filter?: st
   const key = clubExportFilter[kind]
   if (key && filter) query.set(key, filter)
   return `/api/club-exports?${query.toString()}`
+}
+
+/** What each export is called in the export picker and as a workbook tab. */
+export const clubExportLabels: Record<ClubExportKind, string> = {
+  applicants: "Applicants", answers: "Answers", "decision-sheet": "Decision sheet", "voting-results": "Voting results", "interview-schedule": "Interview schedule", "interview-results": "Interview results",
+  roster: "Roster", attendance: "Attendance", rsvps: "RSVPs",
+}
+
+/** Link for one workbook holding several exports. The round filter narrows only the kinds that take one. */
+export function clubWorkbookHref(clubId: string, kinds: readonly ClubExportKind[], roundId?: string | null) {
+  const params = new URLSearchParams({ clubId, format: "xlsx", kinds: kinds.join(",") })
+  if (roundId && kinds.some(kind => clubExportFilter[kind] === "roundId")) params.set("roundId", roundId)
+  return `/api/club-exports?${params}`
 }

@@ -7,6 +7,7 @@ import {listSetupDrafts,discardSetupDraft} from './voting-setup-drafts';
 import type * as Live from "@/actions/voting-room";
 import type * as Setup from "@/actions/voting-room-setup";
 import { demoStore,demoMember } from "./store";
+import { simulateBallots,simulateJoins } from "./voting-simulation";
 import { ROUND_SESSION_OPEN_MESSAGE,otherOpenRoundSession,createRoomSchema,roomScope,roomBallotSchema,roomCommandSchema,roomOutcomes,roomDisplayConfig,roomPresentationSchema,liveRoomFields,recommendedOutcome,storedChoice,uniqueSelection,finalizationPreviewInput,finalizeRoomInput,isOpenElectorate,OPEN_ELECTORATE,MAX_ROOM_VOTERS } from "@/lib/voting-room";
 import { roomAuthority,requireRoomLeader,projectVotingRoom,undoableDecision,projectRoundTargetSummary,onRoomRoster,roomRosterIds,type LiveRoom } from "@/lib/voting-room-projection";
 import type * as TargetSummary from "@/actions/voting-target-summary";
@@ -115,7 +116,10 @@ async function perform<K extends keyof typeof Live>(method:K,input:unknown,membe
 }
 export async function call<K extends keyof typeof Live>(method:K,input:unknown,member?:string):Promise<Awaited<ReturnType<(typeof Live)[K]>>>{
  const mutation=["createLiveVotingRoom","castLiveVotingBallot","commandLiveVotingRoom"].includes(method);
- try{return await (mutation&&typeof navigator!=="undefined"&&navigator.locks?navigator.locks.request("outclass-demo-voting-room",()=>perform(method,input,member)):perform(method,input,member));}catch(e){if(e instanceof DemoConflict)return e.result as Awaited<ReturnType<(typeof Live)[K]>>;throw e;}
+ try{const result=await (mutation&&typeof navigator!=="undefined"&&navigator.locks?navigator.locks.request("outclass-demo-voting-room",()=>perform(method,input,member)):perform(method,input,member));
+  // The presenter's room fills with fictional members, and their ballots arrive after voting opens.
+  if(method==="commandLiveVotingRoom"&&(result as {ok?:boolean})?.ok&&!member){const {action,sessionId}=input as {action?:string;sessionId:string};if(action==="START"||action==="NEXT_PASS")simulateJoins(sessionId);if(action==="OPEN_VOTING")simulateBallots(sessionId);}
+  return result;}catch(e){if(e instanceof DemoConflict)return e.result as Awaited<ReturnType<(typeof Live)[K]>>;throw e;}
 }
 async function meetingUnlocked<K extends keyof typeof Final>(method:K,input:unknown):Promise<Awaited<ReturnType<(typeof Final)[K]>>>{
  const d=roomScope.parse({clubId:(input as {clubId:string}).clubId,sessionId:(input as {sessionId:string}).sessionId}),c=find(d.clubId,d.sessionId);requireRoomLeader(c.s,c.m,"decisions.start");

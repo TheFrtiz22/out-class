@@ -11,6 +11,7 @@ import { revalidatePath } from "next/cache";
 import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { UPLOAD_QUOTA_MESSAGES, UPLOAD_QUOTAS, uploadQuotaError, uploadWindowStart } from "@/lib/upload-quotas";
 import { ActionError, actionResult } from "@/lib/action-result";
+import { REQUEST_UPLOAD_MAX_BYTES, REQUEST_UPLOAD_MAX_LABEL } from "@/lib/upload-limits"
 async function uploadEventFlyerCommand(input: FormData) {
   if (
     [...input.keys()].some(
@@ -26,8 +27,8 @@ async function uploadEventFlyerCommand(input: FormData) {
     revision = z.coerce.number().int().min(0).parse(input.get("revision"));
   const { user } = await requireClubPermission(clubId, ["meetings.manage"]);
   const file = input.get("file");
-  if (!file || typeof file === "string" || !file.size || file.size > 10485760)
-    throw new ActionError("Choose a JPEG, PNG or WebP up to 10 MB.");
+  if (!file || typeof file === "string" || !file.size || file.size > REQUEST_UPLOAD_MAX_BYTES)
+    throw new ActionError(`Choose a JPEG, PNG or WebP up to ${REQUEST_UPLOAD_MAX_LABEL}.`);
   const bytes = new Uint8Array(await file.arrayBuffer()),
     mime = validateProfileFile(bytes, file.type, "flyer");
   const ext =

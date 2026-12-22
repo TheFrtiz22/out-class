@@ -70,6 +70,16 @@ export function withValidConditions(items: QuestionDraft[]): QuestionDraft[] {
   })
 }
 
+/** The editor's questions after a save that replaced answered questions: each replaced id, and each
+ * follow-up rule that pointed at one, now names the replacement (actions/club-settings.ts). */
+export function withReplacedIds(items: QuestionDraft[], replaced: ReadonlyMap<string, string>): QuestionDraft[] {
+  return items.map(q => ({
+    ...q,
+    id: replaced.get(q.id) ?? q.id,
+    showIf: q.showIf && replaced.has(q.showIf.questionId) ? { ...q.showIf, questionId: replaced.get(q.showIf.questionId)! } : q.showIf,
+  }))
+}
+
 import { timeZoneInput } from "@/lib/time-zone-input"
 export const applicationSettingsSchema = z
   .object({

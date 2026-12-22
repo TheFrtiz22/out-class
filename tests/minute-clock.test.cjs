@@ -64,7 +64,7 @@ test('no stray per-view 60 s clocks remain; student views use the shared clock',
   for (const file of ['components/views/application-tracker-view.tsx', 'components/views/calendar-view.tsx', 'components/views/explore-view.tsx', 'components/shell/notification-center.tsx', 'components/communications/decision-letter.tsx', 'components/views/club-profile-view.tsx']) {
     assert.match(fs.readFileSync(file, 'utf8'), /useServerAnchoredNow\(/, file);
   }
-  assert.match(fs.readFileSync('hooks/use-welcome-clock.ts', 'utf8'), /minuteClock\.subscribe\(setNow\)/);
+  assert.match(fs.readFileSync('hooks/use-welcome-clock.ts', 'utf8'), /minuteClock\.subscribe\(tick\)/);
   assert.match(fs.readFileSync('hooks/use-server-now.ts', 'utf8'), /minuteClock\.subscribe\(/);
   // Hydration: views render the server time (or nothing, for greetings) first, never a fresh Date.now() state.
   for (const file of ['components/views/application-tracker-view.tsx', 'components/views/calendar-view.tsx', 'components/views/explore-view.tsx', 'components/shell/notification-center.tsx']) {

@@ -145,7 +145,10 @@ test("abusable GET routes, public actions and short links are limited", () => {
   assert.match(read("actions/onboarding.ts"), /limitAction\(RATE_LIMITS\.signup\)\)\.ok\) return \{ error: RATE_LIMIT_MESSAGE \}/)
   assert.match(read("middleware.ts"), /path\.startsWith\("\/q\/"\)[\s\S]{0,200}RATE_LIMITS\.shortLinks/)
   // Exports also count this account's recent audit rows, which every instance shares.
-  assert.match(read("app/api/club-exports/route.ts"), /auditLog\.findMany\(\{ where: \{ actorId: user\.id, action: \{ startsWith: "club\.export\." \}/)
+  // The single export and the workbook share that check and each spend one unit.
+  const exportsRoute = read("app/api/club-exports/route.ts")
+  assert.match(exportsRoute, /auditLog\.findMany\(\{ where: \{ actorId: userId, action: \{ startsWith: "club\.export\." \}/)
+  assert.equal(exportsRoute.match(/await exportRateLimited\(request, user\.id\)/g)?.length, 2)
   // Cron and health routes are never limited.
   for (const file of routeFiles("app/api/internal")) assert.doesNotMatch(read(file), /rate-limit/, file)
 })

@@ -6,8 +6,8 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 
 const expected = [
-  "account-data-e2e", "admin-session-e2e", "admin-workspace-e2e",
-  "availability-schedules-native", "campus-event-discovery-browser", "club-exports-native",
+  "account-data-e2e", "account-password-retry-e2e", "admin-session-e2e", "admin-workspace-e2e",
+  "availability-schedules-native", "campus-event-discovery-browser", "club-exports-native", "decision-sheet-native", "answers-voting-exports-native", "interview-schedule-native", "attendance-sheet-native",
   "campus-event-discovery", "club-assets-e2e", "communication-schedules-e2e",
   "communication-schedules-native", "communications-e2e", "communications-native",
   "corkboard-e2e", "decision-communications-e2e", "decision-publication-e2e",
@@ -20,14 +20,14 @@ const expected = [
   "scheduler-polling-native", "scheduler-release-native",
   "session-revocation-e2e", "settings-navigation-e2e", "signup-privacy-e2e",
   "student-claim-e2e", "share-card-production-e2e", "clock-skew-hydration-e2e",
-  "application-submit-race-native", "application-single-statement-native", "invitation-accept-race-native",
+  "application-submit-race-native", "application-single-statement-native", "application-question-version-native", "invitation-accept-race-native",
   "meeting-check-in-race-native", "club-claim-race-native", "voting-ballot-race-native",
   "attacker-pass-e2e",
   "active-interview-navigation-e2e", "interview-booking-contention-native",
 ];
 const runners = {
   "scripts/run-onboarding-e2e.cjs": [
-    "account-data-e2e", "onboarding-e2e", "resume-import-runtime",
+    "account-data-e2e", "account-password-retry-e2e", "onboarding-e2e", "resume-import-runtime",
     "session-revocation-e2e", "settings-navigation-e2e", "clock-skew-hydration-e2e",
     "signup-privacy-e2e", "student-claim-e2e", "share-card-production-e2e",
     "attacker-pass-e2e",
@@ -38,7 +38,7 @@ const runners = {
     "interview-collaboration-native", "interview-shared-timer-native", "interview-native-concurrency",
     "mock-recruiting-cycle-native", "onboarding-concurrency",
     "recruitment-cycle-start-native",
-    "application-submit-race-native", "application-single-statement-native", "invitation-accept-race-native",
+    "application-submit-race-native", "application-single-statement-native", "application-question-version-native", "invitation-accept-race-native",
     "meeting-check-in-race-native", "club-claim-race-native", "voting-ballot-race-native",
     "interview-booking-contention-native",
   ],
@@ -49,7 +49,7 @@ const runners = {
   ],
   "scripts/test-decision-transactions-local.cjs": [
     "club-exports-native", "communications-native", "decision-transactions-native",
-    "recruitment-native", "recruitment-offers-native",
+    "recruitment-native", "recruitment-offers-native", "decision-sheet-native", "answers-voting-exports-native", "interview-schedule-native", "attendance-sheet-native",
   ],
   "scripts/test-scheduler-polling-local.cjs": [
     "scheduler-polling-native", "scheduler-release-native",
@@ -65,8 +65,8 @@ const gates = {
   "interview-booking-contention-native": ["OUTCLASS_CONTENTION_TEST_DATABASE_URL"],
 };
 const expectedSet = new Set(expected);
-assert.equal(expected.length, 49, "The inventory must track all 49 environment-gated top-level suites");
-assert.equal(expectedSet.size, expected.length, "Duplicate suite in the 49-test inventory");
+assert.equal(expected.length, 55, "The inventory must track all 55 environment-gated top-level suites");
+assert.equal(expectedSet.size, expected.length, "Duplicate suite in the 55-test inventory");
 const covered = new Set();
 for (const [runner, suites] of Object.entries(runners)) {
   const source = fs.readFileSync(runner, "utf8");

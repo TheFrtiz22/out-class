@@ -1,15 +1,42 @@
 import type { AppTransactionClient } from "@/utils/prisma"
 import type { ClubAccess } from "@/lib/permissions"
-import { activeMemberWhere, hasPermission } from "@/lib/permissions"
+import { activeMemberWhere } from "@/lib/permissions"
 import { stagedLabel, type StagedDecisionView } from "@/lib/staged-decisions"
 import { pipelineSummarySelect, pipelineSummaryProjection } from "@/lib/pipeline-summary"
 import { applicationStatusLabel } from "@/lib/application-status"
 import type { CsvCell } from "@/lib/csv"
 import { membershipRoleLabel } from "@/lib/copy/terms"
 import { defaultProfileFieldVisibility, restrictApplicationProfile, type ProfileFieldVisibility } from "@/lib/profile-field-visibility"
+import { DECISION_SHEET_HEADER, DECISION_SHEET_HINT } from "@/lib/decision-sheet"
+import { compareApplicants } from "@/lib/live-applicant-sorting"
+import { SCHEDULE_SHEET_HEADER } from "@/lib/interview-schedule-sheet"
+import { interviewCapabilities, type InterviewAccess } from "@/lib/interview-access"
+import { interviewDraftSchema } from "@/lib/interview-kits"
+import { formatScore } from "@/lib/interview-review-summary"
+import { anonymousApplicantLabel } from "@/lib/anonymous-review"
+import { resolveTimeZone } from "@/lib/time-format"
+import { pendingDecisionStatuses } from "@/lib/staged-decisions"
+import { answerText, visibleQuestionIds, type ApplicationQuestion } from "@/lib/student-applications"
+import { publicChoice } from "@/lib/voting-room"
+import { ballotOutcome } from "@/lib/voting-engine"
+import { hasPermission } from "@/lib/permissions"
+import { applicationDecisionGroup, decisionGroups } from "@/lib/application-decisions"
 
 type Member = ClubAccess & { id: string; userId: string }
-export type ExportTable = { header: string[]; rows: CsvCell[][] }
+/** Excel workbook only (lib/club-export-workbook.ts): the columns every applicant tab starts with, one
+ * entry per row, taken from the same privacy projection as the row itself (a blind round has no
+ * computing ID or email here either). `id` (the application) and `group` (the Applicants screen's decision group) are for the Summary's counts; the id is never written. */
+export type ApplicantCells = { id: string; lastName: string; firstName: string; computingId: string; email: string; round: string; status: string; outcome: string; group: string }
+/** `applicants` and `shared` (the CSV columns the workbook's leading columns replace) are read by the
+ * workbook alone. `hint` is a row of guidance a CSV writes under its header; it is not data, is not
+ * counted, and is left out of the workbook. */
+export type ExportTable = { header: string[]; rows: CsvCell[][]; hint?: string[]; applicants?: ApplicantCells[]; shared?: number[] }
+
+/** `status` is the stored status, or "" where the row may not show it. Without `outcome`, Outcome is the decision group. */
+function applicantCells(id: string, name: { firstName?: string | null; lastName?: string | null } | null | undefined, computingId: string, email: string, round: string, status: string, outcome?: string): ApplicantCells {
+  const group = decisionGroups.find(g => g.id === applicationDecisionGroup(status))?.label ?? ""
+  return { id, lastName: name?.lastName ?? "", firstName: name?.firstName ?? "", computingId, email, round, status: status ? applicationStatusLabel(status) : "", outcome: outcome ?? group, group }
+}
 
 /** Pilot-club column set (owner decision 2026-11-10), shared by the roster and
  * the leading applicant columns, then Email and Computing ID (StudentProfile.computingId).
@@ -100,7 +127,276 @@ export async function applicantExport(tx: AppTransactionClient, clubId: string, 
       view.roundScore ? view.roundScore.submitted : "",
     ]
   })
-  return { header, rows }
+  const applicants = views.map(({ app, view }) => {
+    const identified = view.studentId === app.studentId
+    return applicantCells(app.id, view.student.studentProfile, identified ? app.student.studentProfile?.computingId ?? "" : "", identified ? view.student.email : "", roundName.get(view.roundId) ?? "", view.status)
+  })
+  // First name, Last name, then (after the pilot person columns) Email, Computing ID, Status, Round.
+  const person = personHeader(profileFields).length
+  return { header, rows, applicants, shared: [0, 1, person - 2, person - 1, person, person + 1] }
+}
+
+/** Decision sheet (lib/decision-sheet.ts): applicants still waiting for a decision, through the same
+ * privacy projection as the pipeline. A blind round shows only the OutClass ID and the anonymous
+ * label; Outcome and Note are left for the club to fill in. No scores, notes or votes. */
+export async function decisionSheetExport(tx: AppTransactionClient, clubId: string, member: Member, roundId?: string | null): Promise<ExportTable> {
+  const [apps, rounds] = await Promise.all([
+    tx.application.findMany({
+      where: { clubId, status: { in: [...pendingDecisionStatuses, "WAITLISTED"] }, ...(roundId ? { roundId } : {}) },
+      select: { ...pipelineSummarySelect,
+        student: { select: { ...pipelineSummarySelect.student.select, studentProfile: { select: { ...pipelineSummarySelect.student.select.studentProfile.select, computingId: true } } } } },
+      orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
+    }),
+    tx.pipelineRound.findMany({ where: { clubId }, select: { id: true, name: true } }),
+  ])
+  const roundName = new Map(rounds.map(round => [round.id, round.name]))
+  // Rows follow the Applicants list's name order (lib/live-applicant-sorting.ts). The order is taken
+  // from the projected rows, so a blind round is ordered by its anonymous labels, never by real names.
+  // `applicants` is filled in that same order, one entry per row.
+  const applicants: ApplicantCells[] = []
+  const rows = apps.map(app => ({ app, view: pipelineSummaryProjection(app, member) }))
+    .sort((a, b) => compareApplicants(a.view, b.view, "name", false)).map(({ app, view }) => {
+    const identified = view.studentId === app.studentId
+    const profile = view.student.studentProfile
+    const computingId = identified ? app.student.studentProfile?.computingId ?? "" : ""
+    // Outcome stays blank: the club fills it in.
+    applicants.push({ ...applicantCells(app.id, profile, computingId, view.student.email, roundName.get(app.roundId) ?? "", app.status), outcome: "" })
+    return [app.id, computingId, profile?.firstName ?? "", profile?.lastName ?? "",
+      roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status), "", ""]
+  })
+  // Everything but OutClass ID and Note.
+  return { header: [...DECISION_SHEET_HEADER], hint: [...DECISION_SHEET_HINT], rows, applicants, shared: [1, 2, 3, 4, 5, 6] }
+}
+
+export const INTERVIEW_RESULTS_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Interviewer", "Submitted", "Score", "Final thoughts", "Applicant’s questions", "Additional notes"] as const
+
+/**
+ * Interview results: one row per submitted interview review, under the review screen's rules
+ * (actions/interview-kits.ts getSubmittedInterviewReview and listRoundScores):
+ * - interview leadership only (an interview office: President, Vice President or Board);
+ * - never the reader's own application, and nothing for an applicant they're recused from;
+ * - while the reader is on an applicant's current-round panel and hasn't submitted their own
+ *   review, other interviewers' reviews of that applicant stay hidden (independent scoring);
+ * - anonymous reviews give the score only: no names, round, time or text.
+ * Drafts never leave OutClass; neither do résumé annotations or per-question notes.
+ */
+export async function interviewResultsExport(tx: AppTransactionClient, clubId: string, member: Member & InterviewAccess, roundId?: string | null): Promise<ExportTable> {
+  if (!interviewCapabilities(member).readClosing) throw new Error("Interview results need interview leadership access")
+  const records = await tx.interviewRecord.findMany({
+    where: { completedAt: { not: null }, round: { clubId }, ...(roundId ? { roundId } : {}), interviewer: { clubId },
+      application: { clubId, studentId: { not: member.userId }, status: { not: "DRAFTING" } } },
+    select: { applicationId: true, roundId: true, interviewerId: true, anonymousReview: true, completedAt: true, draft: true,
+      evaluation: { select: { score: true, applicantQuestions: true, notes: true } },
+      round: { select: { name: true, order: true, anonymousReview: true } },
+      interviewer: { select: { user: { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } } } } } },
+      application: { select: { roundId: true, round: { select: { anonymousReview: true } }, student: { select: { studentProfile: { select: { firstName: true, lastName: true, computingId: true } } } } } } },
+    orderBy: [{ round: { order: "asc" } }, { applicationId: "asc" }, { completedAt: "asc" }, { id: "asc" }],
+  })
+  const applicationIds = [...new Set(records.map(r => r.applicationId))]
+  const [recusals, panels, own] = applicationIds.length ? await Promise.all([
+    tx.applicantRecusal.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, liftedAt: null }, select: { applicationId: true } }),
+    tx.interviewPanelAssignment.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, revokedAt: null }, select: { applicationId: true, roundId: true } }),
+    tx.evaluation.findMany({ where: { applicationId: { in: applicationIds }, interviewerId: member.id, submittedAt: { not: null } }, select: { applicationId: true, roundId: true } }),
+  ]) : [[], [], []]
+  const recused = new Set(recusals.map(r => r.applicationId))
+  const key = (applicationId: string, round: string | null) => `${applicationId}:${round}`
+  const assigned = new Set(panels.map(a => key(a.applicationId, a.roundId))), submitted = new Set(own.map(e => key(e.applicationId, e.roundId)))
+  const rows = records.flatMap(r => {
+    if (recused.has(r.applicationId)) return []
+    const k = key(r.applicationId, r.roundId)
+    if (r.interviewerId !== member.id && r.application.roundId === r.roundId && assigned.has(k) && !submitted.has(k)) return []
+    const anonymous = r.anonymousReview || r.round.anonymousReview || r.application.round.anonymousReview
+    const parsed = interviewDraftSchema.safeParse(r.draft), draft = parsed.success ? parsed.data : null
+    const profile = r.application.student.studentProfile, interviewer = r.interviewer.user.studentProfile
+    const score = r.evaluation?.score ?? draft?.score ?? null
+    return [[r.applicationId, anonymous ? "" : profile?.computingId ?? "", anonymous ? anonymousApplicantLabel(r.applicationId) : profile?.firstName ?? "", anonymous ? "" : profile?.lastName ?? "",
+      anonymous ? "Interview review" : r.round.name, interviewer ? `${interviewer.firstName} ${interviewer.lastName}` : r.interviewer.user.email,
+      anonymous || !r.completedAt ? "" : r.completedAt.toISOString(), score === null ? "" : formatScore(score),
+      anonymous ? "" : draft?.finalInterviewThoughts ?? "", anonymous ? "" : r.evaluation?.applicantQuestions ?? draft?.applicantQuestions ?? "",
+      anonymous ? "" : r.evaluation?.notes ?? draft?.additionalNotes ?? draft?.overallReview ?? ""]]
+  })
+  return { header: [...INTERVIEW_RESULTS_HEADER], rows }
+}
+
+/**
+ * Interview schedule sheet (lib/interview-schedule-sheet.ts): everyone invited to interview in a named
+ * interview round, with their current booking filled in (in the downloader's zone), so the sheet
+ * uploads back unchanged. Anonymous rounds are left out: their interviews can't be booked by name.
+ */
+export async function interviewScheduleExport(tx: AppTransactionClient, clubId: string, member: Member, roundId?: string | null): Promise<ExportTable> {
+  const [apps, reader] = await Promise.all([
+    tx.application.findMany({
+      where: { clubId, status: "INTERVIEWING", round: { type: { in: ["INTERVIEW", "GROUP_INTERVIEW"] }, anonymousReview: false, archivedAt: null }, ...(roundId ? { roundId } : {}) },
+      select: { ...pipelineSummarySelect, round: { select: { ...pipelineSummarySelect.round.select, name: true } },
+        student: { select: { ...pipelineSummarySelect.student.select, studentProfile: { select: { ...pipelineSummarySelect.student.select.studentProfile.select, computingId: true } } } },
+        bookings: { select: { roundId: true, slot: { select: { startTime: true, endTime: true, publishedPanelMemberIds: true, panelScheduleVersionId: true,
+          room: { select: { name: true, location: true, panelMemberIds: true } } } } } } },
+      orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
+    }),
+    tx.user.findUnique({ where: { id: member.userId }, select: { timezone: true } }),
+  ])
+  const zone = resolveTimeZone(reader?.timezone)
+  const panelOf = (slot: (typeof apps)[number]["bookings"][number]["slot"]) => slot.panelScheduleVersionId ? slot.publishedPanelMemberIds
+    : slot.room ? slot.room.panelMemberIds : [] // the designated panel, approved or still waiting for an owner
+  const panelIds = [...new Set(apps.flatMap(app => app.bookings.filter(b => b.roundId === app.roundId).flatMap(b => panelOf(b.slot))))]
+  const emails = new Map((panelIds.length ? await tx.clubMember.findMany({ where: { id: { in: panelIds }, clubId, ...activeMemberWhere }, select: { id: true, user: { select: { email: true } } } }) : [])
+    .map(m => [m.id, m.user.email]))
+  const part = (d: Date, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, ...options }).format(d)
+  const day = (d: Date) => part(d, { year: "numeric", month: "2-digit", day: "2-digit" })
+  const time = (d: Date) => part(d, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+  const rows = apps.map(app => {
+    const view = pipelineSummaryProjection(app, member)
+    const identified = view.studentId === app.studentId
+    const profile = view.student.studentProfile
+    const booking = app.bookings.find(b => b.roundId === app.roundId)
+    const slot = booking?.slot
+    return [app.id, identified ? app.student.studentProfile?.computingId ?? "" : "", profile?.firstName ?? "", profile?.lastName ?? "", app.round.name,
+      slot ? day(slot.startTime) : "", slot ? time(slot.startTime) : "", slot ? time(slot.endTime) : "", zone,
+      slot?.room?.name ?? "", slot?.room && slot.room.location !== slot.room.name ? slot.room.location : "",
+      slot ? panelOf(slot).map(id => emails.get(id)).filter(Boolean).join("; ") : ""]
+  })
+  return { header: [...SCHEDULE_SHEET_HEADER], rows }
+}
+
+/** Header text for a question: its prompt on one line, shortened, labelled when removed, never repeated. */
+function questionHeaders(questions: { prompt: string; archivedAt: Date | null }[]) {
+  const seen = new Map<string, number>()
+  return questions.map(q => {
+    const prompt = q.prompt.replace(/\s+/g, " ").trim() || "Question"
+    let label = (prompt.length > 100 ? `${prompt.slice(0, 99)}…` : prompt) + (q.archivedAt ? " (removed question)" : "")
+    const n = (seen.get(label) ?? 0) + 1; seen.set(label, n)
+    if (n > 1) label = `${label} (${n})`
+    return label
+  })
+}
+const isWebLink = (value: string) => { try { const url = new URL(value); return url.protocol === "https:" || url.protocol === "http:" } catch { return false } }
+
+/** Written answers, one column per question, under the same rules as the review screen
+ * (lib/pipeline-detail.ts): a blind round shows no answers (only the manager-reviewed anonymous
+ * summary), a member recused from an applicant sees none of that applicant's answers, and an
+ * answer to a follow-up the applicant can no longer see is left out. An uploaded document is
+ * noted, never linked (private storage); a link the applicant typed is written as typed. */
+export async function answersExport(tx: AppTransactionClient, clubId: string, member: Member, roundId?: string | null): Promise<ExportTable> {
+  const [apps, rounds, questions] = await Promise.all([
+    tx.application.findMany({
+      where: { clubId, status: { not: "DRAFTING" }, ...(roundId ? { roundId } : {}) },
+      select: { ...pipelineSummarySelect, anonymousReviewText: true, answers: { select: { questionId: true, response: true } },
+        student: { select: { ...pipelineSummarySelect.student.select, studentProfile: { select: { ...pipelineSummarySelect.student.select.studentProfile.select, computingId: true } } } } },
+      orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
+    }),
+    tx.pipelineRound.findMany({ where: { clubId }, select: { id: true, name: true } }),
+    tx.applicationQuestion.findMany({ where: { clubId }, orderBy: [{ order: "asc" }, { id: "asc" }],
+      select: { id: true, prompt: true, type: true, required: true, options: true, wordLimit: true, characterLimit: true, showIf: true, archivedAt: true } }),
+  ])
+  const roundName = new Map(rounds.map(round => [round.id, round.name]))
+  const recused = new Set((apps.length ? await tx.applicantRecusal.findMany({
+    where: { clubId, memberId: member.id, liftedAt: null, applicationId: { in: apps.map(app => app.id) } }, select: { applicationId: true } }) : []).map(r => r.applicationId))
+  // Current questions always get a column; a removed one only when an exported applicant answered it.
+  const answered = new Set(apps.flatMap(app => app.answers.filter(a => a.response.trim()).map(a => a.questionId)))
+  const columns = questions.filter(q => !q.archivedAt || answered.has(q.id))
+  const asQuestion = (q: typeof questions[number]): ApplicationQuestion => ({ ...q, options: q.options ?? undefined })
+  const anyBlind = apps.some(app => pipelineSummaryProjection(app, member).studentId !== app.studentId)
+  const applicants: ApplicantCells[] = []
+  const rows = apps.map(app => {
+    const view = pipelineSummaryProjection(app, member)
+    const identified = view.studentId === app.studentId
+    const profile = view.student.studentProfile
+    const computingId = identified ? app.student.studentProfile?.computingId ?? "" : ""
+    applicants.push(applicantCells(app.id, profile, computingId, view.student.email, roundName.get(app.roundId) ?? "", app.status))
+    const lead: CsvCell[] = [app.id, profile?.firstName ?? "", profile?.lastName ?? "", computingId,
+      roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status)]
+    const visible = visibleQuestionIds(questions.map(asQuestion), app.answers)
+    const byQuestion = new Map(app.answers.map(a => [a.questionId, a.response]))
+    const cells = columns.map(q => {
+      if (!identified || recused.has(app.id) || !visible.has(q.id)) return ""
+      const response = byQuestion.get(q.id) ?? ""
+      if (!response.trim()) return ""
+      if (q.type === "FILE_UPLOAD") return isWebLink(response) ? response : "Uploaded file (open in OutClass)"
+      return answerText(asQuestion(q), response)
+    })
+    return [...lead, ...cells, ...(anyBlind ? [!identified && !recused.has(app.id) ? app.anonymousReviewText ?? "" : ""] : [])]
+  })
+  return { header: ["OutClass ID", "First name", "Last name", "Computing ID", "Round", "Status", ...questionHeaders(columns), ...(anyBlind ? ["Anonymous review summary"] : [])], rows,
+    // First name, Last name, Computing ID, Round, Status: by position, since a question may carry any of those names.
+    applicants, shared: [1, 2, 3, 4, 5] }
+}
+
+const votingChoiceLabel: Record<ReturnType<typeof publicChoice>, string> = { ACCEPT: "Pass", HOLD: "Hold", REJECT: "Not pass", UNREVIEWED: "" }
+const easternDate = (value: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(value)
+
+/** Voting results: for each applicant in a session, the Pass / Not pass / Hold counts of every
+ * pass and the outcome recorded for it, under the same rules as the screens:
+ * - Live sessions (lib/voting-room-projection.ts): counts only once that applicant's ballot closed
+ *   (or the session ended); the outcome is the one the room confirmed.
+ * - Board (legacy) sessions (lib/voting-engine.ts): their screens never show per-choice counts, so
+ *   none are written; the outcome is the leader's override, else the result of the session's rule,
+ *   and only once the pass completed or the session ended (projectLegacyVoting).
+ * - The exporter's own application (actions/voting-room.ts getLiveVotingRoom): never counts, and no
+ *   outcome unless they lead the session.
+ * Never who voted, never how one person voted. Names follow the pipeline's privacy projection. */
+export async function votingResultsExport(tx: AppTransactionClient, clubId: string, member: Member, sessionId?: string | null): Promise<ExportTable> {
+  const sessions = await tx.votingSession.findMany({
+    where: { clubId, ...(sessionId ? { id: sessionId } : {}) },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, mode: true, autoAdvance: true, threshold: true, leaderMemberIds: true, startedAt: true, createdAt: true, endedAt: true, finalizedAt: true,
+      round: { select: { name: true } }, _count: { select: { participants: true } },
+      candidates: { select: { applicationId: true, position: true }, orderBy: [{ position: "asc" }, { applicationId: "asc" }] },
+      passes: { orderBy: { number: "asc" }, select: { number: true, state: true,
+        candidates: { select: { applicationId: true, ballotState: true, confirmedDecision: true, withoutVote: true, override: true,
+          ballots: { select: { decision: true } } } } } } },
+  })
+  const appIds = [...new Set(sessions.flatMap(s => s.candidates.map(c => c.applicationId)))]
+  // The round name and computing ID are read for the workbook's leading columns only.
+  const apps = appIds.length ? await tx.application.findMany({ where: { clubId, id: { in: appIds } }, select: { ...pipelineSummarySelect,
+    round: { select: { anonymousReview: true, name: true } },
+    student: { select: { ...pipelineSummarySelect.student.select, studentProfile: { select: { ...pipelineSummarySelect.student.select.studentProfile.select, computingId: true } } } } } }) : []
+  const appById = new Map(apps.map(app => [app.id, app]))
+  const maxPass = Math.max(1, ...sessions.map(s => s.passes.length ? Math.max(...s.passes.map(p => p.number)) : 1))
+  const header = ["Session", "OutClass ID", "First name", "Last name",
+    ...Array.from({ length: maxPass }, (_, i) => [`Pass ${i + 1}: Pass`, `Pass ${i + 1}: Not pass`, `Pass ${i + 1}: Hold`, `Pass ${i + 1}: Outcome`]).flat(),
+    "Final outcome", "Decided without a vote"]
+  const applicants: ApplicantCells[] = []
+  const rows = sessions.flatMap(session => {
+    const label = `${session.round.name} · ${easternDate(session.startedAt ?? session.createdAt)}`
+    const ended = !!(session.endedAt || session.finalizedAt)
+    const legacy = session.mode !== "LIVE"
+    const leads = session.leaderMemberIds.includes(member.id) && hasPermission(member, "decisions.start")
+    return session.candidates.flatMap(candidate => {
+      const app = appById.get(candidate.applicationId)
+      if (!app) return []
+      const own = app.studentId === member.userId
+      const view = pipelineSummaryProjection(app, member)
+      const profile = view.student.studentProfile
+      const identified = view.studentId === app.studentId
+      let final = "", withoutVote = false
+      const passCells = Array.from({ length: maxPass }, (_, i) => {
+        const pass = session.passes.find(p => p.number === i + 1)
+        const entry = pass?.candidates.find(c => c.applicationId === candidate.applicationId)
+        if (!pass || !entry) return ["", "", "", ""]
+        let outcome: string, counted: boolean
+        if (legacy) {
+          const settled = ended || pass.state !== "OPEN" || !!entry.override
+          const result = entry.override ?? ballotOutcome(entry.ballots, session._count.participants, session.autoAdvance, session.threshold).outcome
+          outcome = settled ? votingChoiceLabel[publicChoice(result === "UNRESOLVED" ? null : result)] : ""
+          counted = false
+        } else {
+          outcome = votingChoiceLabel[publicChoice(entry.confirmedDecision)]
+          counted = ended || entry.ballotState === "CLOSED" || entry.ballotState === "CONFIRMED"
+        }
+        if (own) { counted = false; if (!leads) outcome = "" }
+        if (outcome) final = outcome
+        if (outcome && (entry.withoutVote || (!!entry.override && entry.override === (legacy ? entry.override : entry.confirmedDecision)))) withoutVote = true
+        const count = (decision: string) => counted ? entry.ballots.filter(b => b.decision === decision).length : ""
+        return [count("PASS"), count("NOT_PASS"), count("HOLD"), outcome]
+      }).flat()
+      // The exporter's own application: like its outcome, its status is shown only to someone leading the session.
+      applicants.push(applicantCells(app.id, profile, identified ? app.student.studentProfile?.computingId ?? "" : "", view.student.email, app.round.name ?? "",
+        own && !leads ? "" : app.status, final))
+      return [[label, app.id, profile?.firstName ?? "", profile?.lastName ?? "", ...passCells, final, final && withoutVote ? "Yes" : final ? "No" : ""]]
+    })
+  })
+  // First name, Last name and Final outcome (written as Outcome).
+  return { header, rows, applicants, shared: [2, 3, header.length - 2] }
 }
 
 /** Active members only: the pilot column set has no status column. */

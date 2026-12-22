@@ -82,6 +82,43 @@ test('an exact room link the server reports unavailable shows the cannot-open st
  assert.deepEqual(seen,['a']);assert.equal(kit(t),undefined);assert.match(text(t),/couldn.t open this interview/i);
  const ok=harness({url:'https://out-class.net/club/club/interview?interviewTab=rooms&applicationId=a&roundId=r'});ok.render();await flush();t=ok.render();t=ok.render();assert.equal(kit(t).props.applicationId,'a','an available exact entry still opens the linked candidate');
 });
+// The harness stubs "@/…" modules by name, so PANEL_WAITING_MESSAGE renders as its own name here; its text is
+// asserted in tests/interview-panel-approval.test.cjs.
+test('a room link whose only obstacle is the owner’s approval says so instead of the cannot-open state, and opens once approved',async()=>{
+ let approved=false;const seen=[];
+ const h=harness({url:'https://out-class.net/club/club/interview?interviewTab=rooms&applicationId=a&roundId=r',resolveEntry:async input=>{seen.push(input.applicationId);return approved?input:{unavailable:'Waiting',waitingForApproval:true}}});
+ h.render();await flush();let t=h.render();t=h.render();
+ assert.equal(kit(t),undefined,'no candidate opens while waiting');
+ assert.match(text(t),/PANEL_WAITING_MESSAGE You can open this interview once they do\./);assert.doesNotMatch(text(t),/couldn.t open this interview/i);
+ const again=nodes(t).find(n=>n.type==='Button');assert.equal(text(again),'Check again');
+ // Still waiting: the same state, not the generic one.
+ again.props.onClick();t=h.render();await flush();t=h.render();t=h.render();assert.match(text(t),/PANEL_WAITING_MESSAGE/);
+ approved=true;nodes(t).find(n=>n.type==='Button').props.onClick();t=h.render();await flush();t=h.render();t=h.render();
+ assert.equal(kit(t).props.applicationId,'a','the owner’s approval opens the linked interview');assert.deepEqual(seen,['a','a','a']);
+});
+test('a general failure after waiting returns to the cannot-open state',async()=>{
+ let waiting=true;
+ const h=harness({url:'https://out-class.net/club/club/interview?interviewTab=rooms&applicationId=a&roundId=r',resolveEntry:async()=>waiting?{unavailable:'Waiting',waitingForApproval:true}:{unavailable:'This interview isn’t available with your current access.'}});
+ h.render();await flush();let t=h.render();t=h.render();assert.match(text(t),/PANEL_WAITING_MESSAGE/);
+ waiting=false;nodes(t).find(n=>n.type==='Button').props.onClick();t=h.render();await flush();t=h.render();t=h.render();
+ assert.match(text(t),/couldn.t open this interview/i);assert.doesNotMatch(text(t),/PANEL_WAITING_MESSAGE/);assert.equal(text(nodes(t).find(n=>n.type==='Button')),'Try again');
+});
+test('access that ends mid-interview because the room now waits for an owner shows the waiting message, keeping the unsaved-notes notice',async()=>{
+ let waiting=false;const calls=[];
+ const h=harness({resolveEntry:async input=>{calls.push(input);return waiting?{unavailable:'Waiting',waitingForApproval:true}:input}});
+ h.render();await flush();let t=h.render();t=h.render();nodes(t).find(n=>n.props?.id==='interview-candidate').props.onChange('a');t=h.render();
+ waiting=true;kit(t).props.onAccessRevoked(true);t=h.render();await flush();t=h.render();t=h.render();
+ assert.equal(kit(t),undefined);assert.match(text(t),/PANEL_WAITING_MESSAGE/);assert.match(text(t),/hadn’t saved stay in this browser/);
+ assert.deepEqual(calls.at(-1),{clubId:'club',applicationId:'a',roundId:'r'});
+});
+test('a waiting answer that arrives after Try again is dropped, so it cannot relabel a later failure',async()=>{
+ let release;const late=new Promise(r=>release=r);
+ const h=harness({resolveEntry:async()=>{await late;return{unavailable:'Waiting',waitingForApproval:true}}});
+ h.render();await flush();let t=h.render();t=h.render();nodes(t).find(n=>n.props?.id==='interview-candidate').props.onChange('a');t=h.render();
+ kit(t).props.onAccessRevoked(false);t=h.render();t=h.render();assert.match(text(t),/couldn.t open this interview/i);
+ h.deny();nodes(t).find(n=>n.type==='Button').props.onClick();t=h.render();release();await flush();await flush();t=h.render();t=h.render();
+ assert.match(text(t),/couldn.t open this interview/i);assert.doesNotMatch(text(t),/PANEL_WAITING_MESSAGE/);
+});
 // Production QA 2026-11-13: removed from the panel mid-interview.
 test('an ACCESS_REVOKED refusal from the room switches to the access-removed state and stops entry validation until Try again',async()=>{
  const h=harness();h.render();await flush();let t=h.render();t=h.render();nodes(t).find(n=>n.props?.id==='interview-candidate').props.onChange('a');t=h.render();

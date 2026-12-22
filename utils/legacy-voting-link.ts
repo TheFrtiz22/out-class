@@ -45,7 +45,7 @@ export async function votingRoomsForViewer(): Promise<{ signedIn: boolean; clubs
       select: { userId: true, clubId: true, status: true, alumniSince: true, isOwner: true, permissions: true, club: { select: { name: true } } },
       orderBy: { club: { name: "asc" } },
     })
-    // The same gate as the Voting room itself (Decide → Vote), so every link offered opens.
+    // The same gate as the Voting room itself (Decide → Voting room), so every link offered opens.
     // A graduate kept as owner is hand-over only (lib/graduate-access.ts): no Voting room link.
     const graduation = members.length ? readGraduation(prisma)(viewer.userId) : null
     const marked = await Promise.all(members.map(m => graduateClubAccess(prisma, m, () => graduation!)))

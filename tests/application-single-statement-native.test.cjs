@@ -158,6 +158,85 @@ test('application saves run as one statement with the interactive path\'s refusa
     assert.equal(raced.ok, false); assert.match(raced.error, /already been submitted/); assert.equal(raced.interactive, false);
   });
 
+  await t.test('the server clock decides at the deadline: one second before, at and after closing, and after a lock wait', async () => {
+    const statementLib = load('utils/application-statement.ts');
+    const { applicationAvailability } = load('lib/club-settings.ts');
+    const { applicationFormVersion } = load('lib/application-form-version.ts');
+    const second = 1000;
+    // The interactive path's rule (actions/applications.ts prepareApplication): open strictly before the deadline.
+    const deadline = new Date(Date.now() + 60 * second);
+    assert.equal(applicationAvailability({ applicationOpen: true, applicationDeadline: deadline }, new Date(+deadline - second)), true, 'interactive: one second before');
+    assert.equal(applicationAvailability({ applicationOpen: true, applicationDeadline: deadline }, new Date(+deadline)), false, 'interactive: at closing');
+    assert.equal(applicationAvailability({ applicationOpen: true, applicationDeadline: deadline }, new Date(+deadline + second)), false, 'interactive: one second after');
+
+    // The statement's rule, with the server's clock reading given as p_now (the database clock is earlier here,
+    // so the given reading decides): one second before writes, at and after closing refuse and write nothing.
+    const statementInput = async (f, now) => {
+      const draft = await operator.application.findFirst({ where: { studentId: f.student.id, clubId: f.club.id } });
+      const questions = [{ id: f.question.id, prompt: f.question.prompt, type: f.question.type, required: f.question.required, options: f.question.options, wordLimit: f.question.wordLimit, characterLimit: f.question.characterLimit ?? null, showIf: f.question.showIf ?? null }];
+      return {
+        studentId: f.student.id, clubId: f.club.id, schoolId: f.club.schoolId, submit: true, now,
+        testRequirement: f.club.testRequirement, profile: { alumni: false, phone: '+14345550123', sat: null, act: null },
+        questions,
+        roundId: f.round.id, applicationId: draft.id, checkCycle: true, cycleId: f.cycle.id, expectedAnswers: null,
+        answers: [{ questionId: f.question.id, response: 'Final' }],
+        formVersion: applicationFormVersion(questions),
+      };
+    };
+    for (const [label, delta, accepted] of [['one second before', -second, true], ['at closing', 0, false], ['one second after', second, false]]) {
+      const f = await setup({ applicationDeadline: new Date(Date.now() + 60 * second) });
+      await f.call(() => applications.saveApplicationDraft(f.input('Draft')));
+      const at = new Date(+f.club.applicationDeadline + delta);
+      const outcome = await statementLib.runApplicationStatement(operator, await statementInput(f, at)).then(value => ({ ok: true, value }), error => ({ ok: false, error: String(error?.message || error) }));
+      const app = await operator.application.findFirst({ where: { studentId: f.student.id }, include: { answers: true } });
+      if (accepted) {
+        assert.equal(outcome.ok, true, `${label}: ${JSON.stringify(outcome)}`); assert.equal(outcome.value.kind, 'written', `${label}: ${JSON.stringify(outcome.value)}`);
+        assert.equal(app.status, 'SUBMITTED', label); assert.deepEqual(app.answers.map(a => a.response), ['Final'], label);
+      } else {
+        assert.equal(outcome.ok, false, label); assert.match(outcome.error, /Applications are closed/, label);
+        assert.equal(app.status, 'DRAFTING', label); assert.deepEqual(app.answers.map(a => a.response), ['Draft'], `${label}: nothing written`);
+      }
+    }
+
+    // A submit sent before closing that waits on a lock (a leader's change to the club holds it) until after
+    // closing is decided by the server's clock once it holds the lock: refused, nothing written, on both paths.
+    // A control with a later deadline shows the same wait alone does not refuse it.
+    const holdClub = clubId => {
+      let taken; const ready = new Promise(resolve => { taken = resolve; });
+      const done = operator.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "Club" WHERE id = ${clubId} FOR UPDATE`;
+        taken(); await sleep(2000);
+      }, { timeout: 10000, maxWait: 5000 });
+      return { ready, done };
+    };
+    for (const [path, statementOff] of [['one statement', false], ['interactive', true]]) {
+      for (const [label, closesIn, accepted] of [['closes during the wait', 800, false], ['control: closes later', 60 * second, true]]) {
+        const f = await setup();
+        await f.call(() => applications.saveApplicationDraft(f.input('Draft')));
+        await operator.club.update({ where: { id: f.club.id }, data: { applicationDeadline: new Date(Date.now() + closesIn) } });
+        const lock = holdClub(f.club.id);
+        await lock.ready;
+        if (statementOff) process.env.OUTCLASS_APPLY_SINGLE_STATEMENT = 'off';
+        let result; const started = Date.now();
+        try { result = await track(() => f.call(() => applications.submitApplication(f.input('Final')))); } finally { delete process.env.OUTCLASS_APPLY_SINGLE_STATEMENT; }
+        await lock.done;
+        const app = await operator.application.findFirst({ where: { studentId: f.student.id }, include: { answers: true } });
+        const name = `${path}, ${label}`;
+        // The submit really waited on the lock (an early refusal before closing would prove nothing), on the path named.
+        assert.ok(Date.now() - started >= 1200, `${name}: waited ${Date.now() - started} ms`);
+        assert.equal(statementOff ? result.interactive : result.statement, true, `${name}: ran on the ${path} path`);
+        if (accepted) {
+          assert.equal(result.ok, true, `${name}: ${JSON.stringify(result)}`);
+          assert.equal(app.status, 'SUBMITTED', name);
+        } else {
+          assert.equal(result.ok, false, name); assert.match(result.error, /Applications are closed/, name);
+          assert.equal(app.status, 'DRAFTING', name); assert.equal(app.submittedAt, null, name);
+          assert.deepEqual(app.answers.map(a => a.response), ['Draft'], `${name}: nothing written`);
+        }
+      }
+    }
+  });
+
   await t.test('a changed input hands the save to the interactive path, which decides it as before', async () => {
     // A required question added after the early read: the statement reports STALE, writes nothing,
     // and the interactive path refuses the submit for the missing answer.
