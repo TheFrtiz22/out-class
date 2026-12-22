@@ -111,6 +111,7 @@ async function classify(tx: AppTransactionClient, clubId: string, userId: string
  * Everything already on the calendars of the applicants, interviewers and locations in the file,
  * across the uploaded time range: the applicants' other bookings (any club; described without the
  * club), interviewers' official panels and grants (any club), and this club's rooms at the same location.
+ * An uploaded interview keeps its interviewers busy even while its panel waits for an owner (any club).
  * An open time nobody has booked is listed as `open`: it shows as a note and blocks nothing.
  * Imported bookings are listed one by one (a move frees the old time) with their slot key, so a row
  * joining an existing imported slot shares it instead of clashing with it.
@@ -125,22 +126,26 @@ async function commitments(tx: AppTransactionClient, clubId: string, rows: Sched
   const userOfMember = new Map(memberships.map(m => [m.id, m.userId])), memberIds = memberships.map(m => m.id);
   const [studentBookings, slots, grants] = await Promise.all([
     students.length ? tx.interviewBooking.findMany({ where: { application: { studentId: { in: students } }, slot: window }, select: { id: true, application: { select: { studentId: true } }, slot: { select: { clubId: true, startTime: true, endTime: true } } } }) : [],
-    tx.interviewSlot.findMany({ where: { ...window, room: { isOpen: true }, OR: [
-      { clubId },
-      ...(memberIds.length ? [{ panelScheduleVersionId: { not: null }, publishedPanelMemberIds: { hasSome: memberIds } }, { panelScheduleVersionId: null, room: { panelApprovedBy: { not: null }, approvedPanelMemberIds: { hasSome: memberIds } } }] : []),
+    tx.interviewSlot.findMany({ where: { ...window, OR: [
+      { clubId, room: { isOpen: true } },
+      ...(memberIds.length ? [{ room: { isOpen: true }, panelScheduleVersionId: { not: null }, publishedPanelMemberIds: { hasSome: memberIds } }, { panelScheduleVersionId: null, room: { isOpen: true, panelApprovedBy: { not: null }, approvedPanelMemberIds: { hasSome: memberIds } } },
+        // Booked, whoever approved the panel and even if the room closed since: kept below only if an upload booked it.
+        { panelScheduleVersionId: null, bookings: { some: {} }, room: { panelMemberIds: { hasSome: memberIds } } }] : []),
     ] }, select: { id: true, clubId: true, startTime: true, endTime: true, panelScheduleVersionId: true, publishedPanelMemberIds: true,
-      room: { select: { roundId: true, name: true, location: true, panelMemberIds: true, approvedPanelMemberIds: true } }, bookings: { select: { id: true } } } }),
+      room: { select: { roundId: true, name: true, location: true, isOpen: true, panelMemberIds: true, approvedPanelMemberIds: true } }, bookings: { select: { id: true } } } }),
     interviewerUserIds.length ? tx.interviewPanelAssignment.findMany({ where: { revokedAt: null, member: { userId: { in: interviewerUserIds } }, application: { bookings: { some: { slot: window } } } },
       select: { roundId: true, member: { select: { userId: true } }, application: { select: { clubId: true, bookings: { where: { slot: window }, select: { id: true, roundId: true, slot: { select: { startTime: true, endTime: true } } } } } } } }) : [],
   ]);
   const slotBookingIds = slots.flatMap(s => s.bookings.map(b => b.id));
-  const imported = new Set(slotBookingIds.length ? (await tx.auditLog.findMany({ where: { clubId, action: SCHEDULE_IMPORT_BOOKING_ACTION, targetId: { in: slotBookingIds } }, select: { targetId: true } })).map(a => a.targetId) : []);
+  const imported = new Set(slotBookingIds.length ? (await tx.auditLog.findMany({ where: { action: SCHEDULE_IMPORT_BOOKING_ACTION, targetId: { in: slotBookingIds } }, select: { targetId: true } })).map(a => a.targetId) : []);
   // Another club's calendar is never described: no time, no club, just that the time is taken.
   const when = (s: { startTime: Date; endTime: Date }, club: string) => club === clubId ? ` (${scheduleWhen(s.startTime, s.endTime, zone)})` : " at that time";
   const busy: ScheduleBusy[] = [];
   for (const b of studentBookings) busy.push({ who: `user:${b.application.studentId}`, start: b.slot.startTime, end: b.slot.endTime, label: `another interview the applicant has${when(b.slot, b.slot.clubId)}`, bookingId: b.id });
   for (const slot of slots) {
-    const panel = slot.panelScheduleVersionId ? slot.publishedPanelMemberIds : slot.room!.approvedPanelMemberIds.filter(id => slot.room!.panelMemberIds.includes(id));
+    const uploaded = slot.bookings.some(b => imported.has(b.id));
+    if (!uploaded && !slot.room!.isOpen) continue;
+    const panel = slot.panelScheduleVersionId ? slot.publishedPanelMemberIds : uploaded ? slot.room!.panelMemberIds : slot.room!.approvedPanelMemberIds.filter(id => slot.room!.panelMemberIds.includes(id));
     const users = panel.flatMap(id => userOfMember.has(id) ? [userOfMember.get(id)!] : []);
     const mine = slot.clubId === clubId;
     const entries = (extra: Partial<ScheduleBusy>) => {
