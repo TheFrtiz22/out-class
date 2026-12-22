@@ -166,6 +166,32 @@ test('performance events keep what is needed to find slow routes: timings, opera
   for (const key of ['user', 'tags', 'extra', 'breadcrumbs', 'server_name']) assert.equal(key in event, false, key)
 })
 
+// Runs the installed SDK, not a mock: an option the SDK ignores by default once left every trace unscrubbed.
+// tests/sentry-scrub-browser.test.cjs does the same for the browser build.
+for (const runtime of ['node', 'edge']) test(`the installed SDK sends only scrubbed traces (${runtime})`, () => {
+  const script = `
+    const ts = require('typescript'), fs = require('node:fs'), m = { exports: {} }
+    const code = ts.transpileModule(fs.readFileSync('lib/sentry-scrub.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+    new Function('require', 'module', 'exports', code)(require, m, m.exports)
+    const Sentry = require('@sentry/nextjs'), sent = []
+    Sentry.init({ ...m.exports.sentryOptions('https://key@o1.ingest.sentry.io/1', 'production', 'server'), tracesSampleRate: 1,
+      transport: () => ({ send: async envelope => { sent.push(envelope); return {} }, flush: async () => true }) })
+    Sentry.setUser({ id: 'acct-1', email: 'student@virginia.edu' })
+    Sentry.startSpan({ name: 'GET /q/sharecode?token=invite-token-xyz', op: 'http.server', forceTransaction: true, attributes: { 'http.url': 'https://www.out-class.net/q/sharecode?token=invite-token-xyz' } }, () =>
+      Sentry.startSpan({ name: "SELECT 'private-applicant-note'", op: 'db', attributes: { 'db.statement': 'private-applicant-note' } }, () => {}))
+    Sentry.flush(3000).then(() => process.stdout.write('SENT' + JSON.stringify({ entry: require.resolve('@sentry/nextjs'), sent }), () => process.exit(0)))`
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/SENTRY|NODE_OPTIONS/.test(key)))
+  const run = require('node:child_process').spawnSync(process.execPath, [...(runtime === 'edge' ? ['--conditions=edge'] : []), '-e', script], { encoding: 'utf8', timeout: 60_000, env })
+  assert.equal(run.status, 0, run.stderr)
+  const { entry, sent } = JSON.parse(run.stdout.split('SENT')[1]), json = JSON.stringify(sent), items = sent.flatMap(([, list]) => list)
+  assert.match(entry, runtime === 'edge' ? /edge/ : /index\.server/, 'the right SDK build ran')
+  assert.deepEqual(items.map(([header]) => header.type), ['transaction'], 'one trace, and no spans sent outside it')
+  assert.equal(items[0][1].spans.length, 1)
+  assert.equal(items[0][1].transaction, 'GET /q/[id]')
+  for (const canary of CANARIES) assert.ok(!json.includes(canary), `leaked ${canary}: ${json}`)
+  assert.doesNotMatch(run.stdout + run.stderr, /are ignored/, 'the SDK accepts every privacy option')
+})
+
 test('span names: only request, route and asset spans keep names, and only plain words survive', () => {
   for (const op of ['db', 'db.query', 'prisma:engine:db_query', 'cache.get', 'redis', 'ui.click', 'function', 'custom', undefined]) assert.equal(s.describeSpan(op, 'SELECT note'), undefined, op)
   assert.equal(s.describeSpan('http.client', 'POST /api/applications/submit'), 'POST /api/applications/[id]')
