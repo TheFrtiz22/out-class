@@ -751,6 +751,14 @@ deploy dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4 READY yes | new runtime error classes 0 
 - 2026-12-22, after merging main (#805 changed the same panel): the new test plus related scheduling and panel-approval files, 42 pass, 0 fail, 0 skipped; typecheck clean; lint 0 errors.
 - test-gap-reviewer: asked for a test that the waiting schedule and applicant rows are hidden while access is checked again. Added; it fails with the hiding code removed. The first test now holds the reload and checks the result is visible while the page is hidden. Integration coverage check run; no suite there covers this panel.
 
+## SCHEDULE-IMPORT-LISTED-TWICE (2026-12-21)
+- `node --test tests/interview-schedule-sheet.test.cjs`: 7 pass, 0 fail, 0 skipped. The new test fails on the old code at "the first row is not kept as Ready".
+- `tests/interview-schedule-native.test.cjs` against a throwaway local PostgreSQL 16 with all migrations: 1 pass, 0 skipped. It checks preview and save; approval of a sheet mixing a twice-listed applicant with others is covered only by the plan-key unit assertion.
+- Non-browser test files (649 of 795) in the cloud sandbox, run file by file: 3,586 pass, 0 fail, 47 skipped (gated suites, not a pass).
+- `pnpm run test:migrations`, `typecheck`, `lint`: pass. No schema change.
+- Not run locally: the 146 browser, Playwright and e2e test files (the pinned Playwright's browser is not in the sandbox), and `build`. The preview was not seen in a real browser.
+- test-gap-reviewer: no critical gaps; its action-level suggestion was added to the native test for preview and save.
+
 ## Post-merge release check for #774 (collected 2026-12-21 03:52–05:01 UTC)
 2026-12-21 #774/0a623aa5 app gates: CI validate success on PR head 98cd233d (local: export test files 122/0/0; full suite, test:migrations and build not run locally) migrations n/a (none in the PR) lint ok types ok | integration skips: CI jobs skipped by path filter (accessibility, authenticated-accessibility, Local Auth, Private Storage, native-application-transactions) | agent-hook tests n/a
 deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 | advisor delta +0 from this PR | rollback target dpl_7gFEtGcEkFzoY3yAy3NHGry4Dzjc | verdict WATCH (see notes)
