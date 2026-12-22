@@ -9,6 +9,7 @@ import {
 import { SCHEDULE_SHEET_MAX_BYTES, parseScheduleSheet, scheduleStatusLabels, type SchedulePreviewRow } from "@/lib/interview-schedule-sheet"
 import { onboardingTable } from "@/lib/onboarding-presentation"
 import { formatDateTime } from "@/lib/time-format"
+import { INTERVIEWER_ACCESS_PATH, scheduleApprovedMessage } from "@/lib/interview-panel-approval"
 import { useTimeZone } from "@/contexts/time-zone"
 import { ActionWorkflow } from "@/components/product/action-workflow"
 import { Button } from "@/components/ui/button"
@@ -146,11 +147,10 @@ export function PendingInterviewSchedule({ clubId, refresh, visible = true, onCh
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {done ? <div role="status" className="space-y-2 rounded-xl border bg-muted/30 p-4">
           <p className="font-medium">{done.booked} booked{done.moved ? ` · ${done.moved} moved` : ""}{done.rooms ? ` · ${plural(done.rooms, "new room")}` : ""}</p>
-          <p className="text-sm text-muted-foreground">Applicants got the usual interview confirmation.{done.panelsApproved ? " Interviewers can open these interviews now." : ""}</p>
-          {!done.panelsApproved && <p className="text-sm font-medium">An owner still has to approve these rooms’ panels on Interview access. Interviewers can open the interviews after that.</p>}
+          <p className={done.panelsApproved ? "text-sm text-muted-foreground" : "text-sm"}>{scheduleApprovedMessage(done)}</p>
         </div> : visible && pending && <>
           <ScheduleRows preview={pending} />
-          <p className="text-sm text-muted-foreground">Approving books {plural(count, "interview")} and sends applicants the usual interview confirmation.{pending.approvesPanels ? " It also approves these panels." : " New rooms’ panels then need an owner’s approval on Interview access."}</p>
+          <p className="text-sm text-muted-foreground">Approving books {plural(count, "interview")} and sends applicants the usual interview confirmation.{pending.approvesPanels ? " It also approves these panels." : ` New rooms’ panels then need an owner’s approval under ${INTERVIEWER_ACCESS_PATH}; owners are notified.`}</p>
           <div className="flex flex-wrap items-center gap-3">
             <Button disabled={busy || !count} onClick={() => void decide("approve")}>{busy ? "Working…" : `Approve ${plural(count, "new time")}`}</Button>
             <Button variant="outline" disabled={busy} onClick={() => void decide("discard")}>Discard</Button>

@@ -8,7 +8,7 @@ test('schedule approval: the result stays open through the page reload until the
  const f=await fixture({
   entry:`import React from'react';import{createRoot}from'react-dom/client';import{InterviewReadScope}from'@/components/interviews/interview-read-scope';import{RoomManager}from'@/components/interviews/room-manager';
    createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-6xl p-5"><InterviewReadScope clubId={window.initial.club.id}><RoomManager clubId={window.initial.club.id}/></InterviewReadScope></main>);`,
-  mocks:{
+  extraMocks:{
    // A live (not Demo) club with schedule sheets on; the approver holds every permission but is not an owner.
    // 'fixture:access-refreshed' hands the page a new identity snapshot, as a refresh of the signed-in user does.
    '@/contexts/demo-context':"exports.useDemoMode=()=>({ready:true,isDemoEnabled:false})",
@@ -21,7 +21,7 @@ test('schedule approval: the result stays open through the page reload until the
     let pending={id:'import',filename:'schedule.csv',uploadedBy:'Uma Uploader',uploadedAt:'2099-09-07T15:00:00.000Z',rows:[row,{...row,rowNumber:3,applicant:'Eve Park'}],summary:{ready:2,moves:0,unchanged:0,problems:0},planKey:'k',timezone:'America/New_York',approvesPanels:false};
     exports.previewInterviewSchedule=no;exports.saveInterviewSchedule=no;exports.discardInterviewSchedule=no;
     exports.getPendingInterviewSchedule=async()=>ok(pending);
-    exports.approveInterviewSchedule=async()=>{pending=null;const refreshed=()=>dispatchEvent(new Event('fixture:access-refreshed'));refreshed();setTimeout(refreshed,150);return ok({booked:2,moved:0,rooms:1,panelsApproved:false})}`,
+    exports.approveInterviewSchedule=async()=>{pending=null;const refreshed=()=>dispatchEvent(new Event('fixture:access-refreshed'));refreshed();setTimeout(refreshed,150);return ok({booked:2,moved:0,rooms:1,panelsApproved:false,panelsWaiting:1,ownersNotified:1})}`,
   },
  })
  let browser
@@ -30,7 +30,7 @@ test('schedule approval: the result stays open through the page reload until the
   let approved=false,reloads=0;page.on('request',r=>{if(approved&&r.url().endsWith('/action')&&r.postData()?.includes('"getRoomWorkspace"'))reloads++})
   await page.goto(f.url);await page.getByText('Interview schedule waiting for approval').waitFor()
   await page.getByRole('button',{name:'Review'}).click()
-  const panel=page.getByRole('dialog',{name:'Approve new times'});await panel.getByText('New rooms’ panels then need an owner’s approval on Interview access.').waitFor()
+  const panel=page.getByRole('dialog',{name:'Approve new times'});await panel.getByText('New rooms’ panels then need an owner’s approval under Schedule › Edit schedule').waitFor()
   approved=true;await panel.getByRole('button',{name:'Approve 2 new times'}).click()
   const result=panel.getByRole('status').filter({hasText:'2 booked · 1 new room'});await result.waitFor()
   // The page reloads underneath (both access refreshes land and the schedule loads again); the result is still there afterward.
@@ -38,7 +38,7 @@ test('schedule approval: the result stays open through the page reload until the
   assert.ok(reloads>=1,'the page reloaded after the approval')
   assert.ok(await result.isVisible(),'the result stays on screen after the page reloads')
   await result.getByText('Applicants got the usual interview confirmation.').waitFor()
-  const owner=result.getByText('An owner still has to approve these rooms’ panels on Interview access. Interviewers can open the interviews after that.')
+  const owner=result.getByText('An owner approves the new rooms’ panels under Schedule › Edit schedule › “Interviewer access and question editors”; interviewers can open the interviews after that. An owner has been notified.')
   assert.ok(await owner.isVisible(),'a leader who is not an owner reads that an owner still has to approve the panels')
   await owner.scrollIntoViewIfNeeded();const box=await owner.boundingBox();assert.ok(box&&box.y>=0&&box.y+box.height<=900,'the owner-approval line is on screen, not below the fold')
   assert.equal(await panel.getByRole('button',{name:/^Approve/}).count(),0,'nothing is left to approve')
