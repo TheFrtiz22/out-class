@@ -38,6 +38,7 @@ import { useAssignedInterviewRooms } from "./interview-read-scope"
 import { SchedulingOverflowMenu, SchedulingToolsProvider } from "@/components/interviews/scheduling-tools"
 import { useScheduleSheetTools } from "@/components/interviews/schedule-sheet-tools"
 import { interviewEntryAction, interviewEntryHref, type InterviewRoomEntry } from "@/lib/interview-entry"
+import { INTERVIEWER_ACCESS_ANCHOR, INTERVIEWER_ACCESS_PARAM, INTERVIEWER_ACCESS_SECTION, interviewerAccessHref, panelsWaitingSummary, roomsWaitingForPanelApproval } from "@/lib/interview-panel-approval"
 
 
 export function RoomManager({ clubId, active = true, interviewerAccess }: { clubId: string; active?: boolean; interviewerAccess?: ReactNode }) {
@@ -62,11 +63,22 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
   const [coverage, setCoverage] = useState<Awaited<ReturnType<typeof getRoundStaffingCoverage>> | null>(null), [bookingSettingsOpen, setBookingSettingsOpen] = useState(false)
   // Schedules made outside OutClass: the sheet's ⋯ items, upload and pending review (schedule-sheet-tools.tsx).
   const sheet = useScheduleSheetTools(clubId, { roundId: round, downloadDisabled: !round, refresh, onChanged: () => setRefresh(v => v + 1), ready: validated })
+  // The interviewer access section (INTERVIEWER_ACCESS_SECTION): opened by its own summary, the waiting notice, or a link (?access=open).
+  const [accessOpen, setAccessOpen] = useState(false), [accessFocus, setAccessFocus] = useState(0)
+  const accessSection = useRef<HTMLDetailsElement>(null), accessShown = useRef(0)
+  const showAccess = useCallback(() => { setAccessOpen(true); setAccessFocus(v => v + 1) }, [])
+  useEffect(() => {
+    const section = accessSection.current
+    // Once per request, as soon as the section is on the page (it mounts after the schedule loads).
+    if (accessFocus === accessShown.current || !section || section.hidden) return
+    accessShown.current = accessFocus
+    section.scrollIntoView({ block: "start" }); section.querySelector("summary")?.focus({ preventScroll: true })
+  })
   useEffect(() => { const changed = () => setRefresh(v => v + 1); window.addEventListener("outclass:interview-rounds-changed", changed); return () => window.removeEventListener("outclass:interview-rounds-changed", changed); }, []);
-  const proposalGenerated = useCallback(() => { setTab("review"); const next = new URL(window.location.href); next.searchParams.set("schedule", "review"); window.history.replaceState(null, "", next.pathname + next.search) }, [])
+  const proposalGenerated = useCallback(() => { setTab("review"); const next = new URL(window.location.href); next.searchParams.set("schedule", "review"); next.searchParams.delete(INTERVIEWER_ACCESS_PARAM); window.history.replaceState(null, "", next.pathname + next.search) }, [])
   function url(section: string, roundId = round, filterDate = date, selectedWeek = week, sessionId = selectedSession) {
     const next = new URL(window.location.href)
-    next.searchParams.set("schedule", section); next.searchParams.set("roundId", roundId)
+    next.searchParams.set("schedule", section); next.searchParams.set("roundId", roundId); next.searchParams.delete(INTERVIEWER_ACCESS_PARAM)
     for (const [key, value] of [["date", filterDate], ["week", selectedWeek], ["sessionId", sessionId]]) { if (value) next.searchParams.set(key, value); else next.searchParams.delete(key) }
     return next.pathname + next.search
   }
@@ -92,7 +104,8 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
     setWeek(nextWeek)
     const section = schedulingEntry(data, nextRound, params.get("schedule"))
     if (schedulingSections.includes(section as typeof schedulingSections[number])) { setTab(section); if (section === "fill" || section === "review") setPanelVisited(true) }
-  }, [data, round, week])
+    if (params.get(INTERVIEWER_ACCESS_PARAM) === "open" && section === "review") showAccess()
+  }, [data, round, week, showAccess])
   useEffect(() => {
     const back = () => {
       const params = new URLSearchParams(window.location.search)
@@ -102,6 +115,7 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
       if (nextRound !== round) { setPanelVisited(false); setAutoStart(false) }
       setRound(nextRound); setDate(localDateSchema.safeParse(params.get("date")).success ? params.get("date")! : ""); setWeek(localDateSchema.safeParse(params.get("week")).success ? monday(params.get("week")!) : data ? interviewRoundWeek(data, nextRound) : week); setSelectedSession(params.get("sessionId") ?? "")
       const section = data ? schedulingEntry(data, nextRound, params.get("schedule")) : "rooms"; if (schedulingSections.includes(section as typeof schedulingSections[number])) { setTab(section); if (section === "fill" || section === "review") setPanelVisited(true) }
+      if (data && params.get(INTERVIEWER_ACCESS_PARAM) === "open" && section === "review") showAccess()
     }
     if (active && validated && restoredActivation.current !== activationVersion) { restoredActivation.current = activationVersion; back() }
     const changed = () => setRefresh(v => v + 1)
@@ -155,12 +169,32 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
     catch (error) { setValue(previousValue); setError(userMessage(error, "Could not update 25Live status.")) }
     finally { setBusy("") }
   }
+  // Booked rooms nobody can open yet (any round). Owners get a link to the section; others learn who can act.
+  // Not in Demo: its sample interviews open by assignment alone, so nothing there waits on an approval.
+  const waitingRooms = data && !demo.isDemoEnabled ? roomsWaitingForPanelApproval(data.rooms, data.bookings) : []
+  const waitingRound = (waitingRooms.find(room => room.roundId === round) ?? waitingRooms[0])?.roundId ?? round
+  function openInterviewerAccess() {
+    if (!data) return
+    if (waitingRound !== round) {
+      if (!canLeaveWorkspace()) return
+      setWeek(interviewRoundWeek(data, waitingRound)); setDate(""); setRound(waitingRound); setAutoStart(false); setCoverage(null)
+    }
+    setTab("review"); setPanelVisited(true); setSelectedSession(""); setNotice(""); showAccess()
+    const next = new URL(url("review", waitingRound, "", waitingRound === round ? week : interviewRoundWeek(data, waitingRound), ""), window.location.origin)
+    next.searchParams.set(INTERVIEWER_ACCESS_PARAM, "open")
+    window.history.pushState(null, "", next.pathname + next.search)
+  }
   return <SchedulingToolsProvider>
     {sheet.dialog}
     {active && !validated && (error ? <div role="alert">{error} <Button variant="outline" onClick={() => setRefresh(v => v + 1)}>Retry</Button></div> : <LoadingState label="Loading interview scheduling…" layout="calendar" calendarView="week" rows={3} />)}
     <div hidden={!active || !validated}><div className="ir-manager space-y-4">
     <header className="flex flex-wrap items-center justify-between gap-3"><h2 className="oc-section-heading">Interview schedule</h2><div className="flex flex-wrap items-center gap-2">{coverage?.myEligible && <AvailabilityButton clubId={clubId} roundId={round} />}<SchedulingOverflowMenu items={[{ id: "preview", label: "Applicant preview", onSelect: () => navigateSection("preview") }, { id: "booking", label: "Booking settings", disabled: !roundBooking, onSelect: () => setBookingSettingsOpen(true) }, ...sheet.items]} /></div></header>
     {sheet.pending}
+    {validated && waitingRooms.length > 0 && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 p-4">
+      <div className="min-w-0"><p className="font-medium">Panels waiting for approval</p>
+        <p className="text-sm text-muted-foreground">{panelsWaitingSummary(waitingRooms.length, !!interviewerAccess)}</p></div>
+      {interviewerAccess && <Button asChild variant="outline"><a href={interviewerAccessHref(clubId, waitingRound)} onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; event.preventDefault(); openInterviewerAccess() }}>Review interviewers</a></Button>}
+    </div>}
     {validated && error && <div role="alert" className="text-sm text-destructive">{error} <Button variant="outline" onClick={() => setRefresh(v => v + 1)}>Retry</Button></div>}{notice && <p role="status" className="text-sm">{notice}</p>}{roomReminder && <RoomSavedReminder onDismiss={() => setRoomReminder(false)} />}
     {!data && loading ? <LoadingState label="Loading interview scheduling…" layout="calendar" calendarView="week" rows={3} /> : data && <>
       <div className="flex flex-wrap items-end gap-3"><RoundSelect label="Recruitment round" includeAll={false} value={round} onChange={value => { if (!canLeaveWorkspace()) return; const nextWeek = interviewRoundWeek(data, value); setWeek(nextWeek); setDate(""); setRound(value); setPanelVisited(false); setAutoStart(false); setCoverage(null); setSelectedSession(""); const nextSection = schedulingEntry(data,value); setTab(nextSection); if (nextSection === "review") setPanelVisited(true); window.history.pushState(null, "", url(nextSection, value, "", nextWeek, "")) }} rounds={data.rounds} /><div className="oc-filter-field"><span className="oc-filter-field-label">Interview date</span><DateField label="Filter interview date" value={date} placeholder="All dates" clearLabel="All dates" onChange={value => { setDate(value); if (value) setWeek(monday(value)); window.history.pushState(null, "", url(tab, round, value, value ? monday(value) : week)) }} /></div></div>
@@ -175,7 +209,7 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
           {tab === "preview" && <BookingPicker key={round} rooms={data.rooms.filter(r => r.roundId === round)} clubName={data.clubName} roundName={roundName ?? "Interview"} preview />}
         </div>
         {panelVisited && <div hidden={tab !== "fill" && tab !== "review"}>{<PanelPreviewWorkspace key={round} visible={tab === "fill" || tab === "review"} clubId={clubId} roundId={round} bookingSettings={data.rounds.find(r => r.id === round)?.booking} autoStart={autoStart} autoRequest={autoRequest} autoFillPublished={autoFillPublished} initialWindow={date && rooms[0] ? { start: dayStartInstant(date, zone).toISOString(), end: dayStartInstant(addDays(date, 1), zone).toISOString() } : undefined} initialSession={selectedSession} initialDate={date || undefined} onGenerated={proposalGenerated} onRooms={() => navigateSection("rooms")} onApproved={() => navigateSection("publish")} />}</div>}
-        {interviewerAccess && <details hidden={tab !== "fill" && tab !== "review"} className="border-t pt-2"><summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Interviewer access and question editors</summary>{interviewerAccess}</details>}
+        {interviewerAccess && <details ref={accessSection} id={INTERVIEWER_ACCESS_ANCHOR} open={accessOpen} onToggle={event => setAccessOpen(event.currentTarget.open)} hidden={tab !== "fill" && tab !== "review"} className="scroll-mt-24 border-t pt-2"><summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">{INTERVIEWER_ACCESS_SECTION}</summary>{interviewerAccess}</details>}
         {stepIndex >= 0 && <StepperNav onBack={stepIndex > 0 ? () => navigateSection(schedulingSteps[stepIndex - 1].id) : undefined} backLabel={stepIndex > 0 ? `Back: ${schedulingSteps[stepIndex - 1].label}` : undefined}
           onNext={stepIndex < schedulingSteps.length - 1 ? () => navigateSection(schedulingSteps[stepIndex + 1].id) : undefined} nextLabel={stepIndex < schedulingSteps.length - 1 ? `Next: ${schedulingSteps[stepIndex + 1].label}` : undefined}
           nextDisabled={step === "rooms" && !upcoming.length || step === "review" && !assigned} />}

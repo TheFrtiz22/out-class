@@ -698,6 +698,13 @@ deploy dpl_bAfUbTof5qpHP8ZaCJRX5ebJZgXs READY yes | new runtime error classes 0 
 - What the #772 bug did before the fix (traced by running the pre-fix code, 4e0a4412): for an Outcome of `constructor` or `__proto__`, `resolveStagedTarget` matched no case and returned nothing, so the preview showed the row as Ready with the decision "Hold". On confirm, `actions/decision-sheet.ts` reads `row.target!.targetStatus` before any write for that row and throws; the whole upload is one transaction, so nothing from that file would be staged and no note saved. The leader would see a failure, not a wrong decision. The confirm step was traced by reading the code, not run against a database.
 - Whether any past upload was affected (read-only counts, both Supabase projects): staged decisions with an outcome outside the allowed values 0; decision-sheet imports ever confirmed 0; decision-sheet staged audit rows with an outcome outside the five 0. No runtime error or log record mentions `confirmDecisionSheet`. No past upload was affected.
 
+## ROOM-PANEL-PICKER (2026-12-21)
+- `node --test tests/interview-room-panel-picker-browser.test.cjs`: 1 pass. Real components with Demo actions in Chromium, 25 members, at 390 px (touch) and 1280 px. Screenshots also viewed at 320 and 390 px: no sideways scroll.
+- Ten related test files, run one at a time: all pass, 0 skipped. `interview-tab-retention-browser` needed the sandbox's own Chromium, set by a preload outside the repository.
+- `test:migrations`, `test:agent-hooks` (31), `typecheck`, `build`: pass. `lint`: 0 errors, 16 existing warnings. The build ran before the Former member row was added; typecheck, lint and the picker test ran after it.
+- Full `pnpm run test`: not completed in the cloud sandbox. It stalled after 37 results on a browser test that could not find its Chromium. CI is the authority for the whole suite.
+- Not run: signed-in E2E against a real database, a physical phone. No server code changed.
+
 ## EXPORTS-WORKBOOK-LAYOUT (PR #774, 2026-12-18)
 - `node --test tests/club-export-workbook.test.cjs`: 18 pass, 0 fail, 0 skipped. The tests read the generated .xlsx back.
 - A generated workbook was also opened with openpyxl 3.1.5 and LibreOffice (headless convert): tabs, frozen pane, filter range, widths, header fill, dates and numbers read as expected. Not opened in Excel or Google Sheets.
@@ -728,6 +735,7 @@ deploy dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4 READY yes | new runtime error classes 0 
 2026-12-21 app gates: test 3773/0/112 migrations pass lint ok (0 errors, 16 existing warnings) types ok | integration skips 112 (need disposable PostgreSQL, Auth or Storage) | agent-hook tests n/a
 - `interview-schedule-native` run separately on a throwaway local PostgreSQL 16: pass. Build not run locally; left to CI.
 - authz-reviewer: no high or medium; 2 low, both existing (older scheduler entry with a suspended club or a graduate still listed as owner; the server refuses). nextjs-reviewer: no bugs. test-gap-reviewer: refusals now assert the permission error on a live upload; workspace, older entry and Demo Mode covered.
+- 2026-12-22, main merged again with #805 (conflict in `room-manager.tsx`: its waiting notice and this branch's shared sheet tools both kept): types ok, lint ok on the touched files, interview/club/resume tests 368/0/7, `interview-schedule-native` 1/0 with the owner's notice asserted for a sheet-only approver. Full suite left to CI.
 
 ## Post-merge release check for #774 (collected 2026-12-21 03:52–05:01 UTC)
 2026-12-21 #774/0a623aa5 app gates: CI validate success on PR head 98cd233d (local: export test files 122/0/0; full suite, test:migrations and build not run locally) migrations n/a (none in the PR) lint ok types ok | integration skips: CI jobs skipped by path filter (accessibility, authenticated-accessibility, Local Auth, Private Storage, native-application-transactions) | agent-hook tests n/a
