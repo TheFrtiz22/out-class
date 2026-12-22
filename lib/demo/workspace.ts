@@ -1,4 +1,5 @@
 // Demo Mode implementations of the workspace API. Loaded on demand by
+import * as demoCampusEvents from "./campus-events"
 // lib/workspace-api.ts while Demo Mode is active; never imported statically
 // by live code. Each export mirrors the facade export of the same name.
 import { pipelineListProjection } from "@/lib/pipeline-list";
@@ -558,18 +559,18 @@ export const confirmResumeImport: Demo<"confirmResumeImport"> = () => { throw ne
 export const getInterviewAccessSetup: Demo<"getInterviewAccessSetup"> = demoAccessSetup.getInterviewAccessSetup
 export const approveInterviewRoomPanel: Demo<"approveInterviewRoomPanel"> = demoAccessSetup.approveInterviewRoomPanel
 export const changeInterviewRoomPanel: Demo<"changeInterviewRoomPanel"> = demoAccessSetup.changeInterviewRoomPanel
-export const getPublicCorkboard: Demo<"getPublicCorkboard"> = () => ({events: [], total: 0, hasMore: false, clubs: []})
-export const getPublicCampusEvent: Demo<"getPublicCampusEvent"> = () => null
-export const getSavedCampusEventIds: Demo<"getSavedCampusEventIds"> = () => []
-export const setSavedCampusEvent: Demo<"setSavedCampusEvent"> = noDemoEventWrite
-export const listClubCampusEvents: Demo<"listClubCampusEvents"> = () => []
+export const getPublicCorkboard: Demo<"getPublicCorkboard"> = demoCampusEvents.getPublicCorkboard
+export const getPublicCampusEvent: Demo<"getPublicCampusEvent"> = demoCampusEvents.getPublicCampusEvent
+export const getSavedCampusEventIds: Demo<"getSavedCampusEventIds"> = demoCampusEvents.getSavedCampusEventIds
+export const setSavedCampusEvent: Demo<"setSavedCampusEvent"> = demoCampusEvents.setSavedCampusEvent
+export const listClubCampusEvents: Demo<"listClubCampusEvents"> = demoCampusEvents.listClubCampusEvents
 export const saveCampusEvent: Demo<"saveCampusEvent"> = noDemoEventWrite
 export const commandCampusEvent: Demo<"commandCampusEvent"> = noDemoEventWrite
 export const uploadEventFlyer: Demo<"uploadEventFlyer"> = noDemoEventWrite
-export const getCampusEventRsvp: Demo<"getCampusEventRsvp"> = () => ({going:false})
-export const setCampusEventRsvp: Demo<"setCampusEventRsvp"> = noDemoEventWrite
+export const getCampusEventRsvp: Demo<"getCampusEventRsvp"> = demoCampusEvents.getCampusEventRsvp
+export const setCampusEventRsvp: Demo<"setCampusEventRsvp"> = demoCampusEvents.setCampusEventRsvp
 export const getCampusEventAttendees: Demo<"getCampusEventAttendees"> = () => []
-export const getMyCampusEventRsvps: Demo<"getMyCampusEventRsvps"> = () => []
+export const getMyCampusEventRsvps: Demo<"getMyCampusEventRsvps"> = demoCampusEvents.getMyCampusEventRsvps
 export const respondToOffer: Demo<"respondToOffer"> = demoOffers.respondToOffer
 export const revokeRecruitmentOffer: Demo<"revokeRecruitmentOffer"> = demoOffers.revokeRecruitmentOffer
 export const getCampusEventRsvpDashboard: Demo<"getCampusEventRsvpDashboard"> = () => ({ eventId: "", count: 0, capacity: null, attendees: [] })

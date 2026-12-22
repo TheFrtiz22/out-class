@@ -31,7 +31,15 @@ Current-product coverage and final verification are documented in [Prompt 36 int
 
 ## Presenting
 
-The account workspace switcher exposes **Personal / Student** and **MII — Club workspace** for the same fictional student. The demo menu exposes **Reset Demo**. Demo leadership is limited to MII; other clubs remain available for discovery and applications. Perspective changes remount view-local state but retain the shared demo records. Reset reconstructs the same season using its stored date anchor, clears demo customizations, and returns to the sample student. Dates are relative to the first initialization date; reset preserves that date for deterministic presentations. To start a later season with a new anchor, remove only `outclass.presentation.v1` from this browser while demo is off.
+The account workspace switcher exposes **Personal / Student** and **MII — Club workspace** for the same fictional student. The demo menu exposes **Reset Demo**. Demo leadership is limited to MII; other clubs remain available for discovery and applications. Perspective changes remount view-local state but retain the shared demo records. Every date in the season is relative to its anchor day, and the anchor is always today: opening Demo Mode on a later day rebuilds the season for that day (`demoStore.freshen()`), and Reset Demo rebuilds it for today, clears demo customizations and returns to the sample student. Within one day the saved season, and anything the presenter changed, is kept. Deadlines, interview times and events are therefore always ahead of the audience.
+
+### Presenter guide
+
+Press **G** (or the Presenter guide button) for a guide panel with the pitch script: what to say on each screen, what to click, and a **Go** button that switches to the right view, opens the screen and highlights the control. **[** and **]** move between steps. Two tracks: a 5-minute pitch and a 15-minute walkthrough. The first step runs a pre-flight check (dates current, an application to submit, interview times to book, members for live voting, upcoming events) and offers Reset demo for today when anything fails. **Presenter window** opens the guide in its own window for a second screen; its buttons drive the main window over a BroadcastChannel, so the projector shows only the product. Script and checks: `lib/demo/presenter-script.ts`; panel: `components/demo/presenter-guide.tsx`.
+
+### Live voting in Demo
+
+MII's members hold voting permission. When the presenter starts a live voting room, up to 12 members join over a few seconds; when voting opens on an applicant, their ballots arrive one by one (`lib/demo/voting-simulation.ts`). Votes follow the applicant's scores: strong evaluations mostly pass. Demo rooms refresh every second instead of every five.
 
 Suggested walkthrough:
 
@@ -48,6 +56,8 @@ Suggested walkthrough:
 
 - `lib/demo/seed.ts`: deterministic canonical graph: **20 clubs (17 claimed and three unclaimed), 200 fictional students, 40–80 applications and 12–23 members per claimed club, six or five rounds, and 12 interview slots per claimed club**. Includes draft/submitted/review/interview/final decisions, prior-round evaluations, notes, varied profile completeness, question/answer sets and category-specific interview guides.
 - Club names come from the requested list. Descriptions, statistics, targets, schedules, questions, experiences and people are explicitly sample data. No real student records or photos are used. Fictional identities use `@demo.invalid` addresses; they are not real sign-in credentials.
+- Presentation copy lives in `lib/demo/content.ts`: varied application answers, club descriptions, review notes, names and UVA-style computing IDs. Records read like real ones; the banner on every page says the data is fictional, so cards carry no "Sample" labels. Answer text is stored for MII's applicants and the presenter's own applications only (the only files a presenter opens), which keeps the saved season near 2.6 MB.
+- Each claimed club has two upcoming public info sessions or coffee chats, served by `lib/demo/campus-events.ts` to Events, club profiles and the club Calendar, with RSVPs and saves kept in the demo store.
 - `lib/demo/assets.ts` creates safe SVG monograms; existing OutClass branding is unchanged. `/demo/sample-resume.pdf` is an explicitly fictional local PDF resumé. `/demo/sample-headshot.svg` is a local illustration, with missing-photo examples retained. LinkedIn URLs are normalized fictional sample links; no scraped/hotlinked imagery or real personal data is used.
 - `lib/demo/store.ts`: normalized browser store, joined projections, isolated `outclass.presentation.v1` persistence, rollback on failed saves, reset, notifications, deadlines and subscriptions.
 - `lib/demo/validate.ts`: validates saved snapshots and relationships before hydration; incompatible/damaged snapshots regenerate safely.
