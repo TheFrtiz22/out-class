@@ -12,6 +12,7 @@ import { demoMonogram } from "./assets"
 import type { AppStatus as ApplicationStatus } from "@prisma/client"
 import type { RoundDraft } from "@/lib/club-settings"
 import { ensureInterviewRoomEntries, ensureInterviewImprovements } from "./interview-improvements"
+import { DEMO_FIRST_NAMES, DEMO_LOCATIONS, DEMO_ORGANIZATIONS, DEMO_REVIEW_NOTES, demoAnswer, demoClubDescription, demoComputingId, demoLastName } from "./content"
 
 // Only the organization names below are real labels supplied for the presentation.
 // Everything else is fictional sample information, not verified club claims.
@@ -37,40 +38,7 @@ export const DEMO_CLUBS = [
   ["common-cents", "Common Cents", "Professional", "financial education"],
   ["ma", "Mergers & Acquisitions", "Finance", "corporate transactions"],
 ] as const
-const first = [
-  "Jordan",
-  "Amara",
-  "Theo",
-  "Priya",
-  "Mateo",
-  "Leila",
-  "Owen",
-  "Sora",
-  "Nadia",
-  "Elias",
-  "Maya",
-  "Arjun",
-  "Zoe",
-  "Kian",
-  "Imani",
-  "Noah",
-  "Lucia",
-  "Ravi",
-  "Isla",
-  "Felix",
-]
-const last = [
-  "Avery",
-  "Merritt",
-  "Solano",
-  "Bennett",
-  "Okafor",
-  "Navarro",
-  "Desai",
-  "Park",
-  "Whitaker",
-  "Haddad",
-]
+const first = DEMO_FIRST_NAMES
 const majors = [
   "Economics",
   "Computer Science",
@@ -117,15 +85,15 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
   const year = new Date(anchor).getUTCFullYear()
   const students = Array.from({ length: 200 }, (_, i) => ({
     id: uid(1, i),
-    email: `student${i + 1}@demo.invalid`,
+    email: `${demoComputingId(i, first[i % 20], demoLastName(i))}@demo.invalid`,
     role: "STUDENT" as const,
     createdAt: at(-60),
     profile: {
       id: uid(2, i),
       userId: uid(1, i),
       firstName: first[i % 20],
-      lastName: last[Math.floor(i / 20)],
-      computingId: `sample${i + 1}`,
+      lastName: demoLastName(i),
+      computingId: demoComputingId(i, first[i % 20], demoLastName(i)),
       major: majors[i % majors.length],
       highSchool: null as string | null, gender: null as string | null, pronouns: null as string | null, transferStudent: false,
       scholarStatus: null as import("@prisma/client").Prisma.JsonValue | null,
@@ -137,18 +105,18 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
       bio:
         i % 9 === 8
           ? null
-          : `Fictional UVA student exploring ${majors[i % majors.length].toLowerCase()}. Interested in ${skills[i % skills.length].toLowerCase()} and practical, collaborative projects.`,
+          : `${majors[i % majors.length]} major. Interested in ${skills[i % skills.length].toLowerCase()} and team projects with real stakes.`,
       linkedinUrl: `https://linkedin.com/in/outclass-demo-${i + 1}`,
       // Fictional: 555-01xx numbers are reserved and never assigned.
       phone: `+1434555${String(100 + (i % 100)).padStart(4, "0")}` as string | null,
       // A few fictional applicants submitted a scanned (image-only) resumé, for area highlights.
       resumeUrl: i % 3 !== 2 ? (i % 9 === 4 ? "/demo/sample-scanned-resume.pdf" : "/demo/sample-resume.pdf") : null,
-      headshotUrl: i === 0 ? "/images/landing/jordan-avery.jpg" : i % 5 === 4 ? null : "/demo/sample-headshot.svg",
+      headshotUrl: i === 0 ? "/images/landing/jordan-avery.jpg" : null as string | null,
       experiences: Array.from({ length: i % 5 === 4 ? 1 : 3 }, (_, j) => ({
         id: uid(3, i * 3 + j),
         studentProfileId: uid(2, i),
         title: activities[(i + j) % activities.length],
-        subtitle: `Fictional ${["campus research team", "local startup", "community organization"][j]} · ${skills[(i + j) % skills.length]}`,
+        subtitle: `${DEMO_ORGANIZATIONS[(i + j * 3) % DEMO_ORGANIZATIONS.length]} · ${skills[(i + j) % skills.length]}`,
         period: `${year - 1 + (j % 2)} · ${j === 0 ? "Present" : "Summer"}`,
       })),
     },
@@ -174,7 +142,7 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
       .slice(0, 3),
     logoUrl: demoMonogram(name, ["#142d4e", "#315b51", "#514961"][i % 3]),
     color: ["#142d4e", "#315b51", "#514961"][i % 3],
-    description: `DEMO / SAMPLE: ${name} is presented here through a fictional ${theme} recruitment scenario. Projects, people, dates and results are illustrative, not verified organization facts.`,
+    description: demoClubDescription(name, theme, category),
     target: 12 + (i % 5) * 2,
     deadline: at(3 + (i % 10), 19, 59),
     questions: [
@@ -194,7 +162,7 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
       },
       {
         id: uid(5, i * 3 + 2),
-        prompt: `What would you contribute to our sample ${theme} project?`,
+        prompt: `What would you contribute to our ${theme} projects?`,
         type: "ESSAY" as const,
         required: false,
         wordLimit: 150,
@@ -240,7 +208,7 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
       ...(i % 3 ? ["Round 2"] : []),
       "Interview",
       "Final Decision",
-    ].map((name, order) => ({ type: (order < 2 ? "APPLICATION_REVIEW" : name === "Final Decision" ? "CUSTOM" : "INTERVIEW") as RoundDraft["type"], archivedAt: null as Date | null, configuration: { instructions: "Fictional sample interview", duration: name === "Round 2" ? 35 : 20 }, interviewKit: sampleInterviewKit(), kitVersion: 0, anonymousReview: name === "Review", id: uid(6, i * 10 + order), clubId: uid(4, i), name, order })),
+    ].map((name, order) => ({ type: (order < 2 ? "APPLICATION_REVIEW" : name === "Final Decision" ? "CUSTOM" : "INTERVIEW") as RoundDraft["type"], archivedAt: null as Date | null, configuration: { instructions: name === "Round 2" ? "A 35-minute conversation with two members. Bring one idea you would want to work on." : "A 20-minute conversation about your application. No preparation needed.", duration: name === "Round 2" ? 35 : 20 }, interviewKit: sampleInterviewKit(), kitVersion: 0, anonymousReview: name === "Review", id: uid(6, i * 10 + order), clubId: uid(4, i), name, order })),
   }))
   const memberships = clubs.filter(club => club.claimed).flatMap((club, c) =>
     Array.from({ length: 12 + (c % 12) }, (_, m) => ({
@@ -248,7 +216,8 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
       interviewOffices: (m === 0 ? ["PRESIDENT"] : []) as string[],
       status: "ACTIVE",
       isOwner: m === 0,
-      permissions: ["applications.review", "applicants.identify"],
+      // MII members also vote, so the live voting room has a full electorate to show.
+      permissions: c === 0 ? ["applications.review", "applicants.identify", "decisions.vote"] : ["applications.review", "applicants.identify"],
       groups: m % 2 === 0 ? ["Equity research", "Presentations"] : ["Market research"],
       cohort: m < 6 ? "Fall 2026" : "Spring 2026" as string | null,
       clubId: club.id,
@@ -263,7 +232,9 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
   )
   const applications = clubs.filter(club => club.claimed).flatMap((club, c) =>
     Array.from({ length: 40 + (c % 6) * 8 }, (_, a) => {
-      const student = students[a === 0 && c < 8 ? 0 : 1 + ((a + c * 3) % 119)]
+      // The presenter (student 0) applies to MII, so one action shows on both sides of the demo.
+      // They are already a TAMID member, so they have no TAMID application.
+      const student = students[a === 0 && c < 8 && c !== 4 ? 0 : 1 + ((a + c * 3) % 119)]
       const stages = [
         "SUBMITTED",
         "IN_REVIEW",
@@ -298,13 +269,15 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
         clubId: club.id,
         roundId: round.id,
         status,
-        anonymousReviewText: round.anonymousReview ? "Manager-reviewed sample: compared alternative approaches, tested assumptions against evidence, and revised a team recommendation." : null as string | null,
+        anonymousReviewText: round.anonymousReview ? "Compared three approaches, tested the team's assumptions against evidence, and revised the recommendation when the data disagreed." : null as string | null,
         submittedAt: status === "DRAFTING" ? null : at(-8 + (a % 5)),
-        answers: club.questions.slice(0, status === "DRAFTING" ? 1 : 4).map((q, j) => ({
+        // Only MII's files are opened by the presenter (plus the presenter's own applications):
+        // other clubs keep no answer text, which keeps the saved season well under browser storage limits.
+        answers: (c === 0 || student.id === students[0].id ? club.questions : []).slice(0, status === "DRAFTING" ? 1 : 4).map((q, j) => ({
           id: `${id}-answer-${j}`,
           applicationId: id,
           questionId: q.id,
-          response: q.type === "SHORT_ANSWER" ? `Fictional response: a small ${club.theme} research sprint.` : `Fictional response: ${j === 0 ? `I want to learn ${club.theme} by testing ideas with a team.` : j === 1 ? `In my ${activities[(a + c) % activities.length].toLowerCase()} project, I compared three approaches, asked teammates to challenge my assumptions, and revised our recommendation.` : `I would contribute ${skills[(a + c) % skills.length].toLowerCase()} and document what we learn.`} At ${club.name}, I would begin with a small research question and bring evidence to our next discussion.`,
+          response: demoAnswer({ type: q.type, order: j }, club, a * 7 + c * 3),
         })),
         evaluations:
           ["DRAFTING", "SUBMITTED"].includes(status) || a % 5 === 1
@@ -320,7 +293,7 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
                 applicantQuestions: null as string | null,
                 round: club.rounds[Math.min(e + 1, club.rounds.length - 1)].name,
                 score: 5 + ((a + e + c) % 6),
-                notes: `Sample review: ${["Clear reasoning and thoughtful follow-up questions.", "Strong collaboration example; explore ownership in the next round.", "Promising preparation; ask for a more specific trade-off."][(a + e) % 3]}`,
+                notes: DEMO_REVIEW_NOTES[(a + e) % DEMO_REVIEW_NOTES.length] as string,
                 createdAt: at(-3 + e),
               })),
       }
@@ -338,11 +311,7 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
         clubId: club.id,
         startTime: at(i > 5 && i < 8 ? -1 : 1 + (c % 5) + Math.floor(i / 4), 14 + (i % 4)),
         endTime: at(i > 5 && i < 8 ? -1 : 1 + (c % 5) + Math.floor(i / 4), 14 + (i % 4), 50),
-        location: [
-          "Newcomb Hall · sample room",
-          "Clemons · sample meeting room",
-          "Online · sample session",
-        ][c % 3],
+        location: DEMO_LOCATIONS[c % DEMO_LOCATIONS.length] as string,
         applicationId: i < 8 && candidate ? candidate.id : null,
         interviewerId: memberships.find((m) => m.clubId === club.id && m.role === "PRESIDENT")!.id,
       }
@@ -352,7 +321,7 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
     const round = club.rounds.find(r => r.name === "Interview")!
     const interviewer = memberships.find(m => m.clubId === club.id && m.role === "PRESIDENT")!
     return applications.filter(a => a.clubId === club.id && a.roundId === round.id).slice(0, 2).map((app, i) => {
-      const draft = { questionNotes: sampleInterviewKit().map((q, n) => ({ questionId: q.id, notes: ["Supported the thesis with a concrete example and acknowledged uncertainty.", "Explained the disagreement thoughtfully and took responsibility for follow-through.", "Interested in weekly research and learning from peer feedback."][n] })), additionalQuestions: [{ id: uid(15, clubs.indexOf(club) * 2 + i), question: "What evidence would make you abandon your original idea?", notes: "Would revisit the thesis if the key assumptions stopped holding." }], overallReview: "Fictional interview: thoughtful reasoning, clear communication, and practical curiosity.", score: 8 }
+      const draft = { questionNotes: sampleInterviewKit().map((q, n) => ({ questionId: q.id, notes: ["Supported the thesis with a concrete example and acknowledged uncertainty.", "Explained the disagreement thoughtfully and took responsibility for follow-through.", "Interested in weekly research and learning from peer feedback."][n] })), additionalQuestions: [{ id: uid(15, clubs.indexOf(club) * 2 + i), question: "What evidence would make you abandon your original idea?", notes: "Would revisit the thesis if the key assumptions stopped holding." }], overallReview: "Thoughtful reasoning and clear communication. Curious, and honest about what they did not know.", score: 8 }
       const priorEvaluation = app.evaluations.find(e => e.interviewerId === interviewer.id && e.round === round.name)
       if (priorEvaluation) { draft.score = priorEvaluation.score; draft.overallReview = priorEvaluation.notes || draft.overallReview }
       const completedAt = i === 0 ? at(-1).toISOString() : null
@@ -365,23 +334,32 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
       slot.startTime = at(-1, 14); slot.endTime = at(-1, 14, 50)
     }
   }
+  // Every MII applicant at the Interview round has an interview score, so voting slides show one.
+  {
+    const club = clubs[0], round = club.rounds.find(r => r.name === "Interview")!
+    // A recruitment lead scored these, so the president's own evaluation is still theirs to write.
+    const reviewer = memberships.filter(m => m.clubId === club.id && m.role === "RECRUITMENT_LEAD").at(-1)!
+    applications.filter(a => a.clubId === club.id && a.roundId === round.id && !a.evaluations.some(e => e.roundId === round.id)).forEach((app, n) => {
+      app.evaluations.push({ id: `${app.id}-interview`, applicationId: app.id, interviewerId: reviewer.id, roundId: round.id, submittedAt: at(-1, 15), applicantQuestions: null, round: round.name, score: [8, 7, 9, 6, 8.5, 7.5, 9.5, 6.5][n % 8], notes: DEMO_REVIEW_NOTES[n % DEMO_REVIEW_NOTES.length], createdAt: at(-1, 15) })
+    })
+  }
   // Current-product fixtures share the existing profiles, rounds, interviews, and applications.
   students[0].profile.experiences = [
     ["Education · UVA", "Economics · coursework in econometrics and statistics", `${year - 2}–Present`],
-    ["Research assistant", "Fictional campus team · tested local transit demand assumptions", `${year - 1}–Present`],
-    ["Data analyst intern", "Fictional community enterprise · Python analysis and reporting", `${year} · Summer`],
-    ["Campus refill project", "Fictional student project · interviews, prototype, and budget planning", `${year} · Spring`],
+    ["Research assistant", "Batten School policy lab · tested local transit demand assumptions", `${year - 1}–Present`],
+    ["Data analyst intern", "Charlottesville Area Transit · Python analysis and reporting", `${year} · Summer`],
+    ["Campus refill project", "Student project · interviews, prototype, and budget planning", `${year} · Spring`],
     ["Skills and interests", "Python, financial modeling, research writing, and team facilitation", "Ongoing"],
   ].map(([title, subtitle, period], i) => ({ id: uid(30, i), studentProfileId: students[0].profile.id, title, subtitle, period }))
-  clubs[0].tagline = "Sample research, thoughtful debate, and practical learning"
-  clubs[0].marketing = readMarketing({ memberCount: memberships.filter(m => m.clubId === clubs[0].id).length, showAum: false, benefits: ["Fictional weekly research teams", "Sample peer mentoring"], commitment: "Sample: 3–5 hours per week", eligibility: "Fictional undergraduate recruitment example", faqs: [{ question: "What is this demonstration?", answer: "All people, projects, and outcomes are fictional. Nothing is submitted to a real club." }] })
+  clubs[0].tagline = "Equity research, honest debate, practical learning"
+  clubs[0].marketing = readMarketing({ memberCount: memberships.filter(m => m.clubId === clubs[0].id).length, showAum: false, benefits: ["Weekly research teams", "A mentor in your first semester", "Pitch nights with alumni"], commitment: "3–5 hours per week", eligibility: "All undergraduates. No finance background needed.", faqs: [{ question: "Do I need finance experience?", answer: "No. Most new members start with none. We teach the basics in the first month." }, { question: "How many people do you accept?", answer: "Usually 12 to 15 each fall." }] })
   const mii = clubs[0], manager = memberships.find(m => m.clubId === mii.id && m.role === "PRESIDENT")!
   const interviewRound = mii.rounds.find(r => r.name === "Interview")!
   const reviewRound = mii.rounds.find(r => r.name === "Review")!
   const interviewPool = applications.filter(a => a.clubId === mii.id && a.roundId === interviewRound.id && a.status === "INTERVIEWING").slice(0, 6)
   const observations = interviewPool.slice(0, 3).flatMap((app, i) => (["PRO", "CON"] as const).map((kind, j) => ({
-    id: uid(31, i * 2 + j), applicationId: app.id, kind, author: "Jordan Avery", own: true,
-    body: kind === "PRO" ? "Sample: explained the evidence behind a revised recommendation." : "Sample: follow up on ownership and how the project result was measured.",
+    id: uid(31, i * 2 + j), applicationId: app.id, kind, author: `${students[0].profile.firstName} ${students[0].profile.lastName}`, own: true,
+    body: kind === "PRO" ? "Explained the evidence behind a revised recommendation." : "Follow up on what they owned and how the result was measured.",
     createdAt: at(-1).toISOString(), updatedAt: at(-1).toISOString(),
   })))
   const applicantDisplay = Object.fromEntries(mii.rounds.map(r => [r.id, { config: structuredClone(defaultDisplayConfig), version: 1 }]))
@@ -403,20 +381,20 @@ export function createDemoSeed(anchor = dayKey(new Date(), SCHEDULING_TIMEZONE))
   // A booked historical interview and open future slots use the same room/calendar graph.
   const studentSlot = slots.find(slot => slot.applicationId === interviewPool[0].id)!
   const roomId = uid(34, 0), historicalSlot = uid(35, 0)
-  const interviewRooms: import("@/lib/interview-rooms").InterviewRoom[] = [{ id: roomId, clubId: mii.id, roundId: interviewRound.id, name: "Sample research panel", location: studentSlot.location, kind: "IN_PERSON", timezone: SCHEDULING_TIMEZONE, duration: 20, buffer: 5, isOpen: true, panelMemberIds: [manager.id], slots: [{ id: historicalSlot, startTime: studentSlot.startTime.toISOString(), endTime: studentSlot.endTime.toISOString(), capacity: 1, booked: 0 }, ...[0, 1, 2].map(i => ({ id: uid(35, i + 1), startTime: at(4, 10, i * 25).toISOString(), endTime: at(4, 10, i * 25 + 20).toISOString(), capacity: 1, booked: 0 }))] }]
-  const roomBookings: import("@/lib/interview-rooms").RoomBooking[] = [{ id: studentSlot.id, applicationId: interviewPool[0].id, slotId: historicalSlot, roomId, roundId: interviewRound.id, candidate: "Jordan Avery", startTime: studentSlot.startTime.toISOString(), endTime: studentSlot.endTime.toISOString(), location: studentSlot.location }]
+  const interviewRooms: import("@/lib/interview-rooms").InterviewRoom[] = [{ id: roomId, clubId: mii.id, roundId: interviewRound.id, name: "Research panel", location: studentSlot.location, kind: "IN_PERSON", timezone: SCHEDULING_TIMEZONE, duration: 20, buffer: 5, isOpen: true, panelMemberIds: [manager.id], slots: [{ id: historicalSlot, startTime: studentSlot.startTime.toISOString(), endTime: studentSlot.endTime.toISOString(), capacity: 1, booked: 0 }, ...[0, 1, 2].map(i => ({ id: uid(35, i + 1), startTime: at(4, 10, i * 25).toISOString(), endTime: at(4, 10, i * 25 + 20).toISOString(), capacity: 1, booked: 0 }))] }]
+  const roomBookings: import("@/lib/interview-rooms").RoomBooking[] = [{ id: studentSlot.id, applicationId: interviewPool[0].id, slotId: historicalSlot, roomId, roundId: interviewRound.id, candidate: (() => { const p = students.find(u => u.id === interviewPool[0].studentId)!.profile; return `${p.firstName} ${p.lastName}` })(), startTime: studentSlot.startTime.toISOString(), endTime: studentSlot.endTime.toISOString(), location: studentSlot.location }]
   // GMG is already on Jordan's Corkboard: its invitation demonstrates self-service booking.
   const invitedClub = clubs[1], invitedRound = invitedClub.rounds.find(r => r.name === "Interview")!
   const invitedApplication = applications.find(a => a.clubId === invitedClub.id && a.studentId === students[0].id)!
   invitedApplication.status = "INTERVIEWING"; invitedApplication.roundId = invitedRound.id
-  interviewRooms.push({ id: uid(34, 1), clubId: invitedClub.id, roundId: invitedRound.id, name: "Sample markets conversation", location: "Clemons · sample meeting room", kind: "IN_PERSON", timezone: SCHEDULING_TIMEZONE, duration: 20, buffer: 5, isOpen: true, panelMemberIds: [memberships.find(m => m.clubId === invitedClub.id && m.role === "PRESIDENT")!.id], slots: [0, 1, 2].map(i => ({ id: uid(35, 10 + i), startTime: at(5, 10, i * 25).toISOString(), endTime: at(5, 10, i * 25 + 20).toISOString(), capacity: 1, booked: 0 })) })
+  interviewRooms.push({ id: uid(34, 1), clubId: invitedClub.id, roundId: invitedRound.id, name: "Markets conversation", location: "Clemons Library 202", kind: "IN_PERSON", timezone: SCHEDULING_TIMEZONE, duration: 20, buffer: 5, isOpen: true, panelMemberIds: [memberships.find(m => m.clubId === invitedClub.id && m.role === "PRESIDENT")!.id], slots: [0, 1, 2].map(i => ({ id: uid(35, 10 + i), startTime: at(5, 10, i * 25).toISOString(), endTime: at(5, 10, i * 25 + 20).toISOString(), capacity: 1, booked: 0 })) })
 
   const meetings = clubs.filter(club => club.claimed).flatMap((club,c) => Array.from({length:5},(_,i)=>({
-    id: uid(17,c*10+i), clubId:club.id, club:{name:club.name}, title: `${club.name} · sample ${i<3?"interest meeting":"member meeting"} ${i+1}`,
-    description: "Fictional meeting for the OutClass demonstration.", date:at(i<2?-7+i*3:i===2?0:i===3?-2:5,12), endDate:at(i<2?-7+i*3:i===2?0:i===3?-2:5,13) as Date | null,
-    location:"Newcomb Hall · sample room", audience:i<3?"RECRUITMENT":"MEMBERS", isPublic:i<3,
-    agenda:"Introductions\nDiscussion and practical examples\nQuestions and next steps", recap:i===0||i===1||i===3?"Sample recap: discussed the agenda, shared resources, and outlined next steps.":"",
-    resources:[{id:uid(18,c*10+i),label:i % 2 ? "Sample meeting handout" : "UVA campus resources (sample link)",kind:(i % 2 ? "FILE" : "LINK") as "LINK" | "FILE" | "SLIDES",url:i % 2 ? "/demo/sample-meeting.txt" : "https://www.virginia.edu"}],revision:0,
+    id: uid(17,c*10+i), clubId:club.id, club:{name:club.name}, title: [`${club.name} info session`, `${club.name} coffee chat`, `${club.name} open house`, `${club.name} general body meeting`, `${club.name} project kickoff`][i],
+    description: i<3 ? `Meet current members, hear how recruiting works, and ask questions. Open to everyone.` : `Weekly meeting for ${club.name} members.`, date:at([-7,2+(c%3),6+(c%4),-2,5][i],[18,19,17,19,19][i]), endDate:at([-7,2+(c%3),6+(c%4),-2,5][i],[19,20,18,20,20][i]) as Date | null,
+    location:DEMO_LOCATIONS[(c+i)%4] as string, audience:i<3?"RECRUITMENT":"MEMBERS", isPublic:i<3,
+    agenda:"Introductions\nDiscussion and practical examples\nQuestions and next steps", recap:i===0||i===3?"Covered the agenda, shared the slides, and agreed next steps.":"",
+    resources:[{id:uid(18,c*10+i),label:i % 2 ? "Meeting handout" : "UVA campus resources",kind:(i % 2 ? "FILE" : "LINK") as "LINK" | "FILE" | "SLIDES",url:i % 2 ? "/demo/sample-meeting.txt" : "https://www.virginia.edu"}],revision:0,
   })))
   const meetingAttendances = meetings.filter(m=>m.date<at(0,0)).flatMap((meeting,i)=>students.filter(student=>meeting.audience==="RECRUITMENT" ? students.indexOf(student)%4===i%4 : memberships.some(m=>m.clubId===meeting.clubId&&m.userId===student.id)).slice(0,15).map((student,j)=>({id:uid(19,i*20+j),eventId:meeting.id,studentId:student.id,checkedInAt:new Date(meeting.date.getTime()+j*60000)})))
   const meetingTokens: {meetingId:string;token:string;expiresAt:string;issuedBy:string}[] = []

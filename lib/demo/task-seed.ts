@@ -30,8 +30,8 @@ export function seedTasks(
     clubId,
     title,
     description: [
-      "Fictional MII semester project: collaborate on a research thesis, test assumptions, and present a thoughtful recommendation.",
-      "Share one market development, why it matters, and a source. Fictional demo assignment.",
+      "Semester project: work with your team on a research thesis, test the assumptions, and present a recommendation at the final meeting.",
+      "Share one market development, why it matters, and a source.",
       "Prepare an initial thesis and identify the evidence that could disprove it.",
       "Read your team's thesis and submit constructive feedback on the key risks.",
     ][i],
@@ -41,7 +41,8 @@ export function seedTasks(
     projectId: i > 1 ? id(0) : null,
     status: i === 0 ? "IN_PROGRESS" : "OPEN",
     dueAt: new Date(
-      time + (i === 0 ? 40 : i === 1 ? 3 : i === 2 ? -2 : 7) * 86400000,
+      // Nothing is overdue on the day of a pitch; the nearest work is due in two days.
+      time + (i === 0 ? 40 : i === 1 ? 3 : i === 2 ? 2 : 7) * 86400000,
     ),
     createdAt: new Date(time - 5 * 86400000),
     revision: 0,
@@ -78,7 +79,7 @@ export function seedTasks(
         viewedAt: j % 3 ? new Date(time - 86400000) : null,
         text:
           i > 0 && j % 3 === 1
-            ? "Fictional submission: rates and earnings expectations remain the key drivers. I would revisit the thesis if operating margins weakened for two consecutive quarters."
+            ? "Rates and earnings expectations remain the key drivers. I would revisit the thesis if operating margins weakened for two consecutive quarters."
             : "",
         link: i > 0 && j % 3 === 1 ? "https://www.virginia.edu" : "",
         files: i === 3 && j % 3 === 1 ? [{ id: id(500 + i * 30 + j), name: "sample-research.txt", size: 233 }] : [],
@@ -87,7 +88,7 @@ export function seedTasks(
         reviewedBy: i > 0 && j % 3 === 1 && j % 4 === 1 ? members[0].user.id : null,
         feedback:
           i > 0 && j % 3 === 1 && j % 4 === 1
-            ? "Sample feedback: clear reasoning. Bring the downside scenario to our next meeting."
+            ? "Clear reasoning. Bring the downside scenario to our next meeting."
             : "",
         revision: 0,
       })),
