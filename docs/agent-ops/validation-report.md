@@ -741,6 +741,7 @@ deploy dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4 READY yes | new runtime error classes 0 
 - Not covered: the approval against a real server and database with a signed-in non-owner (the browser fixture stands in for the action and for the access refresh); the two edge cases from review (a failure, or a still-running approval, overlapping the reload) have no test.
 - nextjs-reviewer (read the code, ran nothing): no blocking findings.
 - 2026-12-22, after merging main (#805 changed the same panel): the new test plus related scheduling and panel-approval files, 42 pass, 0 fail, 0 skipped; typecheck clean; lint 0 errors.
+- test-gap-reviewer: asked for a test that the waiting schedule and applicant rows are hidden while access is checked again. Added; it fails with the hiding code removed. The first test now holds the reload and checks the result is visible while the page is hidden. Integration coverage check run; no suite there covers this panel.
 
 ## Post-merge release check for #774 (collected 2026-12-21 03:52–05:01 UTC)
 2026-12-21 #774/0a623aa5 app gates: CI validate success on PR head 98cd233d (local: export test files 122/0/0; full suite, test:migrations and build not run locally) migrations n/a (none in the PR) lint ok types ok | integration skips: CI jobs skipped by path filter (accessibility, authenticated-accessibility, Local Auth, Private Storage, native-application-transactions) | agent-hook tests n/a
