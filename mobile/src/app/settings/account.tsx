@@ -1,13 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { Field } from "~/components/field";
 import { Header, useHeaderInset } from "~/components/header";
-import { ExternalLink, LogOut } from "~/components/icons";
+import { ChevronRight, ExternalLink, LogOut } from "~/components/icons";
 import { SHEET_CLOSE_MS, useConfirm } from "~/components/sheet";
 import { Text } from "~/components/text";
 import { TurnstileSheet } from "~/components/turnstile";
-import { Button, Card, Divider, ScreenScroll, Skeleton } from "~/components/ui";
+import { Button, Card, Divider, Row, ScreenScroll, Skeleton } from "~/components/ui";
 import { api, errorMessage } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { config } from "~/lib/config";
@@ -18,6 +19,7 @@ import { useApiQuery } from "~/lib/query";
 import type { SignupOptions } from "~/lib/signup";
 import { useTheme } from "~/lib/theme";
 import type { AccountDeletionStatus, Me } from "~/lib/types";
+import { TWO_STEP_STATUS, type TwoStepStatus } from "~/lib/two-step";
 
 type DeletionResult = { requestedAt: string; scheduledFor: string; emailSent: boolean; warnings: string[] };
 const DELETION_KEY = ["account.deletion", null] as const;
@@ -132,6 +134,10 @@ export default function AccountSettings() {
   const { session, signOut } = useAuth();
   const { confirm, sheet } = useConfirm();
   const me = useApiQuery<Me>("me", undefined, { staleTime: 5 * 60_000 });
+  // Shown once the server offers it, as the website's Settings page shows it only with its flag on.
+  const twoStep = useApiQuery<TwoStepStatus>(TWO_STEP_STATUS);
+  const router = useRouter();
+  const { colors } = useTheme();
   const [leaving, setLeaving] = useState(false);
   const email = me.data?.email ?? session?.user.email ?? "";
   // The same rule as the web's Settings page: an "email" identity means the account has a password.
@@ -160,7 +166,15 @@ export default function AccountSettings() {
         <Card style={{ gap: 10 }}>
           <Text variant="section" accessibilityRole="header">Password & security</Text>
           <Text variant="small">{passwordAccount ? "Request a secure reset link at your university email to change your password." : "Your sign-in provider manages your password. Use your university account’s security settings to update it."}</Text>
-          <Button variant="secondary" icon={ExternalLink} testID="settings-security-web" label="Open on web" accessibilityHint="Password and two-step sign-in settings on the site" onPress={() => { openOnWeb("/settings/account"); }} />
+          <Button variant="secondary" icon={ExternalLink} testID="settings-security-web" label="Open on web" accessibilityHint="Password settings on the site" onPress={() => { openOnWeb("/settings/account"); }} />
+          {twoStep.data?.available ? (
+            <>
+              <Divider />
+              <Row title="Two-step sign-in" detail={twoStep.data.enabled ? "On" : "Off"} testID="settings-two-step"
+                trailing={<ChevronRight size={18} color={colors.mutedForeground} />} accessibilityLabel={`Two-step sign-in, ${twoStep.data.enabled ? "on" : "off"}`}
+                onPress={() => router.push("/settings/two-step")} />
+            </>
+          ) : null}
         </Card>
         {email ? <AccountDeletion email={email} passwordAccount={passwordAccount} /> : null}
       </ScreenScroll>

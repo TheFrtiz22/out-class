@@ -44,6 +44,31 @@ multipart) body for writes. Success is `{ "data": ... }`; a refusal is
 
 Not changed: `middleware.ts`, `lib/auth*`, `app/api/auth/`.
 
+### Two-step sign-in
+
+An account with two-step sign-in on (`OUTCLASS_USER_MFA=1`, a verified TOTP factor) that has not
+passed its code gets `401 TWO_STEP_REQUIRED` from every operation, exactly as the website holds it on
+`/auth/two-step`. Two operations are marked `secondFactor` and answer while the code is pending:
+`auth.twoStep.status` and `auth.twoStep`. They are not product writes, so maintenance mode does not
+block finishing sign-in.
+
+The rules are the website's own, in `lib/two-step-core.ts` (shared with `app/api/auth/two-step`):
+re-authentication before a factor is added, the durable per-account cap on code attempts written
+before the provider sees a code, a fresh code to turn it off, platform administrators keeping theirs,
+the audit rows and the notice emails. `lib/mobile-api/two-step.ts` runs them with a provider client
+that acts as the app's bearer session for one request (an in-memory store with the verified token, no
+refresh token, refreshing off). When the provider accepts a code it issues a verified (aal2) session;
+the operation returns it and the app adopts it (`supabase.auth.setSession`), only for the account
+already signed in on the phone. App refusals are never 401, so the app never refreshes and re-sends a
+code on its own.
+
+App: the root layout sends an account to `src/app/two-step.tsx` whenever `me` answers
+`TWO_STEP_REQUIRED`, keeps a link that opened the app for after the code, and lets it go once `me`
+reads with the verified session. Settings > Account & Security > Two-step sign-in
+(`src/app/settings/two-step.tsx`) turns it on (password re-check with the sign-in Turnstile, then an
+`otpauth://` link to the authenticator on the phone, the setup key, or the provider's QR for another
+device) and off (current code). There are no backup codes, as on the website.
+
 ## Server-computed views
 
 The web derives Home and Calendar in the browser from `getStudentDashboardData` using pure helpers

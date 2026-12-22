@@ -14,6 +14,7 @@ import { AuthProvider, useAuth } from "~/lib/auth";
 import { hideDevToolsButton } from "~/lib/dev-tools";
 import { openRoute, resolveHref } from "~/lib/links";
 import { pendingLinkFor } from "~/lib/pending-link";
+import { isTwoStepRequired } from "~/lib/two-step";
 import { notificationPath } from "~/lib/push";
 import { createQueryClient, useApiQuery } from "~/lib/query";
 import { reportError, startReporting } from "~/lib/report";
@@ -65,7 +66,8 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
   }
 }
 
-function Navigation() {
+/** Exported for the gate tests (__tests__/render/two-step.test.tsx); the app renders it only below. */
+export function Navigation() {
   const { session } = useAuth();
   const { colors, dark, loaded: themeLoaded } = useTheme();
   const segments = useSegments();
@@ -80,12 +82,16 @@ function Navigation() {
   // A signed-in account without a student profile (a new account, or one made on the web that never
   // finished) is held on complete-profile, as the web holds it on /signup.
   const me = useApiQuery<Me>("me", undefined, { enabled: !!session });
-  const needsProfile = !!session && me.data?.profile === null;
+  // An account with two-step sign-in on is held on the code step until the server accepts a code
+  // (the website's /auth/two-step). Only the server's answer counts, never the phone's own guess.
+  const needsTwoStep = !!session && isTwoStepRequired(me.error);
+  const needsProfile = !!session && !needsTwoStep && me.data?.profile === null;
 
   useEffect(() => {
     if (!ready) return;
     const onAuth = segments[0] === "sign-in" || segments[0] === "sign-up";
     const onProfile = segments[0] === "complete-profile";
+    const onTwoStep = segments[0] === "two-step";
     if (session) wasSignedIn.current = true;
     // The emailed reset link opens its own screen signed in or out, and the gate leaves it there.
     if (segments[0] === "reset-password") return;
@@ -95,14 +101,23 @@ function Navigation() {
         router.replace("/sign-in");
       }
     }
+    else if (needsTwoStep) {
+      if (!onTwoStep) {
+        // A link that opened the app (or was being opened) is followed once the code is accepted.
+        if (!onAuth && !onProfile) pendingPath.current = pendingLinkFor(pathname, segments[0], searchParams, segments) ?? pendingPath.current;
+        router.replace("/two-step");
+      }
+    }
+    // The code step stays until the account reads again with the verified session.
+    else if (onTwoStep && !me.data && !me.isError) return;
     else if (needsProfile) { if (!onProfile) router.replace("/complete-profile"); }
     // Wait for `me` before leaving, so a new account never flashes the tabs on its way to its profile.
-    else if ((onAuth || onProfile) && (me.data || me.isError)) {
+    else if ((onAuth || onProfile || onTwoStep) && (me.data || me.isError)) {
       const next = pendingPath.current;
       pendingPath.current = null;
       router.replace((next ?? "/") as never);
     }
-  }, [ready, session, needsProfile, me.data, me.isError, segments, pathname, router]);
+  }, [ready, session, needsTwoStep, needsProfile, me.data, me.isError, segments, pathname, router]);
   // The splash stays until the session and the saved Light/Dark choice are both read, so the first frame is in the right theme.
   useEffect(() => { if (ready && themeLoaded) SplashScreen.hideAsync().catch(() => {}); }, [ready, themeLoaded]);
   // Should reading the stored session ever stall, the splash still goes away.
@@ -119,7 +134,7 @@ function Navigation() {
   const handledResponse = useRef<string | null>(null);
   // While the gate still holds sign-in, sign-up or complete-profile (waiting for `me`), the push waits:
   // opened now, it would land on top of that screen and the gate could no longer replace it.
-  const gateHolding = segments[0] === "sign-in" || segments[0] === "sign-up" || segments[0] === "complete-profile" || segments[0] === "reset-password";
+  const gateHolding = segments[0] === "sign-in" || segments[0] === "sign-up" || segments[0] === "complete-profile" || segments[0] === "reset-password" || segments[0] === "two-step";
   useEffect(() => {
     const path = notificationPath(lastResponse);
     if (!ready || !signedIn || gateHolding || !path || !lastResponse) return;
@@ -161,6 +176,7 @@ function Navigation() {
         <Stack.Screen name="sign-up" options={{ animation: "slide_from_right" }} />
         <Stack.Screen name="complete-profile" options={{ animation: "fade", gestureEnabled: false }} />
         <Stack.Screen name="reset-password" options={{ animation: "fade" }} />
+        <Stack.Screen name="two-step" options={{ animation: "fade", gestureEnabled: false }} />
         <Stack.Screen name="scan" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }} />
         <Stack.Screen name="q/[code]" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }} />
       </Stack>
