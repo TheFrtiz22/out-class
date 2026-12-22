@@ -189,7 +189,6 @@ export function classifyScheduleSheet(rows: readonly ScheduleInputRow[], ctx: Sc
   const byId = new Map(ctx.candidates.map(c => [c.id.toLowerCase(), c]))
   const byComputingId = new Map<string, ScheduleCandidate[]>()
   for (const c of ctx.candidates) if (c.computingId) byComputingId.set(c.computingId.toLowerCase(), [...(byComputingId.get(c.computingId.toLowerCase()) ?? []), c])
-  const seen = new Map<string, number>()
   const out = rows.map((row): SchedulePreviewRow => {
     const base: SchedulePreviewRow = { rowNumber: row.rowNumber, status: "INVALID", message: "", warnings: [], applicationId: null,
       applicant: row.computingId || row.outclassId || `Row ${row.rowNumber}`, when: "", room: row.room, interviewers: [], plan: null,
@@ -205,15 +204,13 @@ export function classifyScheduleSheet(rows: readonly ScheduleInputRow[], ctx: Sc
     }
     if (!candidate) return fail("NOT_FOUND", row.outclassId || row.computingId ? "No application in this club matches this row." : "Add an OutClass ID or computing ID.")
     base.applicationId = candidate.id; base.applicant = candidate.label
-    const first = seen.get(candidate.id)
-    if (first) return fail("DUPLICATE", `This applicant is also on row ${first}. Keep one row per applicant.`)
-    seen.set(candidate.id, row.rowNumber)
     base.expectedRoundId = candidate.roundId; base.expectedStatus = candidate.status; base.expectedBookingId = candidate.booking?.id ?? null
     if (!row.start.trim() && !row.end.trim() && !row.date.trim()) return { ...base, status: "SKIPPED", message: "Left as it is." }
-    if (row.round.trim() && row.round.trim().toLowerCase() !== candidate.roundName.trim().toLowerCase())
-      return fail("CHANGED", `This applicant is now in ${candidate.roundName}, not ${row.round}. Download the sheet again.`)
     if (candidate.status !== "INTERVIEWING") return fail("NOT_INTERVIEWING", "Only applicants invited to interview can be scheduled. Move them to an interview round first.")
     if (!["INTERVIEW", "GROUP_INTERVIEW"].includes(candidate.roundType)) return fail("NOT_INTERVIEWING", `${candidate.roundName} isn’t an interview round.`)
+    // Only an applicant who is in an interview round can have moved since the download; anyone else was never invited.
+    if (row.round.trim() && row.round.trim().toLowerCase() !== candidate.roundName.trim().toLowerCase())
+      return fail("CHANGED", `This applicant is now in ${candidate.roundName}, not ${row.round}. Download the sheet again.`)
     if (candidate.roundAnonymous) return fail("NOT_INTERVIEWING", `${candidate.roundName} is anonymous, so interviews can’t be booked by name.`)
     if (candidate.roundArchived) return fail("NOT_INTERVIEWING", `${candidate.roundName} is archived.`)
     const times = readScheduleTimes(row, ctx.importerZone)
@@ -248,8 +245,27 @@ export function classifyScheduleSheet(rows: readonly ScheduleInputRow[], ctx: Sc
     if (booking && +booking.start <= ctx.now) return fail("STARTED", "Their current interview has already started, so it can’t be moved.")
     return { ...base, status: booking ? "MOVE" : "READY", message: booking ? `Moves from ${scheduleWhen(booking.start, booking.end, ctx.importerZone)}.` : "", plan }
   })
+  markDuplicates(out)
   markConflicts(out, ctx)
   return out
+}
+
+/**
+ * An applicant listed more than once is ambiguous: every one of their rows needs attention and none is booked,
+ * whatever each row would have been alone. The time stays on the row so the leader can choose between them.
+ */
+function markDuplicates(rows: SchedulePreviewRow[]) {
+  const byApplicant = new Map<string, SchedulePreviewRow[]>()
+  for (const row of rows) if (row.applicationId) byApplicant.set(row.applicationId, [...(byApplicant.get(row.applicationId) ?? []), row])
+  for (const listed of byApplicant.values()) {
+    if (listed.length < 2) continue
+    for (const row of listed) {
+      const others = listed.filter(r => r !== row).map(r => r.rowNumber)
+      const where = others.length === 1 ? `row ${others[0]}` : `rows ${others.slice(0, -1).join(", ")} and ${others.at(-1)}`
+      Object.assign(row, { status: "DUPLICATE", plan: null, warnings: [],
+        message: `This applicant is also on ${where}. Keep the row with the right time and delete the other${others.length === 1 ? "" : "s"}.` })
+    }
+  }
 }
 
 /**
@@ -301,6 +317,14 @@ export function scheduleSheetSummary(rows: readonly SchedulePreviewRow[]) {
     unchanged: rows.filter(r => r.status === "UNCHANGED").length, skipped: rows.filter(r => r.status === "SKIPPED").length,
     problems: rows.filter(r => !["READY", "MOVE", "UNCHANGED", "SKIPPED"].includes(r.status)).length,
   }
+}
+/** The preview as a leader reads it, each group in sheet order: rows that need attention first, then the
+ * rows to book or move. Unchanged rows and rows without a time are folded away under the list. The
+ * groups are the ones scheduleSheetSummary counts, so the counts at the top match what is listed. */
+export function scheduleSheetPreviewList(rows: readonly SchedulePreviewRow[]) {
+  const quiet: readonly ScheduleRowStatus[] = [...scheduleWrites, "UNCHANGED", "SKIPPED"]
+  return { rows: [...rows.filter(r => !quiet.includes(r.status)), ...rows.filter(r => scheduleWrites.includes(r.status))],
+    unchanged: rows.filter(r => r.status === "UNCHANGED"), skipped: rows.filter(r => r.status === "SKIPPED") }
 }
 /** What confirm must find unchanged: every written row's target and the applicant's state it was checked against. */
 export function scheduleSheetPlanKey(rows: readonly SchedulePreviewRow[]) {

@@ -325,3 +325,24 @@ Resource: `GET /api/club-exports?format=xlsx&kinds=<kind,…>` only. Permissions
 
 ## 2026-12-19 · EXPORT-INTERVIEW-RESULTS · Interview results export (branch `exports/interview-results`)
 `/api/club-exports?kind=interview-results[&roundId]`: `data.export` + `applicants.identify`, and `interviewCapabilities(member).readClosing` (an interview office; owners without one are refused), checked by `canExport` for the menu and by the builder inside the export transaction. Rows follow actions/interview-kits.ts getSubmittedInterviewReview and listRoundScores: submitted records only, this club, not the reader's own application, recusals excluded, peers hidden on the reader's own current-round panel until they submit, anonymous reviews score-only.
+
+## 2026-12-21 · PANEL-APPROVAL-NOTICE · Waiting for panel approval (branch `claude/stoic-ride-vtpcer`)
+`resolveInterviewRoomEntry` may answer `waitingForApproval` after a denial (utils/interview-panel-approval.ts). Only for a current interviewer of this club named on the open, booked room's own panel, for an INTERVIEWING applicant in an identified, unarchived round. Not on the panel, unknown application, other club or round, own application, recused, access removed by hand, per-slot panels and stale links keep the uniform denial. It grants nothing. Notice recipients: other active owners who aren't graduates; text has the approver's name and a room count only. Tests: `tests/interview-panel-approval.test.cjs`, `tests/interview-schedule-native.test.cjs`.
+## 2026-12-21 · ATTENDANCE-SHEET-IMPORT · Attendance from a sign-in sheet (branch `meetings/attendance-import`)
+Resources: `actions/attendance-sheet.ts` (previewAttendanceSheet reads only; confirmAttendanceSheet inserts EventAttendance rows and one audit row). Both need `meetings.attendance`, checked by requireClubPermission and again by authorizeClubTransaction, plus the club's `csvExport` switch; demo mode hides the button. No new table, grant or permission.
+
+| Case | Result | Test |
+| --- | --- | --- |
+| Member without `meetings.attendance` | refused before any read | native |
+| `csvExport` off | refused ("aren't turned on") | native |
+| Meeting of another club | "Meeting unavailable", nothing read | native |
+| Meeting not yet started | refused | native |
+| Person at another school | same row as no account: "Not found" | native |
+| Non-member at a members-only meeting | "Can't attend", not marked (reveals only that a same-school account exists; accepted) | native |
+| Alumni account | "Can't attend", as `assertNotAlumni` at check-in | native |
+| Meeting ended over 14 days ago | refused (check-in's own window is 1 h before to 6 h after) | native |
+| Any preview | shows only what the sheet said: no profile names, membership or review status (an anonymous-review applicant looks like any student); no account IDs sent; plan key is a SHA-256 | `attendance-sheet.test`, native |
+| Many uploads | every preview and confirm audited; 30 an hour per account, counted from audit rows | native |
+| Two uploads at once listing each other's leader | attendee rows locked FOR SHARE (CI caught a deadlock with FOR UPDATE): no deadlock; one marks, the other is told the sheet changed | native |
+| Already checked in / listed twice | not marked again (`skipDuplicates`, unique eventId+studentId) | native |
+| Attendance or membership changed after preview | whole confirm refused, nothing written | native |

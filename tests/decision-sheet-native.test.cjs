@@ -63,9 +63,23 @@ test('native decision sheet: download, fill in, preview and stage; blind rounds,
     const { GET } = load('app/api/club-exports/route.ts');
     const res = await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&kind=decision-sheet`));
     assert.equal(res.status, 200);
-    const { parseDecisionSheet } = load('lib/decision-sheet.ts');
-    const downloaded = parseDecisionSheet(await res.text());
+    const { parseDecisionSheet, DECISION_SHEET_HINT } = load('lib/decision-sheet.ts');
+    const downloadedText = await res.text();
+    // The hint row sits right under the header, names the outcomes, and is not an applicant or a counted row.
+    assert.equal(downloadedText.split('\r\n')[1], ',,,,,,"Write one of: Advance, Hold, Reject, Waitlist, Accept",Optional');
+    const downloaded = parseDecisionSheet(downloadedText);
+    assert.equal((await prisma.auditLog.findFirst({ where: { clubId: clubA.id, action: 'club.export.decision-sheet' }, orderBy: { createdAt: 'desc' } })).details.rows, 3, 'the audit row counts applicants');
     assert.deepEqual(downloaded.map(r => r.outclassId).sort(), [appAda.id, appBen.id, appHidden.id].sort(), 'pending applicants only, this club only');
+    // The Excel workbook is for reading: its Decision sheet tab (after Summary) has no hint row, and counts applicants only.
+    const wb = await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&format=xlsx&kinds=decision-sheet`));
+    assert.equal(wb.status, 200);
+    const buf = Buffer.from(await wb.arrayBuffer());
+    const entry = name => { for (let i = 0; buf.readUInt32LE(i) === 0x04034b50;) { const size = buf.readUInt32LE(i + 18), n = buf.readUInt16LE(i + 26), start = i + 30 + n + buf.readUInt16LE(i + 28);
+      if (buf.subarray(i + 30, i + 30 + n).toString() === name) return require('node:zlib').inflateRawSync(buf.subarray(start, start + size)).toString(); i = start + size } };
+    const tab = entry('xl/worksheets/sheet2.xml');
+    assert.match(tab, /Outcome/); assert.doesNotMatch(tab, /Write one of|Optional/);
+    assert.equal((tab.match(/<row /g) || []).length, 4, 'header and three applicants');
+    assert.deepEqual((await prisma.auditLog.findFirst({ where: { clubId: clubA.id, action: 'club.export.workbook' } })).details.rows, { 'decision-sheet': 3 });
     const blindRow = downloaded.find(r => r.outclassId === appHidden.id);
     assert.equal(blindRow.computingId, '', 'no identity in a blind round');
     assert.equal(downloaded.find(r => r.outclassId === appAda.id).round, 'Application');
@@ -80,7 +94,9 @@ test('native decision sheet: download, fill in, preview and stage; blind rounds,
     const { toCsv } = load('lib/csv.ts');
     const header = ['OutClass ID', 'Computing ID', 'Round', 'Status', 'Outcome', 'Note'];
     const filled = rows => toCsv(header, rows);
+    // The hint row is left where the download put it, so applicants start at row 3.
     const csv = filled([
+      ['', '', '', '', DECISION_SHEET_HINT[6], DECISION_SHEET_HINT[7]],
       [appAda.id, '', 'Application', 'In review', 'Advance', '14 pass / 2 not pass'],
       ['', `ben${tag}`.toUpperCase(), 'Application', 'Submitted', 'Reject', ''],
       [appHidden.id, '', 'Blind essays', 'Submitted', 'Hold', 'note in a blind round'],
@@ -92,6 +108,8 @@ test('native decision sheet: download, fill in, preview and stage; blind rounds,
     const preview = await previewDecisionSheet(input);
     assert.equal(preview.ok, true, preview.error);
     assert.deepEqual(preview.data.rows.map(r => r.status), ['READY', 'READY', 'READY', 'NOT_FOUND', 'NOT_FOUND']);
+    assert.deepEqual(preview.data.rows.map(r => r.rowNumber), [3, 4, 5, 6, 7], 'the hint row is left out; numbers match the file');
+    assert.equal(preview.data.alreadyImportedAt, null);
     assert.match(preview.data.rows[2].applicant, /^Applicant [0-9A-F]{10}$/);
     assert.equal(preview.data.rows[2].note, null);
     assert.match(preview.data.rows[4].message, /blind rounds/, 'club A has a blind round');
@@ -120,10 +138,22 @@ test('native decision sheet: download, fill in, preview and stage; blind rounds,
     // 4. The same file again: flagged, and the note is not duplicated.
     const again = await previewDecisionSheet(input);
     assert.ok(again.data.alreadyImportedAt);
+    assert.equal(again.data.planKey, preview.data.planKey);
     assert.equal((await confirmDecisionSheet({ ...input, planKey: again.data.planKey })).data.notes, 0);
     assert.equal(await prisma.applicantObservation.count({ where: { clubId: clubA.id } }), 1);
 
-    // 4b. Decide › Send reads staleness with the list, from the check sending skips on. A round move (Hidden)
+    // 4b. The same sheet saved again by a spreadsheet app (no byte-order mark, LF line ends): the hint row is
+    // still left out and the same plan is staged with no second note. Its bytes differ, so it reads as a new file.
+    const resaved = { ...input, csv: csv.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n') };
+    assert.notEqual(resaved.csv, csv);
+    const resavedPreview = await previewDecisionSheet(resaved);
+    assert.equal(resavedPreview.data.planKey, preview.data.planKey);
+    assert.equal(resavedPreview.data.alreadyImportedAt, null);
+    assert.deepEqual((await confirmDecisionSheet({ ...resaved, planKey: resavedPreview.data.planKey })).data, { staged: 3, notes: 0 });
+    assert.equal(await prisma.stagedDecision.count({ where: { clubId: clubA.id } }), 3);
+    assert.equal(await prisma.applicantObservation.count({ where: { clubId: clubA.id } }), 1);
+
+    // 4c. Decide › Send reads staleness with the list, from the check sending skips on. A round move (Hidden)
     // and a status-only change (Ben) after staging both mark the decision out of date; Ada's stays current.
     const { listStagedDecisions, sendStagedDecisions } = load('actions/review-decisions.ts');
     const staleByApp = async () => Object.fromEntries((await listStagedDecisions(clubA.id)).map(row => [row.applicationId, row.stale]));
