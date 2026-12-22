@@ -78,7 +78,7 @@ test("application code links to student paths, not the old homepage workspace UR
   const { execFileSync } = require("node:child_process")
   const files = execFileSync("git", ["ls-files", "app", "components", "lib", "actions", "utils", "contexts", "middleware.ts"], { encoding: "utf8" }).split("\n").filter(file => /\.tsx?$/.test(file))
   // Comments that describe the redirect, and the /preview demo, which keeps its query form.
-  const allowed = new Set(["lib/student-routes.ts", "lib/notification-presentation.ts", "middleware.ts", "components/student-workspace-page.tsx", "components/app-shell.tsx"])
+  const allowed = new Set(["lib/student-routes.ts", "lib/notification-presentation.ts", "middleware.ts", "components/student-workspace-page.tsx", "components/app-shell.tsx", "lib/demo/presenter-script.ts", "components/demo/presenter-guide.tsx"])
   const offenders = files.filter(file => !allowed.has(file) && /workspace=student|[?&]view=(student-|explore|tracker|status|inbox|calendar|my-clubs|corkboard|categories)/.test(fs.readFileSync(file, "utf8")))
   assert.deepEqual(offenders, [])
   const shell = fs.readFileSync("components/app-shell.tsx", "utf8")

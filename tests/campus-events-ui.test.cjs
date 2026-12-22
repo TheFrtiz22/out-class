@@ -175,7 +175,7 @@ test("reduced motion removes pull and overlay animation; Escape and focus trappi
   assert.match(dialog, /@radix-ui\/react-dialog/);
 });
 
-test("Calendar shows Meetings and Events under their own headings with Jump to links; Demo still isolates events", () => {
+test("Calendar shows Meetings and Events under their own headings with Jump to links, in Demo too", () => {
   let params = new URLSearchParams('section=calendar'), demo = false;
   const effects = [];
   const { ClubCalendar } = load('components/events/club-meetings-workspace.tsx', {
@@ -198,9 +198,9 @@ test("Calendar shows Meetings and Events under their own headings with Jump to l
   const scrolled=[];global.document={getElementById:id=>({scrollIntoView(){scrolled.push(id)}})};
   try { params=new URLSearchParams('section=calendar&type=events');tree=ClubCalendar(props);effects.splice(0).forEach(effect=>effect()) } finally { delete global.document }
   assert.ok(scrolled.includes('calendar-events'));
+  // Demo lists the club's events from the presentation store (lib/demo/campus-events.ts, tested in demo-pitch-ready).
   demo=true;tree=ClubCalendar(props);
-  assert.ok(all(tree).some(n=>n.type==='EmptyState'&&/aren’t available in Demo/.test(n.props.title)));
-  assert.ok(!all(tree).some(n=>n.type==='ClubEvents'));
+  assert.ok(all(tree).some(n=>n.type==='ClubEvents'));
   // Without meetings.manage: meetings only, even on an Events link.
   demo=false;params=new URLSearchParams('section=calendar&type=events');tree=ClubCalendar({...props,canManage:false,personalOnly:true});
   assert.equal(tree.type,'MeetingList');assert.equal(tree.props.personalOnly,true);
