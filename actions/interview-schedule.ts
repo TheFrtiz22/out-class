@@ -17,6 +17,7 @@ import { lockSchedulingPeople } from "@/utils/panel-publication";
 import { assertOfficialPanelConflicts } from "@/utils/official-panel-conflicts";
 import { syncBookingPanel } from "@/utils/interview-scheduling-access";
 import { notifyInterviewBookingChange } from "@/utils/interview-assignment-notifications";
+import { notifyOwnersPanelsWaiting } from "@/utils/interview-panel-approval";
 import {
   SCHEDULE_IMPORT_BOOKING_ACTION, SCHEDULE_IMPORT_ROOM_ACTION, scheduleImportNotificationPrefix, SCHEDULE_SHEET_MAX_BYTES, classifyScheduleSheet, parseScheduleSheet,
   readScheduleTimes, scheduleRoomKey, scheduleSheetPlanKey, scheduleSheetSummary, scheduleWhen, scheduleWrites, splitInterviewers,
@@ -31,8 +32,9 @@ import {
  * applicant into an OutClass interview room whose panel is that row's interviewers. Applicants get the
  * usual booking notice then (the InterviewBooking trigger). An interviewer only reaches an interview
  * whose panel an active owner approved (utils/interview-collaboration.ts), so an owner's approval also
- * approves the panels; anyone else's leaves new rooms' panels for an owner on Interview access, where
- * approving grants the booked interviews (actions/interview-access-setup.ts).
+ * approves the panels; anyone else's leaves new rooms' panels for an owner under Schedule › Edit schedule ›
+ * "Interviewer access and question editors", where approving grants the booked interviews
+ * (actions/interview-access-setup.ts). The club's other owners are told then (utils/interview-panel-approval.ts).
  * Imported rooms and bookings are marked by audit rows, so a later upload can move them; a time an
  * applicant booked themselves is never touched.
  * A pending schedule that someone else discards or replaces tells its uploader in OutClass
@@ -53,7 +55,8 @@ export type PendingInterviewSchedule = InterviewSchedulePreview & {
   /** An owner's approval also approves the panels; anyone else's leaves them for an owner. */
   approvesPanels: boolean
 };
-export type InterviewScheduleResult = { booked: number; moved: number; rooms: number; panelsApproved: boolean };
+/** panelsWaiting: booked rooms left for an owner; ownersNotified: owners told about them. */
+export type InterviewScheduleResult = { booked: number; moved: number; rooms: number; panelsApproved: boolean; panelsWaiting: number; ownersNotified: number };
 
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 /** Applications and interviewers the file names, read before any lock so the people can be locked first. */
@@ -278,6 +281,8 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
     const rooms = new Map(existingRooms.filter(room => approvesPanels || !room.panelApprovedBy)
       .map(room => [scheduleRoomKey(room.roundId, room.name, room.location, room.panelMemberIds), room]));
     let created = 0;
+    // Rooms these bookings land in whose panel no owner has approved: their interviewers can't open them yet.
+    const waiting = new Map<string, { id: string; roundId: string }>();
     const touchedSlots: { id: string; startTime: string; endTime: string; buffer: number; userIds?: string[] }[] = [];
     const memberUsers = new Map((await tx.clubMember.findMany({ where: { id: { in: [...new Set(writes.flatMap(r => r.plan!.memberIds))] }, clubId: data.clubId }, select: { id: true, userId: true } })).map(m => [m.id, m.userId]));
     // Moves first: an old imported time is released before anything new is booked.
@@ -320,6 +325,7 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
         details: { applicationId: row.applicationId, roomId: room.id, startTime: plan.start, endTime: plan.end, fileHash: hash, importId: pending.id, rowNumber: row.rowNumber, moved: row.status === "MOVE" } } });
       // Interview access for an approved panel, exactly as an applicant's own booking grants it (none until an owner approves).
       await syncBookingPanel(tx, row.applicationId!, plan.roundId, user.id);
+      if (!room.panelApprovedBy) waiting.set(room.id, { id: room.id, roundId: plan.roundId });
       if (room.panelApprovedBy) touchedSlots.push({ id: slot.id, startTime: plan.start, endTime: plan.end, buffer: 0, userIds: plan.memberIds.map(id => memberUsers.get(id)!).filter(Boolean) });
     }
     // Final guard against any official panel commitment the review couldn't see.
@@ -331,9 +337,10 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
     }
     await tx.interviewScheduleImport.update({ where: { id: pending.id }, data: { status: "APPROVED", csv: null, decidedById: user.id, decidedAt: new Date() } });
     const summary = scheduleSheetSummary(preview);
+    const ownersNotified = await notifyOwnersPanelsWaiting(tx, { clubId: data.clubId, actorId: user.id, importId: pending.id, rooms: [...waiting.values()] });
     await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: pending.id, action: "interview.schedule-import.approve",
-      details: { fileHash: hash, filename: pending.filename, uploadedById: pending.uploadedById, rows: preview.length, booked: summary.ready, moved: summary.moves, unchanged: summary.unchanged, problems: summary.problems, roomsCreated: created, panelsApproved: approvesPanels } } });
-    return { booked: summary.ready, moved: summary.moves, rooms: created, panelsApproved: approvesPanels };
+      details: { fileHash: hash, filename: pending.filename, uploadedById: pending.uploadedById, rows: preview.length, booked: summary.ready, moved: summary.moves, unchanged: summary.unchanged, problems: summary.problems, roomsCreated: created, panelsApproved: approvesPanels, panelsWaiting: waiting.size, ownersNotified } } });
+    return { booked: summary.ready, moved: summary.moves, rooms: created, panelsApproved: approvesPanels, panelsWaiting: waiting.size, ownersNotified };
   }, writeLimits);
   revalidatePath("/", "layout");
   return result;
