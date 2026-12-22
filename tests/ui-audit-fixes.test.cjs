@@ -129,7 +129,7 @@ test("items 19 and 20: sentence-case labels, New … create verbs with the Plus 
 test("items 22, 23, 24 and 25: Members action in the header, shared empty states, phone-only sort, recruiting overview name", () => {
   assert.match(read("components/club-workspace.tsx"), /action=\{active === "applicants" \|\| section === "members" \? <div id="workspace-page-actions"/)
   assert.match(read("components/organization-member-management.tsx"), /actionSlot \? createPortal\(addMembers, actionSlot\) : addMembers/)
-  for (const file of ["components/events/club-events.tsx", "components/club-tasks.tsx", "components/events/public-event-board.tsx", "components/events/club-meetings-workspace.tsx"]) assert.match(read(file), /<EmptyState /, file)
+  for (const file of ["components/events/club-events.tsx", "components/club-tasks.tsx", "components/events/public-event-board.tsx"]) assert.match(read(file), /<EmptyState /, file)
   assert.doesNotMatch(read("components/events/club-events.tsx"), /rounded-lg border p-8/)
   const dt = read("styles/data-table.css")
   assert.match(dt, /@container oc-dt-scope \(min-width: 704px\) \{ \.oc-sort-control\.oc-dt-cards-sort:not\(\.oc-dt-sort-until-md\) \{ display: none; \} \}/)

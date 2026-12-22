@@ -734,6 +734,12 @@ deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 
 - Advisors (read 03:52): security 0 lints; performance unindexed_foreign_keys 4, unused_index 85, auth_db_connections_absolute 1 (all INFO). unused_index was 82; the 3 new ones are the InterviewScheduleImport indexes from #775, not this PR.
 - release-verifier at 04:18: WATCH, no regression indicated; open items were the short window (since observed to 60 minutes, no new classes; not re-judged) and no export download observed on the new deploy (still open).
 - CI on the merged head 98cd233d: every check run passed or was skipped by its path filter. An earlier head (58749079) failed `validate` once on tests/workspace-materials-browser.test.cjs, which this PR does not touch; it passed on the next head without a re-run. Cause not found.
+## DEMO-PITCH-READY (demo/fresh-season, from main c27fd46) — 2026-12-20
+
+- `tsc --noEmit`: clean. `eslint` on changed files and `scripts/check-ui-controls.cjs`: OK.
+- Targeted run, 264 test files that load or reference the changed modules: 1654 tests, 1621 pass, 31 skipped (gated disposable-stack and e2e suites), 2 fail: `integration-audit` and `performance-regressions`, which fail identically on a clean checkout of main in this sandbox (Prisma query engine not downloadable here). The full `pnpm run test` gate runs in CI.
+- New: `tests/demo-pitch-ready.test.cjs` (10 tests: dates from today, copy, counts, events, voting simulation through the real voting API with mocked timers, provider wiring, LEGACY filter, bell count) and `tests/demo-presenter-guide-browser.test.cjs` (real Chrome: pre-flight, Go, keyboard, presenter window drives the main window without opening its guide, axe clean).
+- Not verified here: the gated real-stack Demo e2e (`tests/demo-browser-e2e.test.cjs`, marker updated) and a live allowlisted browser session; to check on production after deploy.
 
 ## SCHEDULE-MOVE-IN-PLACE (branch `claude/bold-hawking-qscf11`, 2026-12-21)
 - `tests/interview-schedule-native.test.cjs` on disposable PostgreSQL 16 as the runtime role: pass. Fails on the old action (a second room), and without the published-panel guard.
