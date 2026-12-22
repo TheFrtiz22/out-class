@@ -31,10 +31,10 @@ function provider({ storageFails = false, role = 'student', load } = {}) {
   }
   let active = false
   const listeners = new Set(), demoState = { clubs: [{id:'mii'}], perspective: {role,clubId:'mii'} }
-  const changes = [], store = { subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn) }, stop() { active = false }, active: () => active, get: () => demoState, start() { if (storageFails) throw Error('Storage unavailable'); active = true; listeners.forEach(fn => fn()) }, mutate(fn) { fn(demoState); changes.push(structuredClone(demoState)); listeners.forEach(fn => fn()) }, reset() { changes.push('reset') } }
+  const changes = [], seen = {}, store = { subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn) }, stop() { active = false }, active: () => active, get: () => demoState, start() { if (storageFails) throw Error('Storage unavailable'); active = true; listeners.forEach(fn => fn()) }, freshen() { seen.freshened = (seen.freshened || 0) + 1; return false }, mutate(fn) { fn(demoState); changes.push(structuredClone(demoState)); listeners.forEach(fn => fn()) }, reset(anchor) { changes.push('reset'); seen.resetAnchor = anchor } }
   const mod = { exports: {} }
   const code = ts.transpileModule(fs.readFileSync('contexts/demo-context.tsx', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
-  const mocks = { react, '@/contexts/demo-mode': { DemoContext: react.createContext(null), useDemoMode() {} }, '@/components/outclass-loading-screen': { OutClassLoadingScreen: 'OutClassLoadingScreen' }, '@/lib/demo/store': { demoStore: store, demoUser: () => ({ id: 'demo-student' }) }, '@/lib/student-navigation': { resolveStudentView: value => ['corkboard','tracker','explore'].includes(value) ? value : null }, '@/lib/navigation': require('./helpers/navigation-module.cjs'), '@/lib/action-result': errorModule('lib/action-result.ts'), '@/lib/user-message': errorModule('lib/user-message.ts') }
+  const mocks = { react, '@/contexts/demo-mode': { DemoContext: react.createContext(null), useDemoMode() {} }, '@/components/outclass-loading-screen': { OutClassLoadingScreen: 'OutClassLoadingScreen' }, '@/lib/demo/store': { demoStore: store, demoUser: () => ({ id: 'demo-student' }), demoToday: () => '2026-12-20' }, '@/lib/student-navigation': { resolveStudentView: value => ['corkboard','tracker','explore'].includes(value) ? value : null }, '@/lib/navigation': require('./helpers/navigation-module.cjs'), '@/lib/action-result': errorModule('lib/action-result.ts'), '@/lib/user-message': errorModule('lib/user-message.ts') }
   // The provider loads the store through the shared loader and records activation
   // in lib/demo/activation (a fresh real copy per provider, so state never leaks).
   mocks['@/lib/demo/loader'] = { loadDemoStore: () => { loads++; return load ? load(mocks['@/lib/demo/store']) : Promise.resolve(mocks['@/lib/demo/store']) } }
@@ -43,6 +43,7 @@ function provider({ storageFails = false, role = 'student', load } = {}) {
   const window = { addEventListener() {}, removeEventListener() {}, location: { href: 'http://localhost/preview?workspace=student&view=corkboard&section=decisions&demoClub=mii', reload() {}, assign(url) { window.location.href = String(url) } }, history: { replaceState(_state, _title, url) { window.location.href = String(url) } } }
   new Function('require', 'module', 'exports', 'fetch', 'window', 'localStorage', code)(name => mocks[name] || require(name), mod, mod.exports, fetch, window, {removeItem(){}})
   return {
+    seen,
     requests, changes, window, store, activation: mocks['@/lib/demo/activation'], loads: () => loads,
     render(props = {}) { cursor = 0; return mod.exports.DemoDataProvider({ children: 'NORMAL_ACCOUNT', clearStaleSession: true, ...props }) },
     effects() { pending.splice(0).forEach(fn => fn()) },
@@ -100,6 +101,7 @@ test('demo initialization uses the branded fallback only until isolated data is 
   assert.equal(ready.props.children[1].props.children, 'NORMAL_ACCOUNT')
   assert.equal(ready.props.value.state.perspective.clubId, 'mii')
   assert.deepEqual(ready.props.value.demoIdentity, { id: 'demo-student' }, 'the sample student identity is provided once demo data is ready')
+  assert.equal(h.seen.freshened, 1, 'opening the demo dates a stale season from today')
   assert.equal(h.requests.length, 0)
 })
 
@@ -120,6 +122,7 @@ test('demo perspective changes and reset clear obsolete student view/section rou
   h.window.location.href = 'http://localhost/preview?workspace=student&view=tracker&section=interviews'
   h.render(props).props.value.resetDemo()
   assert.equal(h.changes[1], 'reset')
+  assert.equal(h.seen.resetAnchor, '2026-12-20', 'Reset dates the season from today')
   const resetUrl = new URL(h.window.location.href)
   assert.equal(resetUrl.searchParams.get('view'), 'student-dashboard')
   assert.equal(resetUrl.searchParams.get('workspace'), 'student')
