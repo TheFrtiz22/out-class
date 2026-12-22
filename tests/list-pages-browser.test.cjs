@@ -79,7 +79,7 @@ test('browser: every list keeps a visible sort (control or headers), one-line ro
   assert.ok(await page.locator('.oc-quick-answer').count() >= 1, 'responses are the main content')
   await page.locator('.oc-review-decision-buttons').evaluate(el => { const r = el.getBoundingClientRect(); if (r.bottom > innerHeight + 1 || r.top < 0) throw Error('decisions off screen') })
   assert.equal(await dialog.getByText(/Read thoughtfully|Applicant dossier|Jump to review workspace|not a score/).count(), 0, 'no editorial clutter')
-  await page.locator('#review-applicant-name').press('ArrowRight'); await page.getByRole('heading', { name: 'Amara Solano', exact: true }).waitFor()
+  await page.locator('#review-applicant-name').press('ArrowRight'); await page.getByRole('heading', { name: 'Amara Okafor', exact: true }).waitFor()
   await page.locator('#review-applicant-name').press('ArrowLeft'); await page.getByRole('heading', { name: 'Amara Merritt', exact: true }).waitFor()
   await page.getByRole('textbox', { name: 'Comment (optional)' }).focus(); await page.keyboard.press('ArrowRight')
   await page.waitForTimeout(300); assert.equal(await page.getByRole('heading', { name: 'Amara Merritt', exact: true }).count(), 1, 'arrows are ignored while typing')

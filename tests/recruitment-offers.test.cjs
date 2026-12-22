@@ -51,7 +51,7 @@ test('Demo preserves inactive membership and pending offer even when the offer i
  const h=harness(),{demoStore,studentApplications}=h.load('lib/demo/store.ts'),api=h.load('lib/workspace-api.ts');
  for(const status of ['LEFT','SUSPENDED']){
   demoStore.start();const s=demoStore.get(),a=studentApplications().find(a=>a.status==='ACCEPTED');
-  demoStore.mutate(s=>{const m=s.memberships.find(m=>m.clubId===a.clubId&&m.userId===s.students[0].id);m.status=status});
+  demoStore.mutate(s=>{let m=s.memberships.find(m=>m.clubId===a.clubId&&m.userId===s.students[0].id);if(!m){m={...structuredClone(s.memberships.find(m=>m.clubId===a.clubId)),id:crypto.randomUUID(),userId:s.students[0].id,role:'GENERAL_MEMBER',isOwner:false,permissions:[],interviewOffices:[]};s.memberships.push(m)}m.status=status});
   const before=structuredClone(demoStore.get().memberships);for(let i=0;i<2;i++)assert.equal((await api.respondToOffer(a.id,'ACCEPT')).status,'INACTIVE_MEMBERSHIP');
   assert.deepEqual(demoStore.get().memberships,before);assert.equal(studentApplications().find(x=>x.id===a.id).recruitmentOffer.status,'PENDING');assert.equal(h.calls(),0);demoStore.reset();demoStore.stop();
  }
