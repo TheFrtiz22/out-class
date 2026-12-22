@@ -32,6 +32,9 @@ App Review cannot receive a university email. Plan:
    announcement" in an inbox message, send a report to the OutClass team. Profile → Settings → Legal and
    support has the Terms, the Privacy Policy and "Contact us" (hello@out-class.net).
 
+8. iPad: the app runs natively on iPad in every orientation and in Split View. On wide screens
+   (regular width) Explore shows the club list beside the club's page. iPhones stay portrait.
+
 ## Notes
 - Push notifications are optional and are requested only from Inbox → notification preferences.
 - The app shows no campus photography and no real student data in screenshots.

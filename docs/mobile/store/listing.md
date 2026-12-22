@@ -42,9 +42,16 @@ browsing. Expect a 13+ rating (Apple) / Teen (IARC); confirm with the questionna
 
 ## Support and marketing URLs
 - Support: https://www.out-class.net/support
-- Privacy policy: required before submission. The site's Privacy Policy is not public yet
-  (`LEGAL_PAGES_PUBLIC = false`, decision log 2026-11-07). **The app cannot be submitted until it is.**
+- Privacy policy: https://www.out-class.net/privacy (public since 2026-12-03, `LEGAL_PAGES_PUBLIC = true`,
+  effective December 3, 2026). Terms: https://www.out-class.net/terms.
 
 ## Screenshots
 Use `docs/mobile/screenshots/ios/light/` and `android/light/`. They show seeded fictional clubs and
 students only. No campus photography (no license record).
+
+**Still needed before App Store submission (re-checked 2026-12-22):**
+- **iPad (13-inch):** the app supports iPad natively (`supportsTablet: true`, every orientation and Split
+  View, since PR 705 on 2026-11-26), so App Store Connect requires an iPad screenshot set, 2064 × 2752
+  or 2048 × 2732. The repo has none yet. Show regular width (club list beside the club's page).
+- **iPhone (6.9-inch):** the shots in `ios/light/` are 1206 × 2622 (6.3-inch). App Store Connect asks
+  for the 6.9-inch size (1320 × 2868 or 1290 × 2796); retake them on a 6.9-inch simulator.

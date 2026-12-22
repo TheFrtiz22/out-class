@@ -2,7 +2,9 @@
 
 Drawn from what the app and the API it calls actually do on `main` (re-checked 2026-11-22 in the
 legal sweep). Re-check before submission if code changes. Counsel should review alongside the
-site's Privacy Policy.
+site's Privacy Policy, which is public at https://www.out-class.net/privacy (effective December 3,
+2026); it names the same processors as this table (Supabase, Sentry, Cloudflare Turnstile, and Expo,
+Apple and Google for push).
 
 ## What the app collects, and why
 
@@ -38,8 +40,10 @@ or payment data, precise device identifiers for tracking. No tracking, no ads, n
   (optional), App activity (in-app actions), Device or other IDs (push token, optional).
 - All collected for App functionality; none for advertising. Encrypted in transit: yes (HTTPS).
 - Account deletion: in the app (Profile → Settings → Account & Security) and on the website at
-  `/settings/account` (the web URL Play asks for). Deletion is
-  scheduled, can be cancelled before it completes, and is completed by OutClass.
+  `/settings/account` (signed in). The web URL Play asks for is the public page
+  https://www.out-class.net/delete-account, which anyone can open without signing in and which gives
+  the steps and what is removed or kept. Deletion is scheduled, can be cancelled within 14 days,
+  and is completed by OutClass.
 
 ## Permissions the app requests, and when
 | Permission | When it is asked | If declined |
