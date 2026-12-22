@@ -3,7 +3,8 @@ const {chromium}=require('playwright'),{fixture}=require('./helpers/scheduling-u
 // Interview schedule › Edit schedule › "Interviewer access and question editors": each room card lists its
 // current panel and keeps the other club members behind "Add someone". The real components and Demo actions
 // (same save and approve calls as before), at a phone width and at desktop.
-const ROOM='Sample research room',MANAGED='Sample discussion room'
+// The test names its two rooms itself, so Demo content can change freely.
+const ROOM='Picker test room',MANAGED='Picker test managed room'
 async function open(page,f,width){
  await page.setViewportSize({width,height:width<600?844:900})
  await page.goto(f.url+'?interviewTab=schedule&schedule=review');await page.locator('.ir-manager').waitFor()
@@ -21,7 +22,7 @@ test('room panel picker: the current panel first, everyone else behind a searcha
    const clubId=f.scope.clubId,taken=new Set(s.memberships.filter(m=>m.clubId===clubId).map(m=>m.userId)),template=s.memberships.find(m=>m.clubId===clubId&&!m.isOwner)
    const extra=s.students.filter(p=>!taken.has(p.id)).slice(0,25-taken.size)
    extra.forEach((p,i)=>s.memberships.push({...structuredClone(template),id:`de000000-0000-4000-8000-0000007f${String(i).padStart(4,'0')}`,userId:p.id,interviewOffices:[],isOwner:false,role:'MEMBER',permissions:i===0?[]:['applications.review','applicants.identify']}))
-   const managed=s.interviewRooms.find(r=>r.name===MANAGED);managed.slots[0].panelScheduleVersionId='published';managed.slots[0].startTime='2099-12-01T15:00:00.000Z'
+   const [room,managed]=s.interviewRooms.filter(r=>r.clubId===clubId&&r.panelMemberIds.length===1&&r.approvedPanelMemberIds?.length===1);room.name=ROOM;managed.name=MANAGED;managed.slots[0].panelScheduleVersionId='published';managed.slots[0].startTime='2099-12-01T15:00:00.000Z'
   })
   const setup=await f.api.getInterviewAccessSetup(f.scope.clubId),room=setup.rooms.find(r=>r.name===ROOM),managed=setup.rooms.find(r=>r.name===MANAGED)
   assert.equal(setup.members.length,25);assert.equal(room.panelMemberIds.length,1);assert.equal(managed.sessionManaged,true)
