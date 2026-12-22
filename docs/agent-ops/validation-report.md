@@ -739,6 +739,18 @@ deploy dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4 READY yes | new runtime error classes 0 
 - Not done: the 2 warn lines on each deployment were not read (the level filter returned nothing); cron HTTP statuses were not read; no advisor reading was taken at the merge; nobody has uploaded a decision sheet on production since the deploy and no signed-in browser check was made, so the new preview layout is proven by unit and rendered-markup tests only (`tests/decision-sheet-preview-list.test.cjs`).
 - CI note: the first `validate` run on this PR failed at lint (two `react/display-name` errors in the new test code; fixed in 861ee188). The PR was brought up to date with main five times before it merged, because other decision sheet PRs landed while `validate` ran; on the last pass its tests moved to their own file and its ledger row away from the end of the file so later merges stopped conflicting.
 
+## SCHEDULE-APPROVAL-RESULT (2026-12-21)
+- `node --test tests/interview-schedule-approval-result-browser.test.cjs`: 1 pass with the change; on main's components (286a43bc) the same test fails waiting for the result in the panel.
+- Related scheduling files (interview-tab-retention, scheduling-simplification, panel-draft-stale, interview-round-workflow browser tests; interview-schedule-sheet): 14 pass, 0 fail, 0 skipped, run before the last two small edits to the panel; the new test was re-run after them.
+- `tsc --noEmit`: clean. `pnpm run lint`: 0 errors, 16 existing warnings (none in the changed files).
+- Full `pnpm run test` in the cloud sandbox: 3769 pass, 0 fail, 112 skipped of 3881. It started before the last two small edits to the panel.
+- CI on 5e9c6d0a (the complete change, before main was merged in): 11 checks success, including `validate` and both Native PostgreSQL jobs; 5 skipped by path filter. `test:migrations` and `build` not run locally; no schema or server change.
+- Browser tests ran on the sandbox's Chromium through a local launch shim (the pinned Playwright's browser isn't installed there); the committed test is unchanged by that.
+- Not covered: the approval against a real server and database with a signed-in non-owner (the browser fixture stands in for the action and for the access refresh); the two edge cases from review (a failure, or a still-running approval, overlapping the reload) have no test.
+- nextjs-reviewer (read the code, ran nothing): no blocking findings.
+- 2026-12-22, after merging main (#805 changed the same panel): the new test plus related scheduling and panel-approval files, 42 pass, 0 fail, 0 skipped; typecheck clean; lint 0 errors.
+- test-gap-reviewer: asked for a test that the waiting schedule and applicant rows are hidden while access is checked again. Added; it fails with the hiding code removed. The first test now holds the reload and checks the result is visible while the page is hidden. Integration coverage check run; no suite there covers this panel.
+
 ## SCHEDULE-IMPORT-LISTED-TWICE (2026-12-21)
 - `node --test tests/interview-schedule-sheet.test.cjs`: 7 pass, 0 fail, 0 skipped. The new test fails on the old code at "the first row is not kept as Ready".
 - `tests/interview-schedule-native.test.cjs` against a throwaway local PostgreSQL 16 with all migrations: 1 pass, 0 skipped. It checks preview and save; approval of a sheet mixing a twice-listed applicant with others is covered only by the plan-key unit assertion.
