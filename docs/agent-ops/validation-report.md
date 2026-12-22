@@ -679,6 +679,13 @@ Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new des
 - CI on the PR head 410557c5: every check success (validate, Native PostgreSQL transactions and security, applicant workflow, mobile, CodeQL, gitleaks, dependency audit); accessibility, Local Auth and Private Storage jobs skipped by path filter. nextjs-reviewer and test-gap-reviewer: nothing blocking.
 - deploy dpl_Vorvh64UvgUiczbxMDtEcsX3ns1b READY yes | runtime errors in the first minutes: none | advisors not checked (no schema, auth or data-access change) | rollback target dpl_64VLnNfHMGaBnJW5ZqBp3yh3x1GY | release-verifier not run.
 
+## Interview schedule page for sheet-only members (`claude/keen-cerf-vat17m`, 2026-12-21)
+2026-12-21 app gates: test 3773/0/112 migrations pass lint ok (0 errors, 16 existing warnings) types ok | integration skips 112 (need disposable PostgreSQL, Auth or Storage) | agent-hook tests n/a
+- `interview-schedule-native` run separately on a throwaway local PostgreSQL 16: pass. Build not run locally; left to CI.
+- authz-reviewer: no high or medium; 2 low, both existing (older scheduler entry with a suspended club or a graduate still listed as owner; the server refuses). nextjs-reviewer: no bugs. test-gap-reviewer: refusals now assert the permission error on a live upload; workspace, older entry and Demo Mode covered.
+- 2026-12-22, main merged again with #805 (conflict in `room-manager.tsx`: its waiting notice and this branch's shared sheet tools both kept): types ok, lint ok on the touched files, interview/club/resume tests 368/0/7, `interview-schedule-native` 1/0 with the owner's notice asserted for a sheet-only approver. Full suite left to CI.
+- 2026-12-22, `dependency-audit` failed on a new advisory also on main (GHSA-42h4-gpjh-8xhf, domutils 3.2.2 under react-native-svg > css-select 5). Override `react-native-svg>css-select` 7.0.0; pinning domutils 4 alone breaks css-select 5. react-native-svg's CSS inlining gives the same output on 5.2.2 and 7.0.0 (Jest, temporary test) and bundles with Metro for iOS; the app itself doesn't use SVG CSS. Not run on a device.
+
 ## DECISION-SHEET-OWN-KEYS (2026-12-18)
 - `node --test tests/decision-sheet.test.cjs`: 21 pass, 0 fail, 0 skipped; without the fix the new own-key test fails (20 pass, 1 fail).
 - `tsc --noEmit`: clean. eslint on the changed files: clean. Full suite, `test:migrations` and `build` left to CI (browser test files stall in the cloud sandbox).
@@ -739,12 +746,13 @@ deploy dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4 READY yes | new runtime error classes 0 
 - Not done: the 2 warn lines on each deployment were not read (the level filter returned nothing); cron HTTP statuses were not read; no advisor reading was taken at the merge; nobody has uploaded a decision sheet on production since the deploy and no signed-in browser check was made, so the new preview layout is proven by unit and rendered-markup tests only (`tests/decision-sheet-preview-list.test.cjs`).
 - CI note: the first `validate` run on this PR failed at lint (two `react/display-name` errors in the new test code; fixed in 861ee188). The PR was brought up to date with main five times before it merged, because other decision sheet PRs landed while `validate` ran; on the last pass its tests moved to their own file and its ledger row away from the end of the file so later merges stopped conflicting.
 
-## Interview schedule page for sheet-only members (`claude/keen-cerf-vat17m`, 2026-12-21)
-2026-12-21 app gates: test 3773/0/112 migrations pass lint ok (0 errors, 16 existing warnings) types ok | integration skips 112 (need disposable PostgreSQL, Auth or Storage) | agent-hook tests n/a
-- `interview-schedule-native` run separately on a throwaway local PostgreSQL 16: pass. Build not run locally; left to CI.
-- authz-reviewer: no high or medium; 2 low, both existing (older scheduler entry with a suspended club or a graduate still listed as owner; the server refuses). nextjs-reviewer: no bugs. test-gap-reviewer: refusals now assert the permission error on a live upload; workspace, older entry and Demo Mode covered.
-- 2026-12-22, main merged again with #805 (conflict in `room-manager.tsx`: its waiting notice and this branch's shared sheet tools both kept): types ok, lint ok on the touched files, interview/club/resume tests 368/0/7, `interview-schedule-native` 1/0 with the owner's notice asserted for a sheet-only approver. Full suite left to CI.
-- 2026-12-22, `dependency-audit` failed on a new advisory also on main (GHSA-42h4-gpjh-8xhf, domutils 3.2.2 under react-native-svg > css-select 5). Override `react-native-svg>css-select` 7.0.0; pinning domutils 4 alone breaks css-select 5. react-native-svg's CSS inlining gives the same output on 5.2.2 and 7.0.0 (Jest, temporary test) and bundles with Metro for iOS; the app itself doesn't use SVG CSS. Not run on a device.
+## SCHEDULE-IMPORT-LISTED-TWICE (2026-12-21)
+- `node --test tests/interview-schedule-sheet.test.cjs`: 7 pass, 0 fail, 0 skipped. The new test fails on the old code at "the first row is not kept as Ready".
+- `tests/interview-schedule-native.test.cjs` against a throwaway local PostgreSQL 16 with all migrations: 1 pass, 0 skipped. It checks preview and save; approval of a sheet mixing a twice-listed applicant with others is covered only by the plan-key unit assertion.
+- Non-browser test files (649 of 795) in the cloud sandbox, run file by file: 3,586 pass, 0 fail, 47 skipped (gated suites, not a pass).
+- `pnpm run test:migrations`, `typecheck`, `lint`: pass. No schema change.
+- Not run locally: the 146 browser, Playwright and e2e test files (the pinned Playwright's browser is not in the sandbox), and `build`. The preview was not seen in a real browser.
+- test-gap-reviewer: no critical gaps; its action-level suggestion was added to the native test for preview and save.
 
 ## Post-merge release check for #774 (collected 2026-12-21 03:52–05:01 UTC)
 2026-12-21 #774/0a623aa5 app gates: CI validate success on PR head 98cd233d (local: export test files 122/0/0; full suite, test:migrations and build not run locally) migrations n/a (none in the PR) lint ok types ok | integration skips: CI jobs skipped by path filter (accessibility, authenticated-accessibility, Local Auth, Private Storage, native-application-transactions) | agent-hook tests n/a

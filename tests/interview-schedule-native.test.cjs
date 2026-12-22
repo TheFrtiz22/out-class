@@ -220,6 +220,15 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     const clashPreview = await managerActions.previewInterviewSchedule({ ...input, csv: clash });
     assert.deepEqual(clashPreview.data.rows.map(r => r.status), ['CONFLICT', 'BOOKED_IN_OUTCLASS']);
     assert.match(clashPreview.data.rows[0].message, /Overlaps another interview on this interviewer’s panel/);
+    // Ben listed twice with two free times: both rows need attention and neither can be saved for approval.
+    const twiceListed = { ...input, csv: sheet([rowFor(appBen, '6:00 PM', '6:30 PM', { date: '2/7/2030' }), rowFor(appBen, '7:00 PM', '7:30 PM', { date: '2/7/2030' })]) };
+    const twicePreview = await managerActions.previewInterviewSchedule(twiceListed);
+    assert.deepEqual(twicePreview.data.rows.map(r => [r.status, r.plan]), [['DUPLICATE', null], ['DUPLICATE', null]]);
+    assert.match(twicePreview.data.rows[0].message, /also on row 3/);
+    const bookedBefore = await prisma.interviewBooking.count({ where: { slot: { clubId: club.id } } });
+    const twiceSaved = await managerActions.saveInterviewSchedule(twiceListed);
+    assert.deepEqual([twiceSaved.ok, /No rows are ready to book/.test(twiceSaved.error)], [false, true], twiceSaved.error);
+    assert.equal(await prisma.interviewBooking.count({ where: { slot: { clubId: club.id } } }), bookedBefore, 'a twice-listed applicant is not booked');
     // Another club's calendar is never described: Ben's interview at club B shows as taken, with no time.
     const clubB = await prisma.club.create({ data: { name: `Other ${tag}`, slug: randomUUID(), tagline: '', description: '', color: '#fff', category: 'Other' } });
     const roundB = await prisma.pipelineRound.create({ data: { clubId: clubB.id, name: 'Interviews', order: 0, type: 'INTERVIEW' } });
