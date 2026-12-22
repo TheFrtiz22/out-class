@@ -18,6 +18,7 @@ import { captureInterviewCandidate, animateInterviewCandidate } from "@/lib/inte
 import { interviewQueue } from "@/lib/interview-queue"
 import { useAuth, type ExtendedMembership } from "@/contexts/auth-context"
 import { interviewCapabilities } from "@/lib/interview-access"
+import { PANEL_WAITING_MESSAGE } from "@/lib/interview-panel-approval"
 import { DemoInterviewGuide, DemoInterviewGuideContent } from "@/components/demo-workspace"
 import { Button } from "@/components/ui/button"
 import { useConfirm } from "@/components/ui/confirm-dialog"
@@ -100,6 +101,9 @@ function InterviewSession({
   const [data, setData] = useState<Pipeline | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
+  // The server says the only thing missing is an owner's approval of this room's interviewers.
+  const [waitingForApproval, setWaitingForApproval] = useState(false)
+  const [revokedChecks, setRevokedChecks] = useState(0)
   const [revokedNotes, setRevokedNotes] = useState(false)
   // A resumé comment the server refused with ACCESS_REVOKED. It cannot be kept, so it is shown once.
   const [revokedComment, setRevokedComment] = useState<string | null>(null)
@@ -127,7 +131,20 @@ function InterviewSession({
   // The server refused a room call with ACCESS_REVOKED (e.g. removed from the panel mid-interview).
   // Unmounting the room stops its polling and autosave; unsaved notes stay on this device.
   // Several room parts can report it; what each knows about unsaved work is combined until Try again.
-  const accessRevoked = useCallback((unsavedNotes: boolean, unsavedComment?: string) => { setData(null); setActiveId(""); setPrepared(null); setArrival(null); setRevokedNotes(value => value || unsavedNotes); const comment = unsavedComment ?? openComment.current; if (comment !== undefined) setRevokedComment(comment); setLoadError(true) }, [])
+  const accessRevoked = useCallback((unsavedNotes: boolean, unsavedComment?: string) => { setData(null); setActiveId(""); setPrepared(null); setArrival(null); setRevokedNotes(value => value || unsavedNotes); const comment = unsavedComment ?? openComment.current; if (comment !== undefined) setRevokedComment(comment); setLoadError(true); setRevokedChecks(value => value + 1) }, [])
+  // Access ended while the room was open: ask once whether it is only waiting for an owner (the room's
+  // interviewers changed, or the applicant moved to a room whose panel isn't approved yet).
+  // Try again resets the count, which drops an answer still on its way.
+  useEffect(() => {
+    if (!revokedChecks) return
+    const q = new URLSearchParams(window.location.search)
+    if (!q.get("applicationId")) return
+    let current = true
+    resolveInterviewRoomEntry({ clubId: membership.clubId, applicationId: q.get("applicationId")!, roundId: q.get("roundId") || "" })
+      .then(entry => { if (current && "unavailable" in entry && entry.waitingForApproval) setWaitingForApproval(true) })
+      .catch(() => { /* The general message already shows. */ })
+    return () => { current = false }
+  }, [revokedChecks, membership.clubId])
   const recoveryKey = `outclass-interview:${membership.clubId}:${membership.id}`
   const recoveredApplicant = useCallback(() => {
     try { return JSON.parse(sessionStorage.getItem(recoveryKey) || "null") as { roundId: string; applicationId: string; moveId?: string; clientId?: string } | null }
@@ -185,12 +202,13 @@ function InterviewSession({
     let current = true
     setLoading(true)
     setLoadError(false)
+    setWaitingForApproval(false)
     
     // In demo mode, intercept the real API with the mock demo-store logic
     getInterviewWorkspace(membership.clubId)
       .then(async (result) => {
         const query = new URLSearchParams(window.location?.search || "");
-        if (query.has("applicationId") || query.has("bookingId")) { const entry = await resolveInterviewRoomEntry({ clubId: membership.clubId, applicationId: query.get("applicationId") || "", roundId: query.get("roundId") || "", ...(query.get("bookingId") ? { bookingId: query.get("bookingId")! } : {}), ...(query.get("slotId") ? { slotId: query.get("slotId")! } : {}), ...(query.get("roomId") ? { roomId: query.get("roomId")! } : {}) }); if ("unavailable" in entry) throw Error(entry.unavailable) }
+        if (query.has("applicationId") || query.has("bookingId")) { const entry = await resolveInterviewRoomEntry({ clubId: membership.clubId, applicationId: query.get("applicationId") || "", roundId: query.get("roundId") || "", ...(query.get("bookingId") ? { bookingId: query.get("bookingId")! } : {}), ...(query.get("slotId") ? { slotId: query.get("slotId")! } : {}), ...(query.get("roomId") ? { roomId: query.get("roomId")! } : {}) }); if ("unavailable" in entry) { if (current) setWaitingForApproval(!!entry.waitingForApproval); throw Error(entry.unavailable) } }
         if (current) {
           setData(result)
           const recovery = recoveredApplicant()
@@ -236,7 +254,7 @@ function InterviewSession({
       const q = new URLSearchParams(window.location.search);
       if (!q.get("applicationId") || document.hidden || pending) return;
       pending = true;
-      try { const entry = await resolveInterviewRoomEntry({ clubId: membership.clubId, applicationId: q.get("applicationId")!, roundId: q.get("roundId") || "", ...(q.get("bookingId") ? { bookingId: q.get("bookingId")! } : {}), ...(q.get("slotId") ? { slotId: q.get("slotId")! } : {}), ...(q.get("roomId") ? { roomId: q.get("roomId")! } : {}) }); if ("unavailable" in entry) throw Error(entry.unavailable); }
+      try { const entry = await resolveInterviewRoomEntry({ clubId: membership.clubId, applicationId: q.get("applicationId")!, roundId: q.get("roundId") || "", ...(q.get("bookingId") ? { bookingId: q.get("bookingId")! } : {}), ...(q.get("slotId") ? { slotId: q.get("slotId")! } : {}), ...(q.get("roomId") ? { roomId: q.get("roomId")! } : {}) }); if ("unavailable" in entry) { if (current) setWaitingForApproval(!!entry.waitingForApproval); throw Error(entry.unavailable); } }
       catch { if (current) { setData(null); setActiveId(""); setLoadError(true); } }
       finally { pending = false; }
     };
@@ -322,11 +340,13 @@ function InterviewSession({
   if (loadError || !data)
     return (
       <div role="alert" className="space-y-4 py-12">
-        <p>We couldn’t open this interview. It may have changed, or you may no longer have access. Use Exit to return to your interviews.</p>
+        {waitingForApproval
+          ? <p>{PANEL_WAITING_MESSAGE} You can open this interview once they do. Use Exit to return to your interviews.</p>
+          : <p>We couldn’t open this interview. It may have changed, or you may no longer have access. Use Exit to return to your interviews.</p>}
         {revokedNotes && <p className="text-sm text-muted-foreground">Notes you hadn’t saved stay in this browser and return if you reopen this interview. Re-enter any unsaved score.</p>}
         {revokedComment !== null && <div className="space-y-2"><p className="text-sm text-muted-foreground">{revokedComment.trim() ? "Your resumé comment wasn’t saved. Copy it if you need it:" : "Your resumé highlight wasn’t saved."}</p>{revokedComment.trim() && <blockquote className="whitespace-pre-wrap break-words rounded-md border p-3 text-sm">{revokedComment}</blockquote>}</div>}
-        <Button variant="outline" onClick={() => { setRevokedNotes(false); setRevokedComment(null); setRetry((value) => value + 1) }}>
-          Try again
+        <Button variant="outline" onClick={() => { setRevokedNotes(false); setRevokedComment(null); setRevokedChecks(0); setRetry((value) => value + 1) }}>
+          {waitingForApproval ? "Check again" : "Try again"}
         </Button>
       </div>
     )

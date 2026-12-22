@@ -252,6 +252,8 @@ export function sentryOptions(dsn: string | undefined, environment: string | und
     // Server breadcrumbs record outbound calls to Supabase, Storage and email providers.
     maxBreadcrumbs: runtime === "server" ? 0 : 30,
     beforeSend: scrubEvent,
+    // The SDK's default, "stream", sends spans one by one and never calls beforeSendTransaction.
+    traceLifecycle: "static" as const,
     beforeSendTransaction: scrubTransaction,
     beforeBreadcrumb: scrubBreadcrumb,
     beforeSendMetric: scrubMetric,

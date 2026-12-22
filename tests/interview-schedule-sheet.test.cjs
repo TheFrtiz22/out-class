@@ -86,6 +86,34 @@ test('rows the interview room couldn’t use are refused with a reason', () => {
   assert.equal(scheduleSheetPlanKey(out), '[]')
 })
 
+test('a Round cell that doesn’t match: never invited reads Not interviewing; moved between interview rounds reads Changed since download', () => {
+  const NOT_INVITED = 'Only applicants invited to interview can be scheduled. Move them to an interview round first.'
+  const out = classifyScheduleSheet(parseScheduleSheet(csv([row(1), row(2), row(3), row(4, { round: 'interview ' }), row(5), row(6, { round: '' })])), ctx([
+    // Typed into the sheet with "Interview" in the Round cell, but still in Application Review.
+    candidate(1, { status: 'IN_REVIEW', roundId: id(901), roundName: 'Application Review', roundType: 'APPLICATION_REVIEW' }),
+    // In a round that isn't an interview round: downloading again wouldn't help either.
+    candidate(2, { roundId: id(903), roundName: 'Final Vote', roundType: 'VOTE' }),
+    // Really moved after the download: still interviewing, in another interview round.
+    candidate(3, { roundId: id(904), roundName: 'Final Interview', roundType: 'GROUP_INTERVIEW' }),
+    candidate(4),
+    candidate(5, { status: 'REJECTED' }),
+    candidate(6, { status: 'IN_REVIEW', roundId: id(901), roundName: 'Application Review', roundType: 'APPLICATION_REVIEW' }),
+  ]))
+  assert.deepEqual(out.map(r => [r.status, r.message]), [
+    ['NOT_INTERVIEWING', NOT_INVITED],
+    ['NOT_INTERVIEWING', 'Final Vote isn’t an interview round.'],
+    ['CHANGED', 'This applicant is now in Final Interview, not Interview. Download the sheet again.'],
+    ['READY', ''],
+    ['NOT_INTERVIEWING', NOT_INVITED],
+    ['NOT_INTERVIEWING', NOT_INVITED],
+  ])
+  assert.ok(out.every(r => r.status === 'READY' || r.plan === null), 'only the ready row is planned')
+  assert.deepEqual(scheduleSheetSummary(out), { ready: 1, moves: 0, unchanged: 0, skipped: 0, problems: 5 })
+  // A blank row for someone who isn't interviewing is still left alone.
+  const blank = classifyScheduleSheet(parseScheduleSheet(csv([row(1, { date: '', start: '', end: '' })])), ctx([candidate(1, { status: 'IN_REVIEW', roundName: 'Application Review', roundType: 'APPLICATION_REVIEW' })]))
+  assert.equal(blank[0].status, 'SKIPPED')
+})
+
 test('re-upload: unchanged rows stay, new times move imported bookings, OutClass bookings and started ones are left alone', () => {
   const at = (s, e) => ({ start: new Date(s), end: new Date(e) })
   const roomKey = scheduleRoomKey(id(902), 'Room A', 'Rice 120', [id(501), id(502)])
