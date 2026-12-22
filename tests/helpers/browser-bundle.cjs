@@ -16,6 +16,8 @@ function bundle(entry,mocks={}){
  mocks={'@/actions/push-subscriptions':'exports.removePushSubscription=async()=>({ok:true})',...mocks}
 // Applicant imports hash files with node:crypto on the server; fixtures fail like an unreachable server.
 mocks={'@/actions/applicant-import':`const none=async()=>{throw new Error('Fixture has no server.')};for(const n of ['previewApplicantImport','confirmApplicantImport','listImportedApplications','scoreImportedApplication','withdrawImportedApplication','sendClaimEmails','getImportedApplication','startImportedApplication'])exports[n]=none`,...mocks}
+// Sheet uploads hash files with node:crypto on the server; fixtures fail like an unreachable server.
+mocks={'@/actions/attendance-sheet':`const none=async()=>{throw new Error('Fixture has no server.')};exports.previewAttendanceSheet=none;exports.confirmAttendanceSheet=none`,...mocks}
  // The app mounts ConfirmProvider once in the root layout; give every fixture root the same
  // provider so components that call useConfirm() render as they do in the app.
  const client=JSON.stringify(require.resolve('react-dom/client'))
