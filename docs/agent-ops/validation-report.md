@@ -739,6 +739,14 @@ deploy dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4 READY yes | new runtime error classes 0 
 - Not done: the 2 warn lines on each deployment were not read (the level filter returned nothing); cron HTTP statuses were not read; no advisor reading was taken at the merge; nobody has uploaded a decision sheet on production since the deploy and no signed-in browser check was made, so the new preview layout is proven by unit and rendered-markup tests only (`tests/decision-sheet-preview-list.test.cjs`).
 - CI note: the first `validate` run on this PR failed at lint (two `react/display-name` errors in the new test code; fixed in 861ee188). The PR was brought up to date with main five times before it merged, because other decision sheet PRs landed while `validate` ran; on the last pass its tests moved to their own file and its ledger row away from the end of the file so later merges stopped conflicting.
 
+## SCHEDULE-IMPORT-LISTED-TWICE (2026-12-21)
+- `node --test tests/interview-schedule-sheet.test.cjs`: 7 pass, 0 fail, 0 skipped. The new test fails on the old code at "the first row is not kept as Ready".
+- `tests/interview-schedule-native.test.cjs` against a throwaway local PostgreSQL 16 with all migrations: 1 pass, 0 skipped. It checks preview and save; approval of a sheet mixing a twice-listed applicant with others is covered only by the plan-key unit assertion.
+- Non-browser test files (649 of 795) in the cloud sandbox, run file by file: 3,586 pass, 0 fail, 47 skipped (gated suites, not a pass).
+- `pnpm run test:migrations`, `typecheck`, `lint`: pass. No schema change.
+- Not run locally: the 146 browser, Playwright and e2e test files (the pinned Playwright's browser is not in the sandbox), and `build`. The preview was not seen in a real browser.
+- test-gap-reviewer: no critical gaps; its action-level suggestion was added to the native test for preview and save.
+
 ## Post-merge release check for #774 (collected 2026-12-21 03:52–05:01 UTC)
 2026-12-21 #774/0a623aa5 app gates: CI validate success on PR head 98cd233d (local: export test files 122/0/0; full suite, test:migrations and build not run locally) migrations n/a (none in the PR) lint ok types ok | integration skips: CI jobs skipped by path filter (accessibility, authenticated-accessibility, Local Auth, Private Storage, native-application-transactions) | agent-hook tests n/a
 deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 | advisor delta +0 from this PR | rollback target dpl_7gFEtGcEkFzoY3yAy3NHGry4Dzjc | verdict WATCH (see notes)

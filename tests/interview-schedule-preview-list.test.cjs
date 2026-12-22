@@ -29,7 +29,7 @@ const roomKey = n => scheduleRoomKey(id(902), `Room ${n}`, `Rice ${n}`, [id(501)
 const booked = n => candidate(n, { booking: { id: `booking-${n}`, slotId: `slot-${n}`, roomId: `room-${n}`, imported: true, roomKey: roomKey(n),
   start: new Date(Date.UTC(2027, 1, 1 + (n % 27), 23, 0)), end: new Date(Date.UTC(2027, 1, 1 + (n % 27), 23, 30)) } })
 
-// Sheet rows 2-13, one of every status, with the rows that need attention scattered among the rest.
+// Sheet rows 2-14, one of every status, with the rows that need attention scattered among the rest.
 const mixed = () => {
   const text = csv([
     row(1),                                                  // 2 unchanged
@@ -41,24 +41,25 @@ const mixed = () => {
     row(7),                                                  // 8 not interviewing
     row(8, { start: '7:00 PM', end: '7:30 PM' }),            // 9 new time
     row(9, { round: 'Application' }),                        // 10 changed since download
-    row(2, { date: '2/20/2027' }),                           // 11 listed twice
+    row(12),                                                 // 11 listed twice, with row 14
     row(10),                                                 // 12 unchanged
     row(11, { id: id(999) }).map((v, i) => i === 1 ? 'zz9zz' : v), // 13 not found
+    row(12, { date: '2/20/2027' }),                          // 14 listed twice, with row 11
   ])
   return classifyScheduleSheet(parseScheduleSheet(text), ctx([booked(1), candidate(2), candidate(3), candidate(4), booked(5), candidate(6),
-    candidate(7, { status: 'IN_REVIEW' }), booked(8), candidate(9), booked(10)],
+    candidate(7, { status: 'IN_REVIEW' }), booked(8), candidate(9), booked(10), candidate(12)],
   { busy: [{ who: 'user:student-6', start: new Date('2027-02-07T23:15:00Z'), end: new Date('2027-02-07T23:45:00Z'), label: 'their interview with another club' }] }))
 }
 
 test('preview list: rows that need attention first, then rows to book or move, each in sheet order; unchanged and untimed rows are folded', () => {
   const out = mixed()
-  assert.deepEqual(out.map(r => r.status), ['UNCHANGED', 'READY', 'INVALID', 'SKIPPED', 'UNCHANGED', 'CONFLICT', 'NOT_INTERVIEWING', 'MOVE', 'CHANGED', 'DUPLICATE', 'UNCHANGED', 'NOT_FOUND'], 'classification itself keeps sheet order')
+  assert.deepEqual(out.map(r => r.status), ['UNCHANGED', 'READY', 'INVALID', 'SKIPPED', 'UNCHANGED', 'CONFLICT', 'NOT_INTERVIEWING', 'MOVE', 'CHANGED', 'DUPLICATE', 'UNCHANGED', 'NOT_FOUND', 'DUPLICATE'], 'classification itself keeps sheet order')
   const list = scheduleSheetPreviewList(out)
-  assert.deepEqual(list.rows.map(r => [r.rowNumber, r.status]), [[4, 'INVALID'], [7, 'CONFLICT'], [8, 'NOT_INTERVIEWING'], [10, 'CHANGED'], [11, 'DUPLICATE'], [13, 'NOT_FOUND'], [3, 'READY'], [9, 'MOVE']])
+  assert.deepEqual(list.rows.map(r => [r.rowNumber, r.status]), [[4, 'INVALID'], [7, 'CONFLICT'], [8, 'NOT_INTERVIEWING'], [10, 'CHANGED'], [11, 'DUPLICATE'], [13, 'NOT_FOUND'], [14, 'DUPLICATE'], [3, 'READY'], [9, 'MOVE']])
   assert.deepEqual(list.unchanged.map(r => r.rowNumber), [2, 6, 12])
   assert.deepEqual(list.skipped.map(r => r.rowNumber), [5])
   const summary = scheduleSheetSummary(out)
-  assert.deepEqual(summary, { ready: 1, moves: 1, unchanged: 3, skipped: 1, problems: 6 })
+  assert.deepEqual(summary, { ready: 1, moves: 1, unchanged: 3, skipped: 1, problems: 7 })
   assert.equal(list.rows.length, summary.problems + summary.ready + summary.moves, 'the counts at the top match the rows listed')
   assert.equal(list.rows.length + list.unchanged.length + list.skipped.length, out.length, 'every sheet row is in exactly one group')
   assert.equal(scheduleSheetPlanKey(list.rows), scheduleSheetPlanKey(out), 'reordering never changes what approval books')
@@ -90,7 +91,7 @@ const open = html => html.replace(/<details[\s\S]*?<\/details>/g, '')
 
 test('preview on screen: attention rows above rows to book, unchanged rows closed under "N unchanged"', () => {
   const html = render(mixed())
-  assert.deepEqual(statuses(open(html)), ['Needs fixing', 'Time conflict', 'Not interviewing', 'Changed since download', 'Listed twice', 'Not found', 'Ready', 'New time'])
+  assert.deepEqual(statuses(open(html)), ['Needs fixing', 'Time conflict', 'Not interviewing', 'Changed since download', 'Listed twice', 'Not found', 'Listed twice', 'Ready', 'New time'])
   assert.ok(html.indexOf('their interview with another club') < html.indexOf('Student 2'), 'the reason is shown, above the first row to book')
   const groups = [...html.matchAll(/<details data-folded-rows="(\w+)"([^>]*)><summary[^>]*>([^<]+)<\/summary>([\s\S]*?)<\/details>/g)]
   assert.deepEqual(groups.map(g => [g[1], g[3]]), [['unchanged', '3 unchanged'], ['skipped', '1 with no time given']])
@@ -98,7 +99,7 @@ test('preview on screen: attention rows above rows to book, unchanged rows close
   assert.deepEqual(statuses(groups[0][4]), ['No change', 'No change', 'No change'])
   assert.deepEqual(statuses(groups[1][4]), ['No time given'])
   assert.ok(html.indexOf('<details') > html.indexOf('New time'), 'the folded groups come last')
-  assert.equal((html.match(/<tr class/g) ?? []).length, 12, 'every sheet row is on the page once')
+  assert.equal((html.match(/<tr class/g) ?? []).length, 13, 'every sheet row is on the page once')
 
   const allReady = render(classifyScheduleSheet(parseScheduleSheet(csv([row(1)])), ctx([candidate(1)])))
   assert.doesNotMatch(allReady, /<details/, 'no group when nothing is unchanged or untimed')
