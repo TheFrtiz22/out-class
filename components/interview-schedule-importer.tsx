@@ -6,7 +6,7 @@ import {
   approveInterviewSchedule as approveAction, discardInterviewSchedule as discardAction, getPendingInterviewSchedule as pendingAction,
   previewInterviewSchedule as previewAction, saveInterviewSchedule as saveAction,
 } from "@/actions/interview-schedule"
-import { SCHEDULE_SHEET_MAX_BYTES, parseScheduleSheet, scheduleSaveCopy, scheduleStatusLabels, type SchedulePreviewRow } from "@/lib/interview-schedule-sheet"
+import { SCHEDULE_SHEET_MAX_BYTES, parseScheduleSheet, scheduleSaveCopy, scheduleSheetPreviewList, scheduleStatusLabels, type SchedulePreviewRow } from "@/lib/interview-schedule-sheet"
 import { onboardingTable } from "@/lib/onboarding-presentation"
 import { formatDateTime } from "@/lib/time-format"
 import { INTERVIEWER_ACCESS_PATH, scheduleApprovedMessage } from "@/lib/interview-panel-approval"
@@ -24,27 +24,47 @@ const PAGE = 50
 const writes = (summary: Preview["summary"]) => summary.ready + summary.moves
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
+function ScheduleTable({ caption, rows }: { caption: string; rows: readonly SchedulePreviewRow[] }) {
+  return <table className={onboardingTable.table}>
+    <caption className="sr-only">{caption}</caption>
+    <thead className={onboardingTable.head}><tr>{["Row", "Applicant", "Interview", "Status"].map(label => <th key={label} scope="col" className={label === "Row" ? "w-14 whitespace-nowrap p-2" : "p-2"}>{label}</th>)}</tr></thead>
+    <tbody className={onboardingTable.body}>{rows.map(row => <tr key={row.rowNumber} className={onboardingTable.row}>
+      <td data-label="Row" className={onboardingTable.cell}>{row.rowNumber}</td>
+      <td data-label="Applicant" className={`${onboardingTable.cell} sm:min-w-36`}>{row.applicant}</td>
+      <td data-label="Interview" className={onboardingTable.cell}>{row.when || "—"}
+        {row.plan && <span className="block text-xs text-muted-foreground">{row.room}{row.interviewers.length ? ` · ${row.interviewers.join(", ")}` : ""}</span>}</td>
+      <td data-label="Status" className={onboardingTable.cell}><span className="font-medium">{scheduleStatusLabels[row.status]}</span>
+        {row.message && row.status !== "SKIPPED" && <span className="block text-xs text-muted-foreground">{row.message}</span>}
+        {row.warnings.map(w => <span key={w} className="block text-xs text-muted-foreground">{w}</span>)}</td>
+    </tr>)}</tbody>
+  </table>
+}
+
+/** Rows that need attention, then the rows to book or move; unchanged rows and rows without a time
+ * are closed groups under the list. Each group keeps sheet order. */
+export function SchedulePreviewList({ rows: all, page, onPage }: { rows: readonly SchedulePreviewRow[]; page: number; onPage: (page: number) => void }) {
+  const { rows, unchanged, skipped } = scheduleSheetPreviewList(all)
+  const pages = Math.ceil(rows.length / PAGE), shown = Math.min(page, Math.max(pages - 1, 0))
+  const folded = [{ key: "unchanged", label: `${unchanged.length} unchanged`, rows: unchanged }, { key: "skipped", label: `${skipped.length} with no time given`, rows: skipped }].filter(group => group.rows.length)
+  return <>
+    <div className="min-w-0 overflow-hidden rounded-xl border">
+      {rows.length > 0 && <ScheduleTable caption="Interview schedule: rows that need attention first, then interviews to book or move" rows={rows.slice(shown * PAGE, (shown + 1) * PAGE)} />}
+      {folded.map((group, i) => <details key={group.key} data-folded-rows={group.key} className={rows.length || i ? "border-t" : undefined}>
+        <summary className="cursor-pointer p-3 text-sm text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">{group.label}</summary>
+        <div className="border-t"><ScheduleTable caption={`Interview schedule: ${group.label}`} rows={group.rows} /></div>
+      </details>)}
+    </div>
+    {pages > 1 && <div className="flex flex-wrap items-center justify-between gap-3"><Button variant="outline" disabled={shown === 0} onClick={() => onPage(shown - 1)}>Previous</Button><span className="text-sm">Page {shown + 1} of {pages}</span><Button variant="outline" disabled={shown + 1 >= pages} onClick={() => onPage(shown + 1)}>Next</Button></div>}
+  </>
+}
+
 /** The rows of a schedule check, as the uploader and the approver both see them. */
 function ScheduleRows({ preview }: { preview: Preview }) {
   const [page, setPage] = useState(0)
-  const rows: SchedulePreviewRow[] = preview.rows, pages = Math.ceil(rows.length / PAGE)
   return <>
     <p role="status" className="text-sm">{preview.summary.ready} to book · {plural(preview.summary.moves, "new time")} · {preview.summary.unchanged} unchanged · {preview.summary.problems} need attention</p>
     <p className="text-xs text-muted-foreground">Times are shown in {preview.timezone.replace(/_/g, " ")}. Rows that need attention are left out.</p>
-    <div className="min-w-0 overflow-hidden rounded-xl border"><table className={onboardingTable.table}>
-      <caption className="sr-only">Interview schedule</caption>
-      <thead className={onboardingTable.head}><tr>{["Row", "Applicant", "Interview", "Status"].map(label => <th key={label} scope="col" className={label === "Row" ? "w-14 whitespace-nowrap p-2" : "p-2"}>{label}</th>)}</tr></thead>
-      <tbody className={onboardingTable.body}>{rows.slice(page * PAGE, (page + 1) * PAGE).map(row => <tr key={row.rowNumber} className={onboardingTable.row}>
-        <td data-label="Row" className={onboardingTable.cell}>{row.rowNumber}</td>
-        <td data-label="Applicant" className={`${onboardingTable.cell} sm:min-w-36`}>{row.applicant}</td>
-        <td data-label="Interview" className={onboardingTable.cell}>{row.when || "—"}
-          {row.plan && <span className="block text-xs text-muted-foreground">{row.room}{row.interviewers.length ? ` · ${row.interviewers.join(", ")}` : ""}</span>}</td>
-        <td data-label="Status" className={onboardingTable.cell}><span className="font-medium">{scheduleStatusLabels[row.status]}</span>
-          {row.message && row.status !== "SKIPPED" && <span className="block text-xs text-muted-foreground">{row.message}</span>}
-          {row.warnings.map(w => <span key={w} className="block text-xs text-muted-foreground">{w}</span>)}</td>
-      </tr>)}</tbody>
-    </table></div>
-    {pages > 1 && <div className="flex flex-wrap items-center justify-between gap-3"><Button variant="outline" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</Button><span className="text-sm">Page {page + 1} of {pages}</span><Button variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)}>Next</Button></div>}
+    <SchedulePreviewList rows={preview.rows} page={page} onPage={setPage} />
   </>
 }
 
