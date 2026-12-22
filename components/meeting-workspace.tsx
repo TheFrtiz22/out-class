@@ -38,6 +38,8 @@ import { OutClassQRCode } from "@/components/qr/outclass-qr-code";
 import { QrPresentButton, QrPresenterDialog } from "@/components/qr/qr-presenter-dialog";
 import { Button } from "@/components/ui/button";
 import { ClubExportLink } from "@/components/club-export-link";
+import { isFeatureEnabled } from "@/lib/club-features";
+const AttendanceSheetImporter = dynamic(() => import("@/components/attendance-sheet-importer").then(m => m.AttendanceSheetImporter), { ssr: false });
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { PillSelect } from "@/components/ui/pill-select";
 import { Toggle } from "@/components/ui/toggle";
@@ -461,6 +463,12 @@ export function MeetingDetail({ id, onUpdated, headerAction }: { id: string; onU
 }
 function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Parameters<typeof hasPermission>[0] }) {
   const demo = useDemoMode(), timeZone = useTimeZone();
+  // A paper sign-in sheet, typed up: same attendance permission, behind the club's CSV switch; only once the meeting has begun.
+  const { user: account } = useAuth();
+  const sheetUpload = !demo.isDemoEnabled && hasPermission(member, "meetings.attendance")
+    && isFeatureEnabled(account?.memberships.find(m => m.clubId === meeting.clubId)?.club?.features, "csvExport")
+    && new Date(meeting.date).getTime() <= Date.now();
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [attendanceLoading, setAttendanceLoading] = useState(true);
   const [open, setOpen] = useState(false),
     [code, setCode] = useState<{ token: string; expiresAt: string; shortUrl?: string; shortCode?: string } | null>(
@@ -608,7 +616,11 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
           Refresh
         </Button>
         <ClubExportLink clubId={meeting.clubId} kind="attendance" membership={member} filter={meeting.id} label="Export CSV" />
+        {sheetUpload && <Button variant="ghost" size="sm" onClick={() => setSheetOpen(true)}>Upload sign-in sheet</Button>}
       </div>
+      {sheetUpload && <ActionWorkflow title="Upload sign-in sheet" description={`Mark people present at ${meeting.title} from a sign-in sheet.`} open={sheetOpen} onOpenChange={setSheetOpen} presentation="sheet">
+        <AttendanceSheetImporter clubId={meeting.clubId} meetingId={meeting.id} onMarked={() => setRefresh((v) => v + 1)} />
+      </ActionWorkflow>}
       <ul className="divide-y">
         {rows.map((row) => (
           <li key={row.id} className="py-3 text-sm">
