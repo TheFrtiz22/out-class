@@ -764,3 +764,15 @@ deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 
 - `@sentry/core` 11.8.0, the version when timings were added on Nov 10, also defaults to `"stream"` (read in its source, not run).
 - Reviewers: nextjs-reviewer no critical or high findings; test-gap-reviewer asked for browser and edge runs, added.
 - Not verified: what Sentry has stored since Nov 10; the full unit suite locally (CI `validate`); production after deploy.
+
+## 2026-12-22 — PANEL-APPROVAL-NOTICE release check (#805)
+
+```
+2026-12-22 #805/5bdf6245 app gates: test 3785/0/112 (before merging main; CI validate passed on the merged head 37bff894) migrations pass (111) lint ok types ok | integration skips 112 (gated suites) | agent-hook tests n/a
+deploy dpl_HQoZNDgV3RpHeynWTccXNyRL1Ai4 READY yes | new runtime error classes 0 | advisor delta 0 | rollback target dpl_e1WwE9YXqBjfKWt75aVrTri4DXWZ | verdict WATCH
+```
+
+- WATCH, not OK: nothing points to a regression, but the cron HTTP statuses were not read and no interview page was opened on production in the window, so the new notices are unseen there.
+- After the last merge of main (#799): 46 related tests pass, including Chromium; the full suite ran in CI only.
+- CI jobs skipped on the PR: local Auth, settings and navigation; private Storage; accessibility; authenticated accessibility; native application transactions.
+- To close: open the Interview schedule signed in as an owner with a panel waiting, and the interview as that room's interviewer.
