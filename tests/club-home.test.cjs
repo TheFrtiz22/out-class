@@ -234,3 +234,11 @@ test('authz: new overview fields keep their gates in every view', async () => {
     assert.ok(!seen.has('teamTasks') && !seen.has('raw') && !seen.has('booking') && !seen.has('offer'), `${view}: nothing gated was queried`)
   }
 })
+
+test('Club home team-overdue card counts overdue tasks like the Overdue tile; the detail counts missing submissions', () => {
+  const data = overview('large', club, owner)
+  const card = model.needsYou(data, model.railHrefs(data.membership, club.id)).find(c => c.id === 'team-overdue')
+  const now = +new Date(data.operations.asOf), late = data.operations.teamTasks.filter(t => +new Date(t.dueAt) < now)
+  assert.equal(card.title, `${late.length} team task${late.length === 1 ? '' : 's'} overdue`)
+  assert.equal(card.detail, `${data.operations.team.overdue} submissions missing · ${late[0].title}`)
+})
