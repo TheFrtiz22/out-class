@@ -23,17 +23,17 @@ export function DemoRoundTarget() {
   return (
     <section
       className="max-w-lg space-y-2 border-b border-border pb-5"
-      aria-label="Sample offer target"
+      aria-label="Offer target"
     >
       <div className="flex justify-between text-sm">
-        <span>Demo Mode · sample offer target · {club.name}</span>
+        <span>Offer target · {club.name}</span>
         <span>
           {accepted} / {club.target}
         </span>
       </div>
       <Progress
         value={Math.min(100, (accepted / club.target) * 100)}
-        aria-label="Progress toward sample offer target"
+        aria-label="Progress toward offer target"
       />
       <p className="text-xs text-muted-foreground">
         Illustrative target; decisions are never automatic.
@@ -54,7 +54,7 @@ export function DemoInterviewGuideContent() {
         ))}
       </ol>
       <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-        Sample rubric: reasoning, evidence, collaboration and reflection. Use the existing overall
+        Rubric: reasoning, evidence, collaboration and reflection. Use the existing overall
         1–10 score: 1–3 developing, 4–6 promising, 7–8 strong, 9–10 exceptional. This guide does not
         claim a real club’s rubric.
       </p>
@@ -105,11 +105,11 @@ export function DemoClubSettings() {
         <h3 className="oc-card-heading mb-4">Recruitment rounds</h3>
         <ol className="flex flex-wrap items-center gap-x-1 text-sm leading-7">{club.rounds.map((r, i) => <li key={r.id} className="inline-flex items-center gap-1">{i > 0 && <ArrowRight size={14} aria-hidden="true" />}{r.name}</li>)}</ol>
         <p className="mt-2 text-xs text-muted-foreground">
-          Sample deadline: {club.deadline.toLocaleString()}
+          Deadline: {club.deadline.toLocaleString()}
         </p>
       </section>
       <section>
-        <h3 className="oc-card-heading ">Fictional member directory</h3>
+        <h3 className="oc-card-heading ">Member directory</h3>
         <ul className="mt-4 divide-y divide-border">
           {state.memberships
             .filter((m) => m.clubId === club.id)
@@ -175,7 +175,7 @@ export function DemoInterviewSchedule({ onNavigate }: { onNavigate: (view: ViewI
       <div>
         <h2 className="oc-section-heading ">{club.name} interview agenda</h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          Sample availability · assigning a slot updates the same application and student calendar.
+          Availability · assigning a slot updates the same application and student calendar.
         </p>
       </div>
       {error && (

@@ -9,6 +9,7 @@ import "./authenticated-product.css"
 import "./floating-header.css"
 import "./floating-dock.css"
 import { NotificationCenter } from "@/components/shell/notification-center"
+import { shellUnreadCount } from "@/lib/notification-unread"
 import { startCommunicationsLive } from "@/lib/communications-live"
 import { inboxRealtime } from "@/lib/inbox-realtime"
 import { FloatingSearchTrigger } from "@/components/shell/floating-header-controls"
@@ -56,6 +57,8 @@ import { useAdminReportsBadge } from "@/components/admin/use-admin-reports-badge
 
 // Loaded on first open, so the shell bundle carries none of the dialog or its image handling.
 const FeedbackDialog = dynamic(() => import("@/components/feedback/feedback-dialog").then(m => m.FeedbackDialog), { ssr: false })
+// Demo-only presenter guide: its chunk loads only when Demo Mode is on.
+const PresenterGuide = dynamic(() => import("@/components/demo/presenter-guide").then(m => m.PresenterGuide), { ssr: false })
 
 /**
  * Rail icons. Club workspace items each get a distinct glyph: Overview (gauge) vs Home (house), Applicants
@@ -171,7 +174,7 @@ export function ProductShell({ children, mode, sections, active, title, clubId =
     const stop = startCommunicationsLive({ streamAllowed: !isImpersonating, openRealtime: inboxRealtime(userId), changed: () => { void refresh(); window.dispatchEvent(new Event("outclass:communications-refresh")) } })
     return () => { active = false; stop() }
   }, [userId, demo.isDemoEnabled, isImpersonating, syncDurableNotifications])
-  const unread = notifications.filter(n => !n.durableId && !n.read).length + (demo.isDemoEnabled ? 0 : durableUnread)
+  const unread = shellUnreadCount(notifications, durableUnread, demo.isDemoEnabled)
   const { invitations } = useOrganizationInvitations()
   const pendingInvitations = invitations.length
   const name = user?.profile ? `${user.profile.firstName} ${user.profile.lastName}` : user?.email || "Your account"
@@ -256,7 +259,7 @@ export function ProductShell({ children, mode, sections, active, title, clubId =
       </div>
     </header>
     <div><NavigationRail sections={railSections} active={current} renderItem={(item, surface) => navLink(item, surface === "rail")} onHome={() => navigate("student-dashboard")} /><main data-tour="workspace" id="workspace-content" ref={main} tabIndex={-1} aria-label={title} className="oc-workspace-content w-full min-w-0 max-w-[var(--oc-content-width)] outline-none">
-      {!allowed ? <LoadingState label="Checking workspace access…" layout="inline" rows={3} /> : <>{demo.isDemoEnabled && <p className="oc-demo-note mb-6 text-xs text-muted-foreground">Fictional demo data · changes stay in this browser; no messages are sent.</p>}<RouteChildren>{children}</RouteChildren></>}
+      {!allowed ? <LoadingState label="Checking workspace access…" layout="inline" rows={3} /> : <>{demo.isDemoEnabled && <p className="oc-demo-note mb-6 text-xs text-muted-foreground">Fictional demo data · changes stay in this browser; no messages are sent.<PresenterGuide /></p>}<RouteChildren>{children}</RouteChildren></>}
     </main></div>
     <MobileNavigation items={bar} active={current} onSelect={select} onLink={event => { if (!canLeaveWorkspace()) event.preventDefault() }} onMore={() => { mobileOrigin.current = document.activeElement as HTMLElement; setMobile(true) }} />
     {/* No key: the walkthrough stays mounted across navigation and reloads only when its experience or club changes. */}
