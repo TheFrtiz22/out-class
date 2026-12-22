@@ -115,7 +115,7 @@ export async function reserveInterview({ applicationId, slotId }: { applicationI
   if (!room.isOpen || +new Date(slot.startTime) <= Date.now() || (s.roomBookings ?? []).filter(b => b.slotId === slotId).length >= slot.capacity) throw new Error("This slot is no longer available.")
   const owned = s.applications.filter(a => a.studentId === app.studentId).map(a => a.id)
   if (s.slots.some(b => b.id !== existing?.id && b.applicationId && owned.includes(b.applicationId) && overlaps(b, slot))) throw new Error("You already have an interview at that time.")
-  if (s.slots.some(b => b.applicationId === app.id && b.id !== existing?.id && +b.startTime > Date.now())) throw new Error("You already have a sample interview with this club. Use an application without an existing interview.")
+  if (s.slots.some(b => b.applicationId === app.id && b.id !== existing?.id && +b.startTime > Date.now())) throw new Error("You already have an interview with this club. Use an application without an existing interview.")
   const id = crypto.randomUUID()
   demoStore.mutate(s => {
     s.roomBookings ??= []

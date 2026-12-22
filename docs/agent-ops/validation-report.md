@@ -731,3 +731,20 @@ deploy dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4 READY yes | new runtime error classes 0 
 - `pnpm run test:migrations`, `typecheck`, `lint`: pass. No schema change.
 - Not run locally: the 146 browser, Playwright and e2e test files (the pinned Playwright's browser is not in the sandbox), and `build`. The preview was not seen in a real browser.
 - test-gap-reviewer: no critical gaps; its action-level suggestion was added to the native test for preview and save.
+
+## Post-merge release check for #774 (collected 2026-12-21 03:52–05:01 UTC)
+2026-12-21 #774/0a623aa5 app gates: CI validate success on PR head 98cd233d (local: export test files 122/0/0; full suite, test:migrations and build not run locally) migrations n/a (none in the PR) lint ok types ok | integration skips: CI jobs skipped by path filter (accessibility, authenticated-accessibility, Local Auth, Private Storage, native-application-transactions) | agent-hook tests n/a
+deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 | advisor delta +0 from this PR | rollback target dpl_7gFEtGcEkFzoY3yAy3NHGry4Dzjc | verdict WATCH (see notes)
+- Deploy: BUILDING at 03:52, READY by 04:18, built from 0a623aa5. Previous READY production deploy: dpl_7gFEtGcEkFzoY3yAy3NHGry4Dzjc (c6ec2143).
+- Runtime errors: none from 03:52 to 05:01 UTC (about an hour after READY). The 24 hours before had 9 groups, one event each, all older classes: Prisma pool timeout (P2024) revalidating the platform notices cache (2), ADMIN_MFA_REQUIRED and ADMIN_AUTH_REQUIRED on /platform (6), Demo Mode on /settings (1). None on /api/club-exports.
+- Cron: production logs 03:57–05:01: scheduled-communications 64 records, notification-delivery 1, invitation-delivery 0 (it logs rarely). Error or fatal records on any route in that window: 0.
+- No request to /api/club-exports appears in the logs since the deploy, so the new workbook has not been downloaded from production yet. The generated file was opened with openpyxl and LibreOffice only, not Excel or Google Sheets.
+- Advisors (read 03:52): security 0 lints; performance unindexed_foreign_keys 4, unused_index 85, auth_db_connections_absolute 1 (all INFO). unused_index was 82; the 3 new ones are the InterviewScheduleImport indexes from #775, not this PR.
+- release-verifier at 04:18: WATCH, no regression indicated; open items were the short window (since observed to 60 minutes, no new classes; not re-judged) and no export download observed on the new deploy (still open).
+- CI on the merged head 98cd233d: every check run passed or was skipped by its path filter. An earlier head (58749079) failed `validate` once on tests/workspace-materials-browser.test.cjs, which this PR does not touch; it passed on the next head without a re-run. Cause not found.
+## DEMO-PITCH-READY (demo/fresh-season, from main c27fd46) — 2026-12-20
+
+- `tsc --noEmit`: clean. `eslint` on changed files and `scripts/check-ui-controls.cjs`: OK.
+- Targeted run, 264 test files that load or reference the changed modules: 1654 tests, 1621 pass, 31 skipped (gated disposable-stack and e2e suites), 2 fail: `integration-audit` and `performance-regressions`, which fail identically on a clean checkout of main in this sandbox (Prisma query engine not downloadable here). The full `pnpm run test` gate runs in CI.
+- New: `tests/demo-pitch-ready.test.cjs` (10 tests: dates from today, copy, counts, events, voting simulation through the real voting API with mocked timers, provider wiring, LEGACY filter, bell count) and `tests/demo-presenter-guide-browser.test.cjs` (real Chrome: pre-flight, Go, keyboard, presenter window drives the main window without opening its guide, axe clean).
+- Not verified here: the gated real-stack Demo e2e (`tests/demo-browser-e2e.test.cjs`, marker updated) and a live allowlisted browser session; to check on production after deploy.

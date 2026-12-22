@@ -65,6 +65,8 @@ export function DemoDataProvider({
           clearTimeout(timeout)
           try {
             demoStore.start(template)
+            // Opening the demo on a later day starts a new season dated from today.
+            demoStore.freshen()
             // A load that finishes after the timeout replaces its stale alert.
             setLoadFailed(false)
             setError("")
@@ -177,7 +179,7 @@ export function DemoDataProvider({
     try {
       localStorage.removeItem("outclass.demo.customization.v1")
       if (!loadedStore) throw new Error("Demo Mode is not loaded.")
-      loadedStore.demoStore.reset()
+      loadedStore.demoStore.reset(loadedStore.demoToday())
       const url = new URL(window.location.href)
       // A full navigation resets route-local state and Next's cached search parameters,
       // including resets initiated inside a club workspace.
