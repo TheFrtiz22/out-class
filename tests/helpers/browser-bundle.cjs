@@ -16,6 +16,8 @@ function bundle(entry,mocks={}){
  mocks={'@/contexts/time-zone':"const zone='America/New_York';exports.useDeviceTimeZone=()=>zone;exports.useTimeZone=()=>zone;exports.useTimeZoneSetting=()=>({timeZone:zone,saved:zone,device:zone,canChange:false,change:async()=>null,adopt:()=>{}})",...mocks}
  mocks={'@/actions/timezone':'exports.saveTimezone=async zone=>({timezone:zone});exports.recordDetectedTimezone=async zone=>({timezone:zone})',...mocks}
  mocks={'@/actions/push-subscriptions':'exports.removePushSubscription=async()=>({ok:true})',...mocks}
+// Sheet uploads hash files with node:crypto on the server; fixtures fail like an unreachable server.
+mocks={'@/actions/attendance-sheet':`const none=async()=>{throw new Error('Fixture has no server.')};exports.previewAttendanceSheet=none;exports.confirmAttendanceSheet=none`,...mocks}
  // The app mounts ConfirmProvider once in the root layout; give every fixture root the same
  // provider so components that call useConfirm() render as they do in the app.
  const client=JSON.stringify(require.resolve('react-dom/client'))
