@@ -153,7 +153,8 @@ test('dependency audit blocks unallowed high/critical advisories and rejects sta
   assert.deepEqual(result.informational.map(a => a.id), ['GHSA-c'])
   assert.throws(() => evaluate({ error: { code: 'ENOTFOUND' } }, new Set()), /no advisories/)
 
-  const allowlist = loadAllowlist('.github/audit-allowlist.json', new Date('2026-11-11T00:00:00Z'))
+  // The day the newest exception was approved: every entry must have been within the 90-day limit then.
+  const allowlist = loadAllowlist('.github/audit-allowlist.json', new Date('2026-12-22T00:00:00Z'))
   assert.deepEqual(allowlist.problems, [])
   assert.ok(allowlist.ids.has('GHSA-mrhx-c7xc-m3w5'))
   const expired = loadAllowlist('.github/audit-allowlist.json', new Date('2027-03-01T00:00:00Z'))
