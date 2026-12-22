@@ -11,7 +11,7 @@
     "lint": "eslint . && node scripts/check-ui-controls.cjs",
     "start": "next start",
     "postinstall": "prisma generate && npm run pdf:assets",
-    "test": "node --test tests/*.test.cjs",
+    "test": "OUTCLASS_DECISION_RELEASE_ENABLED=${OUTCLASS_DECISION_RELEASE_ENABLED:-true} node --test tests/*.test.cjs",
     "test:migrations": "node tests/authorization-migration.cjs",
     "test:agent-hooks": "node --test .claude/hooks/tests/*.test.cjs",
     "typecheck": "tsc --noEmit",

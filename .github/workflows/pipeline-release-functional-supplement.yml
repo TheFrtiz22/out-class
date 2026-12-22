@@ -10,6 +10,11 @@ permissions:
 concurrency:
   group: pipeline-release-gated-qa-${{ github.ref }}
   cancel-in-progress: false
+# Suites here exercise decision release. Production keeps it off unless its server environment
+# opts in (lib/decision-release.ts); tests/decision-release*.test.cjs cover it switched off.
+env:
+  OUTCLASS_DECISION_RELEASE_ENABLED: "true"
+
 jobs:
   verify:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-release-functional-supplement' || github.event.label.name == 'run-release-functional-repair'

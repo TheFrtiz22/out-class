@@ -23,6 +23,11 @@ concurrency:
   group: disposable-integration-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Suites here exercise decision release. Production keeps it off unless its server environment
+# opts in (lib/decision-release.ts); tests/decision-release*.test.cjs cover it switched off.
+env:
+  OUTCLASS_DECISION_RELEASE_ENABLED: "true"
+
 jobs:
   native-postgres:
     name: Native PostgreSQL / ${{ matrix.suite }}

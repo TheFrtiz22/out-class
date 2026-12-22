@@ -16,6 +16,11 @@ concurrency:
   group: pipeline-release-comparison-${{ github.ref }}
   cancel-in-progress: false
 
+# Suites here exercise decision release. Production keeps it off unless its server environment
+# opts in (lib/decision-release.ts); tests/decision-release*.test.cjs cover it switched off.
+env:
+  OUTCLASS_DECISION_RELEASE_ENABLED: "true"
+
 jobs:
   compare:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-performance-comparison' || github.event.label.name == 'run-constrained-performance-comparison' || github.event.label.name == 'run-release-revision-2-screening' || github.event.label.name == 'run-release-revision-2-large'
