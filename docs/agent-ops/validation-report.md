@@ -638,6 +638,14 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 - Change: `shellInteractive` waits until every workspace link has its click handler and the main content area is hydrated, then two frames; each subtest calls it after the first paint. The prompt assertion now says whether the page navigated, the marker was gone, or a save was in flight.
 - Checked here: helper loads, eslint clean; test-gap and nextjs review found nothing blocking. Browser run: CI only (no browser or Docker in the agent workspace).
 
+## 2026-12-18 DECISION-SHEET-HINT-ROW hint row in the decision sheet
+
+- `node --test tests/decision-sheet.test.cjs`: 24/24, 0 skipped (6 new hint-row tests: wording, skip and row numbers, re-saved files, applicant rows never left out, row limit, plan key).
+- Unit files that touch CSV, exports or decision sheets (10 files): 132 pass, 1 skipped, 1 fail. The failure is `club-workspace-refinements-browser`, which cannot launch a browser in this sandbox (pinned Playwright build absent); it fails the same way on main 749b7f75.
+- Disposable PostgreSQL (every migration, non-superuser app role): `decision-sheet-native`, `club-exports-native`, `answers-voting-exports-native` 3/3, 0 skipped. Covers the real download (CSV with the hint; workbook tab without it, after merging main's #774 readable workbook on 2026-12-21), audit row counts, upload with the hint row, the same file again (flagged, no second note) and a re-saved copy (same plan, no second note, not flagged because the check compares bytes).
+- `pnpm run typecheck` clean; `pnpm run lint` 0 errors (16 existing warnings).
+- Not run here: the full `pnpm run test` (browser suites cannot start in this sandbox), `decision-transactions-native` (needs commits a shallow clone lacks), `test:migrations` and `build` (no schema or route-shape change); CI runs them on the PR.
+
 ## 2026-12-17 O-09 application deadlines follow the server's clock (#755)
 
 - Before: the application form, the drafts list and the leader's Recruiting countdown read the device's clock, so a phone 6 minutes fast showed a club closed while the server still took submissions, and a phone 6 minutes slow showed it open after closing.

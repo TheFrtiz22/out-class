@@ -210,10 +210,11 @@ export function classifyScheduleSheet(rows: readonly ScheduleInputRow[], ctx: Sc
     seen.set(candidate.id, row.rowNumber)
     base.expectedRoundId = candidate.roundId; base.expectedStatus = candidate.status; base.expectedBookingId = candidate.booking?.id ?? null
     if (!row.start.trim() && !row.end.trim() && !row.date.trim()) return { ...base, status: "SKIPPED", message: "Left as it is." }
-    if (row.round.trim() && row.round.trim().toLowerCase() !== candidate.roundName.trim().toLowerCase())
-      return fail("CHANGED", `This applicant is now in ${candidate.roundName}, not ${row.round}. Download the sheet again.`)
     if (candidate.status !== "INTERVIEWING") return fail("NOT_INTERVIEWING", "Only applicants invited to interview can be scheduled. Move them to an interview round first.")
     if (!["INTERVIEW", "GROUP_INTERVIEW"].includes(candidate.roundType)) return fail("NOT_INTERVIEWING", `${candidate.roundName} isn’t an interview round.`)
+    // Only an applicant who is in an interview round can have moved since the download; anyone else was never invited.
+    if (row.round.trim() && row.round.trim().toLowerCase() !== candidate.roundName.trim().toLowerCase())
+      return fail("CHANGED", `This applicant is now in ${candidate.roundName}, not ${row.round}. Download the sheet again.`)
     if (candidate.roundAnonymous) return fail("NOT_INTERVIEWING", `${candidate.roundName} is anonymous, so interviews can’t be booked by name.`)
     if (candidate.roundArchived) return fail("NOT_INTERVIEWING", `${candidate.roundName} is archived.`)
     const times = readScheduleTimes(row, ctx.importerZone)
