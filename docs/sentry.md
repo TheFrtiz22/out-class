@@ -1,6 +1,6 @@
 # Sentry error reports
 
-Status: enabled; first event received Nov 10, 2026. `@sentry/nextjs` 11.8.0. Org `outclass-ot`,
+Status: enabled; first event received Nov 10, 2026. `@sentry/nextjs` 11.26.0. Org `outclass-ot`,
 project `out-class`.
 
 ## What is sent
@@ -28,6 +28,17 @@ services keep the host and service name only (`https://<project>.supabase.co/sto
 later segments are table filters and Storage object keys. The server adds no trace headers to
 outbound calls (`tracePropagationTargets: []`). The same test file checks a realistic performance
 event against the canaries.
+
+Two settings keep every trace inside that filter; do not remove either:
+
+- `traceLifecycle: "static"` in `sentryOptions`. The SDK's default, `"stream"`, sends spans one by one
+  and never calls `beforeSendTransaction`. Production traces were unfiltered for this reason from
+  Nov 10, 2026, when timings were added, until this setting was deployed.
+- `enableInp: false` in `instrumentation-client.ts`. Interaction spans name the clicked element and
+  can be sent outside a transaction. The `web_vital.inp` metric records the same timing.
+
+The tests run the installed SDK's server, edge and browser builds and check what each would send, so an
+upgrade that changes either behavior fails.
 
 ## Where errors come from
 
