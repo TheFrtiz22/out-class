@@ -22,6 +22,10 @@ test('room manager reads replies with a stable callback and offers Collect avail
  const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../components/interviews/room-manager.tsx'),'utf8')
  assert.match(src,/const onAvailabilityData = useCallback\([^]*?\[round\]\)/)
  assert.match(src,/onData=\{onAvailabilityData\}/)
+ // A role-filtered read lists one role only, so it must not replace the round-wide replies.
+ assert.match(src,/useCallback\(\(value: [^]*?, filter: \{ role: string \}\) => \{ if \(!filter\.role\) setReplies\(/)
+ const overview=require('node:fs').readFileSync(require('node:path').join(__dirname,'../components/availability/admin-overview.tsx'),'utf8')
+ assert.match(overview,/onData\?\.\(value, \{ role \}\)/)
  assert.match(src,/availability: availabilityStepDone\(roundReplies, upcoming\.length\)/)
  assert.match(src,/onClick=\{\(\) => navigateSection\("availability"\)\}>Collect availability</)
 })

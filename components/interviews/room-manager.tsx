@@ -65,7 +65,8 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
   // Interviewer replies for the selected round, read by the (always mounted) Availability step.
   const [replies, setReplies] = useState<{ roundId: string; progress: AvailabilityProgress } | null>(null)
   // Stable per round: the overview reloads whenever its onData changes.
-  const onAvailabilityData = useCallback((value: { members: { response: string }[] }) => setReplies({ roundId: round, progress: availabilityProgress(value.members) }), [round])
+  // Only an unfiltered read counts: with a Member role picked, the overview lists that role alone.
+  const onAvailabilityData = useCallback((value: { members: { response: string }[] }, filter: { role: string }) => { if (!filter.role) setReplies({ roundId: round, progress: availabilityProgress(value.members) }) }, [round])
   // Schedules made outside OutClass: the sheet's ⋯ items, upload and pending review (schedule-sheet-tools.tsx).
   const sheet = useScheduleSheetTools(clubId, { roundId: round, downloadDisabled: !round, refresh, onChanged: () => setRefresh(v => v + 1), visible: active && validated })
   // The interviewer access section (INTERVIEWER_ACCESS_SECTION): opened by its own summary, the waiting notice, or a link (?access=open).
