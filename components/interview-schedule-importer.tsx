@@ -6,13 +6,14 @@ import {
   approveInterviewSchedule as approveAction, discardInterviewSchedule as discardAction, getPendingInterviewSchedule as pendingAction,
   previewInterviewSchedule as previewAction, saveInterviewSchedule as saveAction,
 } from "@/actions/interview-schedule"
-import { SCHEDULE_SHEET_MAX_BYTES, parseScheduleSheet, scheduleSheetPreviewList, scheduleStatusLabels, type SchedulePreviewRow } from "@/lib/interview-schedule-sheet"
+import { SCHEDULE_SHEET_MAX_BYTES, parseScheduleSheet, scheduleSaveCopy, scheduleSheetPreviewList, scheduleStatusLabels, type SchedulePreviewRow } from "@/lib/interview-schedule-sheet"
 import { onboardingTable } from "@/lib/onboarding-presentation"
 import { formatDateTime } from "@/lib/time-format"
 import { INTERVIEWER_ACCESS_PATH, scheduleApprovedMessage } from "@/lib/interview-panel-approval"
 import { useTimeZone } from "@/contexts/time-zone"
 import { ActionWorkflow } from "@/components/product/action-workflow"
 import { Button } from "@/components/ui/button"
+import { useConfirm } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 
 const previewInterviewSchedule = unwrapped(previewAction), saveInterviewSchedule = unwrapped(saveAction)
@@ -68,6 +69,18 @@ function ScheduleRows({ preview }: { preview: Preview }) {
   </>
 }
 
+/** Save on the upload check. Rows that need attention never block it: the button says how many are left out. */
+export function ScheduleSaveBar({ summary, busy, onSave }: { summary: Preview["summary"]; busy: boolean; onSave: () => void }) {
+  const copy = scheduleSaveCopy(summary)
+  return <div className="space-y-2">
+    {copy.leftOut && <p className="text-sm">{copy.leftOut}</p>}
+    <div className="flex flex-wrap items-center gap-3">
+      <Button disabled={busy || !copy.saves} onClick={onSave}>{copy.label}</Button>
+      <span className="text-sm text-muted-foreground">Replaces any schedule already waiting; whoever uploaded it is told. Applicants aren’t told yet.</span>
+    </div>
+  </div>
+}
+
 /** Upload → check → Save for approval. Saving books nothing and tells no one. Nothing here is ever
  * unsaved (the sheet stays on the leader's computer), so closing never asks. */
 export function InterviewScheduleImporter({ clubId, onSaved }: { clubId: string; onSaved?: () => Promise<void> | void }) {
@@ -111,10 +124,7 @@ export function InterviewScheduleImporter({ clubId, onSaved }: { clubId: string;
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {preview && !saved && <>
       <ScheduleRows preview={preview} />
-      <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={busy || !writes(preview.summary)} onClick={() => void save()}>Save {plural(writes(preview.summary), "interview")} for approval</Button>
-        <span className="text-sm text-muted-foreground">Replaces any schedule already waiting. No one is told yet.</span>
-      </div>
+      <ScheduleSaveBar summary={preview.summary} busy={busy} onSave={() => void save()} />
     </>}
     {saved && <div role="status" className="space-y-2 rounded-xl border bg-muted/30 p-4">
       <p className="font-medium">Saved for approval</p>
@@ -132,6 +142,7 @@ export function PendingInterviewSchedule({ clubId, refresh, visible = true, onCh
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [done, setDone] = useState<Approved | null>(null)
   const working = useRef(false), shown = useRef(visible)
   shown.current = visible
+  const confirm = useConfirm()
   const read = useCallback(async () => {
     try { const next = await getPendingInterviewSchedule(clubId); setPending(shown.current ? next : null) } catch (e) { setError(userMessage(e, "Couldn't load the pending schedule.")) }
   }, [clubId])
@@ -140,8 +151,11 @@ export function PendingInterviewSchedule({ clubId, refresh, visible = true, onCh
 
   async function decide(kind: "approve" | "discard") {
     if (working.current || !pending) return
-    working.current = true; setBusy(true); setError("")
+    working.current = true
     try {
+      // Discarding can't be undone (the stored file is cleared), so it asks first; Cancel changes nothing.
+      if (kind === "discard" && !(await confirm({ title: "Discard this schedule?", description: "Nothing in it will be booked.", confirmLabel: "Discard schedule", tone: "danger" }))) return
+      setBusy(true); setError("")
       if (kind === "approve") setDone(await approveInterviewSchedule({ clubId, importId: pending.id, planKey: pending.planKey }))
       else { await discardInterviewSchedule({ clubId, importId: pending.id }); setOpen(false) }
       onChanged?.()
