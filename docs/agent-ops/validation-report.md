@@ -791,3 +791,17 @@ deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 
 - `@sentry/core` 11.8.0, the version when timings were added on Nov 10, also defaults to `"stream"` (read in its source, not run).
 - Reviewers: nextjs-reviewer no critical or high findings; test-gap-reviewer asked for browser and edge runs, added.
 - Not verified: what Sentry has stored since Nov 10; the full unit suite locally (CI `validate`); production after deploy.
+
+## 2026-12-23 — QA retest fixes 2 to 6 (#822 to #826)
+
+- Five branches from main a857c555, merged together locally to run gates. `pnpm run test` (in the Playwright 1.66 image for Chromium): 3978 tests, 3855 pass, 114 skipped, 9 fail. 5 of the failures were browser tests launching branded Chrome (`channel: 'chrome'`), which isn't installed here; all 5 pass in Chromium with the channel removed. The other 4 were fixed in #824 and #825 and pass on rerun.
+- `pnpm run test:migrations` (112 migrations, RLS on 97 tables), `pnpm run lint` (0 errors, 16 existing warnings), `pnpm run typecheck` and `pnpm run build` pass; no public source maps.
+- Walk-through on a local Supabase CLI stack with a fake club (owner, recruiting chair, 3 interviewers, 12 applicants) and default role templates, no real email:
+  - Availability is not checked until an interviewer replies, and Assign points to Collect availability.
+  - Interview setup buttons read Share availability and Approve interviewers.
+  - The recheck notice clears after a fresh Assign.
+  - The chair is told when the owner approves.
+  - Publish warns "4 open times for 12 invited applicants. 8 won’t be able to book.", and Add times leaves the schedule a draft.
+  - Home plus seven arrow presses scores 8, and Submit review asks first.
+  - A phone sees voting open in 0.6 to 1.4 s (was 5.2 s), and the finalize preview reads "Interview → Accepted" with "10 unchanged" collapsed. Nothing was finalized.
+- Not verified: production or staging; the gated real-stack e2e suites; the voting experience for non-owner voters, because default roles still can't vote and role templates were left unchanged.
