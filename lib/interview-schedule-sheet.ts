@@ -22,6 +22,8 @@ export const SCHEDULE_MAX_INTERVIEWERS = 10
 /** Audit action on each imported booking: how a later upload tells its own bookings from ones applicants made. */
 export const SCHEDULE_IMPORT_BOOKING_ACTION = "interview.schedule-import.booking"
 export const SCHEDULE_IMPORT_ROOM_ACTION = "interview.schedule-import.room"
+/** Event keys of the notices an uploader gets when someone else discards or replaces their pending schedule. */
+export const scheduleImportNotificationPrefix = "interview-schedule-import:"
 
 export const SCHEDULE_SHEET_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Date", "Start", "End", "Time zone", "Room", "Location", "Interviewers"] as const
 

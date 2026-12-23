@@ -40,6 +40,7 @@ const { ScheduleSaveBar, InterviewScheduleImporter } = load('components/intervie
   '@/components/product/action-workflow': { ActionWorkflow: ({ children }) => children },
   '@/components/ui/button': { Button: ({ children, disabled }) => React.createElement('button', { disabled }, children) },
   '@/components/ui/input': { Input },
+  '@/components/ui/confirm-dialog': { useConfirm: () => async () => true },
 })
 const summary = over => ({ ready: 0, moves: 0, unchanged: 0, skipped: 0, problems: 0, ...over })
 const bar = (over, busy = false) => renderToStaticMarkup(React.createElement(ScheduleSaveBar, { summary: summary(over), busy, onSave() {} }))
