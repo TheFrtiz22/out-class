@@ -20,6 +20,8 @@ import { publicChoice } from "@/lib/voting-room"
 import { ballotOutcome } from "@/lib/voting-engine"
 import { hasPermission } from "@/lib/permissions"
 import { applicationDecisionGroup, decisionGroups } from "@/lib/application-decisions"
+import { normalizeReviewRubric, rubricScoresSchema } from "@/lib/review-rubric"
+import { formatPhone, validPhone } from "@/lib/phone"
 
 type Member = ClubAccess & { id: string; userId: string }
 /** Excel workbook only (lib/club-export-workbook.ts): the columns every applicant tab starts with, one
@@ -446,3 +448,120 @@ export async function rsvpExport(tx: AppTransactionClient, clubId: string, event
   }
 }
 
+
+export const REVIEWER_SCORES_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Reviewer", "Submitted", "Overall score"] as const
+
+/**
+ * Written reviews, one row per submitted review, with its grading categories and the reviewer's note.
+ * Same people and rules as interview results: interview leadership (an interview office) only, which on
+ * screen is who sees other reviewers' scores (lib/application-review-visibility.ts). A member who must
+ * still submit their own review of an applicant in its current round sees no one else's; a recused
+ * member sees none of that applicant's; no one gets their own application. Blind (anonymous-review)
+ * rounds give the anonymous label, reviewer and overall score only, as in the applicant drawer
+ * (lib/anonymous-review.ts keeps the breakdown and note private). Interview reviews are in
+ * Interview results, not here. Category columns follow the club's grading categories now, then any a
+ * past review used that the club has since removed; each review's own scale is in the header.
+ */
+export async function reviewerScoresExport(tx: AppTransactionClient, clubId: string, member: Member & InterviewAccess, roundId?: string | null): Promise<ExportTable> {
+  if (!interviewCapabilities(member).readClosing) throw new Error("Reviewer scores need interview leadership access")
+  const [reviews, club] = await Promise.all([
+    tx.evaluation.findMany({
+      // Written reviews only: an interview review is linked from its interview record.
+      where: { submittedAt: { not: null }, roundId: roundId ? roundId : { not: null }, interviewRecords: { none: {} }, stableRound: { clubId },
+        interviewer: { clubId }, application: { clubId, studentId: { not: member.userId }, status: { not: "DRAFTING" } } },
+      select: { applicationId: true, roundId: true, interviewerId: true, submittedAt: true, score: true, rubricScores: true, notes: true,
+        stableRound: { select: { name: true, order: true, anonymousReview: true } },
+        interviewer: { select: { user: { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } } } } } },
+        application: { select: { roundId: true, round: { select: { anonymousReview: true } }, student: { select: { studentProfile: { select: { firstName: true, lastName: true, computingId: true } } } } } } },
+      orderBy: [{ stableRound: { order: "asc" } }, { applicationId: "asc" }, { submittedAt: "asc" }, { id: "asc" }],
+    }),
+    tx.club.findUniqueOrThrow({ where: { id: clubId }, select: { reviewRubric: true } }),
+  ])
+  const applicationIds = [...new Set(reviews.map(r => r.applicationId))]
+  const [recusals, panels, own] = applicationIds.length ? await Promise.all([
+    tx.applicantRecusal.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, liftedAt: null }, select: { applicationId: true } }),
+    tx.interviewPanelAssignment.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, revokedAt: null }, select: { applicationId: true, roundId: true } }),
+    tx.evaluation.findMany({ where: { applicationId: { in: applicationIds }, interviewerId: member.id, submittedAt: { not: null } }, select: { applicationId: true, roundId: true } }),
+  ]) : [[], [], []]
+  const recused = new Set(recusals.map(r => r.applicationId))
+  const key = (applicationId: string, round: string | null) => `${applicationId}:${round}`
+  const assigned = new Set(panels.map(a => key(a.applicationId, a.roundId))), submitted = new Set(own.map(e => key(e.applicationId, e.roundId)))
+  const visible = reviews.filter(r => !recused.has(r.applicationId) && !(r.interviewerId !== member.id && r.application.roundId === r.roundId
+    && assigned.has(key(r.applicationId, r.roundId)) && !submitted.has(key(r.applicationId, r.roundId))))
+  const anonymous = (r: (typeof reviews)[number]) => !!r.stableRound?.anonymousReview || r.application.round.anonymousReview
+  // Columns: the club's categories now (keyed by id, as reviews store them), then retired ones a shown review used.
+  const categories = new Map(normalizeReviewRubric(club.reviewRubric).categories.map(c => [c.id, { label: c.label, max: c.max }]))
+  const scored = visible.map(r => ({ r, rubric: anonymous(r) ? null : rubricScoresSchema.safeParse(r.rubricScores) }))
+  for (const { rubric } of scored) if (rubric?.success) for (const c of rubric.data.categories) if (!categories.has(c.id)) categories.set(c.id, { label: `${c.label} (removed)`, max: c.max })
+  const columns = [...categories.entries()]
+  const rows = scored.map(({ r, rubric }) => {
+    const hidden = anonymous(r), profile = r.application.student.studentProfile, reviewer = r.interviewer.user.studentProfile
+    const byId = new Map(rubric?.success ? rubric.data.categories.map(c => [c.id, c.score]) : [])
+    return [r.applicationId, hidden ? "" : profile?.computingId ?? "", hidden ? anonymousApplicantLabel(r.applicationId) : profile?.firstName ?? "", hidden ? "" : profile?.lastName ?? "",
+      r.stableRound?.name ?? "", reviewer ? `${reviewer.firstName} ${reviewer.lastName}` : r.interviewer.user.email,
+      hidden || !r.submittedAt ? "" : r.submittedAt.toISOString(), formatScore(r.score),
+      ...columns.map(([id]) => byId.has(id) ? Math.round(byId.get(id)! * 100) / 100 : ""), hidden ? "" : r.notes ?? ""]
+  })
+  return { header: [...REVIEWER_SCORES_HEADER, ...columns.map(([, c]) => `${c.label} (out of ${c.max})`), "Note"], rows }
+}
+
+export const DECISIONS_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Decision", "Sent", "Sent by", "Decision version", "Formal letter", "Offer", "Phone"] as const
+const offerLabels: Record<string, string> = { PENDING: "Waiting for a reply", ACCEPTED: "Accepted", DECLINED: "Declined", REVOKED: "Withdrawn", EXPIRED: "Expired" }
+
+/**
+ * Sent decisions: every applicant whose current decision is Accepted, Waitlisted or Rejected. Same
+ * people as the decision sheet (decisions.manage with applicants.identify, plus data.export). Sent is
+ * when the student's decision notice was created (the marker every send writes, lib/decide.ts
+ * decisionEventKey); a decision recorded but still scheduled shows "Not sent yet". Sent by is the
+ * leader on the publish audit row. The phone number follows the applicant drawer's offer-call rule
+ * (lib/pipeline-detail.ts offerPhone): accepted, identified, not the exporter's own application and
+ * not one they're recused from. Blind rounds give the anonymous label only.
+ */
+export async function decisionsExport(tx: AppTransactionClient, clubId: string, member: Member, roundId?: string | null): Promise<ExportTable> {
+  const [apps, rounds] = await Promise.all([
+    tx.application.findMany({
+      where: { clubId, status: { in: ["ACCEPTED", "WAITLISTED", "REJECTED"] }, decisionVersion: { gt: 0 }, ...(roundId ? { roundId } : {}) },
+      select: { ...pipelineSummarySelect, decisionVersion: true, recruitmentOffer: { select: { status: true } },
+        student: { select: { ...pipelineSummarySelect.student.select, studentProfile: { select: { ...pipelineSummarySelect.student.select.studentProfile.select, computingId: true, phone: true } } } } },
+      orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
+    }),
+    tx.pipelineRound.findMany({ where: { clubId }, select: { id: true, name: true } }),
+  ])
+  const roundName = new Map(rounds.map(round => [round.id, round.name]))
+  const ids = apps.map(app => app.id)
+  const [notices, letters, published, recusals] = ids.length ? await Promise.all([
+    tx.userNotification.findMany({ where: { clubId, eventKey: { in: apps.map(app => `decision:${app.id}:${app.decisionVersion}`) } }, select: { eventKey: true, createdAt: true } }),
+    tx.decisionLetter.findMany({ where: { clubId, applicationId: { in: ids } }, select: { applicationId: true, version: true } }),
+    tx.auditLog.findMany({ where: { clubId, action: "recruitment.decision.published", targetId: { in: ids } }, orderBy: { createdAt: "desc" },
+      select: { targetId: true, details: true, actorId: true } }),
+    tx.applicantRecusal.findMany({ where: { clubId, memberId: member.id, liftedAt: null, applicationId: { in: ids } }, select: { applicationId: true } }),
+  ]) : [[], [], [], []]
+  const sentAt = new Map(notices.map(n => [n.eventKey, n.createdAt]))
+  const letter = new Set(letters.map(l => `${l.applicationId}:${l.version}`))
+  const recused = new Set(recusals.map(r => r.applicationId))
+  // The newest publish of the decision the applicant has now, named by the leader who sent it.
+  const statusOf = new Map(apps.map(app => [app.id, app.status as string]))
+  const senderId = new Map<string, string>()
+  for (const row of published) {
+    const status = (row.details as { status?: string } | null)?.status
+    if (!senderId.has(row.targetId) && statusOf.get(row.targetId) === status) senderId.set(row.targetId, row.actorId)
+  }
+  const actors = senderId.size ? await tx.user.findMany({ where: { id: { in: [...new Set(senderId.values())] } }, select: { id: true, email: true, studentProfile: { select: { firstName: true, lastName: true } } } }) : []
+  const actorName = new Map(actors.map(a => [a.id, a.studentProfile ? `${a.studentProfile.firstName} ${a.studentProfile.lastName}` : a.email]))
+  const sender = new Map([...senderId].map(([appId, actorId]) => [appId, actorName.get(actorId) ?? ""]))
+  const applicants: ApplicantCells[] = []
+  const rows = apps.map(app => ({ app, view: pipelineSummaryProjection(app, member) }))
+    .sort((a, b) => compareApplicants(a.view, b.view, "name", false)).map(({ app, view }) => {
+      const identified = view.studentId === app.studentId
+      const profile = view.student.studentProfile, computingId = identified ? app.student.studentProfile?.computingId ?? "" : ""
+      const sent = sentAt.get(`decision:${app.id}:${app.decisionVersion}`)
+      const phone = identified && app.status === "ACCEPTED" && app.studentId !== member.userId && !recused.has(app.id)
+        && hasPermission(member, "decisions.manage") && validPhone(app.student.studentProfile?.phone) ? formatPhone(app.student.studentProfile?.phone) : ""
+      applicants.push(applicantCells(app.id, profile, computingId, view.student.email, roundName.get(app.roundId) ?? "", app.status))
+      return [app.id, computingId, profile?.firstName ?? "", profile?.lastName ?? "", roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status),
+        sent ? sent.toISOString() : "Not sent yet", identified ? sender.get(app.id) ?? "" : "", app.decisionVersion,
+        letter.has(`${app.id}:${app.decisionVersion}`) ? "Yes" : "No",
+        app.status === "ACCEPTED" && app.recruitmentOffer ? offerLabels[app.recruitmentOffer.status] ?? "" : "", phone]
+    })
+  return { header: [...DECISIONS_HEADER], rows, applicants, shared: [1, 2, 3, 4, 5] }
+}
