@@ -8,6 +8,8 @@ function bundle(entry,mocks={}){
  // Server actions are RPC stubs in Next's client bundle. The club website import action pulls in
  // Node-only code (DNS, sockets, sharp), so fixtures get a stub that fails like an unreachable server.
  mocks={'@/actions/club-website-import':`exports.importClubFromWebsite=async()=>{throw new Error('Fixture has no server.')}`,...mocks}
+ // The interview schedule sheet's actions hash files with node:crypto; the Interviews tabs reach them.
+ mocks={'@/actions/interview-schedule':`for(const name of ['previewInterviewSchedule','saveInterviewSchedule','getPendingInterviewSchedule','approveInterviewSchedule','discardInterviewSchedule'])exports[name]=async()=>{throw new Error('Fixture has no server.')}`,...mocks}
  // The account time zone context reads auth and saves through a server action (Node-only).
  // Fixtures read times in Eastern Time, as the hand-listed mocks do (shell-stubs.cjs), so they
  // read the same on any machine, and never save.

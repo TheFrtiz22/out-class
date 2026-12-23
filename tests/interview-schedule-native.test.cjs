@@ -420,5 +420,50 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     assert.equal(await bookings(), bookedBeforeDiscards, 'none of this booked or moved anything');
     assert.equal(await prisma.userNotification.count({ where: { userId: { in: [ada.id, ben.id, cara.id, eve.id] }, eventKey: { startsWith: 'interview-schedule-import:' } } }), 0, 'applicants hear nothing about uploads');
     }
+
+    // 13. "Upload and approve interview schedules" without "Manage interview slots": the rule the screens read
+    // (lib/interview-schedule-access.ts) and the server agree, action by action. Uma holds the permission and
+    // sees names, nothing else; Lone holds the permission alone.
+    const [uma, lone] = await Promise.all(['Uma', 'Lone'].map(person));
+    const withClub = { club: { select: { features: true } } };
+    const umaM = await prisma.clubMember.create({ data: { clubId: club.id, userId: uma.id, accessRole: 'MEMBER', permissions: ['interviews.import', 'applicants.identify'] }, include: withClub });
+    const loneM = await prisma.clubMember.create({ data: { clubId: club.id, userId: lone.id, accessRole: 'MEMBER', permissions: ['interviews.import'] }, include: withClub });
+    const { interviewScheduleSheetAccess } = ownerLoad('lib/interview-schedule-access.ts');
+    const screen = m => { const { upload, download } = interviewScheduleSheetAccess(m); return { upload, download }; };
+    const sheetUrl = `https://out-class.net/api/club-exports?clubId=${club.id}&kind=interview-schedule&roundId=${r2.id}`;
+    assert.deepEqual(screen(umaM), { upload: true, download: false });
+    const umaLoad = loader(prisma, uma.id), umaActions = umaLoad('actions/interview-schedule.ts');
+    const eveRow = start => sheet([rowFor(appEve, start, start.replace(':00', ':30'), { room: 'Room B', location: 'https://zoom.us/j/123', panel: ian.email })]);
+    const umaPreview = await umaActions.previewInterviewSchedule({ ...input, csv: eveRow('9:00 PM') });
+    assert.deepEqual([umaPreview.ok, umaPreview.data?.rows.map(r => r.status)], [true, ['MOVE']], umaPreview.error);
+    assert.equal((await umaActions.saveInterviewSchedule({ ...input, csv: eveRow('9:00 PM') })).ok, true);
+    const umaPending = await umaActions.getPendingInterviewSchedule(club.id);
+    assert.deepEqual([umaPending.ok, umaPending.data?.uploadedBy, umaPending.data?.approvesPanels], [true, 'Uma Test', false], umaPending.error);
+    const umaDone = await umaActions.approveInterviewSchedule({ clubId: club.id, importId: umaPending.data.id, planKey: umaPending.data.planKey });
+    assert.deepEqual([umaDone.ok, umaDone.data], [true, { booked: 0, moved: 1, rooms: 1, panelsApproved: false, panelsWaiting: 1, ownersNotified: 1 }], umaDone.error);
+    assert.deepEqual((await waitingNotice(umaPending.data.id)).map(n => n.userId), [owner.id], 'the owner hears that her approval left a panel waiting');
+    assert.equal((await prisma.interviewBooking.findFirstOrThrow({ where: { applicationId: appEve.id, roundId: r2.id }, include: { slot: true } })).slot.startTime.toISOString(), '2030-02-05T02:00:00.000Z', 'her approval booked the new time');
+    assert.equal((await umaActions.saveInterviewSchedule({ ...input, csv: eveRow('10:00 PM') })).ok, true);
+    const umaSecond = (await umaActions.getPendingInterviewSchedule(club.id)).data;
+    assert.equal((await umaActions.discardInterviewSchedule({ clubId: club.id, importId: umaSecond.id })).ok, true);
+    // No export access: the download is refused, as the screens say. Nothing of interview management opens either.
+    assert.equal((await umaLoad('app/api/club-exports/route.ts').GET(new Request(sheetUrl))).status, 403);
+    await assert.rejects(umaLoad('actions/interview-rooms.ts').getRoomWorkspace(club.id), /Denied/, 'the scheduler stays closed to her');
+    // Granted "Export club data to CSV": the screens offer the download and the server serves it.
+    const umaExport = await prisma.clubMember.update({ where: { id: umaM.id }, data: { permissions: ['interviews.import', 'applicants.identify', 'data.export'] }, include: withClub });
+    assert.deepEqual(screen(umaExport), { upload: true, download: true });
+    const umaSheetRes = await umaLoad('app/api/club-exports/route.ts').GET(new Request(sheetUrl));
+    assert.equal(umaSheetRes.status, 200);
+    assert.ok(parseScheduleSheet(await umaSheetRes.text()).some(r => r.outclassId === appEve.id));
+    // The permission without identified applicants: the screens offer nothing and the server refuses everything.
+    assert.deepEqual(screen(loneM), { upload: false, download: false });
+    const loneLoad = loader(prisma, lone.id), loneActions = loneLoad('actions/interview-schedule.ts');
+    assert.equal((await umaActions.saveInterviewSchedule({ ...input, csv: eveRow('10:00 PM') })).ok, true);
+    const live = (await umaActions.getPendingInterviewSchedule(club.id)).data, target = { clubId: club.id, importId: live.id };
+    for (const call of [() => loneActions.previewInterviewSchedule(input), () => loneActions.saveInterviewSchedule(input), () => loneActions.getPendingInterviewSchedule(club.id),
+      () => loneActions.approveInterviewSchedule({ ...target, planKey: live.planKey }), () => loneActions.discardInterviewSchedule(target)])
+      await assert.rejects(call, /Denied/);
+    assert.equal((await prisma.interviewScheduleImport.findUniqueOrThrow({ where: { id: live.id } })).status, 'PENDING', 'her upload is untouched');
+    assert.equal((await loneLoad('app/api/club-exports/route.ts').GET(new Request(sheetUrl))).status, 403);
   } finally { await prisma.$disconnect(); }
 });
