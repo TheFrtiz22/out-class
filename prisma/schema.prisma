@@ -69,6 +69,11 @@ model User {
   pushSubscriptions WebPushSubscription[]
   interviewScheduleImportsUploaded InterviewScheduleImport[] @relation("InterviewScheduleImportUploader")
   interviewScheduleImportsDecided  InterviewScheduleImport[] @relation("InterviewScheduleImportDecider")
+  importedApplicationsImported   ImportedApplication[] @relation("ImportedApplicationImporter")
+  importedApplicationsScored     ImportedApplication[] @relation("ImportedApplicationScorer")
+  importedApplicationsEmailed    ImportedApplication[] @relation("ImportedApplicationEmailRequester")
+  importedApplicationsClaimed    ImportedApplication[] @relation("ImportedApplicationClaimant")
+  importedApplicationsClosed     ImportedApplication[] @relation("ImportedApplicationCloser")
 }
 
 enum AppRole {
@@ -201,6 +206,7 @@ model Club {
   @@unique([id, schoolId])
   @@index([schoolId])
   interviewScheduleImports InterviewScheduleImport[]
+  importedApplications     ImportedApplication[]
 }
 
 model ClubMember {
@@ -295,6 +301,7 @@ model PipelineRound {
   @@unique([id, clubId])
   @@index([clubId, archivedAt, order])
   @@index([bookingCycleId, clubId])
+  importedApplications ImportedApplication[]
 }
 
 model ApplicationQuestion {
@@ -375,6 +382,7 @@ model Application {
   @@index([studentId], map: "Application_studentId_idx")
   @@index([clubId, status, roundId])
   @@index([recruitmentCycleId, clubId])
+  importedFrom ImportedApplication[]
 }
 
 enum AppStatus {
@@ -936,6 +944,64 @@ model InterviewScheduleImport {
   @@index([clubId, uploadedAt])
   @@index([uploadedById])
   @@index([decidedById])
+}
+
+/// Applications collected outside OutClass, waiting for the student to claim them
+/// (prisma/migrations/20261221120000_imported_applications, actions/applicant-import.ts).
+/// Server-only. Rows are never deleted. SQL-only partial unique indexes (Prisma cannot express them):
+/// "ImportedApplication_one_pending_per_email" (clubId, email) WHERE PENDING and
+/// "ImportedApplication_claimed_applicationId" (applicationId) WHERE CLAIMED.
+model ImportedApplication {
+  id                 String       @id @default(uuid())
+  clubId             String
+  club               Club         @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  roundId            String
+  round              PipelineRound @relation(fields: [roundId], references: [id], onDelete: Restrict)
+  email              String
+  name               String       @default("")
+  /// [{ questionId, response }] for the club's questions at import time.
+  answers            Json         @default("[]")
+  /// [{ label, response }] for sheet columns that match no question.
+  extraAnswers       Json         @default("[]")
+  submittedAt        DateTime?
+  fileHash           String
+  importedById       String
+  importedBy         User         @relation("ImportedApplicationImporter", fields: [importedById], references: [id], onDelete: Restrict)
+  importedAt         DateTime     @default(now())
+  /// PENDING | CLAIMED | ALREADY_APPLIED | WITHDRAWN | ERASED
+  status             String       @default("PENDING")
+  revision           Int          @default(1)
+  score              Int?
+  note               String?
+  scoredById         String?
+  scoredBy           User?        @relation("ImportedApplicationScorer", fields: [scoredById], references: [id], onDelete: Restrict)
+  scoredAt           DateTime?
+  /// NONE | QUEUED | SENT | FAILED
+  emailStatus        String       @default("NONE")
+  emailRequestedById String?
+  emailRequestedBy   User?        @relation("ImportedApplicationEmailRequester", fields: [emailRequestedById], references: [id], onDelete: Restrict)
+  emailSendCount     Int          @default(0)
+  emailAttemptCount  Int          @default(0)
+  emailNextAttemptAt DateTime?
+  lastEmailSentAt    DateTime?
+  claimedUserId      String?
+  claimedUser        User?        @relation("ImportedApplicationClaimant", fields: [claimedUserId], references: [id], onDelete: Restrict)
+  claimedAt          DateTime?
+  applicationId      String?
+  application        Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  closedById         String?
+  closedBy           User?        @relation("ImportedApplicationCloser", fields: [closedById], references: [id], onDelete: Restrict)
+  closedAt           DateTime?
+
+  @@index([clubId, status, importedAt])
+  @@index([email, status])
+  @@index([roundId])
+  @@index([importedById])
+  @@index([scoredById])
+  @@index([emailRequestedById])
+  @@index([claimedUserId])
+  @@index([closedById])
+  @@index([applicationId])
 }
 
 // Door mode: a student's personal check-in pass (short-lived, single use, hash only).

@@ -347,3 +347,27 @@ Resources: `actions/attendance-sheet.ts` (previewAttendanceSheet reads only; con
 | Two uploads at once listing each other's leader | attendee rows locked FOR SHARE (CI caught a deadlock with FOR UPDATE): no deadlock; one marks, the other is told the sheet changed | native |
 | Already checked in / listed twice | not marked again (`skipDuplicates`, unique eventId+studentId) | native |
 | Attendance or membership changed after preview | whole confirm refused, nothing written | native |
+## 2026-12-21 · APPLICANT-IMPORT · Applicants from another form (branch `recruiting/applicant-import`)
+Resources: `actions/applicant-import.ts` (8 server actions), `utils/imported-application-claim.ts` (server-only, called after a submission commits), `utils/application-claim-delivery.ts` (cron and after-Send), `app/(workspace)/claim/[id]`. New grantable permission `applicants.import`. Table `ImportedApplication`: RLS on, browser roles revoked, runtime SELECT/INSERT/UPDATE only.
+
+| Case | Result | Test |
+| --- | --- | --- |
+| Member without `applicants.import` previews, imports, sends or withdraws | refused before any read | native |
+| `csvExport` off | import and send refused; the list still reads | native |
+| Member with only `applicants.identify` opens the list | refused | native |
+| Importer without `applications.review` scores | refused | native |
+| Reviewer scores an import of their own email | refused | native |
+| Stale revision on score or withdraw; changed roster on import | refused, nothing written | native |
+| Signed-in account whose email differs opens or starts a claim | "isn't available to your account" (same as no row) | native |
+| Signed-out visitor opens a claim link | generic sign-in card; no club, name or answers | page |
+| Student already applied in OutClass | their application kept; import ALREADY_APPLIED, answers untouched | native |
+| Decision, interview, vote or offer on an unclaimed import | impossible: no Application row exists | design |
+| Withdrawn import | can't be claimed; queued email cancelled | native |
+| Claim step with an arbitrary user ID from the browser | not reachable: not exported from a "use server" module | `applicant-import-sheet.test` |
+| Account deletion | rows claimed by or emailed to the person become ERASED; club's score and note stay | `imported-applications-table`, `account-deletion` |
+| Account whose school email isn't mailbox-proven (autoconfirm, skipped verification) opens, starts or submits | refused ("Verify your UVA email"); a submit never claims | native, `applicant-import-sheet.test` |
+| Reviewer lists an import of their own email | score, note and scorer hidden | native |
+| Score carried at claim | only with an active cycle, a non-blind round, a scorer who still reviews, and within limits; otherwise kept on the import (Claimed tab) and audited | native |
+| Recusal before claim | can't be known before the application exists; a carried note is an ordinary reviewer note (recused readers are still refused; moderators can remove it). Accepted | — |
+| Claim emails | Send refused while email is paused or the club's invitation emails are off; 15-min cooldown, 3 per person ever, 500/hour per club and 200/hour per sender counted from sent emails; an uncertain send is never repeated; sender's permission re-checked at send | native, `invitation-cron-route` |
+| Round deleted in Settings | a round holding imports is archived (counted in use); the FK is RESTRICT | `imported-applications-table` |
