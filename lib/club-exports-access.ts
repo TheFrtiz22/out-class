@@ -1,4 +1,4 @@
-import { hasPermission, type ClubAccess, type ClubPermission } from "@/lib/permissions"
+import { hasPermission, INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS, type ClubPermission } from "@/lib/permissions"
 import { interviewCapabilities, type InterviewAccess } from "@/lib/interview-access"
 
 export const clubExportKinds = ["applicants", "roster", "attendance", "rsvps", "decision-sheet", "answers", "voting-results", "interview-schedule", "interview-results"] as const
@@ -17,7 +17,7 @@ export const clubExportPermissions: Record<ClubExportKind, ClubPermission[]> = {
   // The people who can record decisions (actions/review-decisions.ts decideCaps), with export granted.
   "decision-sheet": ["data.export", "decisions.manage", "applicants.identify"],
   // The sheet the "Upload and approve interview schedules" permission fills in and uploads.
-  "interview-schedule": ["data.export", "interviews.import", "applicants.identify"],
+  "interview-schedule": ["data.export", ...INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS],
   // Also needs an interview office (interviewCapabilities().readClosing), checked by the builder and canExport.
   "interview-results": ["data.export", "applicants.identify"],
   // Same pair as the applicant export: answers belong to identified applicants.
