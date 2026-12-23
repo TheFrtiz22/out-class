@@ -40,13 +40,13 @@ export function InterviewBookingPublication({ clubId, roundId, settings, cycles,
   }
   const unoffered = coverage?.slots.filter(s => s.unoffered).length ?? 0, offered = coverage?.slots.filter(s => !s.unoffered) ?? []
   const blocked = offered.filter(s => !s.bookable)
-  const invited = coverage?.invited ?? [], invitedIn = (id: string) => invited.find(g => (g.cycleId ?? "") === id)?.count ?? 0
+  const invited = coverage?.invited ?? [], invitedIn = (id: string) => invited.find(g => (g.cycleId ?? "") === id)?.count ?? 0, bookedIn = (id: string) => invited.find(g => (g.cycleId ?? "") === id)?.booked ?? 0
   const invitedTotal = invited.reduce((n, g) => n + g.count, 0), invitedHere = invitedIn(cycleId), elsewhere = invitedTotal - invitedHere
   const cycleName = cycleId ? cycles.find(c => c.id === cycleId)?.name ?? "This cycle" : "Applications without a cycle"
   const showCycle = cycleOpen || cycleTouched || !coverage || elsewhere > 0 || !invitedTotal
   const label = (id: string, name: string) => coverage ? `${name} · ${invitedIn(id)} invited` : name
   // Fewer open seats than invited applicants who still need a time: say so before anyone is notified.
-  const shortfall = coverage && invitedHere > 0 ? bookingShortfall({ readySlotIds: offered.filter(s => s.bookable).map(s => s.slotId), rooms, invited: invitedHere }) : null
+  const shortfall = coverage && invitedHere > 0 ? bookingShortfall({ readySlotIds: offered.filter(s => s.bookable).map(s => s.slotId), rooms, invited: invitedHere, booked: bookedIn(cycleId) }) : null
   const publish = () => { if (shortfall) setShort(true); else void save("PUBLISH") }
   return <section aria-label="Publish schedule" className="space-y-4">
     <header className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-medium">Publish schedule</h3><span className="text-sm text-muted-foreground">{bookingState(settings, rooms)}</span></header>
@@ -55,7 +55,7 @@ export function InterviewBookingPublication({ clubId, roundId, settings, cycles,
     {!!unoffered && <p className="text-sm text-muted-foreground">{unoffered} {unoffered === 1 ? "time slot has" : "time slots have"} no interviewers and won&apos;t be offered.</p>}
     {!!blocked.length && <section><h4 className="text-sm font-medium">Resolve booking issues ({blocked.length})</h4><ul className="mt-2 divide-y text-sm">{blocked.map(row => { const room = rooms.find(r => r.slots.some(s => s.id === row.slotId)), slot = room?.slots.find(s => s.id === row.slotId); return <li key={row.slotId} className="py-2"><Button type="button" variant="link" className="h-auto min-h-11 whitespace-normal p-0 text-left font-medium" onClick={() => onFixSlot?.(row.slotId)}>{room?.name || "Interview"} · {slot ? schedulingDateTime(slot.startTime, timeZone) : "Time"}</Button><p className="text-muted-foreground">{row.reasons.join(" ")}</p></li> })}</ul></section>}
     {coverage && !coverage.slots.length && <div className="space-y-2 text-sm"><p>No upcoming time slots.</p>{onTimes && <Button variant="outline" onClick={onTimes}>Set interview times</Button>}</div>}
-    {shortfall && <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">{bookingShortfallMessage(shortfall)} Add times before you publish, or publish anyway.</p>}
+    {shortfall && <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">{bookingShortfallMessage(shortfall)} Add times before you publish, or publish anyway.{!showCycle && cycles.length > 0 && <> <Button type="button" variant="link" className="h-auto p-0 align-baseline" onClick={() => setCycleOpen(true)}>Change cycle</Button></>}</p>}
     {coverage && invitedTotal > 0 && invitedHere > 0 && !shortfall && <p className="text-sm">{invitedHere} invited {invitedHere === 1 ? "applicant" : "applicants"} can book{elsewhere ? ` from ${cycleName}` : ""}.{!showCycle && cycles.length > 0 && <> <Button type="button" variant="link" className="h-auto p-0 align-baseline" onClick={() => setCycleOpen(true)}>Change cycle</Button></>}</p>}
     {coverage && !invitedTotal && <p className="text-sm text-muted-foreground">No applicants are invited to this round yet. Invite finalists so they can book these times.</p>}
     {coverage && invitedTotal > 0 && !invitedHere && <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">No invited applicants are in {cycleName}. Choose the cycle your finalists applied in, or they won&apos;t be able to book.</p>}

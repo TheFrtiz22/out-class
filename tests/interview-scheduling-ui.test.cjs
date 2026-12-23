@@ -35,19 +35,22 @@ test('publishing warns when there are fewer open times than invited applicants w
  const slot=(id,capacity=1,booked=0,startTime='2099-01-01T15:00:00Z')=>({id,startTime,capacity,booked})
  const rooms=[{isOpen:true,slots:[slot('a'),slot('b'),slot('c'),slot('d')]}],ready=['a','b','c','d']
  // Fewer: 4 times, 12 invited.
- const short=bookingShortfall({readySlotIds:ready,rooms,invited:12})
+ const short=bookingShortfall({readySlotIds:ready,rooms,invited:12,booked:0})
  assert.deepEqual(short,{seats:4,needing:12,short:8})
  assert.equal(bookingShortfallMessage(short),'4 open times for 12 invited applicants. 8 won\u2019t be able to book.')
  // Equal and more: no warning.
- assert.equal(bookingShortfall({readySlotIds:ready,rooms,invited:4}),null)
- assert.equal(bookingShortfall({readySlotIds:ready,rooms,invited:3}),null)
+ assert.equal(bookingShortfall({readySlotIds:ready,rooms,invited:4,booked:0}),null)
+ assert.equal(bookingShortfall({readySlotIds:ready,rooms,invited:3,booked:0}),null)
  // A time that isn't ready (unstaffed or unapproved), in the past or in a closed room is not a seat.
- assert.deepEqual(bookingShortfall({readySlotIds:['a','b'],rooms,invited:3}),{seats:2,needing:3,short:1})
- assert.deepEqual(bookingShortfall({readySlotIds:['p','a'],rooms:[{isOpen:true,slots:[slot('p',1,0,'2000-01-01T15:00:00Z'),slot('a')]}],invited:2}),{seats:1,needing:2,short:1})
- assert.equal(bookingShortfall({readySlotIds:['x'],rooms:[{isOpen:false,slots:[slot('x',3)]}],invited:1}).seats,0)
+ assert.deepEqual(bookingShortfall({readySlotIds:['a','b'],rooms,invited:3,booked:0}),{seats:2,needing:3,short:1})
+ assert.deepEqual(bookingShortfall({readySlotIds:['p','a'],rooms:[{isOpen:true,slots:[slot('p',1,0,'2000-01-01T15:00:00Z'),slot('a')]}],invited:2,booked:0}),{seats:1,needing:2,short:1})
+ assert.equal(bookingShortfall({readySlotIds:['x'],rooms:[{isOpen:false,slots:[slot('x',3)]}],invited:1,booked:0}).seats,0)
  // Capacity counts every seat, and applicants who already booked don't need another time.
- assert.equal(bookingShortfall({readySlotIds:['g'],rooms:[{isOpen:true,slots:[slot('g',3,1)]}],invited:3}),null)
- assert.deepEqual(bookingShortfall({readySlotIds:['g'],rooms:[{isOpen:true,slots:[slot('g',2,1)]}],invited:4}),{seats:1,needing:3,short:2})
+ assert.equal(bookingShortfall({readySlotIds:['g'],rooms:[{isOpen:true,slots:[slot('g',3,1)]}],invited:3,booked:1}),null)
+ assert.deepEqual(bookingShortfall({readySlotIds:['g'],rooms:[{isOpen:true,slots:[slot('g',2,1)]}],invited:4,booked:1}),{seats:1,needing:3,short:2})
+ // Seats held by applicants outside the chosen cohort (kept from an earlier cycle) are taken, but don't reduce who still needs a time.
+ const kept=[{isOpen:true,slots:[slot('k1',1,1),slot('k2',1,1),slot('k3',1,1),slot('k4',1,1),slot('f1'),slot('f2'),slot('f3'),slot('f4')]}]
+ assert.deepEqual(bookingShortfall({readySlotIds:['k1','k2','k3','k4','f1','f2','f3','f4'],rooms:kept,invited:8,booked:0}),{seats:4,needing:8,short:4})
  assert.equal(bookingShortfallMessage({seats:1,needing:2,short:1}),'1 open time for 2 invited applicants. 1 won\u2019t be able to book.')
 })
 test('the publish button asks first when times fall short, and only Publish anyway or Add times follow',()=>{
@@ -56,4 +59,8 @@ test('the publish button asks first when times fall short, and only Publish anyw
  assert.match(src,/onClick=\{publish\}/)
  assert.match(src,/>\{busy \? "Publishing…" : "Publish anyway"\}</)
  assert.match(src,/onClick=\{\(\) => \{ setShort\(false\); onTimes\(\) \}\}>Add times</)
+ // The warning keeps the way to choose another cycle, and counts bookings for the chosen cohort only.
+ const alert=src.split('\n').find(l=>l.includes('{shortfall && <p role="alert"'))
+ assert.match(alert,/setCycleOpen\(true\)\}>Change cycle</)
+ assert.match(src,/invited: invitedHere, booked: bookedIn\(cycleId\)/)
 })
