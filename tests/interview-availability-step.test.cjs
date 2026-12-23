@@ -1,0 +1,27 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),{harness}=require('./helpers/demo-harness.cjs')
+test('the Availability step is done only once an interviewer has shared availability, and says who it waits on',()=>{
+ const {availabilityProgress,availabilityStepDone,availabilityWaitingLine}=harness().load('lib/interview-availability-step.ts')
+ const members=r=>r.map(response=>({response}))
+ const none=availabilityProgress(members(['NOT_REQUESTED','NOT_REQUESTED','NOT_REQUESTED']))
+ assert.deepEqual(none,{submitted:0,waiting:3})
+ // Adding interview times no longer marks it done.
+ assert.equal(availabilityStepDone(none,4),false)
+ assert.equal(availabilityWaitingLine(none),'Waiting on 3 interviewers to share availability.')
+ const asked=availabilityProgress(members(['AWAITING','AWAITING','DECLINED']))
+ assert.deepEqual(asked,{submitted:0,waiting:2});assert.equal(availabilityStepDone(asked,4),false)
+ const one=availabilityProgress(members(['SUBMITTED','AWAITING','NOT_REQUESTED']))
+ assert.equal(availabilityStepDone(one,0),true)
+ assert.equal(availabilityWaitingLine(one),'Waiting on 2 interviewers to share availability.')
+ const all=availabilityProgress(members(['SUBMITTED','SUBMITTED','DECLINED']))
+ assert.equal(availabilityStepDone(all,4),true);assert.equal(availabilityWaitingLine(all),'')
+ assert.equal(availabilityWaitingLine(availabilityProgress(members(['AWAITING']))),'Waiting on 1 interviewer to share availability.')
+ // Before replies load (or where they can't be read), the old rule applies.
+ assert.equal(availabilityStepDone(null,4),true);assert.equal(availabilityStepDone(null,0),false)
+})
+test('room manager reads replies with a stable callback and offers Collect availability when nobody has replied',()=>{
+ const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../components/interviews/room-manager.tsx'),'utf8')
+ assert.match(src,/const onAvailabilityData = useCallback\([^]*?\[round\]\)/)
+ assert.match(src,/onData=\{onAvailabilityData\}/)
+ assert.match(src,/availability: availabilityStepDone\(roundReplies, upcoming\.length\)/)
+ assert.match(src,/onClick=\{\(\) => navigateSection\("availability"\)\}>Collect availability</)
+})
