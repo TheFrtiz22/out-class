@@ -318,6 +318,14 @@ export function scheduleSheetSummary(rows: readonly SchedulePreviewRow[]) {
     problems: rows.filter(r => !["READY", "MOVE", "UNCHANGED", "SKIPPED"].includes(r.status)).length,
   }
 }
+/** The Save button and the line above it on the upload check. Rows that need attention never stop the save;
+ * the leader is told how many are left out, and that those applicants stay unscheduled. */
+export function scheduleSaveCopy(summary: { ready: number; moves: number; problems: number }) {
+  const saves = summary.ready + summary.moves, leftOut = summary.problems
+  if (!leftOut) return { saves, label: `Save ${saves} interview${saves === 1 ? "" : "s"} for approval`, leftOut: null }
+  return { saves, label: `Save ${saves}, leave out ${leftOut}`,
+    leftOut: `${leftOut} applicant${leftOut === 1 ? "" : "s"} won’t be scheduled until you fix their row${leftOut === 1 ? "" : "s"} and upload again.` }
+}
 /** The preview as a leader reads it, each group in sheet order: rows that need attention first, then the
  * rows to book or move. Unchanged rows and rows without a time are folded away under the list. The
  * groups are the ones scheduleSheetSummary counts, so the counts at the top match what is listed. */
