@@ -150,7 +150,9 @@ export type ScheduleMember = { id: string; userId: string; email: string; name: 
 /** Someone's or something's other commitment in the uploaded time range. */
 export type ScheduleBusy = { who: string; start: Date; end: Date; label: string; bookingId?: string
   /** An imported slot this upload may reuse: a row planned into the same slot shares it (a group interview). */
-  slotKey?: string }
+  slotKey?: string
+  /** An open interview time nobody has booked: never a conflict, only a note naming its room (null: another club's, never described). */
+  open?: { room: string | null } }
 export type ScheduleContext = {
   candidates: readonly ScheduleCandidate[]
   /** Active club members by lower-cased sign-in email. */
@@ -273,6 +275,7 @@ function markDuplicates(rows: SchedulePreviewRow[]) {
 /**
  * Conflicts among the rows to write, and with everything else on those people's and places' calendars.
  * Kept imported bookings stay busy; a booking this upload moves frees its old time.
+ * Only booked interviews clash: an open time nobody has booked is a note on the row, not a conflict.
  */
 function markConflicts(rows: SchedulePreviewRow[], ctx: ScheduleContext) {
   const moving = new Set(rows.filter(r => r.status === "MOVE" || r.status === "UNCHANGED").map(r => r.expectedBookingId))
@@ -291,7 +294,7 @@ function markConflicts(rows: SchedulePreviewRow[], ctx: ScheduleContext) {
   for (const row of rows) {
     if (!scheduleWrites.includes(row.status)) continue
     const mine = claimsOf.get(row)!
-    const outside = ctx.busy.find(b => !(b.bookingId && moving.has(b.bookingId)) && b.slotKey !== row.plan!.slotKey && mine.some(c => c.who === b.who && overlaps(c, b)))
+    const outside = ctx.busy.find(b => !b.open && !(b.bookingId && moving.has(b.bookingId)) && b.slotKey !== row.plan!.slotKey && mine.some(c => c.who === b.who && overlaps(c, b)))
     if (outside) { Object.assign(row, { status: "CONFLICT", message: `Overlaps ${outside.label}.` }); continue }
     // Every cause, in the row's own order (applicant, interviewers, location), each with the rows it clashes with.
     const causes = new Map<string, { subject: string; rows: number[] }>()
@@ -309,6 +312,9 @@ function markConflicts(rows: SchedulePreviewRow[], ctx: ScheduleContext) {
     }
     if (causes.size) Object.assign(row, { status: "CONFLICT", message: [...causes].sort(([a], [b]) => parseInt(a) - parseInt(b) || a.localeCompare(b))
       .map(([, c]) => `${c.subject} ${c.rows.length > 1 ? "rows" : "row"} ${rowList.format(c.rows.sort((x, y) => x - y).map(String))} at this time.`).join(" ") })
+    if (causes.size) continue
+    const open = ctx.busy.filter(b => b.open && mine.some(c => c.who === b.who && overlaps(c, b)))
+    row.warnings = [...new Set(open.map(b => `Overlaps an open OutClass interview time in ${b.open!.room ?? "another club"}.`))]
   }
 }
 const rowList = new Intl.ListFormat("en-US", { type: "conjunction" })
