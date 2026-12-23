@@ -30,3 +30,30 @@ test('booking settings and pausing save with the stored cycle, so a suggested cy
  const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../components/interviews/booking-publication.tsx'),'utf8')
  assert.match(src,/cycleId: action === "PUBLISH" \? cycleId \|\| null : settings\.bookingCycleId \?\? null/)
 })
+test('publishing warns when there are fewer open times than invited applicants who still need one',()=>{
+ const {bookingShortfall,bookingShortfallMessage}=harness().load('lib/interview-scheduling-ui.ts')
+ const slot=(id,capacity=1,booked=0,startTime='2099-01-01T15:00:00Z')=>({id,startTime,capacity,booked})
+ const rooms=[{isOpen:true,slots:[slot('a'),slot('b'),slot('c'),slot('d')]}],ready=['a','b','c','d']
+ // Fewer: 4 times, 12 invited.
+ const short=bookingShortfall({readySlotIds:ready,rooms,invited:12})
+ assert.deepEqual(short,{seats:4,needing:12,short:8})
+ assert.equal(bookingShortfallMessage(short),'4 open times for 12 invited applicants. 8 won\u2019t be able to book.')
+ // Equal and more: no warning.
+ assert.equal(bookingShortfall({readySlotIds:ready,rooms,invited:4}),null)
+ assert.equal(bookingShortfall({readySlotIds:ready,rooms,invited:3}),null)
+ // A time that isn't ready (unstaffed or unapproved), in the past or in a closed room is not a seat.
+ assert.deepEqual(bookingShortfall({readySlotIds:['a','b'],rooms,invited:3}),{seats:2,needing:3,short:1})
+ assert.deepEqual(bookingShortfall({readySlotIds:['p','a'],rooms:[{isOpen:true,slots:[slot('p',1,0,'2000-01-01T15:00:00Z'),slot('a')]}],invited:2}),{seats:1,needing:2,short:1})
+ assert.equal(bookingShortfall({readySlotIds:['x'],rooms:[{isOpen:false,slots:[slot('x',3)]}],invited:1}).seats,0)
+ // Capacity counts every seat, and applicants who already booked don't need another time.
+ assert.equal(bookingShortfall({readySlotIds:['g'],rooms:[{isOpen:true,slots:[slot('g',3,1)]}],invited:3}),null)
+ assert.deepEqual(bookingShortfall({readySlotIds:['g'],rooms:[{isOpen:true,slots:[slot('g',2,1)]}],invited:4}),{seats:1,needing:3,short:2})
+ assert.equal(bookingShortfallMessage({seats:1,needing:2,short:1}),'1 open time for 2 invited applicants. 1 won\u2019t be able to book.')
+})
+test('the publish button asks first when times fall short, and only Publish anyway or Add times follow',()=>{
+ const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../components/interviews/booking-publication.tsx'),'utf8')
+ assert.match(src,/const publish = \(\) => \{ if \(shortfall\) setShort\(true\); else void save\("PUBLISH"\) \}/)
+ assert.match(src,/onClick=\{publish\}/)
+ assert.match(src,/>\{busy \? "Publishing…" : "Publish anyway"\}</)
+ assert.match(src,/onClick=\{\(\) => \{ setShort\(false\); onTimes\(\) \}\}>Add times</)
+})
