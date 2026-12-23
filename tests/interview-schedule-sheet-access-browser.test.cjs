@@ -84,6 +84,8 @@ test('interview schedule sheet without "Manage interview slots": the page, its s
     page = await open(browser, server, { permissions: ['interviews.import', 'applicants.identify'], club }, { pendingSchedule: pending, query: '?interviewTab=schedule' })
     await page.getByRole('button', { name: 'Review', exact: true }).click()
     await page.getByRole('dialog', { name: 'Approve new times' }).getByRole('button', { name: 'Discard' }).click()
+    // Discard asks first (#792); confirming sends it.
+    await page.getByRole('alertdialog', { name: 'Discard this schedule?' }).getByRole('button', { name: 'Discard schedule' }).click()
     await page.waitForFunction(() => window.__calls.some(c => c[0] === 'discard'))
     assert.deepEqual((await page.evaluate(() => window.__calls)).find(c => c[0] === 'discard'), ['discard', { clubId, importId: 'import-1' }])
     await page.getByText('Interview schedule waiting for approval').waitFor({ state: 'detached' })
