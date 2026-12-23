@@ -377,11 +377,13 @@ Resources: `GET /api/club-exports?kind=reviewer-scores|decisions` (optional `rou
 | Case | Result | Test |
 | --- | --- | --- |
 | Reviewer scores without an interview office | refused (403), no audit row | unit, native |
-| Reader assigned to an applicant's current round, own review not submitted | no other reviewer's score for that applicant | unit |
+| Reader assigned to an applicant's current round, own review not submitted | no other reviewer's score for that applicant from any round (same fix in interview results) | unit |
 | Reader recused from an applicant | none of that applicant's reviews | unit |
 | Reader's own application | never included | unit (query) |
-| Blind (anonymous-review) round | anonymous label, reviewer and overall score; no computing ID, time, category breakdown or note | unit, native |
-| Interview reviews and unsubmitted reviews | not in reviewer scores (interview results covers interviews) | unit (query), native |
+| Blind (anonymous-review) round | anonymous label, reviewer and overall score; no computing ID, time or category breakdown | unit, native |
+| Reviewer notes | never exported: no screen shows another reviewer's written-review note | unit, native |
+| Decision sent by OutClass support (not a club member) | Sent by left blank | unit (query) |
+| Interview-round and unsubmitted reviews | not in reviewer scores; written reviews are chosen by round type, since identified ones have an interview record | unit (query), native |
 | Decisions without decisions.manage | refused (403) | unit (canExport), route |
 | Another club's owner | refused (403) | native |
 | Phone number | only accepted, identified, not the reader's own application, not recused, with decision access (the drawer's offer-call rule) | unit, native |

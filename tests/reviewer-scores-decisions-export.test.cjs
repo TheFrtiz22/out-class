@@ -49,21 +49,22 @@ function scoresTx({ reviews = [], rubric = { categories: [{ id: CAT_A, label: 'F
   }
 }
 
-test('reviewer scores: one row per submitted written review, with each grading category and the note', async () => {
+test('reviewer scores: one row per submitted written review, with each grading category and no notes', async () => {
   const t = scoresTx({ reviews: [review(1),
     review(2, { interviewerId: 'm-ian', score: 6, notes: null, rubricScores: null, interviewer: { user: { email: 'ian@virginia.edu', studentProfile: null } } }),
     review(3, { rubricScores: { categories: [{ id: CAT_OLD, label: 'Leadership', max: 5, score: 3 }], overall: 6, overridden: false } })] })
   const out = await reviewerScoresExport(t, 'club', leader, 'r1')
-  assert.deepEqual(out.header, [...REVIEWER_SCORES_HEADER, 'Fit (out of 5)', 'Writing (out of 10)', 'Leadership (removed) (out of 5)', 'Note'])
+  assert.deepEqual(out.header, [...REVIEWER_SCORES_HEADER, 'Fit (out of 5)', 'Writing (out of 10)', 'Leadership (removed) (out of 5)'])
   assert.deepEqual(out.rows, [
-    [id(1), 'ab1c', 'Ada', 'Lee1', 'Written review', 'Ivy Chen', '2027-01-20T15:00:00.000Z', '7.5', 4, 7.5, '', 'Clear writing'],
-    [id(2), 'ab2c', 'Ada', 'Lee2', 'Written review', 'ian@virginia.edu', '2027-01-20T15:00:00.000Z', '6', '', '', '', ''],
-    [id(3), 'ab3c', 'Ada', 'Lee3', 'Written review', 'Ivy Chen', '2027-01-20T15:00:00.000Z', '7.5', '', '', 3, 'Clear writing'],
+    [id(1), 'ab1c', 'Ada', 'Lee1', 'Written review', 'Ivy Chen', '2027-01-20T15:00:00.000Z', '7.5', 4, 7.5, ''],
+    [id(2), 'ab2c', 'Ada', 'Lee2', 'Written review', 'ian@virginia.edu', '2027-01-20T15:00:00.000Z', '6', '', '', ''],
+    [id(3), 'ab3c', 'Ada', 'Lee3', 'Written review', 'Ivy Chen', '2027-01-20T15:00:00.000Z', '7.5', '', '', 3],
   ])
   const where = t.calls.reviews.where
-  assert.deepEqual([where.submittedAt, where.roundId, where.interviewRecords, where.stableRound, where.interviewer, where.application.clubId, where.application.studentId],
-    [{ not: null }, 'r1', { none: {} }, { clubId: 'club' }, { clubId: 'club' }, 'club', { not: 'u-lead' }], 'submitted written reviews in this club only, never the reader’s own application')
-  assert.equal((await reviewerScoresExport(scoresTx(), 'club', leader, null)).header.length, REVIEWER_SCORES_HEADER.length + 3)
+  assert.deepEqual([where.submittedAt, where.roundId, where.stableRound, where.interviewer, where.application.clubId, where.application.studentId],
+    [{ not: null }, 'r1', { clubId: 'club', type: { notIn: ['INTERVIEW', 'GROUP_INTERVIEW'] } }, { clubId: 'club' }, 'club', { not: 'u-lead' }], 'submitted reviews outside interview rounds, in this club, never the reader’s own application')
+  assert.equal('notes' in t.calls.reviews.select, false, 'notes are never read: no screen shows another reviewer’s note')
+  assert.equal((await reviewerScoresExport(scoresTx(), 'club', leader, null)).header.length, REVIEWER_SCORES_HEADER.length + 2)
   assert.deepEqual((await reviewerScoresExport(scoresTx({ reviews: [] }), 'club', leader, undefined)).rows, [])
   const all = scoresTx(); await reviewerScoresExport(all, 'club', leader)
   assert.deepEqual(all.calls.reviews.where.roundId, { not: null }, 'without a round filter: every round, never legacy unrounded rows')
@@ -79,10 +80,19 @@ test('reviewer scores: blind rounds show label, reviewer and score only; recusal
   const byApp = out.rows.map(r => r[0])
   assert.deepEqual(byApp, [id(4), id(5), id(5)], 'assigned to 6 without submitting: no peer scores; recused from 7: nothing')
   const [blindRow] = out.rows
-  assert.deepEqual([blindRow[1], blindRow[3], blindRow[6], blindRow[7], blindRow[8], blindRow[9], blindRow[10]], ['', '', '', '7.5', '', '', ''], 'no computing ID, last name, time, breakdown or note')
+  assert.deepEqual([blindRow[1], blindRow[3], blindRow[6], blindRow[7], blindRow[8], blindRow[9]], ['', '', '', '7.5', '', ''], 'no computing ID, last name, time or breakdown')
   assert.notEqual(blindRow[2], 'Ada')
   assert.equal(blindRow[5], 'Ivy Chen', 'the reviewer is shown, as in the applicant drawer')
   await assert.rejects(reviewerScoresExport(scoresTx(), 'club', { ...leader, interviewOffices: [] }), /interview leadership/)
+  // Owing a review in the applicant's current round hides peers' reviews from earlier rounds too; the reader keeps their own.
+  const firstRead = { name: 'First read', order: 0, anonymousReview: false }
+  const app8 = { ...review(8).application, roundId: 'r1' }
+  const peerEarlier = review(8, { roundId: 'r0', stableRound: firstRead, application: app8 })
+  const mineEarlier = review(8, { interviewerId: 'm-lead', roundId: 'r0', stableRound: firstRead, application: app8, interviewer: { user: { email: 'lea@virginia.edu', studentProfile: { firstName: 'Lea', lastName: 'Lead' } } } })
+  const owed = await reviewerScoresExport(scoresTx({ reviews: [peerEarlier, mineEarlier], panels: [{ applicationId: id(8), roundId: 'r1' }] }), 'club', leader)
+  assert.deepEqual(owed.rows.map(r => r[5]), ['Lea Lead'], 'only the reader’s own review until they submit in the current round')
+  const done = await reviewerScoresExport(scoresTx({ reviews: [peerEarlier, mineEarlier], panels: [{ applicationId: id(8), roundId: 'r1' }], own: [{ applicationId: id(8), roundId: 'r1' }] }), 'club', leader)
+  assert.deepEqual(done.rows.map(r => r[5]), ['Ivy Chen', 'Lea Lead'], 'after submitting, peers’ earlier reviews show')
 })
 
 const app = (n, over = {}) => ({ id: id(n), roundId: 'r3', status: 'ACCEPTED', studentId: `u${n}`, decisionVersion: 1, recruitmentOffer: { status: 'PENDING' },
@@ -98,7 +108,7 @@ function decisionsTx({ apps = [], notices = [], letters = [], published = [], re
     decisionLetter: { findMany: async () => letters },
     auditLog: { findMany: async query => { calls.published = query; return published } },
     applicantRecusal: { findMany: async () => recused.map(applicationId => ({ applicationId })) },
-    user: { findMany: async () => users },
+    user: { findMany: async query => { calls.users = query; return users } },
   }
 }
 
@@ -125,6 +135,7 @@ test('decisions: sent time from the decision notice, sender from the publish aud
   const where = t.calls.apps.where
   assert.deepEqual([where.clubId, where.status, where.decisionVersion, where.roundId], ['club', { in: ['ACCEPTED', 'WAITLISTED', 'REJECTED'] }, { gt: 0 }, 'r3'])
   assert.deepEqual(t.calls.published.where, { clubId: 'club', action: 'recruitment.decision.published', targetId: { in: [id(1), id(2), id(3), id(4), id(5), id(6)] } })
+  assert.deepEqual(t.calls.users.where.memberships, { some: { clubId: 'club' } }, 'a sender who isn’t in the club (OutClass support) is never named')
   assert.equal(out.applicants.length, out.rows.length, 'workbook applicant columns line up with rows')
   assert.deepEqual((await decisionsExport(decisionsTx(), 'club', leader)).rows, [])
   // Without decision access the phone is never included, even if the builder were reached.

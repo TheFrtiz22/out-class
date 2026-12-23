@@ -130,13 +130,13 @@ function interviewResultsSheet(table: ExportTable, timeZone: string) {
   }), table.rows, timeZone)
 }
 
-/** Reviewer scores keep their order (round, applicant, then when each review was submitted): the fixed columns, one
- * number column per grading category, then the note. The submitted time is in the reader's zone, named in the header. */
+/** Reviewer scores keep their order (round, applicant, then when each review was submitted): the fixed columns,
+ * then one number column per grading category. The submitted time is in the reader's zone, named in the header. */
 const reviewerScoreTypes: ColumnType[] = ["id", "computingId", "name", "name", "short", "name", "dateTime", "short"]
 function reviewerScoresSheet(table: ExportTable, timeZone: string) {
-  const zone = TIMEZONE_NAMES[timeZone]?.generic ?? timeZone, last = table.header.length - 1
+  const zone = TIMEZONE_NAMES[timeZone]?.generic ?? timeZone
   return tableSheet(clubExportLabels["reviewer-scores"], table.header.map((header, c) => {
-    const type: ColumnType = c === last ? "long" : reviewerScoreTypes[c] ?? "short"
+    const type: ColumnType = reviewerScoreTypes[c] ?? "short"
     return { header: type === "dateTime" ? `${header} (${zone})` : header, type }
   }), table.rows, timeZone)
 }
