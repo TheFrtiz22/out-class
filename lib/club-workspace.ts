@@ -1,6 +1,7 @@
 import { availableSettings } from "@/lib/club-settings"
 import { hasPermission, type ClubAccess } from "@/lib/permissions";
 import { interviewCapabilities } from "@/lib/interview-access";
+import { interviewScheduleSheetAccess } from "@/lib/interview-schedule-access";
 export const clubSections = [
   "overview",
   "members",
@@ -40,7 +41,8 @@ export function recruitmentTools(member: ClubAccess) {
     tools.push({ id: "rounds", label: "Round settings" });
   if (hasPermission(member, "applications.review"))
     tools.push({ id: "interviews", label: "Interview mode" });
-  if (hasPermission(member, "interviews.manage") || interviewCapabilities(member).editKit || interviewCapabilities(member).participate)
+  // Also the Interview schedule page of a member who only uploads and approves schedule sheets.
+  if (hasPermission(member, "interviews.manage") || interviewCapabilities(member).editKit || interviewCapabilities(member).participate || interviewScheduleSheetAccess(member).open)
     tools.push({ id: "kits", label: "Interview questions" });
   return tools;
 }

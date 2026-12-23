@@ -638,6 +638,14 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 - Change: `shellInteractive` waits until every workspace link has its click handler and the main content area is hydrated, then two frames; each subtest calls it after the first paint. The prompt assertion now says whether the page navigated, the marker was gone, or a save was in flight.
 - Checked here: helper loads, eslint clean; test-gap and nextjs review found nothing blocking. Browser run: CI only (no browser or Docker in the agent workspace).
 
+## 2026-12-18 DECISION-SHEET-HINT-ROW hint row in the decision sheet
+
+- `node --test tests/decision-sheet.test.cjs`: 24/24, 0 skipped (6 new hint-row tests: wording, skip and row numbers, re-saved files, applicant rows never left out, row limit, plan key).
+- Unit files that touch CSV, exports or decision sheets (10 files): 132 pass, 1 skipped, 1 fail. The failure is `club-workspace-refinements-browser`, which cannot launch a browser in this sandbox (pinned Playwright build absent); it fails the same way on main 749b7f75.
+- Disposable PostgreSQL (every migration, non-superuser app role): `decision-sheet-native`, `club-exports-native`, `answers-voting-exports-native` 3/3, 0 skipped. Covers the real download (CSV with the hint; workbook tab without it, after merging main's #774 readable workbook on 2026-12-21), audit row counts, upload with the hint row, the same file again (flagged, no second note) and a re-saved copy (same plan, no second note, not flagged because the check compares bytes).
+- `pnpm run typecheck` clean; `pnpm run lint` 0 errors (16 existing warnings).
+- Not run here: the full `pnpm run test` (browser suites cannot start in this sandbox), `decision-transactions-native` (needs commits a shallow clone lacks), `test:migrations` and `build` (no schema or route-shape change); CI runs them on the PR.
+
 ## 2026-12-17 O-09 application deadlines follow the server's clock (#755)
 
 - Before: the application form, the drafts list and the leader's Recruiting countdown read the device's clock, so a phone 6 minutes fast showed a club closed while the server still took submissions, and a phone 6 minutes slow showed it open after closing.
@@ -671,6 +679,13 @@ Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new des
 - CI on the PR head 410557c5: every check success (validate, Native PostgreSQL transactions and security, applicant workflow, mobile, CodeQL, gitleaks, dependency audit); accessibility, Local Auth and Private Storage jobs skipped by path filter. nextjs-reviewer and test-gap-reviewer: nothing blocking.
 - deploy dpl_Vorvh64UvgUiczbxMDtEcsX3ns1b READY yes | runtime errors in the first minutes: none | advisors not checked (no schema, auth or data-access change) | rollback target dpl_64VLnNfHMGaBnJW5ZqBp3yh3x1GY | release-verifier not run.
 
+## Interview schedule page for sheet-only members (`claude/keen-cerf-vat17m`, 2026-12-21)
+2026-12-21 app gates: test 3773/0/112 migrations pass lint ok (0 errors, 16 existing warnings) types ok | integration skips 112 (need disposable PostgreSQL, Auth or Storage) | agent-hook tests n/a
+- `interview-schedule-native` run separately on a throwaway local PostgreSQL 16: pass. Build not run locally; left to CI.
+- authz-reviewer: no high or medium; 2 low, both existing (older scheduler entry with a suspended club or a graduate still listed as owner; the server refuses). nextjs-reviewer: no bugs. test-gap-reviewer: refusals now assert the permission error on a live upload; workspace, older entry and Demo Mode covered.
+- 2026-12-22, main merged again with #805 (conflict in `room-manager.tsx`: its waiting notice and this branch's shared sheet tools both kept): types ok, lint ok on the touched files, interview/club/resume tests 368/0/7, `interview-schedule-native` 1/0 with the owner's notice asserted for a sheet-only approver. Full suite left to CI.
+- 2026-12-22, `dependency-audit` failed on a new advisory also on main (GHSA-42h4-gpjh-8xhf, domutils 3.2.2 under react-native-svg > css-select 5). Override `react-native-svg>css-select` 7.0.0; pinning domutils 4 alone breaks css-select 5. react-native-svg's CSS inlining gives the same output on 5.2.2 and 7.0.0 (Jest, temporary test) and bundles with Metro for iOS; the app itself doesn't use SVG CSS. Not run on a device.
+
 ## DECISION-SHEET-OWN-KEYS (2026-12-18)
 - `node --test tests/decision-sheet.test.cjs`: 21 pass, 0 fail, 0 skipped; without the fix the new own-key test fails (20 pass, 1 fail).
 - `tsc --noEmit`: clean. eslint on the changed files: clean. Full suite, `test:migrations` and `build` left to CI (browser test files stall in the cloud sandbox).
@@ -698,6 +713,13 @@ deploy dpl_bAfUbTof5qpHP8ZaCJRX5ebJZgXs READY yes | new runtime error classes 0 
 - What the #772 bug did before the fix (traced by running the pre-fix code, 4e0a4412): for an Outcome of `constructor` or `__proto__`, `resolveStagedTarget` matched no case and returned nothing, so the preview showed the row as Ready with the decision "Hold". On confirm, `actions/decision-sheet.ts` reads `row.target!.targetStatus` before any write for that row and throws; the whole upload is one transaction, so nothing from that file would be staged and no note saved. The leader would see a failure, not a wrong decision. The confirm step was traced by reading the code, not run against a database.
 - Whether any past upload was affected (read-only counts, both Supabase projects): staged decisions with an outcome outside the allowed values 0; decision-sheet imports ever confirmed 0; decision-sheet staged audit rows with an outcome outside the five 0. No runtime error or log record mentions `confirmDecisionSheet`. No past upload was affected.
 
+## ROOM-PANEL-PICKER (2026-12-21)
+- `node --test tests/interview-room-panel-picker-browser.test.cjs`: 1 pass. Real components with Demo actions in Chromium, 25 members, at 390 px (touch) and 1280 px. Screenshots also viewed at 320 and 390 px: no sideways scroll.
+- Ten related test files, run one at a time: all pass, 0 skipped. `interview-tab-retention-browser` needed the sandbox's own Chromium, set by a preload outside the repository.
+- `test:migrations`, `test:agent-hooks` (31), `typecheck`, `build`: pass. `lint`: 0 errors, 16 existing warnings. The build ran before the Former member row was added; typecheck, lint and the picker test ran after it.
+- Full `pnpm run test`: not completed in the cloud sandbox. It stalled after 37 results on a browser test that could not find its Chromium. CI is the authority for the whole suite.
+- Not run: signed-in E2E against a real database, a physical phone. No server code changed.
+
 ## EXPORTS-WORKBOOK-LAYOUT (PR #774, 2026-12-18)
 - `node --test tests/club-export-workbook.test.cjs`: 18 pass, 0 fail, 0 skipped. The tests read the generated .xlsx back.
 - A generated workbook was also opened with openpyxl 3.1.5 and LibreOffice (headless convert): tabs, frozen pane, filter range, widths, header fill, dates and numbers read as expected. Not opened in Excel or Google Sheets.
@@ -724,6 +746,26 @@ deploy dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4 READY yes | new runtime error classes 0 
 - Not done: the 2 warn lines on each deployment were not read (the level filter returned nothing); cron HTTP statuses were not read; no advisor reading was taken at the merge; nobody has uploaded a decision sheet on production since the deploy and no signed-in browser check was made, so the new preview layout is proven by unit and rendered-markup tests only (`tests/decision-sheet-preview-list.test.cjs`).
 - CI note: the first `validate` run on this PR failed at lint (two `react/display-name` errors in the new test code; fixed in 861ee188). The PR was brought up to date with main five times before it merged, because other decision sheet PRs landed while `validate` ran; on the last pass its tests moved to their own file and its ledger row away from the end of the file so later merges stopped conflicting.
 
+## SCHEDULE-APPROVAL-RESULT (2026-12-21)
+- `node --test tests/interview-schedule-approval-result-browser.test.cjs`: 1 pass with the change; on main's components (286a43bc) the same test fails waiting for the result in the panel.
+- Related scheduling files (interview-tab-retention, scheduling-simplification, panel-draft-stale, interview-round-workflow browser tests; interview-schedule-sheet): 14 pass, 0 fail, 0 skipped, run before the last two small edits to the panel; the new test was re-run after them.
+- `tsc --noEmit`: clean. `pnpm run lint`: 0 errors, 16 existing warnings (none in the changed files).
+- Full `pnpm run test` in the cloud sandbox: 3769 pass, 0 fail, 112 skipped of 3881. It started before the last two small edits to the panel.
+- CI on 5e9c6d0a (the complete change, before main was merged in): 11 checks success, including `validate` and both Native PostgreSQL jobs; 5 skipped by path filter. `test:migrations` and `build` not run locally; no schema or server change.
+- Browser tests ran on the sandbox's Chromium through a local launch shim (the pinned Playwright's browser isn't installed there); the committed test is unchanged by that.
+- Not covered: the approval against a real server and database with a signed-in non-owner (the browser fixture stands in for the action and for the access refresh); the two edge cases from review (a failure, or a still-running approval, overlapping the reload) have no test.
+- nextjs-reviewer (read the code, ran nothing): no blocking findings.
+- 2026-12-22, after merging main (#805 changed the same panel): the new test plus related scheduling and panel-approval files, 42 pass, 0 fail, 0 skipped; typecheck clean; lint 0 errors.
+- test-gap-reviewer: asked for a test that the waiting schedule and applicant rows are hidden while access is checked again. Added; it fails with the hiding code removed. The first test now holds the reload and checks the result is visible while the page is hidden. Integration coverage check run; no suite there covers this panel.
+
+## SCHEDULE-IMPORT-LISTED-TWICE (2026-12-21)
+- `node --test tests/interview-schedule-sheet.test.cjs`: 7 pass, 0 fail, 0 skipped. The new test fails on the old code at "the first row is not kept as Ready".
+- `tests/interview-schedule-native.test.cjs` against a throwaway local PostgreSQL 16 with all migrations: 1 pass, 0 skipped. It checks preview and save; approval of a sheet mixing a twice-listed applicant with others is covered only by the plan-key unit assertion.
+- Non-browser test files (649 of 795) in the cloud sandbox, run file by file: 3,586 pass, 0 fail, 47 skipped (gated suites, not a pass).
+- `pnpm run test:migrations`, `typecheck`, `lint`: pass. No schema change.
+- Not run locally: the 146 browser, Playwright and e2e test files (the pinned Playwright's browser is not in the sandbox), and `build`. The preview was not seen in a real browser.
+- test-gap-reviewer: no critical gaps; its action-level suggestion was added to the native test for preview and save.
+
 ## Post-merge release check for #774 (collected 2026-12-21 03:52–05:01 UTC)
 2026-12-21 #774/0a623aa5 app gates: CI validate success on PR head 98cd233d (local: export test files 122/0/0; full suite, test:migrations and build not run locally) migrations n/a (none in the PR) lint ok types ok | integration skips: CI jobs skipped by path filter (accessibility, authenticated-accessibility, Local Auth, Private Storage, native-application-transactions) | agent-hook tests n/a
 deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 | advisor delta +0 from this PR | rollback target dpl_7gFEtGcEkFzoY3yAy3NHGry4Dzjc | verdict WATCH (see notes)
@@ -741,6 +783,14 @@ deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 
 - New: `tests/demo-pitch-ready.test.cjs` (10 tests: dates from today, copy, counts, events, voting simulation through the real voting API with mocked timers, provider wiring, LEGACY filter, bell count) and `tests/demo-presenter-guide-browser.test.cjs` (real Chrome: pre-flight, Go, keyboard, presenter window drives the main window without opening its guide, axe clean).
 - Not verified here: the gated real-stack Demo e2e (`tests/demo-browser-e2e.test.cjs`, marker updated) and a live allowlisted browser session; to check on production after deploy.
 
+## 2026-12-22 — SENTRY-TRACE-SCRUB
+
+- Before, intercepted in Chromium with made-up data: 2 `span` envelopes carrying an email, a share code and a button's class name. With `traceLifecycle: "static"` alone, one interaction (INP) span still leaked. With both settings: 2 transactions, none of those values.
+- Sentry-related and web-vitals test files: 52 pass, 0 fail, 0 skipped. Lint, typecheck and `pnpm run build` (placeholder DSN) pass; no public source maps.
+- Each new test was seen to fail with its setting removed (static: Node, edge and browser; INP: browser).
+- `@sentry/core` 11.8.0, the version when timings were added on Nov 10, also defaults to `"stream"` (read in its source, not run).
+- Reviewers: nextjs-reviewer no critical or high findings; test-gap-reviewer asked for browser and edge runs, added.
+- Not verified: what Sentry has stored since Nov 10; the full unit suite locally (CI `validate`); production after deploy.
 ## SCHEDULE-MOVE-IN-PLACE (branch `claude/bold-hawking-qscf11`, 2026-12-21)
 - `tests/interview-schedule-native.test.cjs` on disposable PostgreSQL 16 as the runtime role: pass. Fails on the old action (a second room), and without the published-panel guard.
 - Non-browser unit files (649, three shards): 3,584 passed, 47 skipped (database or service gated), 1 failed: the `email-compliance` mock lacked a new helper. Fixed; the 146 notification and interview files were rerun on the final code: 1,047 passed, 0 failed, 21 skipped.

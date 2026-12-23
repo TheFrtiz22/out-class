@@ -98,7 +98,8 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     const managerActions = loader(prisma, manager.id)('actions/interview-schedule.ts');
     const preview = await managerActions.previewInterviewSchedule(input);
     assert.equal(preview.ok, true, preview.error);
-    assert.deepEqual(preview.data.rows.map(r => r.status), ['READY', 'READY', 'UNCHANGED', 'CHANGED']);
+    assert.deepEqual(preview.data.rows.map(r => r.status), ['READY', 'READY', 'UNCHANGED', 'NOT_INTERVIEWING']);
+    assert.match(preview.data.rows[3].message, /^Only applicants invited to interview can be scheduled/, 'Dan is still in Application Review, whatever the Round cell says');
     assert.equal(preview.data.rows[0].when, 'Mon, Feb 4, 6:00 PM EST – 6:30 PM');
     assert.deepEqual(preview.data.rows[0].interviewers, ['Ivy Test', 'Ian Test']);
     const saved = await managerActions.saveInterviewSchedule(input);
@@ -115,7 +116,8 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     assert.deepEqual([pending.data.id, pending.data.filename, pending.data.uploadedBy, pending.data.approvesPanels, pending.data.summary.ready], [saved.data.id, 'schedule.csv', 'Manager Test', true, 2]);
     const confirmed = await approveInterviewSchedule({ clubId: club.id, importId: pending.data.id, planKey: pending.data.planKey });
     assert.equal(confirmed.ok, true, confirmed.error);
-    assert.deepEqual(confirmed.data, { booked: 2, moved: 0, rooms: 1, panelsApproved: true });
+    assert.deepEqual(confirmed.data, { booked: 2, moved: 0, rooms: 1, panelsApproved: true, panelsWaiting: 0, ownersNotified: 0 });
+    assert.equal(await prisma.userNotification.count({ where: { clubId: club.id, eventKey: { startsWith: 'interview-panels-waiting:' } } }), 0, 'an owner’s approval leaves nothing waiting');
     const room = await prisma.interviewRoom.findFirstOrThrow({ where: { clubId: club.id, name: 'Room A' }, include: { slots: { include: { bookings: true } } } });
     assert.deepEqual([room.roundId, room.location, room.kind, room.panelApprovedBy, [...room.approvedPanelMemberIds].sort(), [...room.panelMemberIds].sort()],
       [r2.id, 'Rice 120', 'IN_PERSON', owner.id, [ivyM.id, ianM.id].sort(), [ivyM.id, ianM.id].sort()]);
@@ -160,7 +162,7 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     assert.deepEqual([movePending.data.rows.map(r => r.status), movePending.data.approvesPanels], [['MOVE', 'UNCHANGED'], false]);
     const moveDone = await managerActions.approveInterviewSchedule({ clubId: club.id, importId: movePending.data.id, planKey: movePending.data.planKey });
     assert.equal(moveDone.ok, true, moveDone.error);
-    assert.deepEqual(moveDone.data, { booked: 0, moved: 1, rooms: 0, panelsApproved: false }, 'no second room');
+    assert.deepEqual(moveDone.data, { booked: 0, moved: 1, rooms: 0, panelsApproved: false, panelsWaiting: 0, ownersNotified: 0 }, 'no second room');
     assert.deepEqual(shape(await roomsNamedA()), [[owner.id, [['2030-02-04T23:00:00.000Z', 2, [appBen.id]], ['2030-02-05T00:00:00.000Z', 1, [appAda.id]]]]],
       'one Room A, still approved by the owner, holding Ben at 6 and Ada at 7');
     const adaMoved = await prisma.interviewBooking.findUniqueOrThrow({ where: { applicationId_roundId: { applicationId: appAda.id, roundId: r2.id } } });
@@ -199,7 +201,7 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     assert.deepEqual([swapPending.rows.map(r => r.status), swapPending.approvesPanels], [['MOVE', 'MOVE'], true]);
     const swapDone = await approveInterviewSchedule({ clubId: club.id, importId: swapPending.id, planKey: swapPending.planKey });
     assert.equal(swapDone.ok, true, swapDone.error);
-    assert.deepEqual(swapDone.data, { booked: 0, moved: 2, rooms: 0, panelsApproved: true });
+    assert.deepEqual(swapDone.data, { booked: 0, moved: 2, rooms: 0, panelsApproved: true, panelsWaiting: 0, ownersNotified: 0 });
     assert.deepEqual(shape(await roomsNamedA()), [[owner.id, [['2030-02-04T23:00:00.000Z', 1, [appAda.id]], ['2030-02-05T00:00:00.000Z', 1, [appBen.id]]]]]);
     assert.equal((await prisma.interviewBooking.findUniqueOrThrow({ where: { applicationId_roundId: { applicationId: appAda.id, roundId: r2.id } } })).id, adaBefore.id);
     assert.deepEqual(await adaGrants(), grantsBefore);
@@ -214,7 +216,7 @@ test('native interview schedule: download, fill in, save for approval, approve, 
       assert.equal((await managerActions.saveInterviewSchedule({ ...input, csv: sheet([rowFor(appAda, start, end), rowFor(appBen, '7:00 PM', '7:30 PM')]) })).ok, true);
       const next = (await managerActions.getPendingInterviewSchedule(club.id)).data;
       const result = await managerActions.approveInterviewSchedule({ clubId: club.id, importId: next.id, planKey: next.planKey });
-      assert.deepEqual(result.data, { booked: 0, moved: 1, rooms: 0, panelsApproved: false }, result.error);
+      assert.deepEqual(result.data, { booked: 0, moved: 1, rooms: 0, panelsApproved: false, panelsWaiting: 0, ownersNotified: 0 }, result.error);
     }
     for (const userId of [ada.id, ivy.id, ian.id]) assert.deepEqual(await titles(userId), Array(4).fill('Interview time changed'));
     assert.deepEqual(await titles(ben.id), []);
@@ -230,7 +232,22 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     assert.deepEqual(repanelPending.rows.map(r => r.status), ['MOVE', 'UNCHANGED']);
     const repanelDone = await managerActions.approveInterviewSchedule({ clubId: club.id, importId: repanelPending.id, planKey: repanelPending.planKey });
     assert.equal(repanelDone.ok, true, repanelDone.error);
-    assert.deepEqual(repanelDone.data, { booked: 0, moved: 1, rooms: 1, panelsApproved: false });
+    assert.deepEqual(repanelDone.data, { booked: 0, moved: 1, rooms: 1, panelsApproved: false, panelsWaiting: 1, ownersNotified: 1 });
+    // The owner is told once, with a link straight to the section; the approver is not, and no applicant is named.
+    const waitingNotice = key => prisma.userNotification.findMany({ where: { clubId: club.id, eventKey: `interview-panels-waiting:${key}` } });
+    const moveNotices = await waitingNotice(repanelPending.id);
+    assert.deepEqual(moveNotices.map(n => [n.userId, n.type, n.title]), [[owner.id, 'INTERVIEW', 'Interviewers waiting for your approval']]);
+    assert.match(moveNotices[0].body, /^Manager Test approved an interview schedule\. Interviewers for 1 room can’t open their interviews until an owner approves them under Schedule › Edit schedule › “Interviewer access and question editors”\.$/);
+    assert.doesNotMatch(moveNotices[0].body, /Ada/);
+    const moveHref = new URL(moveNotices[0].href, 'https://out-class.net');
+    assert.deepEqual([moveHref.pathname, ...['section', 'tool', 'interviewTab', 'roundId', 'schedule', 'access'].map(k => moveHref.searchParams.get(k))],
+      [`/club/${club.id}/workspace`, 'recruitment', 'interviews', 'schedule', r2.id, 'review', 'open']);
+    // Ivy is on the waiting room's panel: opening Ada's interview says what it is waiting for.
+    const entryFor = (userId, applicationId) => loader(prisma, userId)('actions/interview-entry.ts').resolveInterviewRoomEntry({ clubId: club.id, applicationId, roundId: r2.id });
+    const waitingEntry = { unavailable: 'Waiting for an owner to approve this room’s interviewers.', waitingForApproval: true };
+    assert.deepEqual(await entryFor(ivy.id, appAda.id), waitingEntry);
+    // Ben's room is still approved, so nothing about him changed.
+    assert.deepEqual(await entryFor(ivy.id, appBen.id), { applicationId: appBen.id, roundId: r2.id });
     const roomsA = await roomsNamedA();
     assert.deepEqual(shape(roomsA), [
       [owner.id, [['2030-02-05T00:00:00.000Z', 2, [appBen.id]]]],
@@ -244,22 +261,34 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     assert.notEqual(approvedA?.ok, false, approvedA?.error);
     const adaBooking = roomsA[1].slots[0].bookings[0];
     assert.deepEqual((await prisma.interviewPanelAssignment.findMany({ where: { applicationId: appAda.id, roundId: r2.id, revokedAt: null } })).map(g => [g.memberId, g.bookingId]), [[ivyM.id, adaBooking.id]], 'panel access follows the new booking once an owner approves');
+    assert.deepEqual(await entryFor(ivy.id, appAda.id), { applicationId: appAda.id, roundId: r2.id }, 'the owner’s approval ends the wait');
     const again = parseScheduleSheet(await (await GET(new Request(`https://out-class.net/api/club-exports?clubId=${club.id}&kind=interview-schedule&roundId=${r2.id}`))).text());
     assert.deepEqual([again.find(r => r.outclassId === appAda.id).start, again.find(r => r.outclassId === appAda.id).interviewers], ['18:00', ivy.email]);
 
     // 8. A new room approved by the manager: Eve is booked (and told), but her panel waits for an owner;
-    // Ian can't open her interview until the owner approves it on Interview access.
+    // Ian can't open her interview until the owner approves it; he is told what it is waiting for.
     const eveSheet = sheet([rowFor(appEve, '8:00 PM', '8:30 PM', { room: 'Room B', location: 'https://zoom.us/j/123', panel: ian.email })]);
     assert.equal((await managerActions.saveInterviewSchedule({ ...input, csv: eveSheet })).ok, true);
     const evePending = (await managerActions.getPendingInterviewSchedule(club.id)).data;
     const eveDone = await managerActions.approveInterviewSchedule({ clubId: club.id, importId: evePending.id, planKey: evePending.planKey });
-    assert.deepEqual(eveDone.data, { booked: 1, moved: 0, rooms: 1, panelsApproved: false });
+    assert.deepEqual(eveDone.data, { booked: 1, moved: 0, rooms: 1, panelsApproved: false, panelsWaiting: 1, ownersNotified: 1 });
+    assert.deepEqual((await waitingNotice(evePending.id)).map(n => n.userId), [owner.id], 'one notice per approved schedule');
+    assert.equal(await prisma.userNotification.count({ where: { clubId: club.id, eventKey: { startsWith: 'interview-panels-waiting:' } } }), 2);
     const roomB = await prisma.interviewRoom.findFirstOrThrow({ where: { clubId: club.id, name: 'Room B' } });
     assert.deepEqual([roomB.kind, roomB.panelMemberIds, roomB.approvedPanelMemberIds, roomB.panelApprovedBy], ['VIRTUAL', [ianM.id], [], null]);
     assert.equal(await prisma.interviewPanelAssignment.count({ where: { applicationId: appEve.id, revokedAt: null } }), 0);
     assert.equal(await prisma.userNotification.count({ where: { userId: eve.id } }), 1, 'Eve is told her time on approval');
     const ianEntries = () => loader(prisma, ian.id)('actions/interview-entry.ts').getAssignedInterviewRooms(club.id);
     assert.equal((await ianEntries()).some(e => e.applicationId === appEve.id), false);
+    // Only Ian is on Room B's panel. Ivy (an interviewer, not on it) and Rex (not an interviewer) get the
+    // ordinary denial, identical to the one for an application that doesn't exist.
+    assert.deepEqual(await entryFor(ian.id, appEve.id), waitingEntry);
+    const denied = { unavailable: 'This interview isn’t available with your current access.' };
+    assert.deepEqual(await entryFor(ivy.id, appEve.id), denied);
+    assert.deepEqual(await entryFor(rex.id, appEve.id), denied);
+    assert.deepEqual(await entryFor(ivy.id, randomUUID()), denied);
+    // A wrong room in the link is not "waiting": the link itself is stale.
+    assert.deepEqual(await loader(prisma, ian.id)('actions/interview-entry.ts').resolveInterviewRoomEntry({ clubId: club.id, applicationId: appEve.id, roundId: r2.id, roomId: roomsA[0].id }), denied);
     const approvedPanel = await ownerLoad('actions/interview-access-setup.ts').approveInterviewRoomPanel({ confirm: true, clubId: club.id, roomId: roomB.id, revision: roomB.panelApprovalRevision, panelMemberIds: [ianM.id] });
     assert.notEqual(approvedPanel?.ok, false, approvedPanel?.error);
     assert.equal((await ianEntries()).find(e => e.applicationId === appEve.id)?.canOpen, true, 'the owner’s approval opens it');
@@ -267,7 +296,7 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     assert.equal((await saveInterviewSchedule({ ...input, csv: sheet([rowFor(appEve, '8:00 PM', '8:30 PM', { room: 'Room B', location: 'Rice 200', panel: ian.email })]) })).ok, true);
     const eveMove = (await getPendingInterviewSchedule(club.id)).data;
     const eveMoved = await approveInterviewSchedule({ clubId: club.id, importId: eveMove.id, planKey: eveMove.planKey });
-    assert.deepEqual(eveMoved.data, { booked: 0, moved: 1, rooms: 1, panelsApproved: true }, eveMoved.error);
+    assert.deepEqual(eveMoved.data, { booked: 0, moved: 1, rooms: 1, panelsApproved: true, panelsWaiting: 0, ownersNotified: 0 }, eveMoved.error);
     assert.equal((await ianEntries()).find(e => e.applicationId === appEve.id && !e.cancelled)?.canOpen, true);
 
     // 8b. A room the manager's approval left waiting: the owner moves Eve within it and moves Ada into it in one
@@ -280,9 +309,9 @@ test('native interview schedule: download, fill in, save for approval, approve, 
       assert.equal(result.ok, true, result.error);
       return result.data;
     };
-    assert.deepEqual(await approveSheet(managerActions, [rowFor(appEve, '6:00 PM', '6:30 PM', roomD)]), { booked: 0, moved: 1, rooms: 1, panelsApproved: false });
+    assert.deepEqual(await approveSheet(managerActions, [rowFor(appEve, '6:00 PM', '6:30 PM', roomD)]), { booked: 0, moved: 1, rooms: 1, panelsApproved: false, panelsWaiting: 1, ownersNotified: 1 });
     assert.deepEqual(await approveSheet({ saveInterviewSchedule, getPendingInterviewSchedule, approveInterviewSchedule },
-      [rowFor(appEve, '7:00 PM', '7:30 PM', roomD), rowFor(appAda, '8:00 PM', '8:30 PM', roomD)]), { booked: 0, moved: 2, rooms: 0, panelsApproved: true });
+      [rowFor(appEve, '7:00 PM', '7:30 PM', roomD), rowFor(appAda, '8:00 PM', '8:30 PM', roomD)]), { booked: 0, moved: 2, rooms: 0, panelsApproved: true, panelsWaiting: 0, ownersNotified: 0 });
     const waiting = await prisma.interviewRoom.findFirstOrThrow({ where: { clubId: club.id, name: 'Room D' } });
     assert.equal(waiting.panelApprovedBy, owner.id);
     assert.equal(await prisma.auditLog.count({ where: { targetId: waiting.id, action: 'interview.room.panel.approve' } }), 1, 'approved once');
@@ -302,7 +331,7 @@ test('native interview schedule: download, fill in, save for approval, approve, 
       await tx.interviewSlot.update({ where: { id: at7.id }, data: { panelScheduleVersionId: versionId, publishedPanelMemberIds: [ivyM.id], interviewersNeeded: 1 } });
       await tx.pipelineRound.update({ where: { id: r2.id }, data: { panelScheduleRevision: 1 } });
     });
-    assert.deepEqual(await approveSheet(managerActions, [rowFor(appAda, '7:00 PM', '7:30 PM', roomD), rowFor(appEve, '7:00 PM', '7:30 PM', roomD)]), { booked: 0, moved: 1, rooms: 1, panelsApproved: false });
+    assert.deepEqual(await approveSheet(managerActions, [rowFor(appAda, '7:00 PM', '7:30 PM', roomD), rowFor(appEve, '7:00 PM', '7:30 PM', roomD)]), { booked: 0, moved: 1, rooms: 1, panelsApproved: false, panelsWaiting: 1, ownersNotified: 1 });
     assert.equal(await prisma.interviewPanelAssignment.count({ where: { applicationId: appAda.id, revokedAt: null } }), 0, 'nobody gains access until an owner approves');
 
     // 9. Refusals: a panel clash with Cara's room, Cara's own booking moved by upload, a stale review, and discarding.
@@ -311,6 +340,15 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     const clashPreview = await managerActions.previewInterviewSchedule({ ...input, csv: clash });
     assert.deepEqual(clashPreview.data.rows.map(r => r.status), ['CONFLICT', 'BOOKED_IN_OUTCLASS']);
     assert.match(clashPreview.data.rows[0].message, /Overlaps another interview on this interviewer’s panel/);
+    // Ben listed twice with two free times: both rows need attention and neither can be saved for approval.
+    const twiceListed = { ...input, csv: sheet([rowFor(appBen, '6:00 PM', '6:30 PM', { date: '2/7/2030' }), rowFor(appBen, '7:00 PM', '7:30 PM', { date: '2/7/2030' })]) };
+    const twicePreview = await managerActions.previewInterviewSchedule(twiceListed);
+    assert.deepEqual(twicePreview.data.rows.map(r => [r.status, r.plan]), [['DUPLICATE', null], ['DUPLICATE', null]]);
+    assert.match(twicePreview.data.rows[0].message, /also on row 3/);
+    const bookedBefore = await prisma.interviewBooking.count({ where: { slot: { clubId: club.id } } });
+    const twiceSaved = await managerActions.saveInterviewSchedule(twiceListed);
+    assert.deepEqual([twiceSaved.ok, /No rows are ready to book/.test(twiceSaved.error)], [false, true], twiceSaved.error);
+    assert.equal(await prisma.interviewBooking.count({ where: { slot: { clubId: club.id } } }), bookedBefore, 'a twice-listed applicant is not booked');
     // Another club's calendar is never described: Ben's interview at club B shows as taken, with no time.
     const clubB = await prisma.club.create({ data: { name: `Other ${tag}`, slug: randomUUID(), tagline: '', description: '', color: '#fff', category: 'Other' } });
     const roundB = await prisma.pipelineRound.create({ data: { clubId: clubB.id, name: 'Interviews', order: 0, type: 'INTERVIEW' } });
@@ -342,9 +380,9 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     for (let i = 0; i < 40; i++) group.push(await apply((await person(`Group${i}x`)).id, r2.id, 'INTERVIEWING'));
     const hall = { date: '2/10/2030', room: 'Hall', location: 'Newcomb', panel: ian.email };
     const hallRows = order => order.map((app, i) => rowFor(app, i < 20 ? '6:00 PM' : '7:00 PM', i < 20 ? '6:30 PM' : '7:30 PM', hall));
-    assert.deepEqual(await approveSheet({ saveInterviewSchedule, getPendingInterviewSchedule, approveInterviewSchedule }, hallRows(group)), { booked: 40, moved: 0, rooms: 1, panelsApproved: true });
+    assert.deepEqual(await approveSheet({ saveInterviewSchedule, getPendingInterviewSchedule, approveInterviewSchedule }, hallRows(group)), { booked: 40, moved: 0, rooms: 1, panelsApproved: true, panelsWaiting: 0, ownersNotified: 0 });
     const swapped = [...group]; [swapped[0], swapped[39]] = [group[39], group[0]];
-    assert.deepEqual(await approveSheet(managerActions, hallRows(swapped)), { booked: 0, moved: 2, rooms: 0, panelsApproved: false });
+    assert.deepEqual(await approveSheet(managerActions, hallRows(swapped)), { booked: 0, moved: 2, rooms: 0, panelsApproved: false, panelsWaiting: 0, ownersNotified: 0 });
     const halls = await prisma.interviewRoom.findMany({ where: { clubId: club.id, name: 'Hall' }, include: { slots: { include: { bookings: true }, orderBy: { startTime: 'asc' } } } });
     assert.deepEqual(halls.map(r => [r.panelApprovedBy, r.slots.map(slot => [slot.capacity, slot.bookings.length])]), [[owner.id, [[20, 20], [20, 20]]]]);
     assert.ok(halls[0].slots[0].bookings.some(b => b.applicationId === group[39].id) && halls[0].slots[1].bookings.some(b => b.applicationId === group[0].id));
@@ -353,7 +391,165 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     // An owner books a new applicant into a full time that someone leaves in the same upload.
     const late = await apply((await person('Latecomer')).id, r2.id, 'INTERVIEWING');
     assert.deepEqual(await approveSheet({ saveInterviewSchedule, getPendingInterviewSchedule, approveInterviewSchedule },
-      [rowFor(late, '6:00 PM', '6:30 PM', hall), ...hallRows(swapped).slice(1), rowFor(swapped[0], '8:00 PM', '8:30 PM', hall)]), { booked: 1, moved: 1, rooms: 0, panelsApproved: true });
+      [rowFor(late, '6:00 PM', '6:30 PM', hall), ...hallRows(swapped).slice(1), rowFor(swapped[0], '8:00 PM', '8:30 PM', hall)]), { booked: 1, moved: 1, rooms: 0, panelsApproved: true, panelsWaiting: 0, ownersNotified: 0 });
     assert.deepEqual((await prisma.interviewSlot.findMany({ where: { roomId: halls[0].id }, include: { bookings: true }, orderBy: { startTime: 'asc' } })).map(slot => slot.bookings.length), [20, 20, 1]);
+
+
+    // 10. Open times nobody has booked don't block an imported booking; they show as a note. Booked ones still clash.
+    const [fay, gus, hal] = await Promise.all(['Fay', 'Gus', 'Hal'].map(person));
+    const [appFay, appGus, appHal] = [await apply(fay.id, r2.id, 'INTERVIEWING'), await apply(gus.id, r2.id, 'INTERVIEWING'), await apply(hal.id, r2.id, 'INTERVIEWING')];
+    // Ivy's open times in this club (Feb 7 to 10 at 6 PM) and, on Feb 7, in another club too.
+    const openRoom = await prisma.interviewRoom.create({ data: { clubId: club.id, roundId: r2.id, name: 'Open room', location: 'Monroe 1', kind: 'IN_PERSON', timezone: 'America/New_York', duration: 30,
+      panelMemberIds: [ivyM.id], approvedPanelMemberIds: [ivyM.id], panelApprovedBy: owner.id } });
+    const openSlot = day => prisma.interviewSlot.create({ data: { clubId: club.id, roomId: openRoom.id, startTime: new Date(`2030-02-${day}T23:00:00Z`), endTime: new Date(`2030-02-${day}T23:30:00Z`), location: 'Monroe 1' } });
+    const [open7, open8] = [await openSlot('07'), await openSlot('08'), await openSlot('09'), await openSlot('10')];
+    const ownerB = await person('Otto');
+    await prisma.clubMember.create({ data: { clubId: clubB.id, userId: ownerB.id, isOwner: true, accessRole: 'OWNER' } });
+    const ivyB = await prisma.clubMember.create({ data: { clubId: clubB.id, userId: ivy.id, accessRole: 'INTERVIEWER', permissions: interviewerCaps } });
+    const openRoomB = await prisma.interviewRoom.create({ data: { clubId: clubB.id, roundId: roundB.id, name: 'Secret room', location: 'Gilmer 2', kind: 'IN_PERSON', timezone: 'America/New_York', duration: 30,
+      panelMemberIds: [ivyB.id], approvedPanelMemberIds: [ivyB.id], panelApprovedBy: ownerB.id } });
+    await prisma.interviewSlot.create({ data: { clubId: clubB.id, roomId: openRoomB.id, startTime: new Date('2030-02-07T23:00:00Z'), endTime: new Date('2030-02-07T23:30:00Z'), location: 'Gilmer 2' } });
+    const openRow = (app, date, room) => rowFor(app, '6:00 PM', '6:30 PM', { date, room, location: 'Monroe 1', panel: ivy.email });
+    // The owner uploads Fay over both open times (same interviewer, same location): ready, one note per room, and it books.
+    assert.equal((await saveInterviewSchedule({ ...input, csv: sheet([openRow(appFay, '2/7/2030', 'Room F')]) })).ok, true);
+    const fayPending = (await getPendingInterviewSchedule(club.id)).data;
+    assert.deepEqual([fayPending.rows[0].status, fayPending.rows[0].message, fayPending.rows[0].warnings],
+      ['READY', '', ['Overlaps an open OutClass interview time in Open room.', 'Overlaps an open OutClass interview time in another club.']]);
+    const fayDone = await approveInterviewSchedule({ clubId: club.id, importId: fayPending.id, planKey: fayPending.planKey });
+    assert.equal(fayDone.ok, true, fayDone.error);
+    assert.deepEqual([fayDone.data.booked, fayDone.data.panelsApproved], [1, true]);
+    assert.deepEqual((await prisma.interviewPanelAssignment.findMany({ where: { applicationId: appFay.id, roundId: r2.id, revokedAt: null } })).map(g => g.memberId), [ivyM.id], 'Ivy reaches Fay’s interview');
+    assert.equal(await prisma.interviewBooking.count({ where: { slotId: open7.id } }), 0, 'the open time itself is untouched');
+    // Gus is reviewed over the Feb 8 open time, then Hal books that time: it is now a real interview, so approval refuses.
+    assert.equal((await managerActions.saveInterviewSchedule({ ...input, csv: sheet([openRow(appGus, '2/8/2030', 'Room G')]) })).ok, true);
+    const gusPending = (await managerActions.getPendingInterviewSchedule(club.id)).data;
+    assert.deepEqual([gusPending.rows[0].status, gusPending.rows[0].warnings], ['READY', ['Overlaps an open OutClass interview time in Open room.']]);
+    await prisma.interviewBooking.create({ data: { slotId: open8.id, applicationId: appHal.id, roundId: r2.id } });
+    const gusStale = await managerActions.approveInterviewSchedule({ clubId: club.id, importId: gusPending.id, planKey: gusPending.planKey });
+    assert.equal(gusStale.ok, false); assert.match(gusStale.error, /changed since you reviewed/);
+    const gusNow = (await managerActions.getPendingInterviewSchedule(club.id)).data.rows[0];
+    assert.equal(gusNow.status, 'CONFLICT'); assert.deepEqual(gusNow.warnings, []);
+    assert.match(gusNow.message, /^Overlaps another interview (on this interviewer’s panel|this interviewer is assigned to|room at Monroe 1) \(Fri, Feb 8, 6:00 PM EST – 6:30 PM\)\.$/);
+    assert.equal(await prisma.interviewBooking.count({ where: { applicationId: appGus.id } }), 0, 'Gus was not booked over a real interview');
+    // Approved by the manager over the Feb 9 open time: Gus is booked, and the owner can then approve that panel too.
+    assert.equal((await managerActions.saveInterviewSchedule({ ...input, csv: sheet([openRow(appGus, '2/9/2030', 'Room G')]) })).ok, true);
+    const gusAgain = (await managerActions.getPendingInterviewSchedule(club.id)).data;
+    assert.deepEqual([gusAgain.rows[0].status, gusAgain.rows[0].warnings], ['READY', ['Overlaps an open OutClass interview time in Open room.']]);
+    assert.equal((await managerActions.approveInterviewSchedule({ clubId: club.id, importId: gusAgain.id, planKey: gusAgain.planKey })).data.booked, 1);
+    const roomG = await prisma.interviewRoom.findFirstOrThrow({ where: { clubId: club.id, name: 'Room G' } });
+    // An ordinary open time added to the imported room keeps the full rule: approval refuses while it overlaps another panel's open time.
+    const extra = await prisma.interviewSlot.create({ data: { clubId: club.id, roomId: roomG.id, startTime: new Date('2030-02-10T23:00:00Z'), endTime: new Date('2030-02-10T23:30:00Z'), location: 'Monroe 1' } });
+    const extraRefused = await ownerLoad('actions/interview-access-setup.ts').approveInterviewRoomPanel({ confirm: true, clubId: club.id, roomId: roomG.id, revision: roomG.panelApprovalRevision, panelMemberIds: roomG.panelMemberIds }).then(r => r?.ok === false ? r.error : 'approved', e => e.message);
+    assert.match(extraRefused, /official interview panel commitment overlaps/);
+    await prisma.interviewSlot.delete({ where: { id: extra.id } });
+    const approvedG = await ownerLoad('actions/interview-access-setup.ts').approveInterviewRoomPanel({ confirm: true, clubId: club.id, roomId: roomG.id, revision: roomG.panelApprovalRevision, panelMemberIds: roomG.panelMemberIds });
+    assert.notEqual(approvedG?.ok, false, approvedG?.error);
+    assert.equal(await prisma.interviewPanelAssignment.count({ where: { applicationId: appGus.id, roundId: r2.id, revokedAt: null } }), 1, 'the owner’s panel approval isn’t blocked by the open time');
+    // A room made in OutClass (not by an upload) keeps the stricter rule: its panel can't be approved over another panel's open time.
+    const plainRoom = await prisma.interviewRoom.create({ data: { clubId: club.id, roundId: r2.id, name: 'Plain room', location: 'Monroe 2', kind: 'IN_PERSON', timezone: 'America/New_York', duration: 30, panelMemberIds: [ivyM.id] } });
+    await prisma.interviewSlot.create({ data: { clubId: club.id, roomId: plainRoom.id, startTime: new Date('2030-02-10T23:00:00Z'), endTime: new Date('2030-02-10T23:30:00Z'), location: 'Monroe 2' } });
+    const plain = await ownerLoad('actions/interview-access-setup.ts').approveInterviewRoomPanel({ confirm: true, clubId: club.id, roomId: plainRoom.id, revision: plainRoom.panelApprovalRevision, panelMemberIds: [ivyM.id] }).then(r => r?.ok === false ? r.error : 'approved', e => e.message);
+    assert.match(plain, /official interview panel commitment overlaps/);
+
+    // 11. An uploaded interview keeps its interviewer busy while its panel waits for an owner, in this club and in others.
+    const [jan, kai, lou] = await Promise.all(['Jan', 'Kai', 'Lou'].map(person));
+    const [appJan, appKai] = [await apply(jan.id, r2.id, 'INTERVIEWING'), await apply(kai.id, r2.id, 'INTERVIEWING')];
+    const upload = async (actions, clubId, csv) => {
+      const kept = await actions.saveInterviewSchedule({ ...input, clubId, csv });
+      if (!kept.ok) return kept;
+      const review = (await actions.getPendingInterviewSchedule(clubId)).data;
+      return actions.approveInterviewSchedule({ clubId, importId: review.id, planKey: review.planKey });
+    };
+    const check = async (actions, clubId, csv) => { const r = (await actions.previewInterviewSchedule({ ...input, clubId, csv })).data.rows; return r.map(x => [x.status, x.message]); };
+    const at = (app, start, end, room, location, panel = ian.email) => rowFor(app, start, end, { date: '2/12/2030', room, location, panel });
+    const first = await upload(managerActions, club.id, sheet([at(appJan, '3:00 PM', '3:30 PM', 'Hall 1', 'Hall 1')]));
+    assert.deepEqual([first.data.booked, first.data.panelsApproved], [1, false]);
+    // A second upload: the same interviewer elsewhere at that time is refused; right after it, or with someone else, is fine.
+    const taken = ['CONFLICT', 'Overlaps another interview on this interviewer’s panel (Tue, Feb 12, 3:00 PM EST – 3:30 PM).'];
+    const second = sheet([at(appKai, '3:15 PM', '3:45 PM', 'Hall 2', 'Hall 2')]);
+    assert.deepEqual(await check(managerActions, club.id, second), [taken]);
+    const nothing = await upload(managerActions, club.id, second);
+    assert.equal(nothing.ok, false); assert.match(nothing.error, /No rows are ready to book/);
+    assert.deepEqual(await check(managerActions, club.id, sheet([at(appKai, '3:30 PM', '4:00 PM', 'Hall 2', 'Hall 2')])), [['READY', '']]);
+    assert.deepEqual(await check(managerActions, club.id, sheet([at(appKai, '3:15 PM', '3:45 PM', 'Hall 2', 'Hall 2', ivy.email)])), [['READY', '']]);
+    // Joining that same interview (a group) and moving it still work.
+    assert.deepEqual((await check(managerActions, club.id, sheet([at(appKai, '3:00 PM', '3:30 PM', 'Hall 1', 'Hall 1')]))).map(r => r[0]), ['READY']);
+    assert.deepEqual((await check(managerActions, club.id, sheet([at(appJan, '3:15 PM', '3:45 PM', 'Hall 1', 'Hall 1'), at(appKai, '2:45 PM', '3:15 PM', 'Hall 2', 'Hall 2')]))).map(r => r[0]), ['MOVE', 'READY']);
+    // Closing the room keeps its booked interview.
+    const hall1 = await prisma.interviewRoom.findFirstOrThrow({ where: { clubId: club.id, name: 'Hall 1' } });
+    await prisma.interviewRoom.update({ where: { id: hall1.id }, data: { isOpen: false } });
+    assert.deepEqual(await check(managerActions, club.id, second), [taken]);
+    await prisma.interviewRoom.update({ where: { id: hall1.id }, data: { isOpen: true } });
+    // Once an owner approves the panel, Ian is assigned to Jan: Kai can still join that group, but not overlap it.
+    const hallNow = await prisma.interviewRoom.findUniqueOrThrow({ where: { id: hall1.id } });
+    const approvedHall = await ownerLoad('actions/interview-access-setup.ts').approveInterviewRoomPanel({ confirm: true, clubId: club.id, roomId: hall1.id, revision: hallNow.panelApprovalRevision, panelMemberIds: hallNow.panelMemberIds });
+    assert.notEqual(approvedHall?.ok, false, approvedHall?.error);
+    assert.equal(await prisma.interviewPanelAssignment.count({ where: { applicationId: appJan.id, revokedAt: null } }), 1);
+    assert.deepEqual(await check(managerActions, club.id, sheet([at(appKai, '3:00 PM', '3:30 PM', 'Hall 1', 'Hall 1')])), [['READY', '']]);
+    assert.deepEqual(await check(managerActions, club.id, second), [taken]);
+    // Another club sharing Ian: refused, without saying when or where.
+    await prisma.club.update({ where: { id: clubB.id }, data: { features: { csvExport: true } } });
+    const managerB = await person('Mara');
+    await prisma.clubMember.create({ data: { clubId: clubB.id, userId: managerB.id, accessRole: 'ADMIN', permissions: ['interviews.import', 'interviews.manage', 'applicants.identify', 'applications.review', 'data.export'] } });
+    await prisma.clubMember.create({ data: { clubId: clubB.id, userId: ian.id, accessRole: 'INTERVIEWER', permissions: interviewerCaps } });
+    const appLouB = await prisma.application.create({ data: { clubId: clubB.id, studentId: lou.id, roundId: roundB.id, status: 'INTERVIEWING', submittedAt: new Date() } });
+    const actionsB = loader(prisma, managerB.id)('actions/interview-schedule.ts');
+    const rowB = (start, end) => { const r = at(appLouB, start, end, 'B hall', 'B hall'); r[2] = roundB.name; return sheet([r]); };
+    assert.deepEqual(await check(actionsB, clubB.id, rowB('3:00 PM', '3:30 PM')), [['CONFLICT', 'Overlaps another interview on this interviewer’s panel at that time.']]);
+    // Both clubs approve overlapping uploads at the same moment: only one books Ian.
+    const kaiRow = sheet([at(appKai, '5:00 PM', '5:30 PM', 'Hall 2', 'Hall 2')]);
+    assert.equal((await managerActions.saveInterviewSchedule({ ...input, csv: kaiRow })).ok, true);
+    assert.equal((await actionsB.saveInterviewSchedule({ ...input, clubId: clubB.id, csv: rowB('5:00 PM', '5:30 PM') })).ok, true);
+    const [here, there] = [(await managerActions.getPendingInterviewSchedule(club.id)).data, (await actionsB.getPendingInterviewSchedule(clubB.id)).data];
+    assert.deepEqual([here.rows[0].status, there.rows[0].status], ['READY', 'READY']);
+    const both = await Promise.all([managerActions.approveInterviewSchedule({ clubId: club.id, importId: here.id, planKey: here.planKey }), actionsB.approveInterviewSchedule({ clubId: clubB.id, importId: there.id, planKey: there.planKey })]);
+    assert.equal(both.filter(r => r.ok).length, 1, JSON.stringify(both));
+    assert.match(both.find(r => !r.ok).error, /changed since you reviewed/);
+    assert.equal(await prisma.interviewBooking.count({ where: { applicationId: { in: [appKai.id, appLouB.id] } } }), 1);
+
+    // 11. "Upload and approve interview schedules" without "Manage interview slots": the rule the screens read
+    // (lib/interview-schedule-access.ts) and the server agree, action by action. Uma holds the permission and
+    // sees names, nothing else; Lone holds the permission alone.
+    const [uma, lone] = await Promise.all(['Uma', 'Lone'].map(person));
+    const withClub = { club: { select: { features: true } } };
+    const umaM = await prisma.clubMember.create({ data: { clubId: club.id, userId: uma.id, accessRole: 'MEMBER', permissions: ['interviews.import', 'applicants.identify'] }, include: withClub });
+    const loneM = await prisma.clubMember.create({ data: { clubId: club.id, userId: lone.id, accessRole: 'MEMBER', permissions: ['interviews.import'] }, include: withClub });
+    const { interviewScheduleSheetAccess } = ownerLoad('lib/interview-schedule-access.ts');
+    const screen = m => { const { upload, download } = interviewScheduleSheetAccess(m); return { upload, download }; };
+    const sheetUrl = `https://out-class.net/api/club-exports?clubId=${club.id}&kind=interview-schedule&roundId=${r2.id}`;
+    assert.deepEqual(screen(umaM), { upload: true, download: false });
+    const umaLoad = loader(prisma, uma.id), umaActions = umaLoad('actions/interview-schedule.ts');
+    const eveRow = start => sheet([rowFor(appEve, start, start.replace(':00', ':30'), { room: 'Room B', location: 'https://zoom.us/j/123', panel: ian.email })]);
+    const umaPreview = await umaActions.previewInterviewSchedule({ ...input, csv: eveRow('9:00 PM') });
+    assert.deepEqual([umaPreview.ok, umaPreview.data?.rows.map(r => r.status)], [true, ['MOVE']], umaPreview.error);
+    assert.equal((await umaActions.saveInterviewSchedule({ ...input, csv: eveRow('9:00 PM') })).ok, true);
+    const umaPending = await umaActions.getPendingInterviewSchedule(club.id);
+    assert.deepEqual([umaPending.ok, umaPending.data?.uploadedBy, umaPending.data?.approvesPanels], [true, 'Uma Test', false], umaPending.error);
+    const umaDone = await umaActions.approveInterviewSchedule({ clubId: club.id, importId: umaPending.data.id, planKey: umaPending.data.planKey });
+    assert.deepEqual([umaDone.ok, umaDone.data], [true, { booked: 0, moved: 1, rooms: 1, panelsApproved: false, panelsWaiting: 1, ownersNotified: 1 }], umaDone.error);
+    assert.deepEqual((await waitingNotice(umaPending.data.id)).map(n => n.userId), [owner.id], 'the owner hears that her approval left a panel waiting');
+    assert.equal((await prisma.interviewBooking.findFirstOrThrow({ where: { applicationId: appEve.id, roundId: r2.id }, include: { slot: true } })).slot.startTime.toISOString(), '2030-02-05T02:00:00.000Z', 'her approval booked the new time');
+    assert.equal((await umaActions.saveInterviewSchedule({ ...input, csv: eveRow('10:00 PM') })).ok, true);
+    const umaSecond = (await umaActions.getPendingInterviewSchedule(club.id)).data;
+    assert.equal((await umaActions.discardInterviewSchedule({ clubId: club.id, importId: umaSecond.id })).ok, true);
+    // No export access: the download is refused, as the screens say. Nothing of interview management opens either.
+    assert.equal((await umaLoad('app/api/club-exports/route.ts').GET(new Request(sheetUrl))).status, 403);
+    await assert.rejects(umaLoad('actions/interview-rooms.ts').getRoomWorkspace(club.id), /Denied/, 'the scheduler stays closed to her');
+    // Granted "Export club data to CSV": the screens offer the download and the server serves it.
+    const umaExport = await prisma.clubMember.update({ where: { id: umaM.id }, data: { permissions: ['interviews.import', 'applicants.identify', 'data.export'] }, include: withClub });
+    assert.deepEqual(screen(umaExport), { upload: true, download: true });
+    const umaSheetRes = await umaLoad('app/api/club-exports/route.ts').GET(new Request(sheetUrl));
+    assert.equal(umaSheetRes.status, 200);
+    assert.ok(parseScheduleSheet(await umaSheetRes.text()).some(r => r.outclassId === appEve.id));
+    // The permission without identified applicants: the screens offer nothing and the server refuses everything.
+    assert.deepEqual(screen(loneM), { upload: false, download: false });
+    const loneLoad = loader(prisma, lone.id), loneActions = loneLoad('actions/interview-schedule.ts');
+    assert.equal((await umaActions.saveInterviewSchedule({ ...input, csv: eveRow('10:00 PM') })).ok, true);
+    const live = (await umaActions.getPendingInterviewSchedule(club.id)).data, target = { clubId: club.id, importId: live.id };
+    for (const call of [() => loneActions.previewInterviewSchedule(input), () => loneActions.saveInterviewSchedule(input), () => loneActions.getPendingInterviewSchedule(club.id),
+      () => loneActions.approveInterviewSchedule({ ...target, planKey: live.planKey }), () => loneActions.discardInterviewSchedule(target)])
+      await assert.rejects(call, /Denied/);
+    assert.equal((await prisma.interviewScheduleImport.findUniqueOrThrow({ where: { id: live.id } })).status, 'PENDING', 'her upload is untouched');
+    assert.equal((await loneLoad('app/api/club-exports/route.ts').GET(new Request(sheetUrl))).status, 403);
   } finally { await prisma.$disconnect(); }
 });

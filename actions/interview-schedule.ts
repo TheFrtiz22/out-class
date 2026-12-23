@@ -9,7 +9,7 @@ import { clubWriteTransaction } from "@/utils/club-write-transaction";
 import { auditSupportAction } from "@/utils/support-audit";
 import { clubHasFeature } from "@/utils/club-features";
 import { ActionError, actionResult } from "@/lib/action-result";
-import { activeMemberWhere } from "@/lib/permissions";
+import { activeMemberWhere, INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS } from "@/lib/permissions";
 import { interviewCapabilities } from "@/lib/interview-access";
 import { anonymousApplicantLabel } from "@/lib/anonymous-review";
 import { resolveTimeZone } from "@/lib/time-format";
@@ -17,6 +17,7 @@ import { lockSchedulingPeople } from "@/utils/panel-publication";
 import { assertOfficialPanelConflicts } from "@/utils/official-panel-conflicts";
 import { syncBookingPanel } from "@/utils/interview-scheduling-access";
 import { notifyInterviewBookingChange, notifyInterviewTimeChange } from "@/utils/interview-assignment-notifications";
+import { notifyOwnersPanelsWaiting } from "@/utils/interview-panel-approval";
 import {
   SCHEDULE_IMPORT_BOOKING_ACTION, SCHEDULE_IMPORT_ROOM_ACTION, SCHEDULE_SHEET_MAX_BYTES, classifyScheduleSheet, parseScheduleSheet,
   readScheduleTimes, scheduleRoomKey, scheduleSheetPlanKey, scheduleSheetSummary, scheduleWhen, scheduleWrites, splitInterviewers,
@@ -31,15 +32,17 @@ import {
  * applicant into an OutClass interview room whose panel is that row's interviewers. Applicants get the
  * usual booking notice then (the InterviewBooking trigger). An interviewer only reaches an interview
  * whose panel an active owner approved (utils/interview-collaboration.ts), so an owner's approval also
- * approves the panels; anyone else's leaves new rooms' panels for an owner on Interview access, where
- * approving grants the booked interviews (actions/interview-access-setup.ts).
+ * approves the panels; anyone else's leaves new rooms' panels for an owner under Schedule › Edit schedule ›
+ * "Interviewer access and question editors", where approving grants the booked interviews
+ * (actions/interview-access-setup.ts). The club's other owners are told then (utils/interview-panel-approval.ts).
  * Imported rooms and bookings are marked by audit rows, so a later upload can move them; a time an
  * applicant booked themselves is never touched. A move that keeps its room and panel stays in the
  * room it is in, whoever approves it: the booking itself moves to the new time, so the panel's access
  * carries over and the applicant gets one "time changed" notice instead of a cancellation and a
  * confirmation. Only a move to a different room or panel is released and booked again.
  */
-const caps = ["interviews.import", "applicants.identify"] as const;
+// The same list the Interview schedule page reads to show these controls (lib/interview-schedule-access.ts).
+const caps = INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS;
 const input = z.object({
   clubId: z.string().uuid(),
   filename: z.string().trim().min(1).max(255).regex(/\.csv$/i, "Choose a CSV file."),
@@ -54,7 +57,8 @@ export type PendingInterviewSchedule = InterviewSchedulePreview & {
   /** An owner's approval also approves the panels; anyone else's leaves them for an owner. */
   approvesPanels: boolean
 };
-export type InterviewScheduleResult = { booked: number; moved: number; rooms: number; panelsApproved: boolean };
+/** panelsWaiting: booked rooms left for an owner; ownersNotified: owners told about them. */
+export type InterviewScheduleResult = { booked: number; moved: number; rooms: number; panelsApproved: boolean; panelsWaiting: number; ownersNotified: number };
 
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 /** Applications and interviewers the file names, read before any lock so the people can be locked first. */
@@ -114,6 +118,8 @@ async function classify(tx: AppTransactionClient, clubId: string, userId: string
  * Everything already on the calendars of the applicants, interviewers and locations in the file,
  * across the uploaded time range: the applicants' other bookings (any club; described without the
  * club), interviewers' official panels and grants (any club), and this club's rooms at the same location.
+ * An uploaded interview keeps its interviewers busy even while its panel waits for an owner (any club).
+ * An open time nobody has booked is listed as `open`: it shows as a note and blocks nothing.
  * Imported bookings are listed one by one (a move frees the old time) with their slot key, so a row
  * joining an existing imported slot shares it instead of clashing with it.
  */
@@ -127,22 +133,29 @@ async function commitments(tx: AppTransactionClient, clubId: string, rows: Sched
   const userOfMember = new Map(memberships.map(m => [m.id, m.userId])), memberIds = memberships.map(m => m.id);
   const [studentBookings, slots, grants] = await Promise.all([
     students.length ? tx.interviewBooking.findMany({ where: { application: { studentId: { in: students } }, slot: window }, select: { id: true, application: { select: { studentId: true } }, slot: { select: { clubId: true, startTime: true, endTime: true } } } }) : [],
-    tx.interviewSlot.findMany({ where: { ...window, room: { isOpen: true }, OR: [
-      { clubId },
-      ...(memberIds.length ? [{ panelScheduleVersionId: { not: null }, publishedPanelMemberIds: { hasSome: memberIds } }, { panelScheduleVersionId: null, room: { panelApprovedBy: { not: null }, approvedPanelMemberIds: { hasSome: memberIds } } }] : []),
+    tx.interviewSlot.findMany({ where: { ...window, OR: [
+      { clubId, room: { isOpen: true } },
+      ...(memberIds.length ? [{ room: { isOpen: true }, panelScheduleVersionId: { not: null }, publishedPanelMemberIds: { hasSome: memberIds } }, { panelScheduleVersionId: null, room: { isOpen: true, panelApprovedBy: { not: null }, approvedPanelMemberIds: { hasSome: memberIds } } },
+        // Booked, whoever approved the panel and even if the room closed since: kept below only if an upload booked it.
+        { panelScheduleVersionId: null, bookings: { some: {} }, room: { panelMemberIds: { hasSome: memberIds } } },
+        { panelScheduleVersionId: { not: null }, bookings: { some: {} }, publishedPanelMemberIds: { hasSome: memberIds } }] : []),
     ] }, select: { id: true, clubId: true, startTime: true, endTime: true, panelScheduleVersionId: true, publishedPanelMemberIds: true,
-      room: { select: { roundId: true, name: true, location: true, panelMemberIds: true, approvedPanelMemberIds: true } }, bookings: { select: { id: true } } } }),
+      room: { select: { roundId: true, name: true, location: true, isOpen: true, panelMemberIds: true, approvedPanelMemberIds: true } }, bookings: { select: { id: true } } } }),
     interviewerUserIds.length ? tx.interviewPanelAssignment.findMany({ where: { revokedAt: null, member: { userId: { in: interviewerUserIds } }, application: { bookings: { some: { slot: window } } } },
       select: { roundId: true, member: { select: { userId: true } }, application: { select: { clubId: true, bookings: { where: { slot: window }, select: { id: true, roundId: true, slot: { select: { startTime: true, endTime: true } } } } } } } }) : [],
   ]);
   const slotBookingIds = slots.flatMap(s => s.bookings.map(b => b.id));
-  const imported = new Set(slotBookingIds.length ? (await tx.auditLog.findMany({ where: { clubId, action: SCHEDULE_IMPORT_BOOKING_ACTION, targetId: { in: slotBookingIds } }, select: { targetId: true } })).map(a => a.targetId) : []);
+  const imported = new Set(slotBookingIds.length ? (await tx.auditLog.findMany({ where: { action: SCHEDULE_IMPORT_BOOKING_ACTION, targetId: { in: slotBookingIds } }, select: { targetId: true } })).map(a => a.targetId) : []);
   // Another club's calendar is never described: no time, no club, just that the time is taken.
   const when = (s: { startTime: Date; endTime: Date }, club: string) => club === clubId ? ` (${scheduleWhen(s.startTime, s.endTime, zone)})` : " at that time";
   const busy: ScheduleBusy[] = [];
+  // The interviewers' grants for an imported slot carry its key too, so a row can join a group whose panel is approved.
+  const slotKeys = new Map<string, string>();
   for (const b of studentBookings) busy.push({ who: `user:${b.application.studentId}`, start: b.slot.startTime, end: b.slot.endTime, label: `another interview the applicant has${when(b.slot, b.slot.clubId)}`, bookingId: b.id });
   for (const slot of slots) {
-    const panel = slot.panelScheduleVersionId ? slot.publishedPanelMemberIds : slot.room!.approvedPanelMemberIds.filter(id => slot.room!.panelMemberIds.includes(id));
+    const uploaded = slot.bookings.some(b => imported.has(b.id));
+    if (!uploaded && !slot.room!.isOpen) continue;
+    const panel = slot.panelScheduleVersionId ? slot.publishedPanelMemberIds : uploaded ? slot.room!.panelMemberIds : slot.room!.approvedPanelMemberIds.filter(id => slot.room!.panelMemberIds.includes(id));
     const users = panel.flatMap(id => userOfMember.has(id) ? [userOfMember.get(id)!] : []);
     const mine = slot.clubId === clubId;
     const entries = (extra: Partial<ScheduleBusy>) => {
@@ -152,11 +165,12 @@ async function commitments(tx: AppTransactionClient, clubId: string, rows: Sched
     const importedBookings = slot.bookings.filter(b => imported.has(b.id));
     if (mine && importedBookings.length && importedBookings.length === slot.bookings.length) {
       const slotKey = JSON.stringify([roomKeyOf(slot.room!), slot.startTime.toISOString(), slot.endTime.toISOString()]);
-      for (const b of importedBookings) entries({ bookingId: b.id, slotKey });
-    } else entries({});
+      for (const b of importedBookings) { slotKeys.set(b.id, slotKey); entries({ bookingId: b.id, slotKey }); }
+    } else if (!slot.bookings.length) entries({ open: { room: mine ? slot.room!.name : null } }); // an open time nobody has booked: a note, not a clash
+    else entries({});
   }
   for (const g of grants) for (const b of g.application.bookings.filter(b => b.roundId === g.roundId))
-    busy.push({ who: `user:${g.member.userId}`, start: b.slot.startTime, end: b.slot.endTime, label: `another interview this interviewer is assigned to${when(b.slot, g.application.clubId)}`, bookingId: b.id });
+    busy.push({ who: `user:${g.member.userId}`, start: b.slot.startTime, end: b.slot.endTime, label: `another interview this interviewer is assigned to${when(b.slot, g.application.clubId)}`, bookingId: b.id, slotKey: slotKeys.get(b.id) });
   return busy;
 }
 
@@ -235,7 +249,8 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
   await auditSupportAction("platform.impersonation.interview-schedule.approve", data.clubId);
   const result = await clubWriteTransaction(async tx => {
     // Club first (as every club write), then the pending row, so two approvals of one upload can't both book it.
-    await authorizeClubTransaction(tx, data.clubId, user.id, caps, { sharedClubLock: true });
+    // Exclusively: a student booking an open time (club row shared) then sees these interviews, or this review sees theirs.
+    await authorizeClubTransaction(tx, data.clubId, user.id, caps);
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "InterviewScheduleImport" WHERE id=${data.importId} AND "clubId"=${data.clubId} AND status='PENDING' FOR UPDATE`;
     const pending = locked.length ? await tx.interviewScheduleImport.findUnique({ where: { id: data.importId } }) : null;
     if (!pending?.csv) throw new ActionError("This schedule was already approved or discarded.", "STALE");
@@ -257,6 +272,8 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
     const rooms = new Map(existingRooms.filter(room => approvesPanels || !room.panelApprovedBy)
       .map(room => [scheduleRoomKey(room.roundId, room.name, room.location, room.panelMemberIds), room]));
     let created = 0;
+    // Rooms these bookings land in whose panel no owner has approved: their interviewers can't open them yet.
+    const waiting = new Map<string, { id: string; roundId: string }>();
     const touchedSlots: { id: string; startTime: string; endTime: string; buffer: number; userIds?: string[] }[] = [];
     const memberUsers = new Map((await tx.clubMember.findMany({ where: { id: { in: [...new Set(writes.flatMap(r => r.plan!.memberIds))] }, clubId: data.clubId }, select: { id: true, userId: true } })).map(m => [m.id, m.userId]));
     // Moves first: an old imported time is released before anything new is booked. A move within its
@@ -351,6 +368,7 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
         // Interview access for an approved panel, exactly as an applicant's own booking grants it (none until an owner approves).
         await syncBookingPanel(tx, row.applicationId!, plan.roundId, user.id);
       }
+      if (!room.panelApprovedBy) waiting.set(room.id, { id: room.id, roundId: plan.roundId });
       if (room.panelApprovedBy) touchedSlots.push({ id: slot.id, startTime: plan.start, endTime: plan.end, buffer: 0, userIds: plan.memberIds.map(id => memberUsers.get(id)!).filter(Boolean) });
     }
     // A slot that only needed the extra place while two applicants swapped times goes back to what it holds.
@@ -358,18 +376,20 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
       const holds = await tx.interviewBooking.count({ where: { slotId } });
       await tx.interviewSlot.update({ where: { id: slotId }, data: { capacity: Math.max(was, holds) } });
     }
-    // Final guard against any official panel commitment the review couldn't see.
+    // Final guard against any official panel commitment the review couldn't see. As in the review,
+    // only booked interviews clash; an open time nobody has booked doesn't.
     const interviewerUserIds = [...new Set(touchedSlots.flatMap(s => s.userIds ?? []))];
-    try { await assertOfficialPanelConflicts(tx, interviewerUserIds, touchedSlots); }
+    try { await assertOfficialPanelConflicts(tx, interviewerUserIds, touchedSlots, { bookedOnly: true }); }
     catch (error) {
       if (error instanceof Error && error.message.startsWith("An official interview panel commitment overlaps")) throw new ActionError("An interviewer is now on another panel at one of these times. Nothing was booked; review the schedule again.", "STALE");
       throw error;
     }
     await tx.interviewScheduleImport.update({ where: { id: pending.id }, data: { status: "APPROVED", csv: null, decidedById: user.id, decidedAt: new Date() } });
     const summary = scheduleSheetSummary(preview);
+    const ownersNotified = await notifyOwnersPanelsWaiting(tx, { clubId: data.clubId, actorId: user.id, importId: pending.id, rooms: [...waiting.values()] });
     await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: pending.id, action: "interview.schedule-import.approve",
-      details: { fileHash: hash, filename: pending.filename, uploadedById: pending.uploadedById, rows: preview.length, booked: summary.ready, moved: summary.moves, unchanged: summary.unchanged, problems: summary.problems, roomsCreated: created, panelsApproved: approvesPanels } } });
-    return { booked: summary.ready, moved: summary.moves, rooms: created, panelsApproved: approvesPanels };
+      details: { fileHash: hash, filename: pending.filename, uploadedById: pending.uploadedById, rows: preview.length, booked: summary.ready, moved: summary.moves, unchanged: summary.unchanged, problems: summary.problems, roomsCreated: created, panelsApproved: approvesPanels, panelsWaiting: waiting.size, ownersNotified } } });
+    return { booked: summary.ready, moved: summary.moves, rooms: created, panelsApproved: approvesPanels, panelsWaiting: waiting.size, ownersNotified };
   }, writeLimits);
   revalidatePath("/", "layout");
   return result;
