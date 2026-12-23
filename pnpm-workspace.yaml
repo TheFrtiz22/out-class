@@ -14,7 +14,8 @@ overrides:
   'cross-spawn': 7.1.2
   # GHSA-rwwr-mcmf-whxp (patched in 5.0.1). Mobile build tooling only (Expo config > xcode); no simple-plist release uses it yet.
   'simple-plist>plist': 5.2.2
-  # GHSA-42h4-gpjh-8xhf (domutils, patched in 4.1.0; css-select 5 breaks on domutils 4). Mobile only; no react-native-svg release asks for css-select 7 yet.
+  # GHSA-42h4-gpjh-8xhf (domutils, patched in 4.1.0). Mobile only: react-native-svg asks for css-select ^5, whose domutils 3 has
+  # no patch, and css-select 5 breaks on domutils 4. tests/mobile-svg-css-override.test.cjs runs react-native-svg's CSS on this version.
   'react-native-svg>css-select': 7.0.0
 allowBuilds:
   '@prisma/client': true

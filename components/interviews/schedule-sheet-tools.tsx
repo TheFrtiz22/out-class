@@ -17,7 +17,7 @@ const PendingInterviewSchedule = dynamic(() => import("@/components/interview-sc
  * (room-manager.tsx) and by the page a member without "Manage interview slots" gets (below).
  * roundId narrows the download to one round; without it the sheet lists every interview round.
  */
-export function useScheduleSheetTools(clubId: string, options: { roundId?: string; downloadDisabled?: boolean; refresh?: number; onChanged?: () => void; ready?: boolean } = {}) {
+export function useScheduleSheetTools(clubId: string, options: { roundId?: string; downloadDisabled?: boolean; refresh?: number; onChanged?: () => void; visible?: boolean } = {}) {
   const demo = useDemoMode(), { user } = useAuth()
   const access = interviewScheduleSheetAccess(user?.memberships.find(m => m.clubId === clubId))
   const upload = !demo.isDemoEnabled && access.upload, download = !demo.isDemoEnabled && access.download
@@ -34,7 +34,8 @@ export function useScheduleSheetTools(clubId: string, options: { roundId?: strin
   const dialog = upload ? <ActionWorkflow title="Upload schedule sheet" description="Interviews you scheduled outside OutClass, saved for approval." open={open} onOpenChange={setOpen} presentation="sheet">
     <InterviewScheduleImporter clubId={clubId} onSaved={options.onChanged} />
   </ActionWorkflow> : null
-  const pending = upload && options.ready !== false ? <PendingInterviewSchedule clubId={clubId} refresh={options.refresh} onChanged={options.onChanged} /> : null
+  // Mounted even while hidden, so an open approval result survives the reload approving causes.
+  const pending = upload ? <PendingInterviewSchedule clubId={clubId} refresh={options.refresh} visible={options.visible ?? true} onChanged={options.onChanged} /> : null
   return { upload, download, items, dialog, pending }
 }
 

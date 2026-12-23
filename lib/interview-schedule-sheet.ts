@@ -277,19 +277,39 @@ function markConflicts(rows: SchedulePreviewRow[], ctx: ScheduleContext) {
   const students = new Map(ctx.candidates.map(c => [c.id, c.studentId]))
   const byMember = new Map([...ctx.members.values()].map(m => [m.id, m]))
   const planned = rows.filter(r => r.plan && (scheduleWrites.includes(r.status) || r.status === "UNCHANGED"))
-  const claims = (r: SchedulePreviewRow) => {
+  type Claim = { who: string; kind: "applicant" | "interviewer" | "location"; name: string; start: Date; end: Date }
+  const claimsOf = new Map(planned.map((r): [SchedulePreviewRow, Claim[]] => {
     const p = r.plan!, at = { start: new Date(p.start), end: new Date(p.end) }
-    return [`user:${students.get(r.applicationId!)}`, ...p.memberIds.map(id => `user:${byMember.get(id)?.userId}`), `location:${p.location.toLowerCase()}`].map(who => ({ who, ...at }))
-  }
+    return [r, [
+      { who: `user:${students.get(r.applicationId!)}`, kind: "applicant", name: r.applicant, ...at },
+      ...p.memberIds.map((id): Claim => ({ who: `user:${byMember.get(id)?.userId}`, kind: "interviewer", name: byMember.get(id)?.name ?? "An interviewer", ...at })),
+      { who: `location:${p.location.toLowerCase()}`, kind: "location", name: p.location, ...at },
+    ]]
+  }))
   for (const row of rows) {
     if (!scheduleWrites.includes(row.status)) continue
-    const mine = claims(row)
+    const mine = claimsOf.get(row)!
     const outside = ctx.busy.find(b => !(b.bookingId && moving.has(b.bookingId)) && b.slotKey !== row.plan!.slotKey && mine.some(c => c.who === b.who && overlaps(c, b)))
     if (outside) { Object.assign(row, { status: "CONFLICT", message: `Overlaps ${outside.label}.` }); continue }
-    const clash = planned.find(other => other !== row && other.plan!.slotKey !== row.plan!.slotKey && claims(other).some(c => mine.some(m => m.who === c.who && overlaps(m, c))))
-    if (clash) Object.assign(row, { status: "CONFLICT", message: `Overlaps row ${clash.rowNumber} (same applicant, interviewer or location at another time).` })
+    // Every cause, in the row's own order (applicant, interviewers, location), each with the rows it clashes with.
+    const causes = new Map<string, { subject: string; rows: number[] }>()
+    for (const other of planned) {
+      if (other === row || other.plan!.slotKey === row.plan!.slotKey) continue
+      for (const theirs of claimsOf.get(other)!) {
+        const m = mine.find(c => c.who === theirs.who && overlaps(c, theirs))
+        if (!m) continue
+        const subject = m.kind === "location" ? `${m.name} is also used in`
+          : m.kind === theirs.kind ? `${m.name} is also in`
+          : m.kind === "applicant" ? `${m.name} is also an interviewer in` : `${m.name} is also the applicant in`
+        const key = `${mine.indexOf(m)}:${theirs.kind}`
+        causes.set(key, { subject, rows: [...(causes.get(key)?.rows ?? []), other.rowNumber] })
+      }
+    }
+    if (causes.size) Object.assign(row, { status: "CONFLICT", message: [...causes].sort(([a], [b]) => parseInt(a) - parseInt(b) || a.localeCompare(b))
+      .map(([, c]) => `${c.subject} ${c.rows.length > 1 ? "rows" : "row"} ${rowList.format(c.rows.sort((x, y) => x - y).map(String))} at this time.`).join(" ") })
   }
 }
+const rowList = new Intl.ListFormat("en-US", { type: "conjunction" })
 
 export function scheduleSheetSummary(rows: readonly SchedulePreviewRow[]) {
   return {
@@ -297,6 +317,14 @@ export function scheduleSheetSummary(rows: readonly SchedulePreviewRow[]) {
     unchanged: rows.filter(r => r.status === "UNCHANGED").length, skipped: rows.filter(r => r.status === "SKIPPED").length,
     problems: rows.filter(r => !["READY", "MOVE", "UNCHANGED", "SKIPPED"].includes(r.status)).length,
   }
+}
+/** The Save button and the line above it on the upload check. Rows that need attention never stop the save;
+ * the leader is told how many are left out, and that those applicants stay unscheduled. */
+export function scheduleSaveCopy(summary: { ready: number; moves: number; problems: number }) {
+  const saves = summary.ready + summary.moves, leftOut = summary.problems
+  if (!leftOut) return { saves, label: `Save ${saves} interview${saves === 1 ? "" : "s"} for approval`, leftOut: null }
+  return { saves, label: `Save ${saves}, leave out ${leftOut}`,
+    leftOut: `${leftOut} applicant${leftOut === 1 ? "" : "s"} won’t be scheduled until you fix their row${leftOut === 1 ? "" : "s"} and upload again.` }
 }
 /** The preview as a leader reads it, each group in sheet order: rows that need attention first, then the
  * rows to book or move. Unchanged rows and rows without a time are folded away under the list. The
