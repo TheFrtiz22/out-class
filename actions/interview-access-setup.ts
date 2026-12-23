@@ -25,7 +25,11 @@ export async function getInterviewAccessSetup(clubId: string) {
     const applications=await tx.application.findMany({where:{clubId,status:{not:"DRAFTING"},studentId:{not:user.id}},select:{id:true,status:true,roundId:true,round:{select:{name:true,anonymousReview:true}},student:{select:{studentProfile:{select:{firstName:true,lastName:true}}}}}});
     const rooms=await tx.interviewRoom.findMany({where:{clubId},include:{slots:{include:{bookings:{select:{id:true,applicationId:true,roundId:true}}}}},orderBy:{createdAt:"desc"}});
     const grants=await tx.interviewPanelAssignment.findMany({where:{application:{clubId}},select:{id:true,applicationId:true,roundId:true,memberId:true,revokedAt:true,bookingManaged:true}});
-    return {members:members.map(m=>({id:m.id,name:m.user.studentProfile?`${m.user.studentProfile.firstName} ${m.user.studentProfile.lastName}`:"Member",offices:m.interviewOffices,participate:interviewCapabilities(m).participate})),applications:applications.map(a=>({id:a.id,roundId:a.roundId,roundName:a.round.name,anonymous:a.round.anonymousReview,name:a.round.anonymousReview?anonymousApplicantLabel(a.id):a.student.studentProfile?`${a.student.studentProfile.firstName} ${a.student.studentProfile.lastName}`:"Profile not provided"})),rooms:rooms.map(r=>({id:r.id,name:r.name,roundId:r.roundId,isOpen:r.isOpen,panelMemberIds:r.panelMemberIds,approvedPanelMemberIds:r.approvedPanelMemberIds,revision:r.panelApprovalRevision,sessionManaged:r.slots.some(s=>!!s.panelScheduleVersionId&&+s.startTime>Date.now()),bookings:r.slots.flatMap(s=>s.bookings).map(b=>({id:b.id,applicationId:b.applicationId,unresolved:!applications.some(a=>a.id===b.applicationId&&a.roundId===r.roundId&&a.status==="INTERVIEWING"&&!a.round.anonymousReview)||b.roundId!==r.roundId}))})),grants};
+    // Panel ids whose member has left, been suspended, graduated or been disabled: shown so an owner can take them off.
+    const activeIds=new Set(members.map(m=>m.id)),formerIds=[...new Set(rooms.flatMap(r=>r.panelMemberIds))].filter(memberId=>!activeIds.has(memberId));
+    const former=formerIds.length?await tx.clubMember.findMany({where:{id:{in:formerIds},clubId},select:{id:true,user:{select:{studentProfile:{select:{firstName:true,lastName:true}}}}}}):[];
+    const formerName=(memberId:string)=>{const profile=former.find(m=>m.id===memberId)?.user.studentProfile;return profile?`${profile.firstName} ${profile.lastName}`:"Former member";};
+    return {members:members.map(m=>({id:m.id,name:m.user.studentProfile?`${m.user.studentProfile.firstName} ${m.user.studentProfile.lastName}`:"Member",offices:m.interviewOffices,participate:interviewCapabilities(m).participate})),applications:applications.map(a=>({id:a.id,roundId:a.roundId,roundName:a.round.name,anonymous:a.round.anonymousReview,name:a.round.anonymousReview?anonymousApplicantLabel(a.id):a.student.studentProfile?`${a.student.studentProfile.firstName} ${a.student.studentProfile.lastName}`:"Profile not provided"})),rooms:rooms.map(r=>({id:r.id,name:r.name,roundId:r.roundId,isOpen:r.isOpen,panelMemberIds:r.panelMemberIds,formerPanelMembers:r.panelMemberIds.filter(memberId=>!activeIds.has(memberId)).map(memberId=>({id:memberId,name:formerName(memberId)})),approvedPanelMemberIds:r.approvedPanelMemberIds,revision:r.panelApprovalRevision,sessionManaged:r.slots.some(s=>!!s.panelScheduleVersionId&&+s.startTime>Date.now()),bookings:r.slots.flatMap(s=>s.bookings).map(b=>({id:b.id,applicationId:b.applicationId,unresolved:!applications.some(a=>a.id===b.applicationId&&a.roundId===r.roundId&&a.status==="INTERVIEWING"&&!a.round.anonymousReview)||b.roundId!==r.roundId}))})),grants};
   });
 }
 export async function approveInterviewRoomPanel(input: unknown) {
@@ -68,7 +72,10 @@ export async function changeInterviewRoomPanel(input: unknown) {
     if(!member.isOwner&&!member.permissions.includes("interviews.manage"))throw Error("Scheduling access required.");
     const room=await tx.interviewRoom.findFirst({where:{id:data.roomId,clubId:data.clubId}});if(!room||room.panelApprovalRevision!==data.revision)throw Error("Room panel changed.");
     if(await tx.interviewSlot.findFirst({where:{roomId:room.id,panelScheduleVersionId:{not:null},startTime:{gt:new Date()}}}))throw Error("Use Edit Panels to revise this room's published session panels.");
-    const ids=[...new Set(data.panelMemberIds)];if(await tx.clubMember.count({where:{id:{in:ids},clubId:data.clubId,...activeMemberWhere,user:{disabledAt:null}}})!==ids.length)throw Error("Choose active club members.");
+    // Someone already on this panel who is no longer active is dropped; any other inactive or unknown id is refused.
+    const submitted=[...new Set(data.panelMemberIds)],active=new Set((await tx.clubMember.findMany({where:{id:{in:submitted},clubId:data.clubId,...activeMemberWhere,user:{disabledAt:null}},select:{id:true}})).map(m=>m.id));
+    if(submitted.some(memberId=>!active.has(memberId)&&!room.panelMemberIds.includes(memberId)))throw Error("Choose active club members.");
+    const ids=submitted.filter(memberId=>active.has(memberId)),droppedInactive=submitted.filter(memberId=>!active.has(memberId));
     const slots=await tx.interviewSlot.findMany({where:{roomId:room.id,startTime:{gt:new Date()}}});
     const others=await tx.interviewSlot.findMany({where:{clubId:data.clubId,roomId:{not:room.id},OR:[{room:{isOpen:true}},{bookings:{some:{}}}]},include:{room:true}});
     if(slots.some(s=>others.some(o=>o.room?.panelMemberIds.some(memberId=>ids.includes(memberId))&&overlaps(s,o,Math.max(room.buffer,o.room?.buffer??0)))))throw Error("An interviewer already has an overlapping room schedule.");
@@ -79,6 +86,6 @@ export async function changeInterviewRoomPanel(input: unknown) {
       await tx.$queryRaw`SELECT id FROM "Application" WHERE id=${booking.applicationId} FOR UPDATE`;
       await syncBookingPanel(tx, booking.applicationId, room.roundId, user.id);
     }
-    await tx.auditLog.create({data:{actorId:user.id,clubId:data.clubId,targetId:room.id,action:"interview.room.panel.change",details:{before:room.panelMemberIds,after:ids}}});
+    await tx.auditLog.create({data:{actorId:user.id,clubId:data.clubId,targetId:room.id,action:"interview.room.panel.change",details:{before:room.panelMemberIds,after:ids,...(droppedInactive.length?{droppedInactive}:{})}}});
   });
 }
