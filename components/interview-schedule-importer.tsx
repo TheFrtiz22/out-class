@@ -6,7 +6,7 @@ import {
   approveInterviewSchedule as approveAction, discardInterviewSchedule as discardAction, getPendingInterviewSchedule as pendingAction,
   previewInterviewSchedule as previewAction, saveInterviewSchedule as saveAction,
 } from "@/actions/interview-schedule"
-import { SCHEDULE_SHEET_MAX_BYTES, parseScheduleSheet, scheduleSheetPreviewList, scheduleStatusLabels, type SchedulePreviewRow } from "@/lib/interview-schedule-sheet"
+import { SCHEDULE_SHEET_MAX_BYTES, parseScheduleSheet, scheduleSaveCopy, scheduleSheetPreviewList, scheduleStatusLabels, type SchedulePreviewRow } from "@/lib/interview-schedule-sheet"
 import { onboardingTable } from "@/lib/onboarding-presentation"
 import { formatDateTime } from "@/lib/time-format"
 import { INTERVIEWER_ACCESS_PATH, scheduleApprovedMessage } from "@/lib/interview-panel-approval"
@@ -69,6 +69,18 @@ function ScheduleRows({ preview }: { preview: Preview }) {
   </>
 }
 
+/** Save on the upload check. Rows that need attention never block it: the button says how many are left out. */
+export function ScheduleSaveBar({ summary, busy, onSave }: { summary: Preview["summary"]; busy: boolean; onSave: () => void }) {
+  const copy = scheduleSaveCopy(summary)
+  return <div className="space-y-2">
+    {copy.leftOut && <p className="text-sm">{copy.leftOut}</p>}
+    <div className="flex flex-wrap items-center gap-3">
+      <Button disabled={busy || !copy.saves} onClick={onSave}>{copy.label}</Button>
+      <span className="text-sm text-muted-foreground">Replaces any schedule already waiting; whoever uploaded it is told. Applicants aren’t told yet.</span>
+    </div>
+  </div>
+}
+
 /** Upload → check → Save for approval. Saving books nothing and tells no one. Nothing here is ever
  * unsaved (the sheet stays on the leader's computer), so closing never asks. */
 export function InterviewScheduleImporter({ clubId, onSaved }: { clubId: string; onSaved?: () => Promise<void> | void }) {
@@ -112,10 +124,7 @@ export function InterviewScheduleImporter({ clubId, onSaved }: { clubId: string;
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {preview && !saved && <>
       <ScheduleRows preview={preview} />
-      <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={busy || !writes(preview.summary)} onClick={() => void save()}>Save {plural(writes(preview.summary), "interview")} for approval</Button>
-        <span className="text-sm text-muted-foreground">Replaces any schedule already waiting; whoever uploaded it is told. Applicants aren’t told yet.</span>
-      </div>
+      <ScheduleSaveBar summary={preview.summary} busy={busy} onSave={() => void save()} />
     </>}
     {saved && <div role="status" className="space-y-2 rounded-xl border bg-muted/30 p-4">
       <p className="font-medium">Saved for approval</p>
@@ -124,17 +133,21 @@ export function InterviewScheduleImporter({ clubId, onSaved }: { clubId: string;
   </section>
 }
 
-/** The club's pending schedule: a notice on the Interview schedule page, and the review with Approve new times and Discard. */
-export function PendingInterviewSchedule({ clubId, refresh, onChanged }: { clubId: string; refresh?: number; onChanged?: () => void }) {
+/** The club's pending schedule: a notice on the Interview schedule page, and the review with Approve new times and Discard.
+ * Approving refreshes the leader's access, and the page hides its content while it checks that again (`visible` false).
+ * The pending schedule goes with it and is read again afterward; the result of an approval stays until the leader closes it. */
+export function PendingInterviewSchedule({ clubId, refresh, visible = true, onChanged }: { clubId: string; refresh?: number; visible?: boolean; onChanged?: () => void }) {
   const zone = useTimeZone()
   const [pending, setPending] = useState<Pending | null>(null)
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [done, setDone] = useState<Approved | null>(null)
-  const working = useRef(false)
+  const working = useRef(false), shown = useRef(visible)
+  shown.current = visible
   const confirm = useConfirm()
   const read = useCallback(async () => {
-    try { setPending(await getPendingInterviewSchedule(clubId)) } catch (e) { setError(userMessage(e, "Couldn't load the pending schedule.")) }
+    try { const next = await getPendingInterviewSchedule(clubId); setPending(shown.current ? next : null) } catch (e) { setError(userMessage(e, "Couldn't load the pending schedule.")) }
   }, [clubId])
-  useEffect(() => { void read() }, [read, refresh])
+  useEffect(() => { if (visible) void read() }, [read, refresh, visible])
+  useEffect(() => { if (!visible && !busy) { setPending(null); if (!done && !error) setOpen(false) } }, [visible, busy, done, error])
 
   async function decide(kind: "approve" | "discard") {
     if (working.current || !pending) return
@@ -154,10 +167,11 @@ export function PendingInterviewSchedule({ clubId, refresh, onChanged }: { clubI
     } finally { working.current = false; setBusy(false) }
   }
 
-  if (!pending && !done) return error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null
+  if (!visible && !done && !busy && !(open && error)) return null
+  if (!pending && !done && !open) return error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null
   const count = pending ? writes(pending.summary) : 0
   return <>
-    {pending && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 p-4">
+    {visible && pending && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 p-4">
       <div className="min-w-0"><p className="font-medium">Interview schedule waiting for approval</p>
         <p className="text-sm text-muted-foreground">{plural(count, "interview")} from {pending.filename} · uploaded by {pending.uploadedBy}, {formatDateTime(pending.uploadedAt, zone)}</p></div>
       <Button onClick={() => { setDone(null); setError(""); setOpen(true) }}>Review</Button>
@@ -167,8 +181,8 @@ export function PendingInterviewSchedule({ clubId, refresh, onChanged }: { clubI
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {done ? <div role="status" className="space-y-2 rounded-xl border bg-muted/30 p-4">
           <p className="font-medium">{done.booked} booked{done.moved ? ` · ${done.moved} moved` : ""}{done.rooms ? ` · ${plural(done.rooms, "new room")}` : ""}</p>
-          <p className="text-sm text-muted-foreground">{scheduleApprovedMessage(done)}</p>
-        </div> : pending && <>
+          <p className={done.panelsApproved ? "text-sm text-muted-foreground" : "text-sm"}>{scheduleApprovedMessage(done)}</p>
+        </div> : visible && pending && <>
           <ScheduleRows preview={pending} />
           <p className="text-sm text-muted-foreground">Approving books {plural(count, "interview")} and sends applicants the usual interview confirmation.{pending.approvesPanels ? " It also approves these panels." : ` New rooms’ panels then need an owner’s approval under ${INTERVIEWER_ACCESS_PATH}; owners are notified.`}</p>
           <div className="flex flex-wrap items-center gap-3">
@@ -176,6 +190,7 @@ export function PendingInterviewSchedule({ clubId, refresh, onChanged }: { clubI
             <Button variant="outline" disabled={busy} onClick={() => void decide("discard")}>Discard</Button>
           </div>
         </>}
+        {busy && !visible && !done && <p role="status" className="text-sm">Working…</p>}
       </section>
     </ActionWorkflow>
   </>
