@@ -800,6 +800,6 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 ```
 
 - Runtime since deploy (18:59 to 21:45 UTC): no error, warning or fatal lines; 169 info lines. Replaced by later merges from 19:17 UTC, which contain #806. The 24 h before: `/api/health` database check failed (2) and scheduled-communications P2028 claim (1), both first seen before December.
-- Unused indexes 85 to 94: 10 are on `ImportedApplication`, from the migration of still-open #795, applied by the approved workflow on Dec 22 (run 51170275336). #806 has no migration.
+- Unused indexes 85 to 94: 10 are on `ImportedApplication`, from the migration of #795 (merged later that day), applied by the approved workflow on Dec 22 (run 51170275336). #806 has no migration.
 - `validate` did not run on the merge commit, and #796 merged after the PR's last run. Afterwards all interview and panel test files ran on a6596cd9 (contains #796, #806, #800, #792): 470 pass, 0 fail, 8 skipped; typecheck clean.
 - Not done: nobody has checked the changed screen signed in on production; cron HTTP statuses were not read; the two delivery crons logged nothing (known quiet on success).
