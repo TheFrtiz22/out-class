@@ -208,7 +208,7 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
     <header className="flex flex-wrap items-center justify-between gap-3"><h2 className="oc-section-heading">Interview schedule</h2><div className="flex flex-wrap items-center gap-2">{coverage?.myEligible && <AvailabilityButton clubId={clubId} roundId={round} />}<SchedulingOverflowMenu items={[{ id: "preview", label: "Applicant preview", onSelect: () => navigateSection("preview") }, { id: "booking", label: "Booking settings", disabled: !roundBooking, onSelect: () => setBookingSettingsOpen(true) },
       ...(scheduleDownload ? [{ id: "schedule-download", label: "Download schedule sheet", disabled: !round, onSelect: () => downloadScheduleSheet() }] : []),
       ...(scheduleUpload ? [{ id: "schedule-upload", label: "Upload schedule sheet…", onSelect: () => requestAnimationFrame(() => setScheduleOpen(true)) }] : [])]} /></div></header>
-    {validated && scheduleUpload && <PendingInterviewSchedule clubId={clubId} refresh={refresh} onChanged={() => setRefresh(v => v + 1)} />}
+    {scheduleUpload && <PendingInterviewSchedule clubId={clubId} refresh={refresh} visible={active && validated} onChanged={() => setRefresh(v => v + 1)} />}
     {validated && waitingRooms.length > 0 && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 p-4">
       <div className="min-w-0"><p className="font-medium">Panels waiting for approval</p>
         <p className="text-sm text-muted-foreground">{panelsWaitingSummary(waitingRooms.length, !!interviewerAccess)}</p></div>
