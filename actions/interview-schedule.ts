@@ -19,7 +19,7 @@ import { syncBookingPanel } from "@/utils/interview-scheduling-access";
 import { notifyInterviewBookingChange } from "@/utils/interview-assignment-notifications";
 import { notifyOwnersPanelsWaiting } from "@/utils/interview-panel-approval";
 import {
-  SCHEDULE_IMPORT_BOOKING_ACTION, SCHEDULE_IMPORT_ROOM_ACTION, SCHEDULE_SHEET_MAX_BYTES, classifyScheduleSheet, parseScheduleSheet,
+  SCHEDULE_IMPORT_BOOKING_ACTION, SCHEDULE_IMPORT_ROOM_ACTION, scheduleImportNotificationPrefix, SCHEDULE_SHEET_MAX_BYTES, classifyScheduleSheet, parseScheduleSheet,
   readScheduleTimes, scheduleRoomKey, scheduleSheetPlanKey, scheduleSheetSummary, scheduleWhen, scheduleWrites, splitInterviewers,
   type ScheduleBusy, type ScheduleCandidate, type ScheduleInputRow, type ScheduleMember, type SchedulePreviewRow,
 } from "@/lib/interview-schedule-sheet";
@@ -37,6 +37,8 @@ import {
  * (actions/interview-access-setup.ts). The club's other owners are told then (utils/interview-panel-approval.ts).
  * Imported rooms and bookings are marked by audit rows, so a later upload can move them; a time an
  * applicant booked themselves is never touched.
+ * A pending schedule that someone else discards or replaces tells its uploader in OutClass
+ * (notifyScheduleUploader); doing it to your own tells no one.
  */
 // The same list the Interview schedule page reads to show these controls (lib/interview-schedule-access.ts).
 const caps = INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS;
@@ -171,6 +173,29 @@ async function commitments(tx: AppTransactionClient, clubId: string, rows: Sched
   return busy;
 }
 
+type ScheduleImportOutcome = "discarded" | "replaced";
+/**
+ * Tells the uploader, in OutClass only, that someone else discarded or replaced their pending schedule.
+ * Runs in the transaction that decided it, so the notice exists exactly when the decision does.
+ * Nothing is sent when they did it themselves, or once they are no longer an active member of the club.
+ */
+async function notifyScheduleUploader(tx: AppTransactionClient, clubId: string, actorId: string, pending: { id: string; uploadedById: string; filename: string }, outcome: ScheduleImportOutcome) {
+  if (pending.uploadedById === actorId) return;
+  const uploader = await tx.clubMember.findFirst({ where: { clubId, userId: pending.uploadedById, ...activeMemberWhere, user: { disabledAt: null } }, select: { id: true } });
+  if (!uploader) return;
+  const actor = await tx.studentProfile.findUnique({ where: { userId: actorId }, select: { firstName: true, lastName: true } });
+  const who = actor ? `${actor.firstName} ${actor.lastName}` : "A club leader";
+  // One notice per upload: a pending schedule is decided once (the status check in the caller's update).
+  const eventKey = `${scheduleImportNotificationPrefix}${pending.id}:${outcome}`;
+  const created = await tx.userNotification.createMany({ skipDuplicates: true, data: [{ userId: pending.uploadedById, clubId, type: "INTERVIEW", eventKey,
+    title: outcome === "discarded" ? "Your interview schedule was discarded" : "Your interview schedule was replaced",
+    body: outcome === "discarded" ? `${who} discarded ${pending.filename} before it was approved. Nothing in it was booked.`
+      : `${who} uploaded a new schedule in place of ${pending.filename}. Nothing in yours was booked.`,
+    href: `/club/${encodeURIComponent(clubId)}/workspace?section=recruitment&tool=interviews&interviewTab=schedule` }] });
+  // In OutClass only: the insert trigger queued an email for this notice; it is never sent.
+  if (created.count) await tx.notificationEmailOutbox.updateMany({ where: { status: "PENDING", notification: { userId: pending.uploadedById, eventKey } }, data: { status: "SUPPRESSED" } });
+}
+
 const fileHash = (csv: string) => createHash("sha256").update(csv).digest("hex");
 const readCommand = { timeout: 20000 };
 const writeLimits = { maxWait: 5_000, timeout: 60_000 };
@@ -186,7 +211,8 @@ async function previewInterviewScheduleCommand(raw: unknown): Promise<InterviewS
   }, readCommand);
 }
 
-/** Saves the file as the club's pending schedule, replacing an earlier pending one. Books nothing, tells no one. */
+/** Saves the file as the club's pending schedule, replacing an earlier pending one. Books nothing and tells no
+ * applicant or interviewer; someone else's replaced schedule tells its uploader. */
 async function saveInterviewScheduleCommand(raw: unknown): Promise<{ id: string }> {
   const data = input.parse(raw);
   const { user } = await requireClubPermission(data.clubId, [...caps]);
@@ -197,12 +223,13 @@ async function saveInterviewScheduleCommand(raw: unknown): Promise<{ id: string 
     await authorizeClubTransaction(tx, data.clubId, user.id, caps);
     const { preview } = await classify(tx, data.clubId, user.id, rows, false);
     if (!preview.some(row => scheduleWrites.includes(row.status))) throw new ActionError("No rows are ready to book, so there's nothing to save.", "INVALID");
-    const replaced = await tx.interviewScheduleImport.updateMany({ where: { clubId: data.clubId, status: "PENDING" },
-      data: { status: "DISCARDED", csv: null, decidedById: user.id, decidedAt: new Date() } });
+    const replaced = await tx.interviewScheduleImport.updateManyAndReturn({ where: { clubId: data.clubId, status: "PENDING" },
+      data: { status: "DISCARDED", csv: null, decidedById: user.id, decidedAt: new Date() }, select: { id: true, uploadedById: true, filename: true } });
+    for (const earlier of replaced) await notifyScheduleUploader(tx, data.clubId, user.id, earlier, "replaced");
     const saved = await tx.interviewScheduleImport.create({ data: { clubId: data.clubId, filename: data.filename, fileHash: fileHash(data.csv), csv: data.csv, uploadedById: user.id } });
     const summary = scheduleSheetSummary(preview);
     await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: saved.id, action: "interview.schedule-import.upload",
-      details: { fileHash: saved.fileHash, filename: data.filename, rows: preview.length, ready: summary.ready, moves: summary.moves, problems: summary.problems, replacedPending: replaced.count } } });
+      details: { fileHash: saved.fileHash, filename: data.filename, rows: preview.length, ready: summary.ready, moves: summary.moves, problems: summary.problems, replacedPending: replaced.length } } });
     return { id: saved.id };
   }, writeLimits);
 }
@@ -229,10 +256,11 @@ async function discardInterviewScheduleCommand(raw: unknown): Promise<{ discarde
   await auditSupportAction("platform.impersonation.interview-schedule.discard", data.clubId);
   return clubWriteTransaction(async tx => {
     await authorizeClubTransaction(tx, data.clubId, user.id, caps, { sharedClubLock: true });
-    const done = await tx.interviewScheduleImport.updateMany({ where: { id: data.importId, clubId: data.clubId, status: "PENDING" },
-      data: { status: "DISCARDED", csv: null, decidedById: user.id, decidedAt: new Date() } });
-    if (!done.count) throw new ActionError("This schedule was already approved or discarded.", "STALE");
+    const done = await tx.interviewScheduleImport.updateManyAndReturn({ where: { id: data.importId, clubId: data.clubId, status: "PENDING" },
+      data: { status: "DISCARDED", csv: null, decidedById: user.id, decidedAt: new Date() }, select: { id: true, uploadedById: true, filename: true } });
+    if (!done.length) throw new ActionError("This schedule was already approved or discarded.", "STALE");
     await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: data.importId, action: "interview.schedule-import.discard" } });
+    await notifyScheduleUploader(tx, data.clubId, user.id, done[0], "discarded");
     return { discarded: true as const };
   }, writeLimits);
 }

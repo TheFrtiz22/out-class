@@ -13,6 +13,7 @@ import { INTERVIEWER_ACCESS_PATH, scheduleApprovedMessage } from "@/lib/intervie
 import { useTimeZone } from "@/contexts/time-zone"
 import { ActionWorkflow } from "@/components/product/action-workflow"
 import { Button } from "@/components/ui/button"
+import { useConfirm } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 
 const previewInterviewSchedule = unwrapped(previewAction), saveInterviewSchedule = unwrapped(saveAction)
@@ -75,7 +76,7 @@ export function ScheduleSaveBar({ summary, busy, onSave }: { summary: Preview["s
     {copy.leftOut && <p className="text-sm">{copy.leftOut}</p>}
     <div className="flex flex-wrap items-center gap-3">
       <Button disabled={busy || !copy.saves} onClick={onSave}>{copy.label}</Button>
-      <span className="text-sm text-muted-foreground">Replaces any schedule already waiting. No one is told yet.</span>
+      <span className="text-sm text-muted-foreground">Replaces any schedule already waiting; whoever uploaded it is told. Applicants aren’t told yet.</span>
     </div>
   </div>
 }
@@ -141,6 +142,7 @@ export function PendingInterviewSchedule({ clubId, refresh, visible = true, onCh
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [done, setDone] = useState<Approved | null>(null)
   const working = useRef(false), shown = useRef(visible)
   shown.current = visible
+  const confirm = useConfirm()
   const read = useCallback(async () => {
     try { const next = await getPendingInterviewSchedule(clubId); setPending(shown.current ? next : null) } catch (e) { setError(userMessage(e, "Couldn't load the pending schedule.")) }
   }, [clubId])
@@ -149,8 +151,11 @@ export function PendingInterviewSchedule({ clubId, refresh, visible = true, onCh
 
   async function decide(kind: "approve" | "discard") {
     if (working.current || !pending) return
-    working.current = true; setBusy(true); setError("")
+    working.current = true
     try {
+      // Discarding can't be undone (the stored file is cleared), so it asks first; Cancel changes nothing.
+      if (kind === "discard" && !(await confirm({ title: "Discard this schedule?", description: "Nothing in it will be booked.", confirmLabel: "Discard schedule", tone: "danger" }))) return
+      setBusy(true); setError("")
       if (kind === "approve") setDone(await approveInterviewSchedule({ clubId, importId: pending.id, planKey: pending.planKey }))
       else { await discardInterviewSchedule({ clubId, importId: pending.id }); setOpen(false) }
       onChanged?.()

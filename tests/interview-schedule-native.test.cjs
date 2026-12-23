@@ -1,5 +1,6 @@
 // Interview schedule upload against real PostgreSQL and Prisma: download the sheet, fill in times
-// booked outside OutClass, preview, confirm, and open the interview as an interviewer.
+// booked outside OutClass, preview, confirm, and open the interview as an interviewer; and the notice an
+// uploader gets when someone else discards or replaces their pending schedule.
 // Runs in the disposable `transactions` CI job (scripts/test-decision-transactions-local.cjs).
 // This never inherits DATABASE_URL or connects to staging/production.
 const { test } = require('node:test');
@@ -366,7 +367,61 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     assert.match(both.find(r => !r.ok).error, /changed since you reviewed/);
     assert.equal(await prisma.interviewBooking.count({ where: { applicationId: { in: [appKai.id, appLouB.id] } } }), 1);
 
-    // 11. "Upload and approve interview schedules" without "Manage interview slots": the rule the screens read
+    {
+    // 12. Someone else discarding or replacing a pending schedule tells its uploader in OutClass (no email);
+    // doing it to your own tells no one. Until here every discard or replacement was the uploader's own.
+    const notices = () => prisma.userNotification.findMany({ where: { clubId: club.id, eventKey: { startsWith: 'interview-schedule-import:' } }, include: { emailOutbox: true }, orderBy: { createdAt: 'asc' } });
+    const told = async () => (await notices()).map(n => `${n.userId === manager.id ? 'manager' : n.userId === owner.id ? 'owner' : n.userId}:${n.eventKey.split(':').at(-1)}`);
+    assert.deepEqual(await told(), [], 'the owner discarding their own upload told no one');
+    await prisma.application.update({ where: { id: appBen.id }, data: { status: 'INTERVIEWING' } });
+    const bookings = () => prisma.interviewBooking.count({ where: { slot: { clubId: club.id } } }), bookedBeforeDiscards = await bookings();
+    const schedulePage = `/club/${club.id}/workspace?section=recruitment&tool=interviews&interviewTab=schedule`;
+    // The manager's upload, discarded by the owner.
+    const mine = await managerActions.saveInterviewSchedule({ ...input, filename: 'manager.csv', csv: fresh });
+    assert.equal(mine.ok, true, mine.error);
+    assert.equal((await discardInterviewSchedule({ clubId: club.id, importId: mine.data.id })).ok, true);
+    const [discardNotice] = await notices();
+    assert.deepEqual([discardNotice.userId, discardNotice.eventKey, discardNotice.type, discardNotice.title, discardNotice.body, discardNotice.href, discardNotice.readAt],
+      [manager.id, `interview-schedule-import:${mine.data.id}:discarded`, 'INTERVIEW', 'Your interview schedule was discarded',
+        'Owner Test discarded manager.csv before it was approved. Nothing in it was booked.', schedulePage, null]);
+    assert.equal(discardNotice.emailOutbox.status, 'SUPPRESSED', 'in OutClass only: the queued email is never sent');
+    const again2 = await discardInterviewSchedule({ clubId: club.id, importId: mine.data.id });
+    assert.equal(again2.ok, false); assert.match(again2.error, /already approved or discarded/);
+    assert.deepEqual(await told(), ['manager:discarded'], 'a refused second discard tells no one again');
+    // The manager's upload, replaced by the owner's.
+    const second = await managerActions.saveInterviewSchedule({ ...input, filename: 'manager-2.csv', csv: fresh });
+    const later = sheet([rowFor(appBen, '9:30 PM', '10:00 PM')]);
+    const ownerUpload = await saveInterviewSchedule({ ...input, filename: 'owner.csv', csv: later });
+    assert.equal(ownerUpload.ok, true, ownerUpload.error);
+    const replaceNotice = (await notices())[1];
+    assert.deepEqual([replaceNotice.userId, replaceNotice.eventKey, replaceNotice.title, replaceNotice.body, replaceNotice.href, replaceNotice.emailOutbox.status],
+      [manager.id, `interview-schedule-import:${second.data.id}:replaced`, 'Your interview schedule was replaced',
+        'Owner Test uploaded a new schedule in place of manager-2.csv. Nothing in yours was booked.', schedulePage, 'SUPPRESSED']);
+    const replacedRow = await prisma.interviewScheduleImport.findUniqueOrThrow({ where: { id: second.data.id } });
+    assert.deepEqual([replacedRow.status, replacedRow.csv, replacedRow.decidedById], ['DISCARDED', null, owner.id]);
+    assert.equal((await prisma.auditLog.findFirstOrThrow({ where: { clubId: club.id, targetId: ownerUpload.data.id, action: 'interview.schedule-import.upload' } })).details.replacedPending, 1);
+    assert.equal((await getPendingInterviewSchedule(club.id)).data.id, ownerUpload.data.id, 'the new upload is the one waiting');
+    // Replacing your own tells no one; then the manager replaces the owner's, and the owner is told.
+    const ownerAgain = await saveInterviewSchedule({ ...input, filename: 'owner-2.csv', csv: later });
+    assert.deepEqual(await told(), ['manager:discarded', 'manager:replaced']);
+    const third = await managerActions.saveInterviewSchedule({ ...input, filename: 'manager-3.csv', csv: fresh });
+    assert.deepEqual(await told(), ['manager:discarded', 'manager:replaced', 'owner:replaced']);
+    assert.deepEqual([(await notices())[2].eventKey, (await notices())[2].body], [`interview-schedule-import:${ownerAgain.data.id}:replaced`, 'Manager Test uploaded a new schedule in place of owner-2.csv. Nothing in yours was booked.']);
+    // An uploader whose account is disabled, or who has since left the club, is told nothing about it.
+    await prisma.user.update({ where: { id: manager.id }, data: { disabledAt: new Date() } });
+    assert.equal((await discardInterviewSchedule({ clubId: club.id, importId: third.data.id })).ok, true);
+    assert.deepEqual(await told(), ['manager:discarded', 'manager:replaced', 'owner:replaced']);
+    await prisma.user.update({ where: { id: manager.id }, data: { disabledAt: null } });
+    const fourth = await managerActions.saveInterviewSchedule({ ...input, filename: 'manager-4.csv', csv: fresh });
+    assert.equal(fourth.ok, true, fourth.error);
+    await prisma.clubMember.update({ where: { userId_clubId: { userId: manager.id, clubId: club.id } }, data: { status: 'LEFT', permissions: [] } });
+    assert.equal((await discardInterviewSchedule({ clubId: club.id, importId: fourth.data.id })).ok, true);
+    assert.deepEqual(await told(), ['manager:discarded', 'manager:replaced', 'owner:replaced']);
+    assert.equal(await bookings(), bookedBeforeDiscards, 'none of this booked or moved anything');
+    assert.equal(await prisma.userNotification.count({ where: { userId: { in: [ada.id, ben.id, cara.id, eve.id] }, eventKey: { startsWith: 'interview-schedule-import:' } } }), 0, 'applicants hear nothing about uploads');
+    }
+
+    // 13. "Upload and approve interview schedules" without "Manage interview slots": the rule the screens read
     // (lib/interview-schedule-access.ts) and the server agree, action by action. Uma holds the permission and
     // sees names, nothing else; Lone holds the permission alone.
     const [uma, lone] = await Promise.all(['Uma', 'Lone'].map(person));
