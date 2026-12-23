@@ -232,3 +232,24 @@ test('conflicts inside the file name the cause: the interviewer, the location or
   assert.deepEqual(kept.map(r => [r.status, r.message]), [['UNCHANGED', 'Booked this time in OutClass.'], ['CONFLICT', 'Ada Park is also in row 2 at this time.']])
   for (const r of [...out, ...many, ...twice, ...kept]) assert.doesNotMatch(r.message, /same applicant, interviewer or location/)
 })
+
+test('an open time nobody has booked never blocks a row: it is a note naming the room; booked interviews still clash', () => {
+  const busy = (who, label, over = {}) => ({ who, start: new Date('2027-02-03T23:00:00Z'), end: new Date('2027-02-03T23:30:00Z'), label, ...over })
+  const open = { open: { room: 'Club room' } }
+  const rows = parseScheduleSheet(csv([row(1, { interviewers: 'm3@virginia.edu', location: 'Clark 107' }), row(2, { start: '8:00 PM', end: '8:30 PM' })]))
+  // The same open time reaches the row twice (its interviewer and its location): one note. Another club's is never named.
+  const out = classifyScheduleSheet(rows, ctx([candidate(1), candidate(2)], { busy: [
+    busy('user:user-3', 'another interview on this interviewer’s panel (Wed)', open), busy('location:clark 107', 'another interview room at Clark 107 (Wed)', open),
+    busy('user:user-3', 'another interview on this interviewer’s panel at that time', { open: { room: null } }),
+  ] }))
+  assert.deepEqual(out.map(r => [r.status, r.message, r.warnings]), [
+    ['READY', '', ['Overlaps an open OutClass interview time in Club room.', 'Overlaps an open OutClass interview time in another club.']],
+    ['READY', '', []],
+  ])
+  assert.deepEqual(JSON.parse(scheduleSheetPlanKey(out)).map(r => r[0]), [2, 3], 'both rows are still booked on approval')
+  // Once someone books that time it is a real interview: the row is refused, with no softer note.
+  const booked = classifyScheduleSheet(rows, ctx([candidate(1), candidate(2)], { busy: [
+    busy('user:user-3', 'another interview on this interviewer’s panel (Wed)'), busy('location:clark 107', 'another interview room at Clark 107 (Wed)', open),
+  ] }))
+  assert.deepEqual([booked[0].status, booked[0].message, booked[0].warnings], ['CONFLICT', 'Overlaps another interview on this interviewer’s panel (Wed).', []])
+})
