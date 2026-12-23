@@ -30,4 +30,4 @@ that failed while it was off stay failed; leaders schedule them again.
 
 Tests: `tests/decision-release.test.cjs` (the rule) and `tests/decision-release-switch-native.test.cjs`
 (every path on disposable PostgreSQL). Other suites exercise release itself, so `pnpm run test`
-and the CI workflows run with it on.
+(`scripts/run-unit-tests.cjs`, which keeps a value you set) and the CI workflows run with it on.
