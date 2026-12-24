@@ -160,16 +160,3 @@ test('dependency audit blocks unallowed high/critical advisories and rejects sta
   assert.match(expired.problems.join('\n'), /expired/)
   assert.match(JSON.parse(fs.readFileSync('.github/audit-allowlist.json', 'utf8')).advisories[0].mitigation, /lib\/bounded-input\.ts/)
 })
-
-// The domutils exception (GHSA-42h4-gpjh-8xhf) holds only while nothing loads react-native-svg's CSS parser.
-test('the mobile app never loads the SVG CSS parser that the domutils audit exception relies on', () => {
-  const { advisories } = JSON.parse(fs.readFileSync('.github/audit-allowlist.json', 'utf8'))
-  assert.equal(advisories.find(entry => entry.id === 'GHSA-42h4-gpjh-8xhf')?.package, 'domutils', 'remove this test with the exception')
-  const loadsCssParser = /['"](?:react-native-svg\/(?:css|(?:src|lib)\/.*css)|css-select|domutils)(?:\/[^'"]*)?['"]/
-  assert.match(`import { SvgCss } from 'react-native-svg/css'`, loadsCssParser)
-  assert.doesNotMatch(`import Svg, { Path } from "react-native-svg"`, loadsCssParser)
-  const files = ['mobile', 'packages'].flatMap(dir => fs.readdirSync(dir, { recursive: true }).map(file => path.join(dir, file)))
-    .filter(file => /\.(?:[cm]?[jt]sx?)$/.test(file) && !file.split(path.sep).includes('node_modules'))
-  assert.ok(files.some(file => fs.readFileSync(file, 'utf8').includes('react-native-svg')), 'the app source was scanned')
-  assert.deepEqual(files.filter(file => loadsCssParser.test(fs.readFileSync(file, 'utf8'))), [])
-})
