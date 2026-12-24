@@ -115,7 +115,7 @@ test('FE-4: an open letter re-renders on the shared minute clock, so a pending o
  };
  const {createMinuteClock}=tsLoad('lib/minute-clock.ts',n=>n==='@/lib/welcome-clock'?tsLoad('lib/welcome-clock.ts',require):require(n));
  const minuteClock=createMinuteClock(()=>host);
- const hook=tsLoad('hooks/use-server-now.ts',n=>n==='react'?react:n==='@/lib/minute-clock'?{minuteClock}:require(n));
+ const hook=tsLoad('hooks/use-server-now.ts',n=>n==='react'?react:n==='@/lib/minute-clock'?{minuteClock}:n==='@/lib/server-clock'?(c=>({...c,serverClock:c.createServerClock(()=>Date.now())}))(tsLoad('lib/server-clock.ts',require)):require(n));
  const content={title:'Decision',body:'Formal wording.',closing:'Sincerely,',signer:'Club',footer:'',studentName:'Alex Student',clubName:'Club',accent:'#142d4e',date:'October 10, 2026',celebration:'none'};
  const letter={isCurrent:true,currentStatus:'ACCEPTED',suspended:false,letter:{id:'letter',decision:'ACCEPTED',content},offer:{status:'PENDING',expiresAt:'2026-11-10T15:00:50Z'}};
  const C=require('./helpers/component-module.cjs');

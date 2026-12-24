@@ -5,6 +5,7 @@ test('browser: unassigned reviewers get read-only grading and no draft requests;
  const pipeline={rounds:[{id:round,name:'Interview',order:0,type:'INTERVIEW'},{id:'next-round',name:'Next round',order:1,type:'CUSTOM'}],applications:[{id:app,studentId:'synthetic-student',roundId:round,status:'IN_REVIEW',student:{email:'synthetic@demo.invalid',studentProfile:{firstName:'Synthetic',lastName:'Applicant',major:'Economics',experiences:[]}},evaluations:[],answers:[],bookings:[]}]};
  const mocks={
   '@/actions/content-reports':'exports.reportContent=async()=>({ok:true,message:""});',
+  '@/actions/decision-sheet':'module.exports=new Proxy({},{get:()=>async()=>null});',
   '@/actions/recusals':'module.exports=new Proxy({},{get:()=>async()=>({selfRecused:false,canManage:false,recused:[]})});',
   'next/navigation':`exports.useRouter=()=>({push:href=>location.href=href});exports.useSearchParams=()=>new URLSearchParams(location.search);`,
   'next/link':`const React=require('react');module.exports=({children,href,...props})=>React.createElement('a',{...props,href},children);`,

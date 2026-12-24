@@ -27,7 +27,9 @@ import { CreateRoomDialog } from "./create-room-dialog"
 import { PanelPreviewWorkspace } from "./panel-preview-workspace"
 import { getRoundStaffingCoverage } from "@/lib/availability-workspace-read"
 import { schedulingEntry, schedulingSections, bookingState, bookingProgress } from "@/lib/interview-scheduling-ui"
+import { availabilityProgress, availabilityStepDone, availabilityWaitingLine, type AvailabilityProgress } from "@/lib/interview-availability-step"
 import { AdminAvailabilityOverview } from "@/components/availability/admin-overview"
+import { interviewSetupHref } from "@/lib/interview-setup"
 import { addDays, localDateSchema, monday, today, type SessionCoverage } from "@/lib/availability"
 import { staffingShortageSessionIds } from "@/lib/interview-staffing-capacity"
 import { interviewRoundWeek } from "@/lib/interview-scheduling-context"
@@ -36,7 +38,9 @@ import "./scheduling.css"
 import Link from "next/link"
 import { useAssignedInterviewRooms } from "./interview-read-scope"
 import { SchedulingOverflowMenu, SchedulingToolsProvider } from "@/components/interviews/scheduling-tools"
+import { useScheduleSheetTools } from "@/components/interviews/schedule-sheet-tools"
 import { interviewEntryAction, interviewEntryHref, type InterviewRoomEntry } from "@/lib/interview-entry"
+import { INTERVIEWER_ACCESS_ANCHOR, INTERVIEWER_ACCESS_PARAM, INTERVIEWER_ACCESS_SECTION, interviewerAccessHref, panelsWaitingSummary, roomsWaitingForPanelApproval } from "@/lib/interview-panel-approval"
 
 
 export function RoomManager({ clubId, active = true, interviewerAccess }: { clubId: string; active?: boolean; interviewerAccess?: ReactNode }) {
@@ -59,11 +63,29 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
   const [create, setCreate] = useState(false), [source, setSource] = useState<InterviewRoom>(), [busy, setBusy] = useState(""), [notice, setNotice] = useState(""), [roomReminder, setRoomReminder] = useState(false)
   const [panelVisited, setPanelVisited] = useState(false), [autoStart, setAutoStart] = useState(false), [autoRequest, setAutoRequest] = useState(0), [autoFillPublished, setAutoFillPublished] = useState(false), [selectedSession, setSelectedSession] = useState("")
   const [coverage, setCoverage] = useState<Awaited<ReturnType<typeof getRoundStaffingCoverage>> | null>(null), [bookingSettingsOpen, setBookingSettingsOpen] = useState(false)
+  // Interviewer replies for the selected round, read by the (always mounted) Availability step.
+  const [replies, setReplies] = useState<{ roundId: string; progress: AvailabilityProgress } | null>(null)
+  // Stable per round: the overview reloads whenever its onData changes.
+  // Only an unfiltered read counts: with a Member role picked, the overview lists that role alone.
+  const onAvailabilityData = useCallback((value: { members: { response: string }[] }, filter: { role: string }) => { if (!filter.role) setReplies({ roundId: round, progress: availabilityProgress(value.members) }) }, [round])
+  // Schedules made outside OutClass: the sheet's ⋯ items, upload and pending review (schedule-sheet-tools.tsx).
+  const sheet = useScheduleSheetTools(clubId, { roundId: round, downloadDisabled: !round, refresh, onChanged: () => setRefresh(v => v + 1), visible: active && validated })
+  // The interviewer access section (INTERVIEWER_ACCESS_SECTION): opened by its own summary, the waiting notice, or a link (?access=open).
+  const [accessOpen, setAccessOpen] = useState(false), [accessFocus, setAccessFocus] = useState(0)
+  const accessSection = useRef<HTMLDetailsElement>(null), accessShown = useRef(0)
+  const showAccess = useCallback(() => { setAccessOpen(true); setAccessFocus(v => v + 1) }, [])
+  useEffect(() => {
+    const section = accessSection.current
+    // Once per request, as soon as the section is on the page (it mounts after the schedule loads).
+    if (accessFocus === accessShown.current || !section || section.hidden) return
+    accessShown.current = accessFocus
+    section.scrollIntoView({ block: "start" }); section.querySelector("summary")?.focus({ preventScroll: true })
+  })
   useEffect(() => { const changed = () => setRefresh(v => v + 1); window.addEventListener("outclass:interview-rounds-changed", changed); return () => window.removeEventListener("outclass:interview-rounds-changed", changed); }, []);
-  const proposalGenerated = useCallback(() => { setTab("review"); const next = new URL(window.location.href); next.searchParams.set("schedule", "review"); window.history.replaceState(null, "", next.pathname + next.search) }, [])
+  const proposalGenerated = useCallback(() => { setTab("review"); const next = new URL(window.location.href); next.searchParams.set("schedule", "review"); next.searchParams.delete(INTERVIEWER_ACCESS_PARAM); window.history.replaceState(null, "", next.pathname + next.search) }, [])
   function url(section: string, roundId = round, filterDate = date, selectedWeek = week, sessionId = selectedSession) {
     const next = new URL(window.location.href)
-    next.searchParams.set("schedule", section); next.searchParams.set("roundId", roundId)
+    next.searchParams.set("schedule", section); next.searchParams.set("roundId", roundId); next.searchParams.delete(INTERVIEWER_ACCESS_PARAM)
     for (const [key, value] of [["date", filterDate], ["week", selectedWeek], ["sessionId", sessionId]]) { if (value) next.searchParams.set(key, value); else next.searchParams.delete(key) }
     return next.pathname + next.search
   }
@@ -89,7 +111,8 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
     setWeek(nextWeek)
     const section = schedulingEntry(data, nextRound, params.get("schedule"))
     if (schedulingSections.includes(section as typeof schedulingSections[number])) { setTab(section); if (section === "fill" || section === "review") setPanelVisited(true) }
-  }, [data, round, week])
+    if (params.get(INTERVIEWER_ACCESS_PARAM) === "open" && section === "review") showAccess()
+  }, [data, round, week, showAccess])
   useEffect(() => {
     const back = () => {
       const params = new URLSearchParams(window.location.search)
@@ -99,6 +122,7 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
       if (nextRound !== round) { setPanelVisited(false); setAutoStart(false) }
       setRound(nextRound); setDate(localDateSchema.safeParse(params.get("date")).success ? params.get("date")! : ""); setWeek(localDateSchema.safeParse(params.get("week")).success ? monday(params.get("week")!) : data ? interviewRoundWeek(data, nextRound) : week); setSelectedSession(params.get("sessionId") ?? "")
       const section = data ? schedulingEntry(data, nextRound, params.get("schedule")) : "rooms"; if (schedulingSections.includes(section as typeof schedulingSections[number])) { setTab(section); if (section === "fill" || section === "review") setPanelVisited(true) }
+      if (data && params.get(INTERVIEWER_ACCESS_PARAM) === "open" && section === "review") showAccess()
     }
     if (active && validated && restoredActivation.current !== activationVersion) { restoredActivation.current = activationVersion; back() }
     const changed = () => setRefresh(v => v + 1)
@@ -128,7 +152,8 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
   const roundBooking = data?.rounds.find(r => r.id === round)?.booking
   const upcoming = (data?.rooms.filter(r => r.roundId === round) ?? []).flatMap(room => room.slots.filter(slot => +new Date(slot.startTime) > Date.now()).map(slot => ({ room, slot })))
   const assigned = upcoming.filter(({ room, slot }) => slotHasInterviewers(slot, room)).length
-  const stepDone: Record<string, boolean> = { availability: upcoming.length > 0, rooms: upcoming.length > 0, review: upcoming.length > 0 && assigned === upcoming.length, publish: !!roundBooking?.bookingPublishedAt && !roundBooking.bookingPaused }
+  const roundReplies = replies?.roundId === round ? replies.progress : null
+  const stepDone: Record<string, boolean> = { availability: availabilityStepDone(roundReplies, upcoming.length), rooms: upcoming.length > 0, review: upcoming.length > 0 && assigned === upcoming.length, publish: !!roundBooking?.bookingPublishedAt && !roundBooking.bookingPaused }
   async function removeTime(roomId: string, slotId: string) {
     if (!(await confirm({ title: "Remove this time?", description: "It hasn't been booked.", confirmLabel: "Remove time", tone: "danger" }))) return
     setBusy(roomId); setError(""); setNotice("")
@@ -152,17 +177,42 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
     catch (error) { setValue(previousValue); setError(userMessage(error, "Could not update 25Live status.")) }
     finally { setBusy("") }
   }
+  // Booked rooms nobody can open yet (any round). Owners get a link to the section; others learn who can act.
+  // Not in Demo: its sample interviews open by assignment alone, so nothing there waits on an approval.
+  const waitingRooms = data && !demo.isDemoEnabled ? roomsWaitingForPanelApproval(data.rooms, data.bookings) : []
+  const waitingRound = (waitingRooms.find(room => room.roundId === round) ?? waitingRooms[0])?.roundId ?? round
+  function openInterviewerAccess() {
+    if (!data) return
+    if (waitingRound !== round) {
+      if (!canLeaveWorkspace()) return
+      setWeek(interviewRoundWeek(data, waitingRound)); setDate(""); setRound(waitingRound); setAutoStart(false); setCoverage(null)
+    }
+    setTab("review"); setPanelVisited(true); setSelectedSession(""); setNotice(""); showAccess()
+    const next = new URL(url("review", waitingRound, "", waitingRound === round ? week : interviewRoundWeek(data, waitingRound), ""), window.location.origin)
+    next.searchParams.set(INTERVIEWER_ACCESS_PARAM, "open")
+    window.history.pushState(null, "", next.pathname + next.search)
+  }
   return <SchedulingToolsProvider>
+    {sheet.dialog}
     {active && !validated && (error ? <div role="alert">{error} <Button variant="outline" onClick={() => setRefresh(v => v + 1)}>Retry</Button></div> : <LoadingState label="Loading interview scheduling…" layout="calendar" calendarView="week" rows={3} />)}
     <div hidden={!active || !validated}><div className="ir-manager space-y-4">
-    <header className="flex flex-wrap items-center justify-between gap-3"><h2 className="oc-section-heading">Interview schedule</h2><div className="flex flex-wrap items-center gap-2">{coverage?.myEligible && <AvailabilityButton clubId={clubId} roundId={round} />}<SchedulingOverflowMenu items={[{ id: "preview", label: "Applicant preview", onSelect: () => navigateSection("preview") }, { id: "booking", label: "Booking settings", disabled: !roundBooking, onSelect: () => setBookingSettingsOpen(true) }]} /></div></header>
+    <header className="flex flex-wrap items-center justify-between gap-3"><h2 className="oc-section-heading">Interview schedule</h2><div className="flex flex-wrap items-center gap-2">{coverage?.myEligible && <AvailabilityButton clubId={clubId} roundId={round} />}<SchedulingOverflowMenu items={[{ id: "preview", label: "Applicant preview", onSelect: () => navigateSection("preview") }, { id: "booking", label: "Booking settings", disabled: !roundBooking, onSelect: () => setBookingSettingsOpen(true) }, ...sheet.items]} /></div></header>
+    {sheet.pending}
+    {validated && waitingRooms.length > 0 && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 p-4">
+      <div className="min-w-0"><p className="font-medium">Panels waiting for approval</p>
+        <p className="text-sm text-muted-foreground">{panelsWaitingSummary(waitingRooms.length, !!interviewerAccess)}</p></div>
+      {interviewerAccess && <Button asChild variant="outline"><a href={interviewerAccessHref(clubId, waitingRound)} onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; event.preventDefault(); openInterviewerAccess() }}>Review interviewers</a></Button>}
+    </div>}
     {validated && error && <div role="alert" className="text-sm text-destructive">{error} <Button variant="outline" onClick={() => setRefresh(v => v + 1)}>Retry</Button></div>}{notice && <p role="status" className="text-sm">{notice}</p>}{roomReminder && <RoomSavedReminder onDismiss={() => setRoomReminder(false)} />}
     {!data && loading ? <LoadingState label="Loading interview scheduling…" layout="calendar" calendarView="week" rows={3} /> : data && <>
       <div className="flex flex-wrap items-end gap-3"><RoundSelect label="Recruitment round" includeAll={false} value={round} onChange={value => { if (!canLeaveWorkspace()) return; const nextWeek = interviewRoundWeek(data, value); setWeek(nextWeek); setDate(""); setRound(value); setPanelVisited(false); setAutoStart(false); setCoverage(null); setSelectedSession(""); const nextSection = schedulingEntry(data,value); setTab(nextSection); if (nextSection === "review") setPanelVisited(true); window.history.pushState(null, "", url(nextSection, value, "", nextWeek, "")) }} rounds={data.rounds} /><div className="oc-filter-field"><span className="oc-filter-field-label">Interview date</span><DateField label="Filter interview date" value={date} placeholder="All dates" clearLabel="All dates" onChange={value => { setDate(value); if (value) setWeek(monday(value)); window.history.pushState(null, "", url(tab, round, value, value ? monday(value) : week)) }} /></div></div>
       {tab !== "bookings" && <Stepper label="Scheduling workflow" current={step} onSelect={navigateSection} steps={schedulingSteps.map(item => ({ ...item, complete: stepDone[item.id] }))} />}
       {!round ? <p className="rounded-xl border border-dashed p-4 text-sm">Create an interview round in recruitment settings to begin.</p> : <>
+        {roundReplies && ["rooms", "review", "fill"].includes(tab) && (roundReplies.submitted === 0 && roundReplies.waiting > 0
+          ? <div role="status" className="flex flex-col items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between"><p>No interviewer has shared availability for this round yet, so Assign can&apos;t fill any times. {availabilityWaitingLine(roundReplies)}</p><Button size="sm" variant="outline" onClick={() => navigateSection("availability")}>Collect availability</Button></div>
+          : availabilityWaitingLine(roundReplies) && <p className="text-sm text-muted-foreground">{availabilityWaitingLine(roundReplies)}</p>)}
         <div hidden={tab !== "publish"}>{data.rounds.find(r=>r.id===round)?.booking && <InterviewBookingPublication key={`${round}:${data.rounds.find(r=>r.id===round)!.booking!.bookingRevision}`} clubId={clubId} roundId={round} settings={data.rounds.find(r=>r.id===round)!.booking!} cycles={data.cycles??[]} rooms={data.rooms.filter(r=>r.roundId===round)} onChanged={()=>setRefresh(v=>v+1)} onPublished={() => navigateSection("bookings")} onFixSlot={slotId => navigateSection("review", true, slotId)} onTimes={() => navigateSection("rooms")} settingsOpen={bookingSettingsOpen} onSettingsOpenChange={setBookingSettingsOpen} />}</div>
-        <div hidden={tab !== "availability"}><AdminAvailabilityOverview key={round} clubId={clubId} roundId={round} week={week} onWeekChange={value => { setWeek(value); window.history.pushState(null, "", url(tab, round, date, value)) }} onOpenSession={(_roomId, slotId) => navigateSection("review", true, slotId)} /></div>
+        <div hidden={tab !== "availability"}><AdminAvailabilityOverview key={round} clubId={clubId} roundId={round} week={week} onData={onAvailabilityData} onWeekChange={value => { setWeek(value); window.history.pushState(null, "", url(tab, round, date, value)) }} onOpenSession={(_roomId, slotId) => navigateSection("review", true, slotId)} /></div>
         <div hidden={!["rooms", "bookings", "preview"].includes(tab)} className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-medium">{tab === "bookings" ? "Bookings" : tab === "preview" ? "Applicant preview" : "Rooms and time slots"}</h3>{tab === "rooms" ? <Button variant={rooms.length ? "outline" : "default"} onClick={() => { setSource(undefined); setCreate(true) }}><Plus size={16}/>Add interview times</Button> : tab === "bookings" && <div className="flex items-center gap-3"><span className="text-sm text-muted-foreground">{data.rounds.find(r=>r.id===round)?.booking ? bookingState(data.rounds.find(r=>r.id===round)!.booking!,rooms) : "Draft"}</span><Button variant="outline" onClick={() => navigateSection("review")}>Edit schedule</Button></div>}</div>
           <div hidden={tab !== "rooms"}><div className="grid gap-4 lg:grid-cols-2">{rooms.map(room => <RoomCard key={room.id} room={room} workspace={data} date={date} selectedSession={selectedSession} coverage={coverage?.slots ?? []} shortageIds={shortageIds} busy={busy === room.id || loading} onAutoFill={() => navigateSection("review", !!room.slots.some(s => s.panelScheduleVersionId), room.slots.find(s => +new Date(s.startTime) > Date.now())?.id ?? "")} onStaffing={async (needed, slotId) => { setBusy(room.id); setError(""); try { const saved = await setInterviewStaffingRequirement({ clubId, roomId: room.id, slotId, needed, revision: slotId ? room.slots.find(s => s.id === slotId)?.staffingRevision ?? 0 : room.staffingRevision ?? 0 }); setData(previous => previous ? { ...previous, rooms: previous.rooms.map(current => current.id !== room.id ? current : slotId ? { ...current, slots: current.slots.map(slot => slot.id === slotId ? { ...slot, interviewersNeeded: needed, staffingRevision: saved.revision } : slot) } : { ...current, interviewersNeeded: needed!, staffingRevision: saved.revision }) } : previous); setNotice("Saved. Check this room again under Confirm interviewers."); setRefresh(v => v + 1); window.dispatchEvent(new Event("outclass:staffing-changed")) } catch (error) { setError(userMessage(error, "Could not save staffing requirement.")) } finally { setBusy("") } }} onRename={name => renameRoom(room.id, name)} onRemoveTime={slotId => removeTime(room.id, slotId)} onExternalBooked={booked => markExternallyBooked(room.id, room.externallyBookedAt ?? null, booked)} onCopy={() => { setSource(room); setCreate(true) }} onToggle={async () => { if (room.isOpen && !(await confirm({ title: "Stop new bookings for this room?", description: "Confirmed reservations keep their time and location.", confirmLabel: "Stop bookings" }))) return; setBusy(room.id); try { const saved = await setInterviewRoomOpen({ roomId: room.id, open: !room.isOpen }); if (saved?.noLongerOffered) setNotice(offeredNotice(saved.noLongerOffered)); setRefresh(v => v + 1); window.dispatchEvent(new Event("outclass:staffing-changed")) } catch { setError("Could not update room.") } finally { setBusy("") } }} />)}</div>{!rooms.length && <div className="rounded-xl border border-dashed p-5"><h3 className="oc-card-heading">No rooms for {roundName}{date ? " on this date" : ""}</h3><p className="my-2 text-sm text-muted-foreground">Add a room and its time slots. You assign interviewers in the next step.</p></div>}</div>
           {tab === "bookings" && (progress => progress ? <p className="text-sm text-muted-foreground">{bookingProgress(progress)}</p> : null)(data.rounds.find(r => r.id === round)?.progress)}
@@ -170,7 +220,8 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
           {tab === "preview" && <BookingPicker key={round} rooms={data.rooms.filter(r => r.roundId === round)} clubName={data.clubName} roundName={roundName ?? "Interview"} preview />}
         </div>
         {panelVisited && <div hidden={tab !== "fill" && tab !== "review"}>{<PanelPreviewWorkspace key={round} visible={tab === "fill" || tab === "review"} clubId={clubId} roundId={round} bookingSettings={data.rounds.find(r => r.id === round)?.booking} autoStart={autoStart} autoRequest={autoRequest} autoFillPublished={autoFillPublished} initialWindow={date && rooms[0] ? { start: dayStartInstant(date, zone).toISOString(), end: dayStartInstant(addDays(date, 1), zone).toISOString() } : undefined} initialSession={selectedSession} initialDate={date || undefined} onGenerated={proposalGenerated} onRooms={() => navigateSection("rooms")} onApproved={() => navigateSection("publish")} />}</div>}
-        {interviewerAccess && <details hidden={tab !== "fill" && tab !== "review"} className="border-t pt-2"><summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Interviewer access and question editors</summary>{interviewerAccess}</details>}
+        {tab === "publish" && data.rounds.find(r => r.id === round)?.questions === 0 && <p className="text-sm text-muted-foreground">Optional: this round has no interview questions yet, so interviewers start with an empty list. {data.canEditQuestions ? <Link href={interviewSetupHref(clubId, round)} className="underline underline-offset-4">Add questions</Link> : "A President, Vice-president or Board member can add them under Questions."}</p>}
+        {interviewerAccess && <details ref={accessSection} id={INTERVIEWER_ACCESS_ANCHOR} open={accessOpen} onToggle={event => setAccessOpen(event.currentTarget.open)} hidden={tab !== "fill" && tab !== "review"} className="scroll-mt-24 border-t pt-2"><summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">{INTERVIEWER_ACCESS_SECTION}</summary>{interviewerAccess}</details>}
         {stepIndex >= 0 && <StepperNav onBack={stepIndex > 0 ? () => navigateSection(schedulingSteps[stepIndex - 1].id) : undefined} backLabel={stepIndex > 0 ? `Back: ${schedulingSteps[stepIndex - 1].label}` : undefined}
           onNext={stepIndex < schedulingSteps.length - 1 ? () => navigateSection(schedulingSteps[stepIndex + 1].id) : undefined} nextLabel={stepIndex < schedulingSteps.length - 1 ? `Next: ${schedulingSteps[stepIndex + 1].label}` : undefined}
           nextDisabled={step === "rooms" && !upcoming.length || step === "review" && !assigned} />}

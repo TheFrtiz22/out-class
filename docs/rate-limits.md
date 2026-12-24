@@ -4,7 +4,7 @@ OutClass limits abusable endpoints at two layers. Each layer covers a gap the ot
 
 | Layer | Where | Scope | Purpose |
 |---|---|---|---|
-| Global | Vercel Firewall custom rules (owner configures them in the dashboard) | All instances, before any function runs | Stops floods and enumeration across the fleet, at no function cost |
+| Global | Vercel Firewall custom rules (live in Log mode since Dec 15, 2026; the owner changes them in the dashboard) | All instances, before any function runs | Stops floods and enumeration across the fleet, at no function cost |
 | Per instance | `lib/rate-limit-core.ts` (edge-safe core), `lib/rate-limit.ts` (route handlers), `lib/rate-limit-action.ts` (server actions), `middleware.ts` (`/q/*`, `/api/csp-report`) | One serverless instance | Bounds the cost of a burst that reaches one instance, returns a proper 429, works locally and on previews |
 | Database (exports only) | `app/api/club-exports/route.ts` reads the caller's last `club.export.*` audit rows (at most 10) | All instances | Each export opens a snapshot transaction of up to 20 s, so the limit has to hold across instances. No new table or migration: every export already writes one `AuditLog` row, and `[actorId, createdAt]` is indexed |
 
@@ -73,20 +73,24 @@ These limits apply only to requests that come through this route. A client can a
 - **Signup code resend.** `supabase.auth.resend` and the email-code sign-in are called from the browser directly to Supabase Auth, so the app never handles them. They are bounded by Supabase's auth rate limits and by Turnstile or captcha. Owner: review **Authentication → Rate Limits** (email sent, OTP, verify) and enable Bot and Abuse Protection.
 - **Other authenticated server actions** are not limited individually. They require a session, and the Firewall rule on server-action POSTs below covers them.
 
-## Vercel Firewall rules for the owner to add
+## Vercel Firewall rules (global)
 
-Add these in the dashboard under **Project → Firewall → Configure → Custom Rules**. Start each rule in **Log** mode for a day, check the matched traffic, then switch it to **Rate Limit** with the action shown. Use the **Fixed Window** algorithm and the **IP Address** key throughout. Each rate-limit rule needs one condition group; the conditions listed in a group are combined with AND.
+The eight rate-limit rules below are live in the project's Firewall (**Project → Firewall → Configure → Custom Rules**). They have run in **Log** mode since Dec 15, 2026, so they count matching requests but block nothing yet. After the match logs have been reviewed, each rule switches from **Log** to **Rate Limit** with a 429 response, one rule at a time: rule 1 first and rule 8 last, at least 24 hours apart, with the logs checked again before each switch. Firewall changes are made in the dashboard by the project owner; update the **Status** column here when a rule switches.
 
-| # | Name | Conditions | Window / limit | Action |
-|---|---|---|---|---|
-| 1 | Auth and public forms | Request Path **starts with** `/api/auth/` **AND** Method **equals** `POST` **AND** Request Path **does not equal** `/api/auth/logout` | 900 s / 60 | 429 (Too Many Requests) |
-| 2 | School requests | Request Path **equals** `/api/school-requests` **AND** Method **equals** `POST` | 3600 s / 10 | 429 |
-| 3 | Exports | Request Path **equals** `/api/club-exports` | 600 s / 20 | 429 |
-| 4 | Short links | Request Path **starts with** `/q/` | 60 s / 600 | 429 |
-| 5 | Calendar feed | Request Path **starts with** `/api/calendar-feed/` | 60 s / 300 | 429 |
-| 6 | Club images | Request Path **equals** `/api/club-assets` | 60 s / 600 | 429 |
-| 7 | Server actions | Method **equals** `POST` **AND** Request Header `next-action` **exists** | 60 s / 1200 | 429 |
-| 8 | API catch-all | Request Path **starts with** `/api/` **AND** Request Path **does not start with** `/api/internal/` | 60 s / 600 | 429 |
+All eight use the **Fixed Window** algorithm and the **IP Address** key. Each rule has one condition group; the conditions in a group are combined with AND.
+
+**Window limit.** Vercel Pro accepts rate-limit windows of at most 600 seconds. Rules 1 and 2 were first written with longer windows (60 per 900 s and 10 per 3600 s) and now use 600 s windows with lower counts, as shown below. Keep every window at 600 s or less unless the plan changes.
+
+| # | Name | Conditions | Window / limit | Status | Action once enforced |
+|---|---|---|---|---|---|
+| 1 | Auth and public forms | Request Path **starts with** `/api/auth/` **AND** Method **equals** `POST` **AND** Request Path **does not equal** `/api/auth/logout` | 600 s / 40 | Log | 429 (Too Many Requests) |
+| 2 | School requests | Request Path **equals** `/api/school-requests` **AND** Method **equals** `POST` | 600 s / 2 | Log | 429 |
+| 3 | Exports | Request Path **equals** `/api/club-exports` | 600 s / 20 | Log | 429 |
+| 4 | Short links | Request Path **starts with** `/q/` | 60 s / 600 | Log | 429 |
+| 5 | Calendar feed | Request Path **starts with** `/api/calendar-feed/` | 60 s / 300 | Log | 429 |
+| 6 | Club images | Request Path **equals** `/api/club-assets` | 60 s / 600 | Log | 429 |
+| 7 | Server actions | Method **equals** `POST` **AND** Request Header `next-action` **exists** | 60 s / 1200 | Log | 429 |
+| 8 | API catch-all | Request Path **starts with** `/api/` **AND** Request Path **does not start with** `/api/internal/` | 60 s / 600 | Log | 429 |
 
 The same conditions in the Firewall API/CLI form, for rules that are fiddly in the dashboard:
 
@@ -99,8 +103,8 @@ rule 8: {"type":"path","op":"pre","value":"/api/"}  {"type":"path","op":"pre","v
 Notes:
 
 - **Never limit cron.** Rule 8 excludes `/api/internal/`, and no other rule matches it. Vercel Cron calls those routes with the bearer secret.
-- **Order.** Place rules 1–7 above rule 8 so the narrow limits apply first.
-- **Campus networks.** Rules 4 and 7 count per IP, and many students can share one university address during an event. Rule 4 matches the in-app 600/min so a 200-person check-in fits. Rule 7 covers every signed-in server action (search, saves) from a shared address, which is why it sits well above the per-account search limit. If the logs show legitimate traffic near a limit, raise the Firewall rule rather than lowering the in-app limit.
+- **Order.** Rules 1–7 sit above rule 8 so the narrow limits apply first. Keep rule 8 last.
+- **Campus networks.** Rules 4 and 7 count per IP, and many students can share one university address during an event. Rule 4 matches the in-app 600/min so a 200-person check-in fits. Rule 7 covers every signed-in server action (search, saves) from a shared address, which is why it sits well above the per-account search limit. Rule 1 is tighter than the in-app auth limits, so check the logs for campus addresses near 40 per 10 minutes before it is enforced. If the logs show legitimate traffic near a limit, raise the Firewall rule rather than lowering the in-app limit.
 - **Signup** (60/h in the app) is a server action, so the only Firewall rule that covers it is rule 7, plus Turnstile and Supabase's auth limits.
 - **Sign-out** is excluded from rule 1 so it always works.
 - **Attack Challenge Mode** stays available as an emergency switch. It challenges every visitor, including calendar clients, so turn it off again once an attack ends.

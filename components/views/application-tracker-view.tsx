@@ -386,7 +386,7 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
           <p role="status" className="sr-only">{pluralize(visible.length, "application")} shown</p>
           {syncNote && <p role="status" className="text-xs text-muted-foreground">{syncNote}</p>}
           <ul className={stage === "drafts" ? "oc-application-management-list" : "oc-status-list"}>
-            {visible.map(item => <li key={item.id}>{stage === "drafts" ? <ApplicationManagementCard application={item} deadline={demoDeadline(item.clubId)} sample={demo.isDemoEnabled} onOpen={() => open(item)} /> : <ApplicationStatusCard application={item} now={now} onOpen={() => { open(item); setStatusId(item.id) }} />}</li>)}
+            {visible.map(item => <li key={item.id}>{stage === "drafts" ? <ApplicationManagementCard application={item} deadline={demoDeadline(item.clubId)} sample={demo.isDemoEnabled} now={now} onOpen={() => open(item)} /> : <ApplicationStatusCard application={item} now={now} onOpen={() => { open(item); setStatusId(item.id) }} />}</li>)}
           </ul>
           {!visible.length && <EmptyState role="status" density="compact" tone="outlined" title={`No applications in ${applicationStages.find(item => item.id === stage)!.label}.`} description={stage === "drafts" ? "You have no drafts in progress." : "None of your applications are at this stage right now."} />}
         </>

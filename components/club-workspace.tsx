@@ -19,6 +19,7 @@ const ScreeningDashboardView = dynamic(() => import("@/components/views/screenin
 import { HomeAnnouncements } from "@/components/club-home/home-announcements";
 import type { ViewId } from "@/lib/views";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { serverClock } from "@/lib/server-clock";
 import { useRevalidate } from "@/hooks/use-revalidate";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
@@ -26,6 +27,7 @@ import { useDemoMode } from "@/contexts/demo-context";
 import { clubInterviewHref, legacyInterviewRoomHref } from "@/lib/interview-entry";
 import { applicantInterviewHref, legacyApplicantInterviewHref } from "@/lib/applicant-interview-navigation";
 import { interviewCapabilities } from "@/lib/interview-access";
+import { interviewScheduleSheetAccess } from "@/lib/interview-schedule-access";
 import { hasPermission, hasWorkspace } from "@/lib/permissions";
 import { isAlumniProfile } from "@/lib/graduation";
 import {
@@ -193,6 +195,10 @@ export function ClubWorkspace({
   ]);
   const data = cache[overviewView];
   const current = data?.scope === scope && data.value.club.id === clubId ? data.value : null;
+  // The overview's read time is a server time: the Recruiting countdown then runs on the server's clock.
+  // Demo data is dated by this device, so it is not a reading.
+  const overviewReadAt = demo.isDemoEnabled ? null : current?.operations?.asOf;
+  useEffect(() => { if (overviewReadAt) serverClock.observe(overviewReadAt) }, [overviewReadAt]);
   // Overview has no Refresh button: it reloads after mutations elsewhere and when the person returns.
   useRevalidate(() => setRetry(n => n + 1), { enabled: needsOverview && !!current, events: OVERVIEW_EVENTS, scopes: OVERVIEW_SCOPES });
   const mode = section === "recruitment" ? "recruiting" : "club";
@@ -260,7 +266,7 @@ export function ClubWorkspace({
             {section === "members" && (demo.isDemoEnabled ? <ClubMembers key={clubId} clubId={clubId} /> : <SelectedClubWorkspace kind="members" clubId={clubId} privacyScope={scope} />)}
             {section === "alumni" && (demo.isDemoEnabled ? <p className="text-sm text-muted-foreground">Club alumni are available outside Demo Mode.</p> : <ClubAlumni key={clubId} clubId={clubId} />)}
             {section === "settings" && <ClubSettingsWorkspace key={clubId} clubId={clubId} onSaved={() => { setRetry(n => n + 1); setPrivacyRevision(n => n + 1) }} />}
-            {section === "recruitment" && (active === "decisions" ? <DecidePage clubId={clubId} member={membership} /> : active === "application" ? <RecruitingApplication clubId={clubId} member={membership} /> : active === "resumes" || active === "reviews" ? <ApplicantInterviewReviews clubId={clubId} tool={active} /> : active === "overview" && current ? <RecruitingOverview data={current} refreshing={overviewPending} onChanged={() => setRetry(n => n + 1)} /> : active === "interviews" ? <div className="space-y-3">{(hasPermission(membership, "interviews.manage") || interviewCapabilities(membership).editKit || interviewCapabilities(membership).participate || interviewCapabilities(membership).readClosing) && <RecruitmentWorkspace clubId={clubId} member={membership} onInterview={openInterviewRoom} initialTool="kits" />}</div> : <>{(demo.isDemoEnabled ? <LiveLeaderWorkspace key={privacyRevision} scoped initialDecision={decisionFilter(params.get("decision"))} /> : <SelectedClubWorkspace kind="pipeline" clubId={clubId} privacyScope={scope} decision={decisionFilter(params.get("decision"))} />)}</>)}
+            {section === "recruitment" && (active === "decisions" ? <DecidePage clubId={clubId} member={membership} /> : active === "application" ? <RecruitingApplication clubId={clubId} member={membership} /> : active === "resumes" || active === "reviews" ? <ApplicantInterviewReviews clubId={clubId} tool={active} /> : active === "overview" && current ? <RecruitingOverview data={current} refreshing={overviewPending} onChanged={() => setRetry(n => n + 1)} /> : active === "interviews" ? <div className="space-y-3">{(hasPermission(membership, "interviews.manage") || interviewCapabilities(membership).editKit || interviewCapabilities(membership).participate || interviewCapabilities(membership).readClosing || interviewScheduleSheetAccess(membership).open) && <RecruitmentWorkspace clubId={clubId} member={membership} onInterview={openInterviewRoom} initialTool="kits" />}</div> : <>{(demo.isDemoEnabled ? <LiveLeaderWorkspace key={privacyRevision} scoped initialDecision={decisionFilter(params.get("decision"))} /> : <SelectedClubWorkspace kind="pipeline" clubId={clubId} privacyScope={scope} decision={decisionFilter(params.get("decision"))} />)}</>)}
           </section>}
         </>}
         {membership && <RecruitingSettingsDrawer open={settingsOpen} section={settingsSection ?? "anonymous"} clubId={clubId} canIdentify={hasPermission(membership, "applicants.identify")}

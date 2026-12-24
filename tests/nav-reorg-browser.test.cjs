@@ -61,17 +61,17 @@ test('browser: old links, Decide stepper, Recruiting settings drawer, Calendar s
   await page.keyboard.press('Escape'); await drawer.waitFor({ state: 'hidden' })
   await expect(recruiting.getByRole('button', { name: 'Auto-reject rules', exact: true })).toBeFocused()
 
-  // Decide: Overview (the default), then Review → Vote → Send, as one stepper with counts as badges; the round
+  // Decide: Overview (the default), then Review → Voting room → Send, as one stepper with counts as badges; the round
   // dropdown shares the header row; round and step both live in the URL and in history.
   await open('section=recruitment&tool=decisions')
   await expect(page.locator('main h1').first()).toHaveText('Decide')
   const steps = page.getByRole('navigation', { name: 'Decide steps', exact: true })
   await expect(steps.getByRole('button')).toHaveCount(4)
   const overview = steps.getByRole('button', { name: /^Overview/ })
-  const reviewStep = steps.getByRole('button', { name: /^Review/ }), vote = steps.getByRole('button', { name: /^Vote/ }), send = steps.getByRole('button', { name: /^Send/ })
+  const reviewStep = steps.getByRole('button', { name: /^Review/ }), vote = steps.getByRole('button', { name: /^Voting room/ }), send = steps.getByRole('button', { name: /^Send/ })
   await expect(overview).toHaveAttribute('aria-current', 'step')
   // A zero count shows no badge (the spoken label still says 0); a non-zero count shows the same number as a badge.
-  await expect(vote).toHaveText(/Vote, (0 sessions to run|([1-9]\d*) sessions? to run\2)$/); await expect(send).toHaveText(/Send, (0 applicants ready to send|([1-9]\d*) applicants? ready to send\2)$/)
+  await expect(vote).toHaveText(/Voting room, (0 sessions to run|([1-9]\d*) sessions? to run\2)$/); await expect(send).toHaveText(/Send, (0 applicants ready to send|([1-9]\d*) applicants? ready to send\2)$/)
   await expect(steps.locator('.oc-stepper-badge').filter({ hasText: /^0$/ })).toHaveCount(0)
   // Review (#281): a summary that opens the shared applicant review in Applicants (pending a decision, review open),
   // instead of repeating the Applicants table; then back to Decide and Overview before the round and history checks.
@@ -113,7 +113,7 @@ test('browser: old links, Decide stepper, Recruiting settings drawer, Calendar s
   await vote.click(); await expect.poll(params).toEqual(expect.objectContaining({ decisionTab: 'voting', roundId: expect.stringMatching(/./) }))
   await expect(vote).toHaveAttribute('aria-current', 'step')
   // Round and step changes are history entries: Back returns to Overview with the round, Back again to the explicit
-  // All (still not replaced by the default), Back again to the default round; Forward returns to Vote.
+  // All (still not replaced by the default), Back again to the default round; Forward returns to Voting room.
   const selectedRound = params().roundId
   await page.goBack(); await expect(overview).toHaveAttribute('aria-current', 'step')
   await expect.poll(params).toEqual(expect.objectContaining({ roundId: selectedRound }))
@@ -127,14 +127,14 @@ test('browser: old links, Decide stepper, Recruiting settings drawer, Calendar s
   await page.goForward(); await expect(vote).toHaveAttribute('aria-current', 'step')
   await expect.poll(params).toEqual(expect.objectContaining({ decisionTab: 'voting', roundId: selectedRound }))
   // Overview's step links are real links.
-  await page.goBack(); await expect(page.getByRole('link', { name: 'Open Vote', exact: true })).toHaveAttribute('href', /decisionTab=voting/)
-  await page.getByRole('link', { name: 'Open Vote', exact: true }).click(); await expect(vote).toHaveAttribute('aria-current', 'step')
+  await page.goBack(); await expect(page.getByRole('link', { name: 'Open Voting room', exact: true })).toHaveAttribute('href', /decisionTab=voting/)
+  await page.getByRole('link', { name: 'Open Voting room', exact: true }).click(); await expect(vote).toHaveAttribute('aria-current', 'step')
   await send.click(); await expect.poll(params).toEqual(expect.objectContaining({ decisionTab: 'letters', roundId: expect.any(String) }))
   await expect(send).toHaveAttribute('aria-current', 'step')
   await page.getByRole('heading', { name: 'Decision letters', exact: true }).waitFor()
   await expect(page.getByRole('group', { name: 'Letter outcome' }).getByRole('button')).toHaveText(['Accepted', 'Not accepted', "Didn't advance", 'Waitlisted'])
   await expect(page.getByRole('button', { name: /^Next:/ })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Back to Vote', exact: true }).click()
+  await page.getByRole('button', { name: 'Back to Voting room', exact: true }).click()
   await expect.poll(params).toEqual(expect.objectContaining({ decisionTab: 'voting' }))
   await page.goBack(); await expect.poll(params).toEqual(expect.objectContaining({ decisionTab: 'letters' }))
 
@@ -144,14 +144,16 @@ test('browser: old links, Decide stepper, Recruiting settings drawer, Calendar s
   const jump = page.getByRole('navigation', { name: 'Calendar sections', exact: true })
   await expect(jump.getByRole('link')).toHaveText(['Meetings', 'Events'])
   await expect(page.getByRole('heading', { name: 'Meetings', exact: true })).toBeVisible()
-  await expect(page.getByText(/Events aren’t available in Demo/)).toBeVisible()
+  // Demo lists the club's events too (lib/demo/campus-events.ts).
+  await expect(page.locator('#calendar-events')).toBeVisible()
+  await expect(page.getByText(/Events aren’t available in Demo/)).toHaveCount(0)
   await jump.getByRole('link', { name: 'Events', exact: true }).click()
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('#calendar-events')
   await expect(page.getByRole('switch', { name: 'Show past', exact: true })).toHaveAttribute('aria-checked', 'false')
   await expect(page.getByRole('combobox', { name: 'Audience', exact: true })).toHaveText(/Audience:?\s*All/)
   await open('section=calendar&type=events')
   await expect(page.getByRole('heading', { name: 'Meetings', exact: true })).toBeAttached()
-  await expect(page.getByText(/Events aren’t available in Demo/)).toBeInViewport()
+  await expect(page.locator('#calendar-events')).toBeInViewport()
 
   // Review applicants opens the full-screen review on Pending; ←/→ move between applicants ("X of N").
   await open('section=recruitment&tool=applicants')

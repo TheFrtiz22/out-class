@@ -2,6 +2,14 @@
 
 Appended by `outclass-release-check`. Newest first.
 
+## 2026-12-15 O-07 application receipts (PR #749)
+
+- Tests first: `tests/application-receipt-e2e.test.cjs` adds 7 tests to the `--application-writing` runner (real local Supabase Auth, PostgreSQL with every migration, production build, Chromium at 390x844). Cases: receipt contract and receipt read, two windows, a lost response, a failed receipt read, device sleep past the retry deadline, a receipt that does not match, a 300,000-character draft. On main's behaviour all 7 failed in CI (three runs); each failure was on the behaviour under test, not the setup.
+- Fix: save and submit return a receipt (application id, server time, SHA-256 digest of the stored answers); a new read returns the caller's own receipt. The form calls a save or submit done only when a receipt matches the answers on screen; otherwise it shows "Checking submission" (or "Checking save"), keeps a local copy and offers Check again. A retry whose wait ends past its deadline is not sent. Demo Mode returns the same receipt shape. No migration; no change to auth, Storage or CSP.
+- CI on the fix: Applicant workflow / application-writing 8/8 pass, 0 skipped; validate, Integration infrastructure coverage, Native PostgreSQL / security and / transactions, mobile, CodeQL, gitleaks, dependency-audit: pass. Local: typecheck and lint clean; the five touched unit files 57/57; mock browser tests run in CI only (the local Chromium download is refused).
+- Reviewers: failure-path (first pass) found a committed submit whose retries then failed could show an error; fixed. Second pass, two medium (a plain refusal after an uncertain attempt; an autosave with a mismatched receipt) and one low (a second confirmation if a callback threw); fixed, with mock browser tests; recheck found nothing blocking. Test-gap: conflicting-window test and a unit comparison fixed; nothing blocking. authz: receipt-read checks added (own, none, another student); matrix row added. nextjs: status check, crypto guard, Check again focus and message; fixed.
+- Not covered (follow-ups): link-normalized answers in the real-stack test; the next save after a mismatched receipt on the real stack; Demo Mode receipts; the kept copy cleared after success and offered again after reload; the receipt read has no timeout; the autosave status line still shows its generic retry text beside "Checking save".
+
 ## 2026-11-28 DB-OWN-2 operator-owned tables (PR #715, draft, not merged, nothing applied)
 
 - Replaces #200 (closed). Migration `20261205120000_postgres_owned_tables`, ordered after #714's `20261127000000`, which merged to main as d3001125 on 2026-11-28 (code only; its migration is not applied).
@@ -53,7 +61,6 @@ deploy dpl_CKY6uFSoom6tKMBa37QYEhZTiLwt READY yes | new runtime error classes 0 
 - Targeted: tests/storage-policy.test.cjs 4/4 (PGlite, stub storage schema): before the guard an unqualified DELETE or column-free UPDATE as `authenticated` changes the owner's resume rows; after it none change; owner INSERT to a new path and BYPASSRLS service access still work; no-op without Storage. test:migrations 75 applied, RLS 85; lint 0 errors.
 - Not run locally: full unit suite, typecheck and build (SQL and one test file only; CI `validate` covers them), and the real Supabase Storage API (no Docker). CI's Local Auth and Private Storage jobs exercise real uploads.
 - authz-reviewer: no high/medium. Low: not proven against the real Storage API; separate existing gap noted (browser can INSERT to own folder without server-side file validation; bucket has no size or MIME limit).
-
 
 2026-11-05 backend/booking-throughput (merge on bd3e12d3) app gates: test 1588/0/58 migrations 67 ok (80 tables RLS) lint ok types ok build ok | integration skips 58 (env-gated e2e/native suites; security suite run separately 11/11, booking+ballot contention 14/0) | agent-hook tests 29/0 | authz-reviewer: no high/medium, LOW-1/LOW-2 fixed before merge
 deploy <pending> | runtime errors <pending> | advisor delta <n/a, no migration> | rollback target: production deploy of bd3e12d3 | verdict <pending>
@@ -630,3 +637,237 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 - Cause (from the code, not reproduced): `contentPainted` waits for server-rendered content only, so the test could append its unsaved marker and click before React hydrated the pill. A click then is a plain link, and hydration can drop a node added to the page.
 - Change: `shellInteractive` waits until every workspace link has its click handler and the main content area is hydrated, then two frames; each subtest calls it after the first paint. The prompt assertion now says whether the page navigated, the marker was gone, or a save was in flight.
 - Checked here: helper loads, eslint clean; test-gap and nextjs review found nothing blocking. Browser run: CI only (no browser or Docker in the agent workspace).
+
+## 2026-12-18 DECISION-SHEET-HINT-ROW hint row in the decision sheet
+
+- `node --test tests/decision-sheet.test.cjs`: 24/24, 0 skipped (6 new hint-row tests: wording, skip and row numbers, re-saved files, applicant rows never left out, row limit, plan key).
+- Unit files that touch CSV, exports or decision sheets (10 files): 132 pass, 1 skipped, 1 fail. The failure is `club-workspace-refinements-browser`, which cannot launch a browser in this sandbox (pinned Playwright build absent); it fails the same way on main 749b7f75.
+- Disposable PostgreSQL (every migration, non-superuser app role): `decision-sheet-native`, `club-exports-native`, `answers-voting-exports-native` 3/3, 0 skipped. Covers the real download (CSV with the hint; workbook tab without it, after merging main's #774 readable workbook on 2026-12-21), audit row counts, upload with the hint row, the same file again (flagged, no second note) and a re-saved copy (same plan, no second note, not flagged because the check compares bytes).
+- `pnpm run typecheck` clean; `pnpm run lint` 0 errors (16 existing warnings).
+- Not run here: the full `pnpm run test` (browser suites cannot start in this sandbox), `decision-transactions-native` (needs commits a shallow clone lacks), `test:migrations` and `build` (no schema or route-shape change); CI runs them on the PR.
+
+## 2026-12-17 O-09 application deadlines follow the server's clock (#755)
+
+- Before: the application form, the drafts list and the leader's Recruiting countdown read the device's clock, so a phone 6 minutes fast showed a club closed while the server still took submissions, and a phone 6 minutes slow showed it open after closing.
+- Tests first (b513498, CI on a real PostgreSQL with every migration): `application-deadline-clock-e2e` phone 6 minutes fast and 6 minutes slow both failed on main; the case where a submit reaches the server after closing passed (the server already decided). The native boundary subtest's first version gave the statement a test requirement the club did not have; corrected.
+- Fix: `lib/server-clock.ts` keeps the closest server reading (the app shell's render time on hydration, the Recruiting overview's read time); the form and draft card close only by that clock, never by the device clock alone. The server still decides on submit after its locks.
+- Checked here (no repo install; global TypeScript): `server-clock` 5/5, `server-anchored-now`, `minute-clock` pass; other local failures are the same on main (packages not installed). Full suite, typecheck, lint, build and browser runs: CI.
+- Reviewers (authz, failure-path, nextjs, test-gap): nothing blocking. Fixed from their notes: the offset is kept against a steady clock, so a device clock corrected mid-session no longer closes anything early (new unit test); the lock-wait subtest now proves the submit waited on the lock and names the save path; the e2e card checks retry.
+- CI on 3b44f3b: the slow-phone drafts card stayed open. The views had been rendered on the client (React discards server HTML when an update reaches an unhydrated boundary), so the only server reading, taken while hydrating, never happened. The hook now also takes the reading once mounted.
+- Not covered: the mobile app's Explore deadline (pilot is web only). The leader Recruiting countdown has a source check only, no behavioral test (follow-up).
+
+Follow-up on 0c99881: `validate` found 10 unit-harness failures from the new design, not from behavior. Nine harnesses that load `components/app-shell.tsx` with stubbed `@/` modules had no stub for `useServerAnchoredNow`; the shared `tests/helpers/shell-stubs.cjs` now provides one. The ui-audit item 4 check still asserts that a closed draft is never promoted, now against the card's server-clock rule, and adds direct `deadlinePassed` boundary checks.
+
+## 2026-12-18 DECISION-SHEET-BLIND-MSG blind-round sentence only for clubs with a blind round
+- `node --test tests/decision-sheet.test.cjs`: 20/20, 0 skipped; 21/21 after merging main with #765 (2 new: classifier with and without a blind round; preview action passes the club's blind-round count).
+- `pnpm run typecheck`, `pnpm run lint`: clean.
+- `pnpm run test` did not complete in the cloud container: the real-browser tests cannot launch (the pinned Playwright's Chromium build is not installed there) and hang the runner. Without the `-browser` and `-e2e` files, 3,297 tests passed and 0 failed before a 9-minute cap stopped the run; the rest did not run.
+- Not run locally: `tests/decision-sheet-native.test.cjs` (needs disposable PostgreSQL; no Docker daemon), `test:migrations`, `build`. No schema change. The PR's CI is the evidence for these.
+
+## 2026-12-18 · DECIDE-OUT-OF-DATE (`decisions/stale-staged-in-decide`, from main 749b7f75)
+- Targeted: `staged-decision-out-of-date` 3/3, `staged-decision-out-of-date-browser` 1/1 (sandbox Chromium), `send-all-hidden-when-empty`, `decide-send-badge`, `staged-decision-send-batches`, `review-decisions-demo`, `live-applicant-views`, `applicant-phone`: 29/29 in the first run, 0 skipped. `tsc --noEmit` clean. eslint on the changed files: 0 errors, 1 warning on an untouched line (`decide-page.tsx:59`, exhaustive-deps).
+- Not run here: `decision-sheet-native` step 4b (needs the disposable PostgreSQL; skipped locally, 1 skip) and the full `pnpm run test`, which did not finish in the sandbox within 30 minutes. Both, with lint, build and migrations, are left to CI on the PR.
+- Reviewers (nextjs, test-gap): nothing blocking. Taken from their notes: the disabled checkbox is described by its "Out of date" chip for screen readers; the server list's flag is asserted against real PostgreSQL (round move and status-only change) together with what sending skips.
+- Known limit: staleness is read when the list loads. An applicant changed while Decide › Send is open stays ticked until the next reload; sending still skips it and says so.
+## DECISION-SHEET-HINT (PR #765, 906e941f, 2026-12-18)
+- `node --test tests/decision-sheet.test.cjs`: 19 pass, 0 fail, 0 skipped.
+- Related files (`decision-sheet`, `decision-sheet-native`, `club-exports`, roster import): 72 tests, 71 pass, 1 skipped (native PostgreSQL test, runs in CI's transactions job).
+- `tsc --noEmit`: clean. eslint on `lib/decision-sheet.ts` and `tests/decision-sheet.test.cjs`: clean.
+- Not completed in the cloud sandbox: full `pnpm run test` (browser test files stalled past 10 minutes and the run was stopped), `test:migrations`, full `lint`, `build`. Left to CI on the PR.
+
+## DECISION-SHEET-HINT after merge (PR #765, main 4e0a4412, 2026-12-18)
+- CI on the PR head 410557c5: every check success (validate, Native PostgreSQL transactions and security, applicant workflow, mobile, CodeQL, gitleaks, dependency audit); accessibility, Local Auth and Private Storage jobs skipped by path filter. nextjs-reviewer and test-gap-reviewer: nothing blocking.
+- deploy dpl_Vorvh64UvgUiczbxMDtEcsX3ns1b READY yes | runtime errors in the first minutes: none | advisors not checked (no schema, auth or data-access change) | rollback target dpl_64VLnNfHMGaBnJW5ZqBp3yh3x1GY | release-verifier not run.
+
+## Interview schedule page for sheet-only members (`claude/keen-cerf-vat17m`, 2026-12-21)
+2026-12-21 app gates: test 3773/0/112 migrations pass lint ok (0 errors, 16 existing warnings) types ok | integration skips 112 (need disposable PostgreSQL, Auth or Storage) | agent-hook tests n/a
+- `interview-schedule-native` run separately on a throwaway local PostgreSQL 16: pass. Build not run locally; left to CI.
+- authz-reviewer: no high or medium; 2 low, both existing (older scheduler entry with a suspended club or a graduate still listed as owner; the server refuses). nextjs-reviewer: no bugs. test-gap-reviewer: refusals now assert the permission error on a live upload; workspace, older entry and Demo Mode covered.
+- 2026-12-22, main merged again with #805 (conflict in `room-manager.tsx`: its waiting notice and this branch's shared sheet tools both kept): types ok, lint ok on the touched files, interview/club/resume tests 368/0/7, `interview-schedule-native` 1/0 with the owner's notice asserted for a sheet-only approver. Full suite left to CI.
+- 2026-12-22, `dependency-audit` failed on a new advisory also on main (GHSA-42h4-gpjh-8xhf, domutils 3.2.2 under react-native-svg > css-select 5). Override `react-native-svg>css-select` 7.0.0; pinning domutils 4 alone breaks css-select 5. react-native-svg's CSS inlining gives the same output on 5.2.2 and 7.0.0 (Jest, temporary test) and bundles with Metro for iOS; the app itself doesn't use SVG CSS. Not run on a device.
+
+## DECISION-SHEET-OWN-KEYS (2026-12-18)
+- `node --test tests/decision-sheet.test.cjs`: 21 pass, 0 fail, 0 skipped; without the fix the new own-key test fails (20 pass, 1 fail).
+- `tsc --noEmit`: clean. eslint on the changed files: clean. Full suite, `test:migrations` and `build` left to CI (browser test files stall in the cloud sandbox).
+
+2026-12-19 #768 / 4ce77c95 app gates (CI `validate` on PR head 89d52947; the merged head 4483a48a added only a merge of main and passed every required check): test 3725 pass / 0 fail / 111 skipped of 3836, migrations pass, lint ok, types ok, build ok | integration skips: 5 workflow jobs skipped by their own conditions (accessibility, authenticated-accessibility, native-application-transactions, Local Auth settings and navigation, Private Storage and native PostgreSQL), as on every run of this PR; Native PostgreSQL transactions and security ran green | agent-hook tests 31/0
+deploy dpl_DkTJ6Kc43uXWPgAGUz22gVwNWCKK READY yes | new runtime error classes 0 | advisor delta not measured (no reading before the merge; no schema change; after: security 0, performance 4 unindexed_foreign_keys / 82 unused_index / 1 auth_db_connections_absolute, all INFO) | rollback target dpl_bAfUbTof5qpHP8ZaCJRX5ebJZgXs | verdict WATCH at 20 minutes (release-verifier: short window, cron evidence is log counts, no advisor reading before the merge); nothing new at 15.5 hours (main session reading, not re-judged by release-verifier)
+- 15.5 hours on the deployment (to 2026-12-19 16:39 UTC): 1955 info log lines, 2 error lines, both `admin.request.failure` ADMIN_AUTH_REQUIRED on /platform at 11:32 UTC (a signed-out visit to the admin page; same class as the ADMIN_MFA_REQUIRED denials already in the baseline, unrelated to exports). Nothing from `/api/club-exports`.
+- Cron routes in the first 20 minutes: scheduled-communications 18 log lines, notification-delivery 1, invitation-delivery 0 (silent on success, as the baseline notes); no error or warning lines. HTTP statuses were not read.
+- Not done: nobody has downloaded a decision sheet for one round on production since the deploy, so the new file name and row order are proven by tests (unit, route, and the real-database test in CI), not by a production download.
+- CI note: the first two runs on this PR failed at checkout (runners could not reach GitHub, 19:57–20:04 UTC Dec 18; same failures on other branches and on main). Re-runs passed. The PR was brought up to date with main three times before it merged, because other decision sheet PRs landed while `validate` ran.
+
+## DECIDE-VOTING-ROOM-NAME (PR #773, 2026-12-18)
+- Local: `decide-overview`, `club-exports`, `club-features` 61 pass, 0 fail, 0 skipped; `nav-reorg-browser` 1/1 and three voting browser files 13/13 in Chromium; `tsc --noEmit` clean.
+- CI `validate` on 9fa48362: 3,827 tests, 3,712 pass, 4 fail, 111 skipped. The 4 failures were this PR's: `tests/voting-empty-ready-count.test.cjs` loads the Voting room page with stubbed modules and had no stub for `@/components/icons`, which the page now reaches through `ClubExportLink`. Stub added; the file passes 4/4 locally with the other files that load the page (44/44). All other checks on that commit passed or were skipped by their path filters.
+
+## Post-merge release check for #765 and #772 (collected 2026-12-19 ~23:40 UTC, read-only)
+2026-12-18 #765/4e0a4412 app gates: CI validate (test, migrations, lint, types, build) success on head 410557c5; 11 checks success, 5 skipped by path filter | integration skips 5 jobs (accessibility, authenticated-accessibility, native-application-transactions, Local Auth, Private Storage: path filters, not gaps for a pure-module change) | agent-hook tests n/a
+deploy dpl_Vorvh64UvgUiczbxMDtEcsX3ns1b READY yes | new runtime error classes 0 | advisor delta not comparable (see below) | rollback target dpl_64VLnNfHMGaBnJW5ZqBp3yh3x1GY | verdict OK
+2026-12-19 #772/749fb51b app gates: CI validate success on head ad4e4459 (third run, after merging main twice for conflicts in the test file and the task ledger); 11 checks success, 5 skipped by path filter | integration skips as above | agent-hook tests n/a
+deploy dpl_bAfUbTof5qpHP8ZaCJRX5ebJZgXs READY yes | new runtime error classes 0 | advisor delta not comparable (see below) | rollback target dpl_8i3Pz1FHCn4j1xyZjLko93qAJrfn (stale: production has since moved to dpl_DkTJ6Kc43uXWPgAGUz22gVwNWCKK, #768) | verdict OK
+- Runtime errors: none in the 10 to 15 minutes after either deploy. All 23 groups in the 7-day window are older classes or predate #765; the only later group is ADMIN_AUTH_REQUIRED on /platform (2 events, 2026-12-19 11:32 UTC, on the #768 deploy; access denial, same family as ADMIN_MFA_REQUIRED). None mentions the decision sheet.
+- Cron: production logs, last 6 hours: scheduled-communications 361 records, invitation-delivery 4, notification-delivery 2. Error or fatal records in the last 24 hours on any /api/internal route: 0.
+- Advisors now: security 0 lints; performance unindexed_foreign_keys 4, unused_index 82, auth_db_connections_absolute 1 (all INFO). The newest baseline-log row was 2026-11-08 (security 0/52/43), before the current database project was created on 2026-12-03, so no delta against it is meaningful. The #768 release check (#776) has since recorded the first row for the current database with the same counts, and this check adds a later reading. Migrations applied 110 = 110 on main.
+- release-verifier: WATCH on stale baseline and unobserved cron; both since closed by the main session (cron logs above; current-database baseline rows now in baseline-log.md), not re-judged by release-verifier; no rollback indicated.
+- What the #772 bug did before the fix (traced by running the pre-fix code, 4e0a4412): for an Outcome of `constructor` or `__proto__`, `resolveStagedTarget` matched no case and returned nothing, so the preview showed the row as Ready with the decision "Hold". On confirm, `actions/decision-sheet.ts` reads `row.target!.targetStatus` before any write for that row and throws; the whole upload is one transaction, so nothing from that file would be staged and no note saved. The leader would see a failure, not a wrong decision. The confirm step was traced by reading the code, not run against a database.
+- Whether any past upload was affected (read-only counts, both Supabase projects): staged decisions with an outcome outside the allowed values 0; decision-sheet imports ever confirmed 0; decision-sheet staged audit rows with an outcome outside the five 0. No runtime error or log record mentions `confirmDecisionSheet`. No past upload was affected.
+
+## ROOM-PANEL-PICKER (2026-12-21)
+- `node --test tests/interview-room-panel-picker-browser.test.cjs`: 1 pass. Real components with Demo actions in Chromium, 25 members, at 390 px (touch) and 1280 px. Screenshots also viewed at 320 and 390 px: no sideways scroll.
+- Ten related test files, run one at a time: all pass, 0 skipped. `interview-tab-retention-browser` needed the sandbox's own Chromium, set by a preload outside the repository.
+- `test:migrations`, `test:agent-hooks` (31), `typecheck`, `build`: pass. `lint`: 0 errors, 16 existing warnings. The build ran before the Former member row was added; typecheck, lint and the picker test ran after it.
+- Full `pnpm run test`: not completed in the cloud sandbox. It stalled after 37 results on a browser test that could not find its Chromium. CI is the authority for the whole suite.
+- Not run: signed-in E2E against a real database, a physical phone. No server code changed.
+
+## EXPORTS-WORKBOOK-LAYOUT (PR #774, 2026-12-18)
+- `node --test tests/club-export-workbook.test.cjs`: 18 pass, 0 fail, 0 skipped. The tests read the generated .xlsx back.
+- A generated workbook was also opened with openpyxl 3.1.5 and LibreOffice (headless convert): tabs, frozen pane, filter range, widths, header fill, dates and numbers read as expected. Not opened in Excel or Google Sheets.
+- Non-browser test files (645 of 785) in the cloud sandbox: stopped by the 20-minute limit before the last files finished; 3,493 tests passed, 0 failed, 46 skipped (database-backed tests need PostgreSQL) at that point.
+- `tsc --noEmit`: clean. `pnpm run lint`: 0 errors, 16 existing warnings.
+- Not run locally: browser and e2e test files (they stall in the sandbox), `test:migrations`, `build`.
+- CI on 3bb37ffd: every check run passed or was skipped by its path filter, including `validate`, Native PostgreSQL transactions and security, and the Vercel preview build. Codex review: no findings.
+- authz-reviewer: no blocking findings. test-gap-reviewer: gaps closed with added tests (non-identifying member, fixed clock, more than 26 columns, digit-only text).
+
+## Post-merge release check for #773 (collected 2026-12-20 01:33, 01:51 and ~17:00 UTC, read-only)
+2026-12-20 #773/624b97ad app gates: CI validate (test, migrations, lint, types, build) success on head 31d620be (fifth head: one test-harness fix, then main merged in four times for conflicts in the task ledger and this report); 11 checks success, 5 skipped by path filter | integration skips 5 jobs (accessibility, authenticated-accessibility, native-application-transactions, Local Auth, Private Storage: path filters, not gaps for a label and link change) | agent-hook tests n/a
+deploy dpl_779PQg4Zk3jCjRJevGh2YRSSsreT READY yes | new runtime error classes 0 | advisor delta security 0, performance +3 unused_index (not this PR, see below) | rollback target dpl_4q9Hapb9iwGzcpS5c8qZeSyEZDHT (stale: production moved to dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4, #766, about 7 minutes later) | verdict OK
+- Runtime errors: none from deploy to 01:51 UTC (about 23 minutes, across the #773 and #766 deployments). From 01:27 to ~17:00 UTC: 2 events, ADMIN_MFA_REQUIRED on /platform at 16:24 UTC on a later deployment (existing access-denial class). The 24 hours before: 2 events, ADMIN_AUTH_REQUIRED on /platform (existing class). Nothing on the workspace route, /api/club-exports or any voting route.
+- Cron: the #773 deployment logged 24 records, all info: scheduled-communications 8, notification-delivery 1; invitation-delivery quiet, as it is on success.
+- Advisors (01:31 UTC): security 0 lints; performance unindexed_foreign_keys 4, unused_index 85, auth_db_connections_absolute 1 (all INFO). Against the last row, unused_index is +3: the three indexes of `InterviewScheduleImport`, the table added by #775, which merged before #773. #773 has no migration.
+- release-verifier: OK. It judged the evidence the main session collected; it ran nothing itself.
+- Not covered: the Export results button was not seen in a real browser (the browser fixture is Demo, where exports are hidden); it has rendered-markup tests only. #773 was the serving deployment for about 7 minutes on a Saturday evening.
+
+2026-12-21 #766 / c27fd46b app gates (CI `validate` on the merged PR head a47fc864): test 3742 pass / 0 fail / 112 skipped of 3854, migrations pass, lint ok, types ok, build ok | integration skips: 5 workflow jobs skipped by their own conditions (accessibility, authenticated-accessibility, native-application-transactions, Local Auth settings and navigation, Private Storage and native PostgreSQL); Native PostgreSQL transactions and security ran green | agent-hook tests 31/0
+deploy dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4 READY yes | new runtime error classes 0 | advisor delta not measured at the merge (no schema change; reading on 2026-12-21 13:37 UTC after later merges: security 0, performance 4 unindexed_foreign_keys / 85 unused_index / 1 auth_db_connections_absolute, all INFO; the +3 unused_index are on InterviewScheduleImport from #775) | rollback target dpl_779PQg4Zk3jCjRJevGh2YRSSsreT | verdict WATCH (release-verifier: nothing points to a regression; held at WATCH for the evidence gaps listed under "Not done")
+- Runtime errors: none in the 60 minutes after deploy (2026-12-20 01:34–02:45 UTC). The 24 hours before: 2 events, both `admin.request.failure` ADMIN_AUTH_REQUIRED on /platform (Dec 19 11:32 UTC, earlier deployment; baseline class).
+- The deployment's whole life (01:34 to about 16:20 UTC Dec 20, about 14.7 hours): 1922 info log lines, 2 warn, 0 error. Cron routes: scheduled-communications 887 lines, notification-delivery 10, invitation-delivery 8; no error lines.
+- A second production deployment of the same commit, dpl_5oRriqqv1DVhxNqYyB58Ms3ZQDS6, was created at 16:19 UTC Dec 20 and replaced at 17:31 UTC by c6ec2143 (#777). Why it was created is not known to the session that wrote this entry. On it: 265 info, 2 warn, 2 error lines; both errors are ADMIN_MFA_REQUIRED on /platform from one request at 16:24 UTC (access denial by design, baseline class).
+- Not done: the 2 warn lines on each deployment were not read (the level filter returned nothing); cron HTTP statuses were not read; no advisor reading was taken at the merge; nobody has uploaded a decision sheet on production since the deploy and no signed-in browser check was made, so the new preview layout is proven by unit and rendered-markup tests only (`tests/decision-sheet-preview-list.test.cjs`).
+- CI note: the first `validate` run on this PR failed at lint (two `react/display-name` errors in the new test code; fixed in 861ee188). The PR was brought up to date with main five times before it merged, because other decision sheet PRs landed while `validate` ran; on the last pass its tests moved to their own file and its ledger row away from the end of the file so later merges stopped conflicting.
+
+## SCHEDULE-APPROVAL-RESULT (2026-12-21)
+- `node --test tests/interview-schedule-approval-result-browser.test.cjs`: 1 pass with the change; on main's components (286a43bc) the same test fails waiting for the result in the panel.
+- Related scheduling files (interview-tab-retention, scheduling-simplification, panel-draft-stale, interview-round-workflow browser tests; interview-schedule-sheet): 14 pass, 0 fail, 0 skipped, run before the last two small edits to the panel; the new test was re-run after them.
+- `tsc --noEmit`: clean. `pnpm run lint`: 0 errors, 16 existing warnings (none in the changed files).
+- Full `pnpm run test` in the cloud sandbox: 3769 pass, 0 fail, 112 skipped of 3881. It started before the last two small edits to the panel.
+- CI on 5e9c6d0a (the complete change, before main was merged in): 11 checks success, including `validate` and both Native PostgreSQL jobs; 5 skipped by path filter. `test:migrations` and `build` not run locally; no schema or server change.
+- Browser tests ran on the sandbox's Chromium through a local launch shim (the pinned Playwright's browser isn't installed there); the committed test is unchanged by that.
+- Not covered: the approval against a real server and database with a signed-in non-owner (the browser fixture stands in for the action and for the access refresh); the two edge cases from review (a failure, or a still-running approval, overlapping the reload) have no test.
+- nextjs-reviewer (read the code, ran nothing): no blocking findings.
+- 2026-12-22, after merging main (#805 changed the same panel): the new test plus related scheduling and panel-approval files, 42 pass, 0 fail, 0 skipped; typecheck clean; lint 0 errors.
+- test-gap-reviewer: asked for a test that the waiting schedule and applicant rows are hidden while access is checked again. Added; it fails with the hiding code removed. The first test now holds the reload and checks the result is visible while the page is hidden. Integration coverage check run; no suite there covers this panel.
+
+## Post-merge release check for #791 and #811 (collected 2026-12-22 22:37–23:45 UTC and 2026-12-23 21:45 UTC, read-only)
+2026-12-22 #791/7af072bb app gates (CI `validate` on the PR head 958e4890, which already held #811): test 3823 pass / 0 fail / 113 skipped of 3936, migrations, lint, types and build pass (`pnpm validate`) | integration skips: 5 workflow jobs skipped by path filter (accessibility, authenticated-accessibility, native-application-transactions, Local Auth, Private Storage); both Native PostgreSQL jobs ran green | agent-hook tests 31/0
+2026-12-22 #811/24a88eb1 app gates (CI on e526d577): test 3820 pass / 0 fail / 113 skipped of 3933, `pnpm validate` pass | same 5 jobs skipped | agent-hook tests 31/0
+deploy dpl_6mpRLqbFG38DUWhU2rHhAeTcQd2H READY yes | new runtime error classes 0 | advisor delta security 0, performance +10 unused_index (not these PRs, see below) | rollback target dpl_5Wui2FJe9xH9hj5tMch49wRvEy1u (#811; stale: later merges have replaced both) | verdict WATCH (release-verifier: nothing points to a regression; see "Not done")
+- Deploy: #791 merged 22:26:38 UTC, READY by 22:37, production until #794's deployment was created at 18:04 UTC on Dec 23. #811 was live for under 40 minutes before it (dpl_5Wui2FJe9xH9hj5tMch49wRvEy1u): 26 log records, all info.
+- Runtime errors: none 22:26–23:43 UTC. Over the deployment's whole life, one: `scheduler.failure` at stage claim, P2028, 15:43 UTC on Dec 23 (waited over 1000 ms for a connection; existing class).
+- The 24 hours before, production: Prisma pool timeout revalidating platform notices (1), ADMIN_MFA_REQUIRED on /platform (2), both existing classes. The project-wide error list also shows `health: database check failed` (4) and site notices over 1500 ms (4); all eight are the `staging-preview` deployment dpl_4Xpcd684Ny9MH5fC2BDb5u2tanZo, not production.
+- Cron: scheduled-communications 73 records by 23:43 UTC, all info, the latest five with failed 0 and claimErrors 0. invitation-delivery and notification-delivery: no records on this deployment, which is not proof they succeeded.
+- Advisors (23:43 UTC): security 0; performance unindexed_foreign_keys 4, unused_index 95, auth_db_connections_absolute 1 (all INFO). The 10 new unused indexes are all on `ImportedApplication`, created by migration 20261221120000_imported_applications from #795, applied 21:57 UTC on Dec 22 by the "Migrate production" workflow (run 51170275336). #791 and #811 have no migration.
+- Production was one migration ahead of main at the check (112 applied, 0 unfinished; 111 on main) and #795 was still open on Dec 23. Its migration file must not change before it merges.
+- Not done: cron HTTP statuses were not read. No page request was logged on the #791 deployment, so the panel is proven by tests only. To close: a signed-in approver who isn't an owner approves a pending schedule with a new room; the result and the owner-approval line should stay until Done.
+
+## Post-merge release check for #798 (collected 2026-12-22 21:20–21:25 UTC, read-only)
+2026-12-22 #798/bf93c00f app gates (CI `validate` on the PR head 48f6ee02): test 3781 pass / 0 fail / 112 skipped of 3893, migrations pass (111), lint ok, types ok, build ok | integration skips: 5 workflow jobs skipped by path filter (accessibility, authenticated-accessibility, native-application-transactions, Local Auth, Private Storage); Native PostgreSQL transactions (runs `interview-schedule-native`) and security ran green | agent-hook tests 31/0
+deploy dpl_8h3GTS694tkPWsfGkR1drZwrCM7a READY yes | new runtime error classes 0 | advisor delta security 0, performance 0 | rollback target dpl_4TLgtLMDzum2GxGVyU1n1kKi9RTH (stale: it would also remove #770, #790 and #804; a revert PR is narrower) | verdict WATCH (release-verifier: nothing points to a regression; see "Not done")
+- Deploy: READY 20:20:12 UTC, live for under 4 minutes until dpl_6b772YM66nZ7b3hDx4MKr54JkoFn (#770) was READY at 20:23:59. #790 and #804 followed; live at the check: dpl_GGJRWeRVfbWAtsSHL7Yz45GFWwHE (61563e9e). All three contain #798 (ancestry checked).
+- Merged code: the PR head was behind main by #799, #805 and #807. On bf93c00f, run locally: interview and schedule unit files 361 pass, 0 skipped; typecheck ok. The push runs of `validate` and disposable integration on bf93c00f were cancelled before any job started. On the next commit, ec59a97e (#770, contains #798): `validate` job 3808 pass / 0 fail / 112 skipped, disposable integration green.
+- The workflow run on ec59a97e is red for one job, `dependency-audit`: a new high advisory for `domutils` (GHSA-42h4-gpjh-8xhf). Not #798, which changes no dependencies. Still failing on main 61563e9e when run locally; #808, #810 and #811 are open for it.
+- Runtime errors in production 20:16–21:21 UTC: none. The project-wide list shows `health: database check failed` twice (20:54, 21:15); both are the `staging-preview` preview deployment dpl_4Xpcd684Ny9MH5fC2BDb5u2tanZo. The 24 hours before: site notices settings read over 1500 ms (4), the same health check (2), Prisma pool timeout revalidating platform notices (1), ADMIN_MFA_REQUIRED on /platform (4); each class was seen before #798.
+- Cron, production 20:20–21:21 UTC across the #798 and later deployments: scheduled-communications 61 lines, all info; the 4 runs on the #798 deployment report failed 0 and claimErrors 0. notification-delivery and invitation-delivery: no lines, which is not proof they succeeded.
+- Advisors (21:21 UTC): security 0; performance unindexed_foreign_keys 4, unused_index 85, auth_db_connections_absolute 1 (all INFO), unchanged from the 2026-12-21 row. #798 has no migration.
+- Not done: cron HTTP statuses were not read; no interview page request or schedule upload was seen in production since the deploy, so the new message is proven by tests only. To close: upload a schedule sheet listing an applicant still in Application Review with "Interview" in the Round cell; the preview should read "Not interviewing". Nothing is saved at that step.
+
+## SCHEDULE-IMPORT-LISTED-TWICE (2026-12-21)
+- `node --test tests/interview-schedule-sheet.test.cjs`: 7 pass, 0 fail, 0 skipped. The new test fails on the old code at "the first row is not kept as Ready".
+- `tests/interview-schedule-native.test.cjs` against a throwaway local PostgreSQL 16 with all migrations: 1 pass, 0 skipped. It checks preview and save; approval of a sheet mixing a twice-listed applicant with others is covered only by the plan-key unit assertion.
+- Non-browser test files (649 of 795) in the cloud sandbox, run file by file: 3,586 pass, 0 fail, 47 skipped (gated suites, not a pass).
+- `pnpm run test:migrations`, `typecheck`, `lint`: pass. No schema change.
+- Not run locally: the 146 browser, Playwright and e2e test files (the pinned Playwright's browser is not in the sandbox), and `build`. The preview was not seen in a real browser.
+- test-gap-reviewer: no critical gaps; its action-level suggestion was added to the native test for preview and save.
+
+## Post-merge release check for #774 (collected 2026-12-21 03:52–05:01 UTC)
+2026-12-21 #774/0a623aa5 app gates: CI validate success on PR head 98cd233d (local: export test files 122/0/0; full suite, test:migrations and build not run locally) migrations n/a (none in the PR) lint ok types ok | integration skips: CI jobs skipped by path filter (accessibility, authenticated-accessibility, Local Auth, Private Storage, native-application-transactions) | agent-hook tests n/a
+deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 | advisor delta +0 from this PR | rollback target dpl_7gFEtGcEkFzoY3yAy3NHGry4Dzjc | verdict WATCH (see notes)
+- Deploy: BUILDING at 03:52, READY by 04:18, built from 0a623aa5. Previous READY production deploy: dpl_7gFEtGcEkFzoY3yAy3NHGry4Dzjc (c6ec2143).
+- Runtime errors: none from 03:52 to 05:01 UTC (about an hour after READY). The 24 hours before had 9 groups, one event each, all older classes: Prisma pool timeout (P2024) revalidating the platform notices cache (2), ADMIN_MFA_REQUIRED and ADMIN_AUTH_REQUIRED on /platform (6), Demo Mode on /settings (1). None on /api/club-exports.
+- Cron: production logs 03:57–05:01: scheduled-communications 64 records, notification-delivery 1, invitation-delivery 0 (it logs rarely). Error or fatal records on any route in that window: 0.
+- No request to /api/club-exports appears in the logs since the deploy, so the new workbook has not been downloaded from production yet. The generated file was opened with openpyxl and LibreOffice only, not Excel or Google Sheets.
+- Advisors (read 03:52): security 0 lints; performance unindexed_foreign_keys 4, unused_index 85, auth_db_connections_absolute 1 (all INFO). unused_index was 82; the 3 new ones are the InterviewScheduleImport indexes from #775, not this PR.
+- release-verifier at 04:18: WATCH, no regression indicated; open items were the short window (since observed to 60 minutes, no new classes; not re-judged) and no export download observed on the new deploy (still open).
+- CI on the merged head 98cd233d: every check run passed or was skipped by its path filter. An earlier head (58749079) failed `validate` once on tests/workspace-materials-browser.test.cjs, which this PR does not touch; it passed on the next head without a re-run. Cause not found.
+## DEMO-PITCH-READY (demo/fresh-season, from main c27fd46) — 2026-12-20
+
+- `tsc --noEmit`: clean. `eslint` on changed files and `scripts/check-ui-controls.cjs`: OK.
+- Targeted run, 264 test files that load or reference the changed modules: 1654 tests, 1621 pass, 31 skipped (gated disposable-stack and e2e suites), 2 fail: `integration-audit` and `performance-regressions`, which fail identically on a clean checkout of main in this sandbox (Prisma query engine not downloadable here). The full `pnpm run test` gate runs in CI.
+- New: `tests/demo-pitch-ready.test.cjs` (10 tests: dates from today, copy, counts, events, voting simulation through the real voting API with mocked timers, provider wiring, LEGACY filter, bell count) and `tests/demo-presenter-guide-browser.test.cjs` (real Chrome: pre-flight, Go, keyboard, presenter window drives the main window without opening its guide, axe clean).
+- Not verified here: the gated real-stack Demo e2e (`tests/demo-browser-e2e.test.cjs`, marker updated) and a live allowlisted browser session; to check on production after deploy.
+
+## 2026-12-22 — SENTRY-TRACE-SCRUB
+
+- Before, intercepted in Chromium with made-up data: 2 `span` envelopes carrying an email, a share code and a button's class name. With `traceLifecycle: "static"` alone, one interaction (INP) span still leaked. With both settings: 2 transactions, none of those values.
+- Sentry-related and web-vitals test files: 52 pass, 0 fail, 0 skipped. Lint, typecheck and `pnpm run build` (placeholder DSN) pass; no public source maps.
+- Each new test was seen to fail with its setting removed (static: Node, edge and browser; INP: browser).
+- `@sentry/core` 11.8.0, the version when timings were added on Nov 10, also defaults to `"stream"` (read in its source, not run).
+- Reviewers: nextjs-reviewer no critical or high findings; test-gap-reviewer asked for browser and edge runs, added.
+- Not verified: what Sentry has stored since Nov 10; the full unit suite locally (CI `validate`); production after deploy.
+
+## 2026-12-22 — PANEL-APPROVAL-NOTICE release check (#805)
+
+```
+2026-12-22 #805/5bdf6245 app gates: test 3785/0/112 (before merging main; CI validate passed on the merged head 37bff894) migrations pass (111) lint ok types ok | integration skips 112 (gated suites) | agent-hook tests n/a
+deploy dpl_HQoZNDgV3RpHeynWTccXNyRL1Ai4 READY yes | new runtime error classes 0 | advisor delta 0 | rollback target dpl_e1WwE9YXqBjfKWt75aVrTri4DXWZ | verdict WATCH
+```
+
+- WATCH, not OK: nothing points to a regression, but the cron HTTP statuses were not read and no interview page was opened on production in the window, so the new notices are unseen there.
+- After the last merge of main (#799): 46 related tests pass, including Chromium; the full suite ran in CI only.
+- CI jobs skipped on the PR: local Auth, settings and navigation; private Storage; accessibility; authenticated accessibility; native application transactions.
+- To close: open the Interview schedule signed in as an owner with a panel waiting, and the interview as that room's interviewer.
+
+2026-12-23 #792/a6596cd9 app gates: CI only, every job that ran passed on the PR head (63948ce4) and on main; test counts not recorded here | agent-hook tests n/a
+deploy dpl_EUE2oXLRhX9GbUmcPwgAraX8rQUB READY yes | new runtime error classes 0 (51 min after merge; 52 log records, all info) | advisor delta security 0, performance +9 unused_index since 2026-12-21 (10 are on ImportedApplication, from unmerged #795) | rollback target dpl_2YHgY42h4ZSMRsgYua5YxpsAaDzM | verdict WATCH (release-verifier: no regression; delivery crons logged nothing, uploader notice not seen in a live account)
+
+## 2026-12-23 — QA retest fixes 2 to 6 (#822 to #826)
+
+- Five branches from main a857c555, merged together locally to run gates. `pnpm run test` (in the Playwright 1.66 image for Chromium): 3978 tests, 3855 pass, 114 skipped, 9 fail. 5 of the failures were browser tests launching branded Chrome (`channel: 'chrome'`), which isn't installed here; all 5 pass in Chromium with the channel removed. The other 4 were fixed in #824 and #825 and pass on rerun.
+- `pnpm run test:migrations` (112 migrations, RLS on 97 tables), `pnpm run lint` (0 errors, 16 existing warnings), `pnpm run typecheck` and `pnpm run build` pass; no public source maps.
+- Walk-through on a local Supabase CLI stack with a fake club (owner, recruiting chair, 3 interviewers, 12 applicants) and default role templates, no real email:
+  - Availability is not checked until an interviewer replies, and Assign points to Collect availability.
+  - Interview setup buttons read Share availability and Approve interviewers.
+  - The recheck notice clears after a fresh Assign.
+  - The chair is told when the owner approves.
+  - Publish warns "4 open times for 12 invited applicants. 8 won’t be able to book.", and Add times leaves the schedule a draft.
+  - Home plus seven arrow presses scores 8, and Submit review asks first.
+  - A phone sees voting open in 0.6 to 1.4 s (was 5.2 s), and the finalize preview reads "Interview → Accepted" with "10 unchanged" collapsed. Nothing was finalized.
+- Not verified: production or staging; the gated real-stack e2e suites; the voting experience for non-owner voters, because default roles still can't vote and role templates were left unchanged.
+
+## SCHEDULE-MOVE-IN-PLACE (branch `claude/bold-hawking-qscf11`, 2026-12-21)
+- `tests/interview-schedule-native.test.cjs` on disposable PostgreSQL 16 as the runtime role: pass. Fails on the old action (a second room), and without the published-panel guard.
+- Non-browser unit files (649, three shards): 3,584 passed, 47 skipped (database or service gated), 1 failed: the `email-compliance` mock lacked a new helper. Fixed; the 146 notification and interview files were rerun on the final code: 1,047 passed, 0 failed, 21 skipped.
+- `test:migrations` (112 migrations), typecheck and lint: pass (16 existing lint warnings).
+- Browser: club workspace entry, round workflow, room names, scheduling and publication status pass. `interview-tab-retention-browser` can't launch its browser in the sandbox and fails the same way on main. Other browser files and `build`: not run locally, left to CI.
+- Codex review on the PR: a swap between two full 20-person times was refused; reproduced, fixed and tested (those two applicants get a cancel and a confirm notice).
+- Reviewers: authz (one finding, a time with its own published panel: fixed and tested), nextjs (one finding, duplicate approval record: fixed and tested), failure-path and migration (none), test-gap (inbox and notice-key gaps closed).
+## Post-merge release check for #806 (collected 2026-12-23 21:45 UTC)
+
+```
+2026-12-23 #806/1c4d1beb app gates (CI validate on PR head f4ece17e): test 3828/0/113 migrations, lint, types ok | integration skips 113 in the plain suite (gated suites; the Native PostgreSQL, Local Auth and Private Storage jobs ran green on the merge commit) | agent-hook tests 31/0
+deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 | advisor delta 0 from #806 (security 0; performance 4/94/1, all INFO) | rollback target dpl_5pUHZs6dNSgkv9bowzr2aFFv6Ho1 (stale: also drops #800 and #792; prefer a revert PR) | verdict WATCH (release-verifier: nothing points to a regression; held for the gaps below)
+```
+
+- Runtime since deploy (18:59 to 21:45 UTC): no error, warning or fatal lines; 169 info lines. Replaced by later merges from 19:17 UTC, which contain #806. The 24 h before: `/api/health` database check failed (2) and scheduled-communications P2028 claim (1), both first seen before December.
+- Unused indexes 85 to 94: 10 are on `ImportedApplication`, from the migration of #795 (merged later that day), applied by the approved workflow on Dec 22 (run 51170275336). #806 has no migration.
+- `validate` did not run on the merge commit, and #796 merged after the PR's last run. Afterwards all interview and panel test files ran on a6596cd9 (contains #796, #806, #800, #792): 470 pass, 0 fail, 8 skipped; typecheck clean.
+- Not done: nobody has checked the changed screen signed in on production; cron HTTP statuses were not read; the two delivery crons logged nothing (known quiet on success).
+
+## 2026-12-24 — Recruiting Leads and Interviewers vote by default (fix 1 of the QA retest)
+
+- Branch from main 17c9c210. `pnpm run typecheck`, `pnpm run build` and lint on changed files pass; the new unit and Demo tests pass; `tests/voting-leaders-native.test.cjs` passes on the disposable PostgreSQL runner (production app role).
+- Walk-through on a local Supabase CLI stack, existing fake club created with the old templates (owner, Recruiting Lead, 3 Interviewers, 1 Member), no real email:
+  - Before: step 2 lists "1 Owner can vote", "1 Recruiting Lead can’t vote: voting is off for this role", "3 Interviewers can’t vote…", "1 Member can’t vote: this role doesn’t review applications", with Let leaders vote.
+  - After one press: "5 members can join… and vote", the Recruiting Lead and Interviewers can vote, the Member still can't; the review line reads "12 applicants · 5 members can vote · no target".
+  - The Recruiting Lead and an Interviewer then see Join session in a new room and join it.
+- Not verified: production or staging; the full suite ran in CI only.

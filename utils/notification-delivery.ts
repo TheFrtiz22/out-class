@@ -4,7 +4,7 @@ import { nextDigestAt, optionalEmailAllowed, requireCommunicationAccess } from "
 import { buildNotificationEmail, communicationEmailConfig, NotificationDeliveryError, notificationEmailPayload, sendNotificationEmail } from "@/lib/notification-email";
 import { panelScheduleNotificationPrefix,currentPanelScheduleNotification } from "@/utils/official-panel-schedule";
 import { availabilityRequestPrefix, currentAvailabilityRequest } from "@/utils/availability-request-notifications";
-import { assignmentNotificationPrefix, currentAssignmentNotification } from "@/utils/interview-assignment-notifications";
+import { assignmentNotificationNeedsAccess, currentAssignmentNotification } from "@/utils/interview-assignment-notifications";
 import { applicantBookingNotificationPrefix, currentApplicantBookingNotification } from "@/utils/applicant-booking-notifications";
 import { enqueueNotificationPushes } from "@/utils/notification-push";
 import { notificationStillCurrent } from "@/utils/notification-currency";
@@ -76,7 +76,7 @@ export async function processNotificationEmails(limit = 10, options: { drain?: b
           await tx.notificationEmailOutbox.update({ where: { notificationId: row.notificationId }, data: { status: "SUPPRESSED" } }); suppressed++; continue;
         }
         if (row.notification.club?.suspendedAt) continue;
-        if (row.notification.eventKey?.startsWith(assignmentNotificationPrefix) && row.notification.eventKey.includes(":assigned:") && !await currentAssignmentNotification(tx, row.notification, userId)) {
+        if (row.notification.eventKey && assignmentNotificationNeedsAccess(row.notification.eventKey) && !await currentAssignmentNotification(tx, row.notification, userId)) {
           await tx.notificationEmailOutbox.update({ where: { notificationId: row.notificationId }, data: { status: "SUPPRESSED" } }); suppressed++; continue;
         }
         if (row.notification.eventKey.startsWith(availabilityRequestPrefix) && !await currentAvailabilityRequest(tx, row.notification, userId)) {

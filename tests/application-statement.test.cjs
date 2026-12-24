@@ -2,6 +2,7 @@
 // 20261130120000_application_single_statement_save): result-code mapping, the fallback to the
 // interactive path, and how actions/applications.ts chooses between them. The database side
 // runs in tests/application-single-statement-native.test.cjs.
+const { splitReceipt } = require('./helpers/application-receipt.cjs')
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -53,11 +54,12 @@ test('one call sends every re-check input; a missing function backs off without 
   const s = statementModule()
   const calls = []
   const db = { $queryRaw: async (strings, ...values) => { calls.push({ sql: strings.join('?'), values }); return [{ result: 'OK', application_id: 'app' }] } }
-  const base = { studentId: 's', clubId, schoolId: 'school-uva', submit: true, now: new Date('2026-11-30T12:00:00.000Z'), testRequirement: 'OPTIONAL', profile: null, questions: [], roundId: 'r', applicationId: null, checkCycle: true, cycleId: null, expectedAnswers: null, answers: [{ questionId, response: 'A' }] }
+  const base = { studentId: 's', clubId, schoolId: 'school-uva', submit: true, now: new Date('2026-11-30T12:00:00.000Z'), testRequirement: 'OPTIONAL', profile: null, questions: [], roundId: 'r', applicationId: null, checkCycle: true, cycleId: null, expectedAnswers: null, answers: [{ questionId, response: 'A' }], formVersion: `fv1:${'a'.repeat(64)}` }
   assert.deepEqual(await s.runApplicationStatement(db, base), { kind: 'written', applicationId: 'app' })
   assert.equal(calls.length, 1)
   assert.match(calls[0].sql, /FROM public\.outclass_save_application\(/)
-  assert.equal(calls[0].values.length, 14)
+  assert.equal(calls[0].values.length, 15)
+  assert.equal(calls[0].values[14], base.formVersion, 'the form version the answers were validated against is stored with them')
   // A missing profile and an unmade other-tab check are SQL NULL, not the JSON literal null.
   // No parameter is ever NULL (the Rust engine need not type one): a missing profile and an unmade
   // other-tab check are the JSON text 'null'; absent ids are ''.
@@ -123,13 +125,15 @@ function harness({ statement, allowed = true, status = 'DRAFTING' } = {}) {
 test('a written statement is the whole save: no interactive transaction', async () => {
   const { api, seen } = harness({ statement: () => [{ result: 'OK', application_id: 'app' }] })
   const saved = await api.submitApplication(input)
-  assert.deepEqual(saved.data, { success: true, applicationId: 'app' })
+  assert.deepEqual(splitReceipt(saved.data), { success: true, applicationId: 'app' })
   assert.deepEqual([seen.statements, seen.interactive], [1, 0])
   // The early read's facts go to the statement for its re-checks under the locks.
-  const [studentId, club, school, submit, , requirement, profile, questions, round, application, checkCycle, cycle] = seen.last
+  const [studentId, club, school, submit, , requirement, profile, questions, round, application, checkCycle, cycle, , , formVersion] = seen.last
   assert.deepEqual([studentId, club, school, submit, requirement, round, application, checkCycle, cycle], ['student', clubId, UVA.id, true, 'OPTIONAL', 'round', 'app', true, 'cycle'])
   assert.deepEqual(JSON.parse(profile), { alumni: false, phone: '+14345550123', sat: null, act: null })
-  assert.deepEqual(JSON.parse(questions), [{ id: questionId, type: 'ESSAY', required: true, options: [], wordLimit: 50, characterLimit: null, showIf: null }])
+  // The prompt is re-checked too: an answer is never stored under a question reworded after the early read.
+  assert.deepEqual(JSON.parse(questions), [{ id: questionId, prompt: 'Why?', type: 'ESSAY', required: true, options: [], wordLimit: 50, characterLimit: null, showIf: null }])
+  assert.match(formVersion, /^fv1:[0-9a-f]{64}$/)
 })
 
 test('stale and missing-function results hand the save to the interactive path', async () => {
@@ -245,13 +249,18 @@ test('every ApplicationQuestion column is re-checked by the statement or deliber
   const model = /model ApplicationQuestion \{([\s\S]*?)\n\}/.exec(schema)[1]
   const scalars = model.split('\n').map(line => /^\s*(\w+)\s+(\w+)(\[\])?\??/.exec(line)).filter(Boolean)
     .filter(([, , type]) => /^(String|Int|Boolean|Json|DateTime|Float|QuestionType)$/.test(type)).map(([, name]) => name).sort()
-  const sql = fs.readFileSync('prisma/migrations/20261130120000_application_single_statement_save/migration.sql', 'utf8')
+  // The newest migration that defines the function is the one the action calls.
+  const defining = fs.readdirSync('prisma/migrations').sort().reverse()
+    .map(name => `prisma/migrations/${name}/migration.sql`).filter(file => fs.existsSync(file))
+    .find(file => /CREATE OR REPLACE FUNCTION public\.outclass_save_application\(/.test(fs.readFileSync(file, 'utf8')))
+  const sql = fs.readFileSync(defining, 'utf8')
   const sqlKeys = [...(/jsonb_build_object\(\s*'id', q\.id([\s\S]*?)\) ORDER BY q\."order"/.exec(sql)[0].matchAll(/'(\w+)',/g))].map(m => m[1]).sort()
   const action = fs.readFileSync('actions/applications.ts', 'utf8')
   const tsKeys = [...(/questions: plan\.questions\.map\(q => \(\{([^}]*)\}\)\)/.exec(action)[1].matchAll(/(\w+): q\./g))].map(m => m[1]).sort()
   assert.deepEqual(tsKeys, sqlKeys)
-  // Not read by validation: the prompt text, the owning club and archive time (both filtered on), and
-  // order (it fixes the array order both sides compare).
-  const leftOut = ['archivedAt', 'clubId', 'order', 'prompt']
+  // Not compared: the owning club and archive time (both filtered on), order (it fixes the array
+  // order both sides compare) and the replaced question's id (history, not what the form asks).
+  // The prompt is compared since 20261217120000: an answer is never stored under a reworded question.
+  const leftOut = ['archivedAt', 'clubId', 'order', 'replacesId']
   assert.deepEqual(scalars, [...sqlKeys, ...leftOut].sort())
 })

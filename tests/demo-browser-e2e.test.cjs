@@ -19,7 +19,7 @@ const skip = !configFile || process.env.OUTCLASS_DEMO_ENABLED !== "true" || !pre
 
 // Demo chunks in this build, found by strings that exist only in demo modules.
 function demoChunks(buildDir) {
-  const markers = { seed: "sample meeting room", store: "Demo is not active.", workspace: "Exit Demo Mode to manage campus events." }
+  const markers = { seed: "Equity research, honest debate, practical learning", store: "Demo is not active.", workspace: "Exit Demo Mode to manage campus events." }
   const found = { seed: new Set(), store: new Set(), workspace: new Set() }
   const walk = dir => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

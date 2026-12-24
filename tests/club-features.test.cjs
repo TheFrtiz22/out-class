@@ -198,8 +198,42 @@ test('every export link in the interface is hidden while the club\'s csvExport s
     .map(file => `components/${file}`)
     .filter(file => fs.readFileSync(file, 'utf8').includes('clubExportHref('))
   assert.ok(sources.includes('components/club-export-link.tsx') && sources.includes('components/views/leader-dashboard/live-leader-workspace.tsx'), 'the scan sees the export links')
-  for (const file of sources)
+  // The "Export several" picker gets its list from its caller, so the caller carries the check instead.
+  const pickerHosts = fs.readdirSync('components', { recursive: true }).map(file => `components/${String(file).split(path.sep).join('/')}`)
+    .filter(file => /\.tsx$/.test(file) && fs.readFileSync(file, 'utf8').includes('<ClubExportPicker'))
+  assert.deepEqual(pickerHosts, ['components/views/leader-dashboard/live-leader-workspace.tsx'])
+  // The decision sheet's round dialog is likewise opened only by its caller, behind sheetDownload.
+  const sheetHosts = fs.readdirSync('components', { recursive: true }).map(file => `components/${String(file).split(path.sep).join('/')}`)
+    .filter(file => /\.tsx$/.test(file) && fs.readFileSync(file, 'utf8').includes('<DecisionSheetDownload'))
+  assert.deepEqual(sheetHosts, ['components/views/leader-dashboard/live-leader-workspace.tsx'])
+  // The interview schedule sheet takes both its items from the shared rule, which starts from the switch.
+  const scheduleSheet = 'components/interviews/schedule-sheet-tools.tsx', scheduleTools = fs.readFileSync(scheduleSheet, 'utf8')
+  assert.match(scheduleTools, /const access = interviewScheduleSheetAccess\(/)
+  assert.match(scheduleTools, /upload = !demo\.isDemoEnabled && access\.upload, download = !demo\.isDemoEnabled && access\.download/)
+  const scheduleRule = fs.readFileSync('lib/interview-schedule-access.ts', 'utf8')
+  assert.match(scheduleRule, /const on = isFeatureEnabled\(member\?\.club\?\.features, "csvExport"\)/)
+  for (const gate of ['upload', 'download']) assert.match(scheduleRule, new RegExp(`const ${gate} = on && `), gate)
+  for (const file of [...sources.filter(file => !['components/club-export-picker.tsx', 'components/decision-sheet-download.tsx', scheduleSheet].includes(file)), ...pickerHosts, ...sheetHosts])
     assert.match(fs.readFileSync(file, 'utf8'), /isFeatureEnabled\([^)]*"csvExport"\)/, `${file} offers an export without checking the csvExport switch`)
   // The Applicants menu's own gate, not just any mention of the switch in the file.
-  assert.match(fs.readFileSync('components/views/leader-dashboard/live-leader-workspace.tsx', 'utf8'), /const exportable = [^\n]*isFeatureEnabled\(membership\.club\?\.features, "csvExport"\)/)
+  const workspace = fs.readFileSync('components/views/leader-dashboard/live-leader-workspace.tsx', 'utf8')
+  assert.match(workspace, /const csvOn = [^\n]*isFeatureEnabled\(membership\.club\?\.features, "csvExport"\)/)
+  // Every item in that menu that downloads or uploads a CSV starts from csvOn.
+  for (const gate of ['exportable', 'answersExportable', 'sheetDownload', 'sheetUpload']) assert.match(workspace, new RegExp(`const ${gate} = csvOn && `), gate)
+  // "Export several…" lists only what this leader may export, and nothing while the switch is off.
+  // The decision sheet menu item and its round dialog both hang off sheetDownload (csvOn and export access).
+  assert.match(workspace, /const sheetDownload = csvOn && canExport\(membership, "decision-sheet"\)/)
+  assert.match(workspace, /\{sheetDownload && <DropdownMenuItem onSelect=[^\n]*setSheetDownloadOpen\(true\)[^\n]*Download decision sheet<\/DropdownMenuItem>\}/)
+  assert.match(workspace, /\{sheetDownload && <ActionWorkflow title="Download decision sheet"[^\n]*\n\s*\{done => <DecisionSheetDownload clubId=\{membership\.clubId\} rounds=\{data\.rounds\} filterRoundId=\{round\} onDone=\{done\} \/>\}\n\s*<\/ActionWorkflow>\}/)
+  // `round` is the Applicants round filter itself: the state the Filters popover reads and writes.
+  assert.match(workspace, /const \[round, setRound\] = useState\(/)
+  assert.match(workspace, /<RoundSelect label="Filter round" value=\{round\} onChange=\{value => \{ setRound\(value\)/)
+  assert.equal((workspace.match(/<DecisionSheetDownload/g) || []).length, 1)
+  assert.match(workspace, /const pickerKinds = csvOn \? \(\[[^\]]+\] as const satisfies readonly ClubExportKind\[\]\)\.filter\(kind => canExport\(membership, kind\)\) : \[\]/)
+  // Voting results (Decide › Voting room and the Overview card) go through ClubExportLink, which carries the
+  // switch, the export permission and the Demo rule; neither screen builds an export href of its own.
+  for (const file of ['components/live-voting/room-landing.tsx', 'components/live-voting/decide-overview.tsx']) {
+    assert.match(fs.readFileSync(file, 'utf8'), /<ClubExportLink clubId=\{clubId\} kind="voting-results" membership=\{member\}/, file)
+    assert.ok(!sources.includes(file), `${file} builds its own export href`)
+  }
 })

@@ -1,4 +1,5 @@
 import {pinDemoObservations,demoVotingObservations} from './additional-observations';
+import { leaderVotingRoles, leadersWithoutVoting, voterBreakdown } from "@/lib/voting-electorate";
 import {stageVotingNotices} from "./voting-session-notifications";
 import {meetingDetails,resolveVotingMeeting,joinMeetingPreview} from "@/lib/voting-session-setup";
 import type * as Plans from "@/actions/voting-session-setup";
@@ -6,6 +7,7 @@ import {listSetupDrafts,discardSetupDraft} from './voting-setup-drafts';
 import type * as Live from "@/actions/voting-room";
 import type * as Setup from "@/actions/voting-room-setup";
 import { demoStore,demoMember } from "./store";
+import { simulateBallots,simulateJoins } from "./voting-simulation";
 import { ROUND_SESSION_OPEN_MESSAGE,otherOpenRoundSession,createRoomSchema,roomScope,roomBallotSchema,roomCommandSchema,roomOutcomes,roomDisplayConfig,roomPresentationSchema,liveRoomFields,recommendedOutcome,storedChoice,uniqueSelection,finalizationPreviewInput,finalizeRoomInput,isOpenElectorate,OPEN_ELECTORATE,MAX_ROOM_VOTERS } from "@/lib/voting-room";
 import { roomAuthority,requireRoomLeader,projectVotingRoom,undoableDecision,projectRoundTargetSummary,onRoomRoster,roomRosterIds,type LiveRoom } from "@/lib/voting-room-projection";
 import type * as TargetSummary from "@/actions/voting-target-summary";
@@ -38,7 +40,17 @@ export async function getSetup(input:unknown):Promise<Awaited<ReturnType<typeof 
  return {memberId:c.m.id,timeZone:"America/New_York",defaultRules:{mode:"LEADER_CONFIRMS" as const},defaultRulesSource:null,cycles:[{id:c.club.id,name:"Demo recruitment cycle"}],rounds:c.club.rounds.map(r=>({id:r.id,name:r.name,type:r.type,anonymousReview:r.anonymousReview??false})),
  allowedFields:permitted.filter(f=>allowedByProfileCeiling(f,ceiling)),hiddenProfileFields:permitted.filter(f=>!allowedByProfileCeiling(f,ceiling)),canEditProfileFields:hasPermission(c.m,"club.settings"),
  applicants:c.state.applications.filter(a=>a.clubId===d.clubId&&a.roundId===d.roundId&&d.cycleId===c.club.id&&["SUBMITTED","IN_REVIEW","INTERVIEWING","WAITLISTED"].includes(a.status)).map(a=>({id:a.id,label:anonymous?anonymousApplicantLabel(a.id):label(c.state,a.studentId)})),
- joinableVoterCount:joinable(c.state,d.clubId,anonymous).length};
+ joinableVoterCount:joinable(c.state,d.clubId,anonymous).length,...electorate(c.state,d.clubId,anonymous,c.m)};
+}
+/** Same counts as the live setup: who can and can't vote by role, and the owner's "Let leaders vote". */
+function electorate(s:State,clubId:string,anonymous:boolean,m:ReturnType<typeof demoMember>){
+ const current=s.memberships.filter(v=>v.clubId===clubId&&v.status!=="LEFT"),leadersCantVote=leadersWithoutVoting(current);
+ return {voterRoles:voterBreakdown(current,anonymous),leadersCantVote,canLetLeadersVote:m.isOwner===true&&leadersCantVote>0};
+}
+export async function letLeadersVote(input:{clubId:string}){
+ const c=context(input.clubId);if(c.m.isOwner!==true)throw Error("Only an owner can turn on voting for leaders.");
+ let updated=0;demoStore.mutate(s=>{for(const v of s.memberships)if(v.clubId===input.clubId&&!v.isOwner&&v.status!=="LEFT"&&(leaderVotingRoles as readonly string[]).includes((v as {accessRole?:string}).accessRole??"")&&!v.permissions?.includes("decisions.vote")){v.permissions=[...(v.permissions??[]),"decisions.vote"];updated++}});
+ return {updated};
 }
 export async function getHighlights(input:unknown):Promise<Awaited<ReturnType<typeof Setup.getVotingHighlightOptions>>>{const d=input as {clubId:string;applicationId:string;roundId:string;cycleId:string},c=context(d.clubId);if(d.cycleId!==c.club.id||!c.state.applications.some(a=>a.id===d.applicationId&&a.roundId===d.roundId))return [];return excerptChoices(c.state,c.m,d.applicationId);}
 function excerptChoices(state:State,m:ReturnType<typeof demoMember>,applicationId:string){
@@ -114,7 +126,10 @@ async function perform<K extends keyof typeof Live>(method:K,input:unknown,membe
 }
 export async function call<K extends keyof typeof Live>(method:K,input:unknown,member?:string):Promise<Awaited<ReturnType<(typeof Live)[K]>>>{
  const mutation=["createLiveVotingRoom","castLiveVotingBallot","commandLiveVotingRoom"].includes(method);
- try{return await (mutation&&typeof navigator!=="undefined"&&navigator.locks?navigator.locks.request("outclass-demo-voting-room",()=>perform(method,input,member)):perform(method,input,member));}catch(e){if(e instanceof DemoConflict)return e.result as Awaited<ReturnType<(typeof Live)[K]>>;throw e;}
+ try{const result=await (mutation&&typeof navigator!=="undefined"&&navigator.locks?navigator.locks.request("outclass-demo-voting-room",()=>perform(method,input,member)):perform(method,input,member));
+  // The presenter's room fills with fictional members, and their ballots arrive after voting opens.
+  if(method==="commandLiveVotingRoom"&&(result as {ok?:boolean})?.ok&&!member){const {action,sessionId}=input as {action?:string;sessionId:string};if(action==="START"||action==="NEXT_PASS")simulateJoins(sessionId);if(action==="OPEN_VOTING")simulateBallots(sessionId);}
+  return result;}catch(e){if(e instanceof DemoConflict)return e.result as Awaited<ReturnType<(typeof Live)[K]>>;throw e;}
 }
 async function meetingUnlocked<K extends keyof typeof Final>(method:K,input:unknown):Promise<Awaited<ReturnType<(typeof Final)[K]>>>{
  const d=roomScope.parse({clubId:(input as {clubId:string}).clubId,sessionId:(input as {sessionId:string}).sessionId}),c=find(d.clubId,d.sessionId);requireRoomLeader(c.s,c.m,"decisions.start");

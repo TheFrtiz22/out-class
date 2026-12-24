@@ -21,11 +21,13 @@ const suites = {
       "tests/new-user-trigger-execute-native.test.cjs",
       "tests/application-submit-race-native.test.cjs",
       "tests/application-single-statement-native.test.cjs",
+      "tests/application-question-version-native.test.cjs",
       "tests/invitation-accept-race-native.test.cjs",
       "tests/meeting-check-in-race-native.test.cjs",
       "tests/club-claim-race-native.test.cjs",
       "tests/student-calendar-scope-native.test.cjs",
       "tests/voting-ballot-race-native.test.cjs",
+      "tests/voting-leaders-native.test.cjs",
       "tests/mock-recruiting-cycle-native.test.cjs",
       // Builds and drops its own scratch database on this cluster; the suite database is not touched.
       "tests/postgres-owned-tables-native.test.cjs",

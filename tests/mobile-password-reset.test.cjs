@@ -9,7 +9,7 @@ const ts = require('typescript')
 
 const root = path.join(__dirname, '..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
-const REAL = new Set(['@/lib/password-reset-complete', '@/lib/password-recovery', '@/lib/password-policy', '@/lib/auth', '@/lib/action-result'])
+const REAL = new Set(['@/lib/password-reset-complete', '@/lib/provider-password-error', '@/lib/auth-password-retry', '@/lib/password-recovery', '@/lib/password-policy', '@/lib/auth', '@/lib/action-result'])
 
 function load(file, mocks) {
   const mod = { exports: {} }
@@ -94,5 +94,5 @@ test('the operation is public, strict and takes no identity; the website route u
   const h = harness()
   assert.equal(h.schema.safeParse({ ...input, userId: 'u2' }).success, false)
   assert.match(read('lib/mobile-api/operations.ts'), /"auth\.resetPassword": operation\("POST", mobileResetPasswordInput, async \(input, request\) => \(await import\("@\/lib\/mobile-api\/auth"\)\)\.mobileResetPassword\(input, request\), \{ public: true \}\),/)
-  assert.match(read('app/api/auth/password-recovery/route.ts'), /completePasswordReset\(client, reset\.data, url\)/)
+  assert.match(read('app/api/auth/password-recovery/route.ts'), /completePasswordReset\(client, reset\.data, url, \{/)
 })

@@ -6,6 +6,8 @@ import type { InterviewPanelAssignment } from "@prisma/client";
 import { collaborationAccess } from "@/utils/interview-collaboration";
 
 export const assignmentNotificationPrefix = "interview-assignment:";
+/** Notices that say the recipient has an interview (assigned, or its time moved): sent only while they still do. */
+export const assignmentNotificationNeedsAccess = (eventKey: string) => eventKey.startsWith(assignmentNotificationPrefix) && /:(assigned|moved):/.test(eventKey);
 export async function notifyInterviewAssignment(tx: AppTransactionClient, grant: InterviewPanelAssignment, kind: "assigned" | "cancelled") {
   const member = await tx.clubMember.findUniqueOrThrow({ where: { id: grant.memberId } });
   const eventKey = `${assignmentNotificationPrefix}${grant.id}:${kind}:${grant.bookingId || grant.grantedAt.toISOString()}`;
@@ -29,7 +31,8 @@ export async function currentAssignmentNotification(tx: AppTransactionClient, no
     const p = await tx.studentProfile.findUnique({ where: { userId: actor.app.studentId }, select: { firstName: true, lastName: true } });
     // The time is written for this recipient: their saved zone, never the server's (which is UTC).
     const reader = await tx.user.findUnique({ where: { id: userId }, select: { timezone: true } });
-    return { title: `Interview assignment · ${actor.round.name}`, body: `${p ? `${p.firstName} ${p.lastName}` : "Applicant"}${booking?.slot.room ? ` · ${booking.slot.room.name} · ${formatDateTime(booking.slot.startTime, reader?.timezone ?? "")}` : ""}`, href: booking?.slot.room ? interviewEntryHref({ ...scope, slotId: booking.slotId, roomId: booking.slot.room.id, bookingId: booking.id }) : notification.href };
+    const moved = notification.eventKey.includes(":moved:");
+    return { title: `${moved ? "Interview time changed" : "Interview assignment"} · ${actor.round.name}`, body: `${p ? `${p.firstName} ${p.lastName}` : "Applicant"}${booking?.slot.room ? ` · ${booking.slot.room.name} · ${formatDateTime(booking.slot.startTime, reader?.timezone ?? "")}` : ""}`, href: booking?.slot.room ? interviewEntryHref({ ...scope, slotId: booking.slotId, roomId: booking.slot.room.id, bookingId: booking.id }) : notification.href };
   } catch { return null; }
 }
 
@@ -38,4 +41,18 @@ export async function notifyInterviewBookingChange(tx: AppTransactionClient, boo
   if (!booking.roundId) return;
   const grants = await tx.interviewPanelAssignment.findMany({ where: { applicationId: booking.applicationId, roundId: booking.roundId, revokedAt: null } });
   for (const grant of grants) await notifyInterviewAssignment(tx, { ...grant, bookingId: booking.id }, "cancelled");
+}
+
+/**
+ * A booking moved to another time in the same room (its id, and so the panel's access, is unchanged):
+ * one notice per interviewer who keeps access. `moveId` names the change (an upload moves a booking at
+ * most once), so moving back to an earlier time is told again.
+ */
+export async function notifyInterviewTimeChange(tx: AppTransactionClient, booking: { id: string; applicationId: string; roundId: string | null }, moveId: string, grantIds: string[]) {
+  if (!booking.roundId || !grantIds.length) return;
+  const grants = await tx.interviewPanelAssignment.findMany({ where: { id: { in: grantIds }, applicationId: booking.applicationId, roundId: booking.roundId, revokedAt: null }, include: { member: { select: { userId: true, clubId: true } } } });
+  // Stored/email content is generic, as for assignments. Names and the new time are projected under current access on inbox reads.
+  await tx.userNotification.createMany({ data: grants.map(grant => ({ userId: grant.member.userId, clubId: grant.member.clubId, eventKey: `${assignmentNotificationPrefix}${grant.id}:moved:${booking.id}:${moveId}`, type: "INTERVIEW" as const,
+    title: "Interview time changed", body: "An interview you’re assigned to has a new time. Open the interview room to review its current details.",
+    href: clubInterviewHref(grant.member.clubId, `interviewTab=rooms&applicationId=${grant.applicationId}&roundId=${grant.roundId}`) })), skipDuplicates: true });
 }

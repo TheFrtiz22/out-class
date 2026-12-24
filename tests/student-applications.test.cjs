@@ -1,4 +1,5 @@
 const {unwrapActions}=require('./helpers/action-result.cjs');
+const { splitReceipt } = require('./helpers/application-receipt.cjs')
 const {clubWriteMock}=require('./helpers/club-write-mock.cjs');
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
@@ -63,7 +64,10 @@ test('draft save is authenticated, conditional on draft state, and preserves sta
   assert.deepEqual(calls.find(([name]) => name === 'owner')[1].where, { studentId: 'student', clubId, status: { not: 'REJECTED' } })
   const update = calls.find(([name]) => name === 'update')[1]
   assert.deepEqual(update.where, { id: 'app', studentId: 'student', status: 'DRAFTING' })
-  assert.deepEqual(update.data, { status: 'DRAFTING' })
+  // The draft also records the form version it was written against (status is unchanged).
+  assert.deepEqual(Object.keys(update.data).sort(), ['formVersion', 'status'])
+  assert.equal(update.data.status, 'DRAFTING')
+  assert.match(update.data.formVersion, /^fv1:[0-9a-f]{64}$/)
 })
 test('draft save and repeat submission cannot overwrite submitted answers', async () => {
   for (const method of ['saveApplicationDraft', 'submitApplication']) {
@@ -92,7 +96,7 @@ test('submission requires profile and validated responses before writing', async
 })
 test('submission transitions once to the first round and saves exact answers', async () => {
   const { submitApplication, calls } = setup()
-  assert.deepEqual(await submitApplication({ clubId, answers: [{ questionId, response: 'My answer' }] }), { success: true, applicationId: 'app' })
+  assert.deepEqual(splitReceipt(await submitApplication({ clubId, answers: [{ questionId, response: 'My answer' }] }), [{ questionId, response: 'My answer' }]), { success: true, applicationId: 'app' })
   const update = calls.find(([name]) => name === 'update')[1]
   assert.equal(update.data.status, 'SUBMITTED')
   assert.equal(update.data.roundId, 'first-round')
@@ -152,9 +156,9 @@ test('submission requires a phone number on the profile; drafts still save witho
     const missing = setup({ profile: { id: 'profile', phone } })
     await assert.rejects(missing.submitApplication(body), /Add a phone number to your profile before submitting/)
     assert.equal(missing.calls.some(call => call[0] === 'update'), false)
-    assert.deepEqual(await setup({ profile: { id: 'profile', phone } }).saveApplicationDraft(body), { success: true, applicationId: 'app' })
+    assert.deepEqual(splitReceipt(await setup({ profile: { id: 'profile', phone } }).saveApplicationDraft(body), body.answers), { success: true, applicationId: 'app' })
   }
-  assert.deepEqual(await setup({ profile: { id: 'profile', phone: '+442079460958' } }).submitApplication(body), { success: true, applicationId: 'app' })
+  assert.deepEqual(splitReceipt(await setup({ profile: { id: 'profile', phone: '+442079460958' } }).submitApplication(body), body.answers), { success: true, applicationId: 'app' })
 })
 
 test('short answers: the server refuses submission over the club character limit before any write; drafts save up to the maximum', async () => {
@@ -170,7 +174,7 @@ test('short answers: the server refuses submission over the club character limit
   await assert.rejects(huge.saveApplicationDraft({ clubId, answers: [{ questionId, response: 'x'.repeat(501) }] }), /within 500 characters/)
   assert.equal(huge.calls.some(([name]) => name === 'answers'), false)
   const ok = setup({ questions: [short] })
-  assert.deepEqual(await ok.submitApplication({ clubId, answers: [{ questionId, response: 'Sam' }] }), { success: true, applicationId: 'app' })
+  assert.deepEqual(splitReceipt(await ok.submitApplication({ clubId, answers: [{ questionId, response: 'Sam' }] }), [{ questionId, response: 'Sam' }]), { success: true, applicationId: 'app' })
 })
 
 // Apply surge (perf/apply-surge): no app-wide cache wipe, one short retry for a rolled-back
@@ -191,7 +195,8 @@ function surge({ failures = [], stored = [], status = 'DRAFTING', existing = tru
       create: async () => { calls.push(['create']); return { id: 'new-app' } },
     },
     applicationAnswer: {
-      findMany: async () => stored,
+      // Stored rows of current (unarchived) questions, with the question relation when it is selected.
+      findMany: async ({ select } = {}) => select?.question ? stored.map(row => ({ ...row, question: { archivedAt: null } })) : stored,
       deleteMany: async () => calls.push(['delete']),
       createMany: async () => calls.push(['answers']),
     },

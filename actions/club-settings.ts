@@ -18,6 +18,8 @@ import { revalidatePublicClub } from "@/lib/public-club-cache";
 import { boundedParse } from "@/lib/bounded-input";
 import { ActionError, actionResult } from "@/lib/action-result";
 import { deadlineInstant } from "@/lib/application-deadline";
+import { applicationFormVersion } from "@/lib/application-form-version";
+import { randomUUID } from "node:crypto";
 async function authorize(
   tx: AppTransactionClient,
   clubId: string,
@@ -40,32 +42,35 @@ function invalidate(clubId: string) {
   revalidatePath(`/club/${clubId}/workspace`);
   revalidatePath("/", "layout");
 }
+/** The club's active questions as the editor and the form version read them, in form order. */
+const activeQuestions = {
+  where: { archivedAt: null },
+  orderBy: [{ order: "asc" }, { id: "asc" }],
+  select: {
+    id: true,
+    prompt: true,
+    type: true,
+    required: true,
+    wordLimit: true,
+    characterLimit: true,
+    options: true,
+    showIf: true,
+  },
+} satisfies Prisma.Club$questionsArgs;
 export async function getApplicationSettings(clubId: string) {
   z.string().uuid().parse(clubId);
   await requireClubPermission(clubId, ["application.manage"]);
-  return prisma.club.findUniqueOrThrow({
+  const club = await prisma.club.findUniqueOrThrow({
     where: { id: clubId },
     select: {
       name: true,
       applicationOpen: true,
       applicationDeadline: true,
       applicationVersion: true,
-      questions: {
-        where: { archivedAt: null },
-        orderBy: [{ order: "asc" }, { id: "asc" }],
-        select: {
-          id: true,
-          prompt: true,
-          type: true,
-          required: true,
-          wordLimit: true,
-          characterLimit: true,
-          options: true,
-          showIf: true,
-        },
-      },
+      questions: activeQuestions,
     },
   });
+  return { ...club, formVersion: applicationFormVersion(club.questions) };
 }
 async function saveApplicationSettingsCommand(input: unknown) {
   const data = boundedParse(applicationSettingsSchema, input);
@@ -101,6 +106,21 @@ async function saveApplicationSettingsCommand(input: unknown) {
             "New multiple-choice questions need at least two distinct options.",
           );
       }
+      // An id that is not one of the club's active questions but exists is a question this editor
+      // still shows after it was replaced or removed (or another club's): never reuse it.
+      const unknown = data.questions.map((q) => q.id).filter((id) => !current.some((saved) => saved.id === id));
+      if (unknown.length && await tx.applicationQuestion.count({ where: { id: { in: unknown } } }))
+        throw new ActionError(
+          "A question in this form was replaced or removed since you opened it. Reload before saving.",
+        );
+      // An answered question never changes what it asks (trigger "ApplicationQuestion_answered_guard"):
+      // a new prompt becomes a replacement question with a new id, and the answered one is archived
+      // with its prompt and answers, so the student and reviewers still see what was answered.
+      const replacements = new Map<string, string>();
+      for (const q of data.questions) {
+        const saved = current.find((x) => x.id === q.id);
+        if (saved?._count.answers && saved.prompt !== q.prompt) replacements.set(q.id, randomUUID());
+      }
       const keep = new Set(data.questions.map((q) => q.id));
       for (const q of current.filter((q) => !keep.has(q.id))) {
         // Retain answers and their original prompts. Never cascade away applicant history.
@@ -113,6 +133,11 @@ async function saveApplicationSettingsCommand(input: unknown) {
       }
       for (const [order, q] of data.questions.entries()) {
         const saved = current.find((x) => x.id === q.id);
+        // A follow-up of a replaced choice question follows the replacement.
+        const parent = (q.showIf as { questionId?: unknown } | null | undefined)?.questionId;
+        const showIf = typeof parent === "string" && replacements.has(parent)
+          ? { ...(q.showIf as object), questionId: replacements.get(parent) }
+          : q.showIf;
         const fields = {
           prompt: q.prompt,
           type: q.type,
@@ -120,7 +145,7 @@ async function saveApplicationSettingsCommand(input: unknown) {
           wordLimit: q.type === "ESSAY" ? q.wordLimit : null,
           characterLimit: q.type === "SHORT_ANSWER" ? q.characterLimit : null,
           options: q.type === "MULTIPLE_CHOICE" || q.type === "MULTI_SELECT" ? q.options : [],
-          showIf: q.showIf ?? Prisma.DbNull,
+          showIf: showIf ?? Prisma.DbNull,
           order,
         };
         if (saved) {
@@ -132,7 +157,16 @@ async function saveApplicationSettingsCommand(input: unknown) {
             throw new ActionError(
               "A question with saved answers cannot change type or choices. Add a replacement question instead.",
             );
-          if (
+          const replacementId = replacements.get(q.id);
+          if (replacementId) {
+            await tx.applicationQuestion.update({
+              where: { id: q.id },
+              data: { archivedAt: new Date() },
+            });
+            await tx.applicationQuestion.create({
+              data: { id: replacementId, clubId: data.clubId, replacesId: q.id, ...fields },
+            });
+          } else if (
             Object.entries(fields).some(
               ([key, value]) =>
                 JSON.stringify(saved[key as keyof typeof saved] ?? null) !==
@@ -166,12 +200,15 @@ async function saveApplicationSettingsCommand(input: unknown) {
           clubId: data.clubId,
           details: {
             questionCount: data.questions.length,
+            replacedQuestions: replacements.size,
             open: data.open,
             version: data.version + 1,
           },
         },
       });
-      return { version: data.version + 1 };
+      // The saved questions, so the editor carries any replacement's new id into its next save.
+      const questions = await tx.applicationQuestion.findMany({ ...activeQuestions, where: { clubId: data.clubId, archivedAt: null } });
+      return { version: data.version + 1, formVersion: applicationFormVersion(questions), questions };
     },
     { timeout: 30000 },
   );
@@ -232,6 +269,8 @@ async function savePipelineSettingsCommand(input: unknown) {
               interviewRecords: true,
               votingSessions: true,
               scheduledBookings: true,
+              // Imported applications wait in their round: a round holding any is archived, never deleted.
+              importedApplications: true,
             },
           },
         },

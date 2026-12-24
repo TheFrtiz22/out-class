@@ -16,7 +16,7 @@ async function fixture(){
   '@/actions/editor-drafts':"exports.getEditorDraft=async()=>null;exports.saveEditorDraft=async()=>({revision:1})",
   // A Server Action (rate limiter imports node:net); null means Typesense is unavailable, so Explore filters locally.
   '@/actions/typesense-search':"exports.searchPublicClubIds=async()=>null",
-  '@/lib/demo/store':"exports.demoStore={active:()=>false};exports.demoDirectory=()=>[]",'@/components/views/club-profile-view':inert,'@/components/tutorial-walkthrough':inert,'@/components/shell/navigation-search':inert,'@/components/shell/notification-center':inert,'@/components/demo-controls':inert,
+  '@/lib/demo/store':"exports.demoToday=()=>'2026-12-20';exports.demoStore={freshen:()=>false,active:()=>false};exports.demoDirectory=()=>[]",'@/components/views/club-profile-view':inert,'@/components/tutorial-walkthrough':inert,'@/components/shell/navigation-search':inert,'@/components/shell/notification-center':inert,'@/components/demo-controls':inert,
   'next/link':"const React=require('react');module.exports=({children,href,prefetch,...props})=>React.createElement('a',{href,...props},children)",
   'next/image':"const React=require('react');module.exports=({priority,unoptimized,...props})=>React.createElement('img',props)",
   'next/navigation':"exports.useRouter=()=>({push:href=>location.assign(href),replace:href=>location.replace(href)});exports.useSearchParams=()=>new URLSearchParams(location.search);exports.usePathname=()=>location.pathname",

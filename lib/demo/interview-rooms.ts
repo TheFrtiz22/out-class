@@ -27,7 +27,7 @@ function manager(clubId: string) {
 export async function getRoomWorkspace(clubId: string): Promise<RoomWorkspace> {
   const s = manager(clubId), club = s.clubs.find(c => c.id === clubId)!
   const bookings = (s.roomBookings ?? []).filter(b => (s.interviewRooms ?? []).some(r => r.id === b.roomId && r.clubId === clubId))
-  return { clubName: club.name, cycles: [], rounds: club.rounds.map(r => ({ id: r.id, name: r.name, type: r.type, configuration: r.configuration, booking: demoBookingSettings(r.id), progress: demoBookingProgress(s, clubId, r.id, bookings) })), members: s.memberships.filter(m => m.clubId === clubId).map(m => { const u = s.students.find(u => u.id === m.userId)!; return { id: m.id, name: `${u.profile.firstName} ${u.profile.lastName}` } }), rooms: (s.interviewRooms ?? []).filter(r => r.clubId === clubId).map(r => ({ ...r, externallyBookedAt: r.externallyBookedAt ? new Date(r.externallyBookedAt).toISOString() : null, slots: r.slots.map(slot => ({ ...presentSlot(slot), booked: bookings.filter(b => b.slotId === slot.id).length })) })), bookings: bookings.map(b => {
+  return { clubName: club.name, canEditQuestions: true, cycles: [], rounds: club.rounds.map(r => ({ id: r.id, name: r.name, type: r.type, configuration: r.configuration, questions: r.interviewKit?.length ?? 0, booking: demoBookingSettings(r.id), progress: demoBookingProgress(s, clubId, r.id, bookings) })), members: s.memberships.filter(m => m.clubId === clubId).map(m => { const u = s.students.find(u => u.id === m.userId)!; return { id: m.id, name: `${u.profile.firstName} ${u.profile.lastName}` } }), rooms: (s.interviewRooms ?? []).filter(r => r.clubId === clubId).map(r => ({ ...r, externallyBookedAt: r.externallyBookedAt ? new Date(r.externallyBookedAt).toISOString() : null, slots: r.slots.map(slot => ({ ...presentSlot(slot), booked: bookings.filter(b => b.slotId === slot.id).length })) })), bookings: bookings.map(b => {
     const app = s.applications.find(a => a.id === b.applicationId && a.clubId === clubId);
     const historical = club.rounds.find(r => r.id === b.roundId), current = club.rounds.find(r => r.id === app?.roundId);
     const identified = hasPermission(demoMember(), "applicants.identify") && historical?.anonymousReview === false && current?.anonymousReview === false;
@@ -115,7 +115,7 @@ export async function reserveInterview({ applicationId, slotId }: { applicationI
   if (!room.isOpen || +new Date(slot.startTime) <= Date.now() || (s.roomBookings ?? []).filter(b => b.slotId === slotId).length >= slot.capacity) throw new Error("This slot is no longer available.")
   const owned = s.applications.filter(a => a.studentId === app.studentId).map(a => a.id)
   if (s.slots.some(b => b.id !== existing?.id && b.applicationId && owned.includes(b.applicationId) && overlaps(b, slot))) throw new Error("You already have an interview at that time.")
-  if (s.slots.some(b => b.applicationId === app.id && b.id !== existing?.id && +b.startTime > Date.now())) throw new Error("You already have a sample interview with this club. Use an application without an existing interview.")
+  if (s.slots.some(b => b.applicationId === app.id && b.id !== existing?.id && +b.startTime > Date.now())) throw new Error("You already have an interview with this club. Use an application without an existing interview.")
   const id = crypto.randomUUID()
   demoStore.mutate(s => {
     s.roomBookings ??= []

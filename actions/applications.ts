@@ -1,4 +1,6 @@
 "use server"
+import { claimImportedApplications } from "@/utils/imported-application-claim"
+import { hasConfirmedUniversityEmail } from "@/utils/verified-email-policy"
 import type { Prisma } from "@prisma/client"
 import { ownPanelAssignments } from "@/utils/official-panel-schedule"
 
@@ -16,11 +18,13 @@ import { prisma, type AppTransactionClient } from "@/utils/prisma"
 import { StatementTimeoutError, applicationStatementEnabled, runApplicationStatement, type ApplicationStatementInput } from "@/utils/application-statement"
 import { requireAuth } from "@/utils/auth"
 import { createHash } from "node:crypto"
-import { ANSWER_TOO_LONG_MESSAGE, APPLICATIONS_CLOSED_MESSAGE, APPLICATION_ALREADY_SUBMITTED_MESSAGE, MAX_ANSWER_CHARACTERS, applicationInputSchema, applicationAnswersKey, answerErrors, normalizeApplicationAttachments, assertApplicationAttachmentOwnership } from "@/lib/student-applications"
+import { applicationFormVersion } from "@/lib/application-form-version"
+import { ANSWER_TOO_LONG_MESSAGE, APPLICATIONS_CLOSED_MESSAGE, APPLICATION_ALREADY_SUBMITTED_MESSAGE, FORM_CHANGED_CODE, FORM_CHANGED_MESSAGE, MAX_ANSWER_CHARACTERS, applicationInputSchema, applicationAnswersKey, answerErrors, normalizeApplicationAttachments, assertApplicationAttachmentOwnership } from "@/lib/student-applications"
 import type { z } from "zod"
 import { boundedParse } from "@/lib/bounded-input"
 import { ActionError, actionResult } from "@/lib/action-result"
 import { PHONE_REQUIRED_MESSAGE, validPhone } from "@/lib/phone"
+import { applicationReceipt } from "@/lib/application-receipt"
 
 /**
  * The save contract's compare token: the saved answers' key itself (the web form), or
@@ -70,6 +74,11 @@ async function prepareApplication(db: ApplicationReader, userId: string, schoolI
   }
   // In the form's own order: a follow-up is visible only after its parent (lib/student-applications.ts visibleQuestionIds).
   const questions = await db.applicationQuestion.findMany({ where: { clubId: parsed.clubId, archivedAt: null }, orderBy: [{ order: "asc" }, { id: "asc" }] })
+  // The form the student's screen showed must still be the club's form: an answer typed under one
+  // wording is never stored under another. Checked before the answers, which may name a question
+  // that was replaced since. A save that names no version (older clients) is checked as before.
+  const formVersion = applicationFormVersion(questions)
+  if (parsed.formVersion !== undefined && parsed.formVersion !== formVersion) throw new ActionError(FORM_CHANGED_MESSAGE, FORM_CHANGED_CODE)
   // Normalized into a local, so a retried attempt starts from the student's own input.
   const answers = normalizeApplicationAttachments(questions, parsed.answers)
   assertApplicationAttachmentOwnership(questions, answers, userId)
@@ -88,15 +97,19 @@ async function prepareApplication(db: ApplicationReader, userId: string, schoolI
     const unavailable = await reapplicationUnavailable(db, userId, parsed.clubId, activeCycle)
     if (unavailable) throw new ActionError(unavailable)
   }
-  const current: { questionId: string; response: string }[] | null = existing && parsed.expectedAnswers !== undefined
-    ? await db.applicationAnswer.findMany({ where: { applicationId: existing.id }, select: { questionId: true, response: true } })
+  // The stored answers to the current questions, and whether the draft also keeps answers to
+  // questions the club has since replaced (shown in formChanges; a submission removes them).
+  const rows = existing && parsed.expectedAnswers !== undefined
+    ? await db.applicationAnswer.findMany({ where: { applicationId: existing.id }, select: { questionId: true, response: true, question: { select: { archivedAt: true } } } })
     : null
+  const current: { questionId: string; response: string }[] | null = rows && rows.filter(row => !row.question.archivedAt).map(({ questionId, response }) => ({ questionId, response }))
+  const keptAnswers = !!rows?.some(row => row.question.archivedAt)
   if (current && parsed.expectedAnswers !== undefined) {
     const key = applicationAnswersKey(current)
     if (!answersKeyMatches(key, parsed.expectedAnswers) && key !== applicationAnswersKey(answers))
       throw new ActionError("This application changed in another tab. Your responses are retained. Reopen it to compare before saving.")
   }
-  return { profile, graduation, configuration, questions, answers, firstRound, existing, activeCycle, current }
+  return { profile, graduation, configuration, questions, formVersion, answers, firstRound, existing, activeCycle, current, keptAnswers }
 }
 
 /**
@@ -105,7 +118,7 @@ async function prepareApplication(db: ApplicationReader, userId: string, schoolI
  * interactive path must decide instead: an input changed between the read and the locks, or the
  * function is not installed yet (code may deploy before migration 20261130120000).
  */
-async function saveInOneStatement(userId: string, schoolId: string, parsed: ApplicationInput, submit: boolean): Promise<string | null> {
+async function saveInOneStatement(userId: string, schoolId: string, parsed: ApplicationInput, submit: boolean): Promise<{ applicationId: string; answers: { questionId: string; response: string }[]; formVersion: string } | null> {
   const { retryTransactionConflict } = await import("@/utils/club-write-transaction")
   const now = new Date()
   await assertClubNotSuspended(prisma, parsed.clubId)
@@ -115,17 +128,18 @@ async function saveInOneStatement(userId: string, schoolId: string, parsed: Appl
     studentId: userId, clubId: parsed.clubId, schoolId, submit, now,
     testRequirement: submit ? configuration.testRequirement : null,
     profile: graduation ? { alumni: false, phone: submit ? profile?.phone ?? null : null, sat: submit ? profile?.satScore ?? null : null, act: submit ? profile?.actScore ?? null : null } : null,
-    questions: plan.questions.map(q => ({ id: q.id, type: q.type, required: q.required, options: q.options, wordLimit: q.wordLimit, characterLimit: q.characterLimit ?? null, showIf: q.showIf ?? null })),
+    questions: plan.questions.map(q => ({ id: q.id, prompt: q.prompt, type: q.type, required: q.required, options: q.options, wordLimit: q.wordLimit, characterLimit: q.characterLimit ?? null, showIf: q.showIf ?? null })),
     roundId: plan.firstRound.id,
     applicationId: existing?.id ?? null,
     checkCycle: submit || !existing,
     cycleId: activeCycle?.id ?? null,
     expectedAnswers: plan.current,
     answers: plan.answers,
+    formVersion: plan.formVersion,
   }
   // A deadlock victim was rolled back whole, so one re-run is safe, as on the interactive path.
   const outcome = await retryTransactionConflict(() => runApplicationStatement(prisma, input), { attempts: 2 })
-  return outcome.kind === "written" ? outcome.applicationId : null
+  return outcome.kind === "written" ? { applicationId: outcome.applicationId, answers: plan.answers, formVersion: plan.formVersion } : null
 }
 
 async function persistApplication(input: ApplicationInput, submit: boolean) {
@@ -136,7 +150,7 @@ async function persistApplication(input: ApplicationInput, submit: boolean) {
     // busy result as the save, so the browser retries (lib/busy-retry.ts) instead of seeing a thrown
     // 500. The maintenance check is not one of them: getSiteNotices fails open (no maintenance) when
     // its read fails. Redirects and every other error are rethrown unchanged below.
-    const { user } = await requireAuth()
+    const account = await requireAuth(), { user } = account
     if (!answersWithinLimit(input)) throw new ActionError(ANSWER_TOO_LONG_MESSAGE, "TOO_LONG")
     const parsed = boundedParse(applicationInputSchema, input)
     // The school whose clubs this account may list (utils/school-scope.ts): a student applies only there.
@@ -145,10 +159,13 @@ async function persistApplication(input: ApplicationInput, submit: boolean) {
     const saved = applicationStatementEnabled() && await singleStatementWriteAllowed()
       ? await saveInOneStatement(user.id, school.id, parsed, submit)
       : null
+    // The answers this call stored, for the receipt; set by whichever path wrote them.
+    let written: { questionId: string; response: string }[] = saved?.answers ?? []
+    let writtenVersion: string | null = saved?.formVersion ?? null
     // PostgreSQL rolls a deadlock or serialization victim back whole, so one short jittered
     // re-run is safe: it re-takes the student lock and finds any application a racing tab
     // committed, so it never creates a second one. Timeouts are not retried (see below).
-    const applicationId = saved ?? await retryTransactionConflict(() => clubWriteTransaction(async (tx) => {
+    const applicationId = saved?.applicationId ?? await retryTransactionConflict(() => clubWriteTransaction(async (tx) => {
       // FOR SHARE (not FOR UPDATE) on the club: leader configuration changes,
       // decisions and suspension still serialize against this save, but different
       // students' autosaves no longer queue behind one club-wide lock. The student
@@ -157,11 +174,13 @@ async function persistApplication(input: ApplicationInput, submit: boolean) {
       await assertClubOperational(tx, parsed.clubId)
       await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`
       // Under both locks: profile, alumni gate, club, answers, round, cycle and the other-tab check.
-      const { answers, firstRound, existing, activeCycle, current } = await prepareApplication(tx, user.id, school.id, parsed, submit, new Date())
+      const { answers, formVersion, firstRound, existing, activeCycle, current, keptAnswers } = await prepareApplication(tx, user.id, school.id, parsed, submit, new Date())
+      written = answers
+      writtenVersion = formVersion
       const cycle = submit && !existing?.recruitmentCycleId && activeCycle ? { recruitmentCycleId: activeCycle.id } : {}
       const transition = submit
-        ? { status: "SUBMITTED" as const, roundId: firstRound.id, submittedAt: new Date(), ...cycle }
-        : { status: "DRAFTING" as const }
+        ? { status: "SUBMITTED" as const, roundId: firstRound.id, submittedAt: new Date(), formVersion, ...cycle }
+        : { status: "DRAFTING" as const, formVersion }
       if (existing) {
         // The status predicate also protects against a save racing with submission.
         const result = await tx.application.updateMany({
@@ -172,8 +191,10 @@ async function persistApplication(input: ApplicationInput, submit: boolean) {
           throw new ActionError(APPLICATION_ALREADY_SUBMITTED_MESSAGE)
         // A submit right after autosave usually carries exactly the stored rows (ApplicationAnswer
         // has no triggers and nothing references its ids), so the rewrite is skipped then.
-        if (current && storedAnswersKey(current) === storedAnswersKey(answers)) return existing.id
-        await tx.applicationAnswer.deleteMany({ where: { applicationId: existing.id } })
+        // A draft keeps its answers to questions the club has since replaced, so the student can
+        // compare them (formChanges); the submission holds only the answers to the current form.
+        if (current && storedAnswersKey(current) === storedAnswersKey(answers) && !(submit && keptAnswers)) return existing.id
+        await tx.applicationAnswer.deleteMany({ where: submit ? { applicationId: existing.id } : { applicationId: existing.id, question: { archivedAt: null } } })
         if (answers.length)
           await tx.applicationAnswer.createMany({
             data: answers.map((answer) => ({ ...answer, applicationId: existing.id })),
@@ -195,7 +216,15 @@ async function persistApplication(input: ApplicationInput, submit: boolean) {
     // the mobile API) is a dynamic per-request read and no unstable_cache entry holds application
     // data. Revalidating would only re-render the calling page inside this response and, with
     // "/" + "layout", expire every shared cache (directory, site notices, launch clubs) app-wide.
-    return { success: true, applicationId }
+    // The receipt is computed from the rows this call wrote (or found already equal), so the
+    // browser can compare it with the answers on its screen before it reports success.
+    // A submission claims the student's imported application to this club, if one waits
+    // (utils/imported-application-claim.ts). Never fails the submission: it has already committed.
+    // Only for a school email proven by mailbox confirmation, as for invitations; a failure is logged and
+    // repaired when the student next opens the import ("Review and submit" claims it then).
+    if (submit && account.supabaseUser && hasConfirmedUniversityEmail(account)) await claimImportedApplications(user.id, parsed.clubId, applicationId)
+      .catch(error => console.error(JSON.stringify({ event: "applicant-import.claim.failed", clubId: parsed.clubId, applicationId, code: (error as { code?: string })?.code ?? null })))
+    return { success: true, applicationId, receipt: await applicationReceipt(applicationId, written, writtenVersion) }
   } catch (error) {
     // Contention is returned with the shared write-contention wording (lib/write-contention.ts),
     // not thrown, so production keeps the message and the draft stays in the form.
@@ -222,6 +251,28 @@ export async function saveApplicationDraft(data: z.infer<typeof applicationInput
   return actionResult(() => persistApplication(data, false), "saveApplicationDraft")
 }
 
+const receiptInputSchema = applicationInputSchema.pick({ clubId: true })
+/**
+ * The receipt of the signed-in student's current application to a club, read from what is stored now:
+ * how the form confirms a save or submit whose own answer it never received. Only the caller's own
+ * application is read; no application gives null.
+ */
+export async function getApplicationReceipt(data: z.infer<typeof receiptInputSchema>) {
+  return actionResult(async () => {
+    const { user } = await requireAuth()
+    const { clubId } = boundedParse(receiptInputSchema, data)
+    const application = await currentApplication(prisma, user.id, clubId)
+    if (!application) return { status: null, receipt: null }
+    // A draft's receipt covers the answers to the current form (kept answers to replaced questions
+    // are not part of what the form shows); a submission's covers everything it stored.
+    const stored = await prisma.applicationAnswer.findMany({
+      where: { applicationId: application.id, ...(application.status === "DRAFTING" ? { question: { archivedAt: null } } : {}) },
+      select: { questionId: true, response: true },
+    })
+    return { status: application.status, receipt: await applicationReceipt(application.id, stored, application.formVersion) }
+  }, "getApplicationReceipt")
+}
+
 export async function getStudentApplications() {
   const { user } = await requireAuth()
   const applications = await prisma.application.findMany({
@@ -231,6 +282,7 @@ export async function getStudentApplications() {
       clubId: true,
       status: true,
       submittedAt: true,
+      formVersion: true,
       recruitmentOffer: { select: { status: true, expiresAt: true } },
       decisionLetters: { orderBy: { version: "desc" }, take: 1, select: { id: true } },
       club: {
@@ -244,7 +296,7 @@ export async function getStudentApplications() {
           color: true,
           pipelineRounds: { where: { archivedAt: null }, select: { id: true, name: true, order: true }, orderBy: { order: "asc" } },
           questions: {
-            select: { id: true, prompt: true, type: true, required: true, wordLimit: true, characterLimit: true, options: true, showIf: true, archivedAt: true },
+            select: { id: true, prompt: true, type: true, required: true, wordLimit: true, characterLimit: true, options: true, showIf: true, archivedAt: true, replacesId: true, replaces: { select: { id: true, prompt: true } } },
             orderBy: [{ order: "asc" }, { id: "asc" }],
           },
         },
@@ -258,7 +310,63 @@ export async function getStudentApplications() {
     },
     orderBy: applicationRecency,
   })
-  return applications.map(app => ({ ...app, club: { ...app.club, questions: app.club.questions.filter(q => !q.archivedAt || app.status !== "DRAFTING" && app.answers.some(a => a.questionId === q.id)) } }))
+  return applications.map(app => {
+    const active = app.club.questions.filter(q => !q.archivedAt)
+    const activeIds = new Set(active.map(q => q.id))
+    return {
+      ...app,
+      // A draft's form holds the answers to the current questions; its kept answers to replaced
+      // questions appear in formChanges instead.
+      answers: app.status === "DRAFTING" ? app.answers.filter(a => activeIds.has(a.questionId)) : app.answers,
+      // A draft saved against another form version lists what changed, so the student compares
+      // before saving again; a submitted application keeps the questions it answered.
+      formChanges: app.status === "DRAFTING" ? formChanges(app.club.questions, app.answers) : [],
+      club: {
+        ...app.club,
+        formVersion: applicationFormVersion(active),
+        questions: app.status === "DRAFTING" ? active : submittedQuestions(app.club.questions, app.answers),
+      },
+    }
+  })
+}
+
+/** What a submitted application lists under its responses: each question it answered, with the
+ * prompt it was answered under, and the current questions it left blank. A replacement of a question
+ * it answered is not listed, because the student never saw it (following replacements in turn). */
+function submittedQuestions<Q extends { id: string; archivedAt: Date | null; replacesId: string | null }>(questions: Q[], answers: { questionId: string }[]): Q[] {
+  const answered = new Set(answers.map(a => a.questionId))
+  const byId = new Map(questions.map(q => [q.id, q]))
+  const replacesAnswered = (q: Q) => {
+    let previous = q.replacesId ? byId.get(q.replacesId) : undefined
+    for (let hops = 0; previous && hops < questions.length; hops++) {
+      if (answered.has(previous.id)) return true
+      previous = previous.replacesId ? byId.get(previous.replacesId) : undefined
+    }
+    return false
+  }
+  return questions.filter(q => answered.has(q.id) || !q.archivedAt && !replacesAnswered(q))
+}
+
+export type FormChange = {
+  kind: "replaced"
+  previous: { questionId: string; prompt: string; response: string }
+  current: { questionId: string; prompt: string }
+}
+/** Each stored answer to a question that was since replaced, with the question that now asks in its
+ * place (following replacements in turn: a replacement may itself have been replaced). */
+function formChanges(questions: { id: string; prompt: string; archivedAt: Date | null; replacesId: string | null }[], answers: { questionId: string; response: string }[]): FormChange[] {
+  const byId = new Map(questions.map(q => [q.id, q]))
+  const replacement = new Map(questions.filter(q => q.replacesId).map(q => [q.replacesId as string, q]))
+  const changes: FormChange[] = []
+  for (const q of questions) {
+    const answer = answers.find(a => a.questionId === q.id)
+    if (!q.archivedAt || !answer) continue
+    let next = replacement.get(q.id)
+    for (let hops = 0; next?.archivedAt && hops < questions.length; hops++) next = replacement.get(next.id)
+    if (!next || next.archivedAt || !byId.has(next.id)) continue
+    changes.push({ kind: "replaced", previous: { questionId: q.id, prompt: q.prompt, response: answer.response }, current: { questionId: next.id, prompt: next.prompt } })
+  }
+  return changes
 }
 
 // The student calendar shows upcoming meetings plus one semester of history.
