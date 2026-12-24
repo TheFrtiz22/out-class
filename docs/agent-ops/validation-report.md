@@ -862,3 +862,12 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - Unused indexes 85 to 94: 10 are on `ImportedApplication`, from the migration of #795 (merged later that day), applied by the approved workflow on Dec 22 (run 51170275336). #806 has no migration.
 - `validate` did not run on the merge commit, and #796 merged after the PR's last run. Afterwards all interview and panel test files ran on a6596cd9 (contains #796, #806, #800, #792): 470 pass, 0 fail, 8 skipped; typecheck clean.
 - Not done: nobody has checked the changed screen signed in on production; cron HTTP statuses were not read; the two delivery crons logged nothing (known quiet on success).
+
+## 2026-12-24 — Recruiting Leads and Interviewers vote by default (fix 1 of the QA retest)
+
+- Branch from main 17c9c210. `pnpm run typecheck`, `pnpm run build` and lint on changed files pass; the new unit and Demo tests pass; `tests/voting-leaders-native.test.cjs` passes on the disposable PostgreSQL runner (production app role).
+- Walk-through on a local Supabase CLI stack, existing fake club created with the old templates (owner, Recruiting Lead, 3 Interviewers, 1 Member), no real email:
+  - Before: step 2 lists "1 Owner can vote", "1 Recruiting Lead can’t vote: voting is off for this role", "3 Interviewers can’t vote…", "1 Member can’t vote: this role doesn’t review applications", with Let leaders vote.
+  - After one press: "5 members can join… and vote", the Recruiting Lead and Interviewers can vote, the Member still can't; the review line reads "12 applicants · 5 members can vote · no target".
+  - The Recruiting Lead and an Interviewer then see Join session in a new room and join it.
+- Not verified: production or staging; the full suite ran in CI only.
