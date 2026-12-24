@@ -428,8 +428,11 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   const answersExportable = csvOn && canExport(membership, "answers")
   // Submitted interview reviews: interview leadership only (an interview office), as on the review screen.
   const interviewResultsExportable = csvOn && canExport(membership, "interview-results")
+  // Written reviews by reviewer: the same interview leadership as interview results. Sent decisions: decision access.
+  const reviewerScoresExportable = csvOn && canExport(membership, "reviewer-scores")
+  const decisionsExportable = csvOn && canExport(membership, "decisions")
   // "Export several…": every export this leader may download, as one workbook or separate CSVs.
-  const pickerKinds = csvOn ? (["applicants", "answers", "interview-results", "decision-sheet", "voting-results", "roster", "attendance", "rsvps"] as const satisfies readonly ClubExportKind[]).filter(kind => canExport(membership, kind)) : []
+  const pickerKinds = csvOn ? (["applicants", "answers", "interview-results", "reviewer-scores", "decision-sheet", "decisions", "voting-results", "roster", "attendance", "rsvps"] as const satisfies readonly ClubExportKind[]).filter(kind => canExport(membership, kind)) : []
   const settingsAllowed = canOpenRecruitingSettings(membership)
   // Applicants from another form (actions/applicant-import.ts): importing needs "applicants.import" and the CSV
   // switch; the waiting list is for reviewers and importers who see names. The server re-checks both.
@@ -498,12 +501,14 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
         {(scholar || scholarPrograms.length > 0) && !round && data?.rounds.some(r => r.anonymousReview) && <p className="text-xs text-muted-foreground">Applicants in blind rounds aren’t included.</p>}
       </div>}
         </FilterPopover>}
-        {!decisionsOnly && (exportable || answersExportable || interviewResultsExportable || sheetDownload || sheetUpload || applicantImport || importedList || pickerKinds.length > 1 || settingsAllowed) && <DropdownMenu>
+        {!decisionsOnly && (exportable || answersExportable || interviewResultsExportable || reviewerScoresExportable || decisionsExportable || sheetDownload || sheetUpload || applicantImport || importedList || pickerKinds.length > 1 || settingsAllowed) && <DropdownMenu>
           <DropdownMenuTrigger asChild><IconButton ref={moreTools} variant="outline" aria-label="More applicant tools" title="More"><MoreHorizontal aria-hidden="true" /></IconButton></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-52">
             {exportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "applicants", round || null)} download><Download aria-hidden="true" />Export CSV</a></DropdownMenuItem>}
             {answersExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "answers", round || null)} download><Download aria-hidden="true" />Export answers</a></DropdownMenuItem>}
             {interviewResultsExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "interview-results", round || null)} download><Download aria-hidden="true" />Export interview results</a></DropdownMenuItem>}
+            {reviewerScoresExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "reviewer-scores", round || null)} download><Download aria-hidden="true" />Export reviewer scores</a></DropdownMenuItem>}
+            {decisionsExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "decisions", round || null)} download><Download aria-hidden="true" />Export decisions</a></DropdownMenuItem>}
             {sheetDownload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetDownloadOpen(true))}><Download aria-hidden="true" />Download decision sheet</DropdownMenuItem>}
             {pickerKinds.length > 1 && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setPickerOpen(true))}><Download aria-hidden="true" />Export several…</DropdownMenuItem>}
             {sheetUpload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetOpen(true))}><Upload aria-hidden="true" />Upload decision sheet</DropdownMenuItem>}
