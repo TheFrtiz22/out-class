@@ -5,8 +5,10 @@ import { clubPermissions, hasPermission, isActiveMembership, type ClubAccess, ty
 export const onboardingRolePermissions: Record<MembershipAccessRole, ClubPermission[]> = {
   OWNER: [...clubPermissions],
   ADMIN: [...clubPermissions],
-  RECRUITING_ADMIN: ["application.manage", "recruitment.manage", "applications.review", "applicants.identify", "interviews.manage", "decisions.manage", "meetings.manage", "meetings.attendance"],
-  INTERVIEWER: ["applications.review", "applicants.identify"],
+  // Recruiting Leads and Interviewers vote in recruitment voting rooms by default. Existing clubs keep their
+  // stored permissions until an owner turns this on (Voting room setup → Let leaders vote).
+  RECRUITING_ADMIN: ["application.manage", "recruitment.manage", "applications.review", "applicants.identify", "interviews.manage", "decisions.manage", "decisions.vote", "meetings.manage", "meetings.attendance"],
+  INTERVIEWER: ["applications.review", "applicants.identify", "decisions.vote"],
   MEMBER: [],
 };
 

@@ -832,3 +832,12 @@ deploy dpl_EUE2oXLRhX9GbUmcPwgAraX8rQUB READY yes | new runtime error classes 0 
   - Home plus seven arrow presses scores 8, and Submit review asks first.
   - A phone sees voting open in 0.6 to 1.4 s (was 5.2 s), and the finalize preview reads "Interview → Accepted" with "10 unchanged" collapsed. Nothing was finalized.
 - Not verified: production or staging; the gated real-stack e2e suites; the voting experience for non-owner voters, because default roles still can't vote and role templates were left unchanged.
+
+## 2026-12-24 — Recruiting Leads and Interviewers vote by default (fix 1 of the QA retest)
+
+- Branch from main 17c9c210. `pnpm run typecheck`, `pnpm run build` and lint on changed files pass; the new unit and Demo tests pass; `tests/voting-leaders-native.test.cjs` passes on the disposable PostgreSQL runner (production app role).
+- Walk-through on a local Supabase CLI stack, existing fake club created with the old templates (owner, Recruiting Lead, 3 Interviewers, 1 Member), no real email:
+  - Before: step 2 lists "1 Owner can vote", "1 Recruiting Lead can’t vote: voting is off for this role", "3 Interviewers can’t vote…", "1 Member can’t vote: this role doesn’t review applications", with Let leaders vote.
+  - After one press: "5 members can join… and vote", the Recruiting Lead and Interviewers can vote, the Member still can't; the review line reads "12 applicants · 5 members can vote · no target".
+  - The Recruiting Lead and an Interviewer then see Join session in a new room and join it.
+- Not verified: production or staging; the full suite ran in CI only.
