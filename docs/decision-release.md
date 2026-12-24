@@ -1,7 +1,8 @@
 # Decision release switch
 
-Decision release is **off** unless the server environment sets `OUTCLASS_DECISION_RELEASE_ENABLED=true`
-(exactly `true`; anything else, or no value, is off). The check lives in `lib/decision-release.ts`.
+Decision release is **on** unless the server environment sets `OUTCLASS_DECISION_RELEASE_ENABLED=false`
+(`false`, `0`, `off` or `no`, in any case; no value, or any other value, is on). The check lives in
+`lib/decision-release.ts`.
 
 ## What is off
 
@@ -22,12 +23,11 @@ Still available: staging decisions, previews, reading schedules and decisions, c
 schedule, and moving one applicant between rounds (or to in review / interviewing) from the
 applicant page. Offers that were already released can still be answered.
 
-## Turning it on
+## Turning it off and on
 
-It is an environment value, so it changes only with a deployment's environment, never from the
-app. Turning it on for an environment is an owner decision (runbook O-03, gate G1). Schedules
-that failed while it was off stay failed; leaders schedule them again.
+It is an environment value, so it changes only with a deployment's environment (and a redeploy),
+never from the app. Setting it in an environment is an owner decision (runbook O-03, gate G1).
+Schedules that failed while it was off stay failed; leaders schedule them again.
 
 Tests: `tests/decision-release.test.cjs` (the rule) and `tests/decision-release-switch-native.test.cjs`
-(every path on disposable PostgreSQL). Other suites exercise release itself, so `pnpm run test`
-(`scripts/run-unit-tests.cjs`, which keeps a value you set) and the CI workflows run with it on.
+(every path on disposable PostgreSQL), which set the value themselves.

@@ -3,6 +3,7 @@
 // switch off, every release path refuses, changes nothing a student can see and says why: Decide ›
 // Send, scheduling a send, the scheduled-communications cron route, live-room Finalize and notices,
 // the mobile API, a direct decision and a platform-admin decision. With it on, the same calls publish.
+// Release is on by default, so this suite sets the value explicitly for each phase and restores it.
 // Synthetic users at a reserved domain only; never inherits DATABASE_URL or connects to a hosted project.
 const { unwrapActions } = require('./helpers/action-result.cjs');
 const { decisionPublicationGuard: guard } = require('./helpers/communications-loader.cjs').loader({})('lib/decision-publication-guard.ts');
