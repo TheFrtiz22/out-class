@@ -370,3 +370,22 @@ Resources: `actions/applicant-import.ts` (8 server actions), `utils/imported-app
 | Recusal before claim | can't be known before the application exists; a carried note is an ordinary reviewer note (recused readers are still refused; moderators can remove it). Accepted | — |
 | Claim emails | Send refused while email is paused or the club's invitation emails are off; 15-min cooldown, 3 per person ever, 500/hour per club and 200/hour per sender counted from sent emails; an uncertain send is never repeated; sender's permission re-checked at send | native, `invitation-cron-route` |
 | Round deleted in Settings | a round holding imports is archived (counted in use); the FK is RESTRICT | `imported-applications-table` |
+
+## 2026-12-23 · EXPORT-REVIEWER-SCORES-DECISIONS · Reviewer scores and decisions exports (branch `exports/reviewer-scores-decisions`)
+Resources: `GET /api/club-exports?kind=reviewer-scores|decisions` (optional `roundId`) and the same kinds in the workbook. Same route, switch, rate limit and audit (`club.export.<kind>`) as every export.
+
+| Case | Result | Test |
+| --- | --- | --- |
+| Reviewer scores without an interview office | refused (403), no audit row | unit, native |
+| Reader assigned to an applicant's current round, own review not submitted | no other reviewer's score for that applicant from any round (same fix in interview results) | unit |
+| Reader recused from an applicant | none of that applicant's reviews | unit |
+| Reader's own application | never included | unit (query) |
+| Blind (anonymous-review) round | anonymous label, reviewer and overall score; no computing ID, time or category breakdown | unit, native |
+| Reviewer notes and category breakdown | never read or exported: the screen shows other reviewers' overall scores only (owner decision Dec 23) | unit, native |
+| Decision sent by OutClass support (not a club member) | Sent by left blank | unit (query) |
+| Finalized by one leader, sent by another | Sent by names the sender, read from the audit row for the current decision version; blank until that version is sent | unit, native |
+| Interview-round and unsubmitted reviews | not in reviewer scores; written reviews are chosen by round type, since identified ones have an interview record | unit (query), native |
+| Decisions without decisions.manage | refused (403) | unit (canExport), route |
+| Another club's owner | refused (403) | native |
+| Phone number | only accepted, identified, not the reader's own application, not recused, with decision access (the drawer's offer-call rule) | unit, native |
+| Blind round decision | anonymous label only; no computing ID, sender or phone | unit |
