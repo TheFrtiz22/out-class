@@ -51,7 +51,7 @@ export function panelsWaitingNotification(approver: string | null, rooms: number
 }
 /** After Approve new times: whether interviewers can open the interviews now, or what they wait for. */
 export function scheduleApprovedMessage(result: { panelsApproved: boolean; ownersNotified: number }) {
-  if (result.panelsApproved) return "Applicants got the usual interview confirmation. Interviewers can open these interviews now.";
+  if (result.panelsApproved) return "Applicants were told their interview times. Interviewers can open these interviews now.";
   const told = result.ownersNotified === 0 ? "" : result.ownersNotified === 1 ? " An owner has been notified." : ` ${result.ownersNotified} owners have been notified.`;
-  return `Applicants got the usual interview confirmation. An owner approves the new rooms’ panels under ${INTERVIEWER_ACCESS_PATH}; interviewers can open the interviews after that.${told}`;
+  return `Applicants were told their interview times. An owner approves the new rooms’ panels under ${INTERVIEWER_ACCESS_PATH}; interviewers can open the interviews after that.${told}`;
 }

@@ -20,6 +20,7 @@ import { ActionError, actionResult, isActionError } from "@/lib/action-result";
 import { assertMayDecideApplicant } from "@/lib/recusal";
 import { boundedParse } from "@/lib/bounded-input";
 import { supportContext } from "@/utils/support-audit";
+import { assertDecisionReleaseEnabled } from "@/lib/decision-release";
 const caps=["applications.review","decisions.start","decisions.manage","decisions.publish","applicants.identify"] as const;
 export async function getLiveVotingSummary(input:unknown){
  const d=roomScope.parse(input),{user}=await requireClubPermission(d.clubId,["applications.review","decisions.start"]);
@@ -71,6 +72,9 @@ export async function sendLiveVotingNotifications(input:unknown){
 }
 async function sendRoom(input:unknown){
  const d=roomScope.extend({requestId:z.string().uuid(),confirmed:z.literal(true)}).parse(input),{user}=await requireClubPermission(d.clubId,[...caps]);
+ // Finalizing only stages outcomes, so Send is where a room waits for the release switch. Checked here because a
+ // round move below is a direct update, not publishRecruitmentDecision.
+ assertDecisionReleaseEnabled();
  if(await supportContext())throw new ActionError("Exit temporary support impersonation before sending decisions.","FORBIDDEN");
  return clubWriteTransaction(async tx=>{
   const m=await authorizeClubTransaction(tx,d.clubId,user.id,caps);

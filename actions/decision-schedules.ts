@@ -16,12 +16,15 @@ import {roundPublicationKey} from "@/utils/decision-scheduling";
 import { boundedParse } from "@/lib/bounded-input";
 import { ActionError, actionResult } from "@/lib/action-result";
 import {assertMayDecideApplicant} from "@/lib/recusal";
+import {assertDecisionReleaseEnabled} from "@/lib/decision-release";
 const uuid=z.string().uuid();
 async function scheduleDecisionPublicationCommand(input:unknown){
  const d=boundedParse(decisionScheduleInput, input),scheduledAt=resolveScheduleTime(d.localTime,d.timeZone,d.occurrence);
  const caps=d.selection.kind==="VOTING"?["applications.review","decisions.publish","applicants.identify"] as const:["decisions.manage","applicants.identify"] as const;
  const {user}=await requireClubPermission(d.clubId,[...caps]);
  if(await supportContext())throw new ActionError("Exit temporary support impersonation before scheduling decisions.");
+ // A send scheduled while release is off would only fail when it comes due; refuse it now.
+ assertDecisionReleaseEnabled();
  return clubWriteTransaction(async tx=>{
   const member=await authorizeClubTransaction(tx,d.clubId,user.id,[...caps]);
   const existing=await tx.scheduledCommunication.findUnique({where:{id:d.id}});

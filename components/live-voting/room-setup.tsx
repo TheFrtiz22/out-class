@@ -8,7 +8,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { useDemoMode } from "@/contexts/demo-context";
 import { Button } from "@/components/ui/button";
 import { decisionsHref,readVotingSelection,selectionScopes,votingSetupHref } from "@/lib/voting-navigation";
-import { getLiveVotingSetup,getVotingHighlightOptions,createLiveVotingRoom,resolveLiveVotingSelection,getVotingSessionSetup,updateVotingSessionSetup,getLiveVotingRoom,commandLiveVotingRoom } from "@/lib/voting-room-api";
+import { letLeadersVote,getLiveVotingSetup,getVotingHighlightOptions,createLiveVotingRoom,resolveLiveVotingSelection,getVotingSessionSetup,updateVotingSessionSetup,getLiveVotingRoom,commandLiveVotingRoom } from "@/lib/voting-room-api";
 import { createRoomSchema,interviewRoundFields,liveRoomFields,liveRoomPath,roomDisplayConfig,type LiveRoomField } from "@/lib/voting-room";
 import {slideFieldGroups,slideFieldLabel} from "@/lib/voting-slide-fields";
 // Demo draft persistence loads only when a Demo Mode draft is read or written.
@@ -19,6 +19,7 @@ const saveSetupDraft=async(input:unknown)=>(await demoDrafts()).saveSetupDraft(i
 import {useEditorDraft} from "@/hooks/use-editor-draft";
 import {setupDraftSchema,resolveVotingMeeting} from "@/lib/voting-session-setup";
 import {SetupPresentationPreview} from "./setup-presentation-preview";
+import {SetupVotersPanel} from "./setup-voters";
 import {AdditionalObservations} from '@/components/additional-observations';
 import {VotingRuleEditor,draftFromRules,leaderDraft,readRuleDraft,rulesFromDraft,ruleSummaryFromDraft,type RuleDraft} from "./voting-rule-editor";
 import {describeVotingRule} from "@/lib/voting-rules";
@@ -97,6 +98,10 @@ export function VotingRoomSetup({clubId,demoScoped,initialCycleId="",initialRoun
   return()=>{current=false};
  },[selectionKey,permitted,identity,auth.user,clubId,demoScoped,retry]);
  const loadScope=`${identity}:${cycle}:${round}`,data=dataScope===loadScope?rawData:null;
+ // "Let leaders vote" changes only who can vote, so only the voter counts are read again (the selection stays).
+ // The counts are merged only while the same cycle and round are still on screen (latestScope is the newest render's).
+ const latestScope=useRef(loadScope);latestScope.current=loadScope;
+ async function letLeaders(){const scope=loadScope,result=await letLeadersVote({clubId}),v=await getLiveVotingSetup({clubId,cycleId:cycle||undefined,roundId:round||undefined});if(latestScope.current===scope)setData(old=>old&&latestScope.current===scope?{...old,joinableVoterCount:v.joinableVoterCount,voterRoles:v.voterRoles,leadersCantVote:v.leadersCantVote,canLetLeadersVote:v.canLetLeadersVote}:old);return result}
  useEffect(()=>{if(data&&ruleDraft===null)setRuleDraft(draftFromRules((data as {defaultRules?:Parameters<typeof draftFromRules>[0]}).defaultRules));},[data,ruleDraft]);
  // Fields the club hides on applicant profiles are never offered; drop any already selected so a save is accepted.
  useEffect(()=>{const hidden=data?.hiddenProfileFields;if(hidden?.length)setFields(old=>old.some(f=>hidden.includes(f))?old.filter(f=>!hidden.includes(f)):old);},[data]);
@@ -229,11 +234,8 @@ export function VotingRoomSetup({clubId,demoScoped,initialCycleId="",initialRoun
    {!data.applicants.length&&<p className="vr-setup-help">No applicants in this cycle and round.</p>}{applicants.some(id=>!data.applicants.some(a=>a.id===id))&&problem?.field!=='applicants'&&<p role="alert" className="vr-setup-error">Some selected applicants can no longer be voted on. Choose again.</p>}{show('applicants')}
   </fieldset>
  </SetupRow>
- <SetupRow title="Voters" why="Anyone in the room with the join QR.">
-  <div aria-live="polite" data-open-electorate="">
-   <p>Any current member who scans the join QR can vote, including people who arrive late. <strong>{pluralize(data.joinableVoterCount,"member")}</strong> can join.</p>
-   <p className="vr-setup-help">Alumni and applicants can’t vote. Late arrivals vote from the applicant on screen onward.</p>
-  </div>
+ <SetupRow title="Voters" why="Members whose role can vote, with the join QR.">
+  <SetupVotersPanel data={data} onLetLeadersVote={letLeaders}/>
  </SetupRow>
  <SetupRow title="Voting rule" why="Who has the final say on each applicant.">
   <VotingRuleEditor value={ruleDraft??leaderDraft} onChange={setRuleDraft} eligibleCount={data.joinableVoterCount} error={problem?.field==='rule'?problem.message:''} hideLegend/>
@@ -262,7 +264,7 @@ export function VotingRoomSetup({clubId,demoScoped,initialCycleId="",initialRoun
   <dl className="vr-setup-review">
    <div><dt>Session</dt><dd>{details.name||'Untitled session'}<span className="vr-setup-help">{data.cycles.find(c=>c.id===cycle)?.name} · {data.rounds.find(r=>r.id===round)?.name}</span></dd><dd><Button type="button" variant="link" size="sm" className="vr-setup-link" aria-label="Edit session details" onClick={()=>goTo(1)}>Edit</Button></dd></div>
    <div><dt>When</dt><dd>{details.timing==='NOW'?'Start now':details.localTime.replace('T',' · ')} · {details.timeZone}{details.location&&<span className="vr-setup-help">{details.location}</span>}</dd><dd><Button type="button" variant="link" size="sm" className="vr-setup-link" aria-label="Edit when" onClick={()=>goTo(1)}>Edit</Button></dd></div>
-   <div><dt>People</dt><dd>{pluralize(applicants.length,"applicant")} · any member who joins votes · {target?`target ${target}`:'no target'}</dd><dd><Button type="button" variant="link" size="sm" className="vr-setup-link" aria-label="Edit applicants and voters" onClick={()=>goTo(2)}>Edit</Button></dd></div>
+   <div><dt>People</dt><dd>{pluralize(applicants.length,"applicant")} · {pluralize(data.joinableVoterCount,"member")} can vote · {target?`target ${target}`:'no target'}</dd><dd><Button type="button" variant="link" size="sm" className="vr-setup-link" aria-label="Edit applicants and voters" onClick={()=>goTo(2)}>Edit</Button></dd></div>
    <div><dt>Rule</dt><dd>{ruleRules||ruleDraft?.mode==='THRESHOLD'?describeVotingRule(ruleRules??ruleSummaryFromDraft(ruleDraft??leaderDraft)):'Voting rule needs review'}{ruleDraft?.mode==='THRESHOLD'&&!ruleRules&&<span className="vr-setup-help">Needs review before starting.</span>}</dd><dd><Button type="button" variant="link" size="sm" className="vr-setup-link" aria-label="Edit voting rule" onClick={()=>goTo(2)}>Edit</Button></dd></div>
    <div><dt>Shown</dt><dd>{liveRoomFields.filter(f=>fields.includes(f)).map(label).join(' · ')||'No optional fields'}</dd><dd/></div>
   </dl>

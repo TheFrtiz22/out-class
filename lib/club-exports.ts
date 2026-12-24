@@ -21,6 +21,7 @@ import { publicChoice } from "@/lib/voting-room"
 import { ballotOutcome } from "@/lib/voting-engine"
 import { hasPermission } from "@/lib/permissions"
 import { applicationDecisionGroup, decisionGroups } from "@/lib/application-decisions"
+import { formatPhone, validPhone } from "@/lib/phone"
 
 type Member = ClubAccess & { id: string; userId: string }
 /** Excel workbook only (lib/club-export-workbook.ts): the columns every applicant tab starts with, one
@@ -203,8 +204,9 @@ export async function interviewResultsExport(tx: AppTransactionClient, clubId: s
   const assigned = new Set(panels.map(a => key(a.applicationId, a.roundId))), submitted = new Set(own.map(e => key(e.applicationId, e.roundId)))
   const rows = records.flatMap(r => {
     if (recused.has(r.applicationId)) return []
-    const k = key(r.applicationId, r.roundId)
-    if (r.interviewerId !== member.id && r.application.roundId === r.roundId && assigned.has(k) && !submitted.has(k)) return []
+    // As on screen: owing their own review in the applicant's current round hides every peer's, from every round.
+    const k = key(r.applicationId, r.application.roundId)
+    if (r.interviewerId !== member.id && assigned.has(k) && !submitted.has(k)) return []
     const anonymous = r.anonymousReview || r.round.anonymousReview || r.application.round.anonymousReview
     const parsed = interviewDraftSchema.safeParse(r.draft), draft = parsed.success ? parsed.data : null
     const profile = r.application.student.studentProfile, interviewer = r.interviewer.user.studentProfile
@@ -458,3 +460,115 @@ export async function rsvpExport(tx: AppTransactionClient, clubId: string, event
   }
 }
 
+
+export const REVIEWER_SCORES_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Reviewer", "Submitted", "Overall score"] as const
+
+/**
+ * Written reviews, one row per submitted review: the reviewer and their overall score. Exactly what the
+ * applicant drawer shows of other reviewers (owner decision, Dec 23): no category breakdown (shown only
+ * for one's own review) and no notes (never shown). Same people and rules as interview results:
+ * interview leadership (an interview office) only, which on screen is who sees other reviewers' scores
+ * (lib/application-review-visibility.ts). A member who owes their own review in an applicant's current
+ * round sees only their own reviews of that applicant; a recused member sees none of that applicant's;
+ * no one gets their own application. Blind (anonymous-review) rounds give the anonymous label, reviewer
+ * and score only. Interview-round reviews are in Interview results, not here.
+ */
+export async function reviewerScoresExport(tx: AppTransactionClient, clubId: string, member: Member & InterviewAccess, roundId?: string | null): Promise<ExportTable> {
+  if (!interviewCapabilities(member).readClosing) throw new Error("Reviewer scores need interview leadership access")
+  const reviews = await tx.evaluation.findMany({
+    // Written reviews: reviews in any round that isn't an interview round. (A written review in an
+    // identified round is saved through the interview session, so it has an interview record too.)
+    // Only the overall score is read: no category breakdown and no notes.
+    where: { submittedAt: { not: null }, roundId: roundId ? roundId : { not: null }, stableRound: { clubId, type: { notIn: ["INTERVIEW", "GROUP_INTERVIEW"] } },
+      interviewer: { clubId }, application: { clubId, studentId: { not: member.userId }, status: { not: "DRAFTING" } } },
+    select: { applicationId: true, roundId: true, interviewerId: true, submittedAt: true, score: true,
+      stableRound: { select: { name: true, order: true, anonymousReview: true } },
+      interviewer: { select: { user: { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } } } } } },
+      application: { select: { roundId: true, round: { select: { anonymousReview: true } }, student: { select: { studentProfile: { select: { firstName: true, lastName: true, computingId: true } } } } } } },
+    orderBy: [{ stableRound: { order: "asc" } }, { applicationId: "asc" }, { submittedAt: "asc" }, { id: "asc" }],
+  })
+  const applicationIds = [...new Set(reviews.map(r => r.applicationId))]
+  const [recusals, panels, own] = applicationIds.length ? await Promise.all([
+    tx.applicantRecusal.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, liftedAt: null }, select: { applicationId: true } }),
+    tx.interviewPanelAssignment.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, revokedAt: null }, select: { applicationId: true, roundId: true } }),
+    tx.evaluation.findMany({ where: { applicationId: { in: applicationIds }, interviewerId: member.id, submittedAt: { not: null } }, select: { applicationId: true, roundId: true } }),
+  ]) : [[], [], []]
+  const recused = new Set(recusals.map(r => r.applicationId))
+  const key = (applicationId: string, round: string | null) => `${applicationId}:${round}`
+  const assigned = new Set(panels.map(a => key(a.applicationId, a.roundId))), submitted = new Set(own.map(e => key(e.applicationId, e.roundId)))
+  // As on screen (lib/application-review-visibility.ts): a reader assigned to the applicant's current round who
+  // hasn't submitted their own review there sees only their own reviews, from every round.
+  const owesReview = (r: (typeof reviews)[number]) => assigned.has(key(r.applicationId, r.application.roundId)) && !submitted.has(key(r.applicationId, r.application.roundId))
+  const rows = reviews.filter(r => !recused.has(r.applicationId) && !(r.interviewerId !== member.id && owesReview(r))).map(r => {
+    const hidden = !!r.stableRound?.anonymousReview || r.application.round.anonymousReview
+    const profile = r.application.student.studentProfile, reviewer = r.interviewer.user.studentProfile
+    return [r.applicationId, hidden ? "" : profile?.computingId ?? "", hidden ? anonymousApplicantLabel(r.applicationId) : profile?.firstName ?? "", hidden ? "" : profile?.lastName ?? "",
+      r.stableRound?.name ?? "", reviewer ? `${reviewer.firstName} ${reviewer.lastName}` : r.interviewer.user.email,
+      hidden || !r.submittedAt ? "" : r.submittedAt.toISOString(), formatScore(r.score)]
+  })
+  return { header: [...REVIEWER_SCORES_HEADER], rows }
+}
+
+export const DECISIONS_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Decision", "Sent", "Sent by", "Decision version", "Formal letter", "Offer", "Phone"] as const
+const offerLabels: Record<string, string> = { PENDING: "Waiting for a reply", ACCEPTED: "Accepted", DECLINED: "Declined", REVOKED: "Withdrawn", EXPIRED: "Expired" }
+
+/**
+ * Sent decisions: every applicant whose current decision is Accepted, Waitlisted or Rejected. Same
+ * people as the decision sheet (decisions.manage with applicants.identify, plus data.export). Sent is
+ * when the student's decision notice was created (the marker every send writes, lib/decide.ts
+ * decisionEventKey); a decision recorded but still scheduled shows "Not sent yet". Sent by is the
+ * actor on that send's own audit row, not whoever finalized the decision. The phone number follows the applicant drawer's offer-call rule
+ * (lib/pipeline-detail.ts offerPhone): accepted, identified, not the exporter's own application and
+ * not one they're recused from. Blind rounds give the anonymous label only.
+ */
+export async function decisionsExport(tx: AppTransactionClient, clubId: string, member: Member, roundId?: string | null): Promise<ExportTable> {
+  const [apps, rounds] = await Promise.all([
+    tx.application.findMany({
+      where: { clubId, status: { in: ["ACCEPTED", "WAITLISTED", "REJECTED"] }, decisionVersion: { gt: 0 }, ...(roundId ? { roundId } : {}) },
+      select: { ...pipelineSummarySelect, decisionVersion: true, recruitmentOffer: { select: { status: true } },
+        student: { select: { ...pipelineSummarySelect.student.select, studentProfile: { select: { ...pipelineSummarySelect.student.select.studentProfile.select, computingId: true, phone: true } } } } },
+      orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
+    }),
+    tx.pipelineRound.findMany({ where: { clubId }, select: { id: true, name: true } }),
+  ])
+  const roundName = new Map(rounds.map(round => [round.id, round.name]))
+  const ids = apps.map(app => app.id)
+  const [notices, letters, recusals] = ids.length ? await Promise.all([
+    tx.userNotification.findMany({ where: { clubId, eventKey: { in: apps.map(app => `decision:${app.id}:${app.decisionVersion}`) } }, select: { eventKey: true, createdAt: true } }),
+    tx.decisionLetter.findMany({ where: { clubId, applicationId: { in: ids } }, select: { id: true, applicationId: true, version: true } }),
+    tx.applicantRecusal.findMany({ where: { clubId, memberId: member.id, liftedAt: null, applicationId: { in: ids } }, select: { applicationId: true } }),
+  ]) : [[], [], []]
+  const sentAt = new Map(notices.map(n => [n.eventKey, n.createdAt]))
+  const letter = new Set(letters.map(l => `${l.applicationId}:${l.version}`))
+  const recused = new Set(recusals.map(r => r.applicationId))
+  // utils/decision-communications.ts writes one audit row per send, on the letter when there is one and otherwise
+  // on the application, with the decision version it sent. Only the current version's row names the sender.
+  const letterId = new Map(letters.map(l => [`${l.applicationId}:${l.version}`, l.id]))
+  const sentTarget = new Map(apps.map(app => [letterId.get(`${app.id}:${app.decisionVersion}`) ?? app.id, app]))
+  const sends = apps.length ? await tx.auditLog.findMany({ where: { clubId, action: "recruitment.notification.created", targetId: { in: [...sentTarget.keys()] } },
+    select: { targetId: true, details: true, actorId: true } }) : []
+  const senderId = new Map<string, string>()
+  for (const row of sends) {
+    const app = sentTarget.get(row.targetId), details = row.details as { applicationId?: string; version?: number } | null
+    if (app && details?.applicationId === app.id && details.version === app.decisionVersion) senderId.set(app.id, row.actorId)
+  }
+  // Named only when the sender is a member of this club: a decision sent by OutClass support names no one.
+  const actors = senderId.size ? await tx.user.findMany({ where: { id: { in: [...new Set(senderId.values())] }, memberships: { some: { clubId } } }, select: { id: true, email: true, studentProfile: { select: { firstName: true, lastName: true } } } }) : []
+  const actorName = new Map(actors.map(a => [a.id, a.studentProfile ? `${a.studentProfile.firstName} ${a.studentProfile.lastName}` : a.email]))
+  const sender = new Map([...senderId].map(([appId, actorId]) => [appId, actorName.get(actorId) ?? ""]))
+  const applicants: ApplicantCells[] = []
+  const rows = apps.map(app => ({ app, view: pipelineSummaryProjection(app, member) }))
+    .sort((a, b) => compareApplicants(a.view, b.view, "name", false)).map(({ app, view }) => {
+      const identified = view.studentId === app.studentId
+      const profile = view.student.studentProfile, computingId = identified ? app.student.studentProfile?.computingId ?? "" : ""
+      const sent = sentAt.get(`decision:${app.id}:${app.decisionVersion}`)
+      const phone = identified && app.status === "ACCEPTED" && app.studentId !== member.userId && !recused.has(app.id)
+        && hasPermission(member, "decisions.manage") && validPhone(app.student.studentProfile?.phone) ? formatPhone(app.student.studentProfile?.phone) : ""
+      applicants.push(applicantCells(app.id, profile, computingId, view.student.email, roundName.get(app.roundId) ?? "", app.status))
+      return [app.id, computingId, profile?.firstName ?? "", profile?.lastName ?? "", roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status),
+        sent ? sent.toISOString() : "Not sent yet", identified ? sender.get(app.id) ?? "" : "", app.decisionVersion,
+        letter.has(`${app.id}:${app.decisionVersion}`) ? "Yes" : "No",
+        app.status === "ACCEPTED" && app.recruitmentOffer ? offerLabels[app.recruitmentOffer.status] ?? "" : "", phone]
+    })
+  return { header: [...DECISIONS_HEADER], rows, applicants, shared: [1, 2, 3, 4, 5] }
+}

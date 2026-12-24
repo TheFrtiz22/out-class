@@ -206,7 +206,14 @@ test('every export link in the interface is hidden while the club\'s csvExport s
   const sheetHosts = fs.readdirSync('components', { recursive: true }).map(file => `components/${String(file).split(path.sep).join('/')}`)
     .filter(file => /\.tsx$/.test(file) && fs.readFileSync(file, 'utf8').includes('<DecisionSheetDownload'))
   assert.deepEqual(sheetHosts, ['components/views/leader-dashboard/live-leader-workspace.tsx'])
-  for (const file of [...sources.filter(file => !['components/club-export-picker.tsx', 'components/decision-sheet-download.tsx'].includes(file)), ...pickerHosts, ...sheetHosts])
+  // The interview schedule sheet takes both its items from the shared rule, which starts from the switch.
+  const scheduleSheet = 'components/interviews/schedule-sheet-tools.tsx', scheduleTools = fs.readFileSync(scheduleSheet, 'utf8')
+  assert.match(scheduleTools, /const access = interviewScheduleSheetAccess\(/)
+  assert.match(scheduleTools, /upload = !demo\.isDemoEnabled && access\.upload, download = !demo\.isDemoEnabled && access\.download/)
+  const scheduleRule = fs.readFileSync('lib/interview-schedule-access.ts', 'utf8')
+  assert.match(scheduleRule, /const on = isFeatureEnabled\(member\?\.club\?\.features, "csvExport"\)/)
+  for (const gate of ['upload', 'download']) assert.match(scheduleRule, new RegExp(`const ${gate} = on && `), gate)
+  for (const file of [...sources.filter(file => !['components/club-export-picker.tsx', 'components/decision-sheet-download.tsx', scheduleSheet].includes(file)), ...pickerHosts, ...sheetHosts])
     assert.match(fs.readFileSync(file, 'utf8'), /isFeatureEnabled\([^)]*"csvExport"\)/, `${file} offers an export without checking the csvExport switch`)
   // The Applicants menu's own gate, not just any mention of the switch in the file.
   const workspace = fs.readFileSync('components/views/leader-dashboard/live-leader-workspace.tsx', 'utf8')

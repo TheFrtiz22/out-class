@@ -7,6 +7,9 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve))
 const nodes=n=>!n||typeof n!=='object'?[]:Array.isArray(n)?n.flatMap(nodes):[n,...nodes(n.props?.children)]
 const text=n=>typeof n==='number'?String(n):typeof n==='string'?n:Array.isArray(n)?n.map(text).join(''):n?.props?text(n.props.children):''
 const button=(tree,label)=>nodes(tree).find(n=>n.type==='Button'&&text(n)===label)
+// Submitting a review is final, so Submit review asks first: the confirm button states the score.
+const confirmButton=tree=>nodes(tree).find(n=>n.type==='Button'&&/^Submit [0-9.]+ \/ 10$/.test(text(n)))
+const reviewAndConfirm=(h,t)=>{button(t,'Submit review').props.onClick();return confirmButton(h.render())}
 // The original-question form's submit; the header's "Add question" toggle is named "Add original question".
 const submitOriginal=tree=>nodes(tree).find(n=>n.type==='Button'&&text(n)==='Add question'&&n.props?.['aria-label']!=='Add original question')
 function harness(existing, overrides = {}){
@@ -73,7 +76,7 @@ test('final thoughts counter preserves over-limit pasted drafts through save and
  }
  h.tick();await flush();t=h.render();assert.equal(h.record.draft.finalInterviewThoughts.split('\n').length,51);assert.equal(h.record.draft.applicantQuestions,'Historical applicant question');assert.equal(h.record.completedAt,null);
  const reload=harness(structuredClone(h.record));reload.render();await flush();t=reload.render();assert.match(text(t),/51 \/ 50 words/);assert.equal(button(t,'Submit review').props.disabled,true);
- nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.onChange({target:{value:'Latest assessment.'}});t=reload.render();button(t,'Submit review').props.onClick();await flush();t=reload.render();assert.equal(reload.record.draft.finalInterviewThoughts,'Latest assessment.');assert.equal(reload.record.draft.applicantQuestions,'Historical applicant question');assert.ok(reload.record.completedAt);assert.equal(nodes(t).find(n=>n.props?.id==='final-interview-thoughts'),undefined);assert.match(text(t),/Latest assessment/);
+ nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.onChange({target:{value:'Latest assessment.'}});t=reload.render();reviewAndConfirm(reload,t).props.onClick();await flush();t=reload.render();assert.equal(reload.record.draft.finalInterviewThoughts,'Latest assessment.');assert.equal(reload.record.draft.applicantQuestions,'Historical applicant question');assert.ok(reload.record.completedAt);assert.equal(nodes(t).find(n=>n.props?.id==='final-interview-thoughts'),undefined);assert.match(text(t),/Latest assessment/);
 });
 test('completion requires acknowledged Save and close; failed text stays open with retry',async()=>{
  const h=harness();h.render();await flush();let t=h.render();select(t,'Snapshot question');await flush();t=h.render();edit(t,'Private answer');t=h.render()
@@ -119,7 +122,7 @@ test('plus button adds an original question to this interview (shared with the r
 })
 test('End interview opens a nullable-score draft, and explicit half-point slider selection enables final submission',async()=>{
  const h=harness();h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();await flush();assert.ok(button(t,'Submit review').props.disabled);assert.equal(h.record.draft.score,null);assert.equal(h.record.completedAt,null)
- nodes(t).find(n=>n.props?.type==='range').props.onChange({currentTarget:{value:'8.5'}});t=h.render();button(t,'Submit review').props.onClick();await flush();t=h.render();assert.equal(h.record.draft.score,8.5);assert.ok(h.record.completedAt);assert.equal(button(t,'End current interview'),undefined)
+ nodes(t).find(n=>n.props?.type==='range').props.onChange({currentTarget:{value:'8.5'}});t=h.render();reviewAndConfirm(h,t).props.onClick();await flush();t=h.render();assert.equal(h.record.draft.score,8.5);assert.ok(h.record.completedAt);assert.equal(button(t,'End current interview'),undefined)
 })
 test('edits during an in-flight autosave use the acknowledged next revision',async()=>{
  const h=harness();h.render();await flush();let t=h.render();select(t,'Snapshot question');await flush();t=h.render();let release;h.defer(new Promise(resolve=>release=resolve));edit(t,'First');t=h.render();h.tick();t=h.render();edit(t,'Latest');t=h.render();h.tick();release();await flush();h.defer(null);t=h.render();h.tick();await flush();h.render()
@@ -135,33 +138,33 @@ test('discussion has no score or submission; pointer and touch select unchanged 
  for(const [event,value] of [['pointer','1'],['touch','10']]){
   const h=harness();h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();await flush();t=h.render();
   assert.match(text(t),/Not scored/);assert.equal(scoreInput(t).props.value,1);assert.equal(h.calls.filter(c=>c[0]==='save'&&c[1].complete).length,0);
-  scoreInput(t).props.onPointerUp({pointerType:event,currentTarget:{value}});t=h.render();assert.equal(button(t,'Submit review').props.disabled,false);button(t,'Submit review').props.onClick();await flush();t=h.render();assert.equal(h.record.draft.score,Number(value));assert.equal(scoreInput(t),undefined);
+  scoreInput(t).props.onPointerUp({pointerType:event,currentTarget:{value}});t=h.render();assert.equal(button(t,'Submit review').props.disabled,false);reviewAndConfirm(h,t).props.onClick();await flush();t=h.render();assert.equal(h.record.draft.score,Number(value));assert.equal(scoreInput(t),undefined);
  }
 });
-test('keyboard focus alone is unscored; Home, End and half-step arrow interactions explicitly score',async()=>{
- for(const [key,value] of [['Home','1'],['End','10'],['ArrowRight','1.5']]){
+test('keyboard focus alone is unscored; Home, End and whole-point arrow interactions explicitly score',async()=>{
+ for(const [key,value] of [['Home','1'],['End','10'],['ArrowRight','2']]){
   const h=harness();h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();scoreInput(t).props.onKeyDown({key:'Tab',preventDefault(){throw Error('Tab must retain native focus navigation')}});t=h.render();assert.ok(button(t,'Submit review').props.disabled);
   let prevented=false;scoreInput(t).props.onKeyDown({key,currentTarget:{value:'1'},preventDefault(){prevented=true}});t=h.render();assert.equal(prevented,true);assert.equal(scoreInput(t).props['aria-valuetext'],`${value} out of 10`);
  }
 });
 test('keyboard scoring clamps endpoints and steps from current draft despite a stale native input value',async()=>{
  const h=harness();h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();
- for(const [key,value] of [['ArrowLeft',1],['ArrowRight',1.5],['End',10],['ArrowUp',10],['ArrowLeft',9.5],['ArrowDown',9],['PageDown',8],['PageUp',9],['Home',1],['ArrowDown',1]]){
-  let prevented=false;scoreInput(t).props.onKeyDown({key,currentTarget:{value:'10'},preventDefault(){prevented=true}});t=h.render();assert.equal(prevented,true);assert.equal(scoreInput(t).props.value,value);
+ for(const [key,value,shiftKey=false] of [['ArrowLeft',1],['ArrowRight',2],['End',10],['ArrowUp',10],['ArrowLeft',9],['ArrowDown',8],['PageDown',7],['PageUp',8],['ArrowLeft',7.5,true],['ArrowRight',8,true],['ArrowUp',8.5,true],['ArrowUp',9.5],['Home',1],['ArrowDown',1]]){
+  let prevented=false;scoreInput(t).props.onKeyDown({key,shiftKey,currentTarget:{value:'10'},preventDefault(){prevented=true}});t=h.render();assert.equal(prevented,true);assert.equal(scoreInput(t).props.value,value);
  }
  scoreInput(t).props.onKeyDown({key:'ArrowRight',ctrlKey:true,preventDefault(){throw Error('Browser shortcut must remain native')}});t=h.render();assert.equal(scoreInput(t).props.value,1);assert.equal(h.record.completedAt,null);
 });
 test('finish flushes latest text after autosave and double clicks create one final request',async()=>{
  const h=harness();h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();nodes(t).find(n=>n.props?.id==='additional-interview-notes').props.onChange({target:{value:'Discussion draft'}});t=h.render();h.tick();await flush();t=h.render();
- nodes(t).find(n=>n.props?.id==='additional-interview-notes').props.onChange({target:{value:'Latest consensus, own assessment'}});t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'7.5'}});t=h.render();let release;h.defer(new Promise(resolve=>release=resolve));const finish=button(t,'Submit review');finish.props.onClick();finish.props.onClick();t=h.render();assert.ok(button(t,'Submitting…').props.disabled);h.tick();release();await flush();
+ nodes(t).find(n=>n.props?.id==='additional-interview-notes').props.onChange({target:{value:'Latest consensus, own assessment'}});t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'7.5'}});t=h.render();let release;h.defer(new Promise(resolve=>release=resolve));const finish=reviewAndConfirm(h,t);finish.props.onClick();finish.props.onClick();t=h.render();assert.ok(button(t,'Submitting…').props.disabled);h.tick();release();await flush();
  assert.equal(h.record.draft.additionalNotes,'Latest consensus, own assessment');assert.equal(h.calls.filter(c=>c[0]==='save'&&c[1].complete).length,1);assert.equal(h.record.draft.score,7.5);
 });
 test('failed finish retains closing text and exposes explicit final retry',async()=>{
- const h=harness();h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.onChange({target:{value:'What happens next?'}});t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'8.5'}});t=h.render();h.fail(true);button(t,'Submit review').props.onClick();await flush();t=h.render();assert.equal(nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.value,'What happens next?');assert.equal(h.record.completedAt,null);
+ const h=harness();h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.onChange({target:{value:'What happens next?'}});t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'8.5'}});t=h.render();h.fail(true);reviewAndConfirm(h,t).props.onClick();await flush();t=h.render();assert.equal(nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.value,'What happens next?');assert.equal(h.record.completedAt,null);
  h.fail(false);button(t,'Retry end post-interview').props.onClick();await flush();assert.equal(h.record.draft.finalInterviewThoughts,'What happens next?');assert.ok(h.record.completedAt);
 });
 test('lost successful response retries the identical final revision and locks without duplicate completion',async()=>{
- const h=harness();h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'10'}});t=h.render();h.loseResponse();button(t,'Submit review').props.onClick();await flush();t=h.render();assert.match(text(t),/Your interview could not be saved/);assert.doesNotMatch(text(t),/Response interrupted/);assert.equal(h.record.revision,2);assert.ok(h.record.completedAt);button(t,'Retry end post-interview').props.onClick();await flush();t=h.render();assert.equal(h.record.revision,2);assert.equal(button(t,'Submit review'),undefined);assert.equal(h.calls.filter(c=>c[0]==='complete').length,1);assert.deepEqual(h.calls.filter(c=>c[0]==='save'&&c[1].complete).map(c=>c[1].revision),[1,1]);
+ const h=harness();h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'10'}});t=h.render();h.loseResponse();reviewAndConfirm(h,t).props.onClick();await flush();t=h.render();assert.match(text(t),/Your interview could not be saved/);assert.doesNotMatch(text(t),/Response interrupted/);assert.equal(h.record.revision,2);assert.ok(h.record.completedAt);button(t,'Retry end post-interview').props.onClick();await flush();t=h.render();assert.equal(h.record.revision,2);assert.equal(button(t,'Submit review'),undefined);assert.equal(h.calls.filter(c=>c[0]==='complete').length,1);assert.deepEqual(h.calls.filter(c=>c[0]==='save'&&c[1].complete).map(c=>c[1].revision),[1,1]);
 });
 
 
@@ -184,7 +187,7 @@ test('completion stays locked, next failures retry without duplicate requests, a
  let attempts=0, fail=true, release;
  const h=harness(undefined,{onNextApplicant:async()=>{attempts++;if(fail)throw Error('access');await new Promise(r=>release=r);return false;},onReturnToList(){}});
  h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'6.5'}});t=h.render();
- button(t,'Submit review').props.onClick();await flush();t=h.render();assert.match(text(t),/Interview complete/);assert.equal(scoreInput(t),undefined);assert.equal(nodes(t).find(n=>n.type==='fieldset').props.disabled,true);
+ reviewAndConfirm(h,t).props.onClick();await flush();t=h.render();assert.match(text(t),/Interview complete/);assert.equal(scoreInput(t),undefined);assert.equal(nodes(t).find(n=>n.type==='fieldset').props.disabled,true);
  button(t,'Next candidate').props.onClick();await flush();t=h.render();assert.match(text(t),/Could not load the next applicant/);assert.ok(h.record.completedAt);
  fail=false;const next=button(t,'Next candidate');next.props.onClick();next.props.onClick();t=h.render();assert.ok(button(t,'Loading next candidate…').props.disabled);release();await flush();t=h.render();
  assert.equal(attempts,2);assert.match(text(t),/No more applicants/);assert.ok(button(t,'Return to interview list'));assert.equal(h.calls.filter(c=>c[0]==='complete').length,1);
@@ -240,7 +243,7 @@ test('End interview waits for a pending save, preserves late miscellaneous edits
 test('finish waits for autosave and submits the latest miscellaneous notes exactly once', async () => {
  const h=harness();h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'6.5'}});t=h.render();
  const field=()=>nodes(t).find(n=>n.props?.id==='additional-interview-notes');field().props.onChange({target:{value:'First'}});t=h.render();let release;h.defer(new Promise(r=>release=r));h.tick();t=h.render();
- field().props.onChange({target:{value:'Latest'}});t=h.render();const finish=button(t,'Submit review');assert.equal(finish.props.disabled,false);finish.props.onClick();finish.props.onClick();t=h.render();assert.equal(field().props.disabled,true);release();await flush();h.defer(null);t=h.render();
+ field().props.onChange({target:{value:'Latest'}});t=h.render();const finish=reviewAndConfirm(h,t);assert.equal(finish.props.disabled,false);finish.props.onClick();finish.props.onClick();t=h.render();assert.equal(field().props.disabled,true);release();await flush();h.defer(null);t=h.render();
  assert.equal(h.record.draft.additionalNotes,'Latest');assert.equal(h.calls.filter(c=>c[0]==='save'&&c[1].complete).length,1);assert.ok(h.record.completedAt);
 });
 
@@ -268,7 +271,7 @@ test('explicit finish owns the save queue when blur and finish await the same au
  let release;h.defer(new Promise(resolve=>release=resolve));h.tick();
  nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.onChange({target:{value:'Latest question, entered while saving'}});t=h.render();
  nodes(t).find(n=>n.props?.id==='additional-interview-notes').props.onChange({target:{value:'Latest discussion'}});t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'9.5'}});t=h.render();
- const blur=h.blur();const finish=button(t,'Submit review');const first=finish.props.onClick();finish.props.onClick();
+ const blur=h.blur();const finish=reviewAndConfirm(h,t);const first=finish.props.onClick();finish.props.onClick();
  release();await blur;await first;await flush();t=h.render();
  assert.ok(h.record.completedAt,'one explicit click must submit rather than silently return to editing');
  assert.equal(h.record.draft.score,9.5);assert.equal(h.record.draft.finalInterviewThoughts,'Latest question, entered while saving');assert.equal(h.record.draft.additionalNotes,'Latest discussion');
@@ -280,7 +283,7 @@ test('explicit finish owns the save queue when blur and finish await the same au
 test('revision conflict preserves the latest closing review and retry refreshes only its revision',async()=>{
  const h=harness(undefined,{rejectRevision:true});h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();
  scoreInput(t).props.onChange({currentTarget:{value:'9.5'}});t=h.render();nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.onChange({target:{value:'Retain the latest answer'}});t=h.render();
- h.record.revision++;button(t,'Submit review').props.onClick();await flush();t=h.render();
+ h.record.revision++;reviewAndConfirm(h,t).props.onClick();await flush();t=h.render();
  assert.equal(h.record.completedAt,null);assert.equal(nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.value,'Retain the latest answer');assert.equal(scoreInput(t).props.value,9.5);assert.equal(h.calls.filter(c=>c[0]==='complete').length,0);
  button(t,'Load latest version, keep my text').props.onClick();await flush();t=h.render();button(t,'Retry end post-interview').props.onClick();await flush();t=h.render();
  assert.ok(h.record.completedAt);assert.equal(h.record.draft.finalInterviewThoughts,'Retain the latest answer');assert.equal(h.record.draft.score,9.5);assert.equal(h.calls.filter(c=>c[0]==='complete').length,1);
@@ -289,14 +292,14 @@ test('revision conflict preserves the latest closing review and retry refreshes 
 test('failed pending autosave cannot consume finish; failed submission retains input for explicit retry',async()=>{
  const h=harness();h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'7.5'}});t=h.render();
  let release;h.defer(new Promise(r=>release=r));h.fail(true);h.tick();
- nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.onChange({target:{value:'Keep this on failure'}});t=h.render();const blur=h.blur().catch(()=>{});button(t,'Submit review').props.onClick();release();await blur;await flush();t=h.render();
+ nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.onChange({target:{value:'Keep this on failure'}});t=h.render();const blur=h.blur().catch(()=>{});reviewAndConfirm(h,t).props.onClick();release();await blur;await flush();t=h.render();
  assert.equal(h.record.completedAt,null);assert.ok(button(t,'Retry end post-interview'));assert.equal(nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.value,'Keep this on failure');assert.equal(h.calls.filter(c=>c[0]==='save'&&c[1].complete).length,1);
  h.fail(false);button(t,'Retry end post-interview').props.onClick();await flush();assert.ok(h.record.completedAt);assert.equal(h.record.draft.finalInterviewThoughts,'Keep this on failure');assert.equal(h.calls.filter(c=>c[0]==='complete').length,1);
 });
 
 
 test('an unacknowledged submission never unlocks Next or reports completion',async()=>{
- const h=harness(undefined,{unacknowledged:true});h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'6.5'}});t=h.render();button(t,'Submit review').props.onClick();await flush();t=h.render();
+ const h=harness(undefined,{unacknowledged:true});h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'6.5'}});t=h.render();reviewAndConfirm(h,t).props.onClick();await flush();t=h.render();
  assert.equal(h.record.completedAt,null);assert.ok(button(t,'Retry end post-interview'));assert.equal(h.calls.filter(c=>c[0]==='complete').length,0);assert.equal(button(t,'Next candidate'),undefined);assert.equal(scoreInput(t).props.value,6.5);
 });
 // Production QA 2026-11-13: an interviewer removed from the panel mid-interview saw "Couldn't save".
@@ -316,7 +319,7 @@ test('opening an interview refused with ACCESS_REVOKED shows the room access sta
 test('a Next candidate refused with ACCESS_REVOKED hands the room its access-removed state: no "Could not load", no advance', async () => {
  let attempts=0;const flags=[];const h=harness(undefined,{onNextApplicant:async()=>{attempts++;throw revokedError()},onReturnToList(){},onAccessRevoked:unsaved=>flags.push(unsaved)});
  h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'6.5'}});t=h.render();
- button(t,'Submit review').props.onClick();await flush();t=h.render();
+ reviewAndConfirm(h,t).props.onClick();await flush();t=h.render();
  button(t,'Next candidate').props.onClick();await flush();t=h.render();
  assert.equal(attempts,1);assert.deepEqual(flags,[false],'reported once; the submitted review left nothing unsaved');
  assert.doesNotMatch(text(t),/Could not load the next applicant|No more applicants/);assert.ok(button(t,'Next candidate'),'not shown as advanced or empty');
@@ -357,3 +360,23 @@ test('the timer, round score and earlier rounds get the room handoff only when t
  for(const type of ['RoundScore','EarlierRounds'])assert.equal(nodes(t).find(n=>n.type===type).props.onAccessRevoked,undefined,`${type} keeps its inline message outside the room`);
  const plainLive=harness({...structuredClone(done),completedAt:null});plainLive.render();await flush();assert.equal(nodes(plainLive.render()).find(n=>n.type==='InterviewTimer').props.onAccessRevoked,undefined,'InterviewTimer keeps its inline message outside the room');plainLive.unmount();
 });
+test('Submit review asks first and states the score; nothing locks until the interviewer confirms it',async()=>{
+ const h=harness();h.render();await flush();let t=h.render();button(t,'End current interview').props.onClick();await flush();t=h.render();
+ // Home, then seven presses meant to reach 8 now do reach 8.
+ scoreInput(t).props.onKeyDown({key:'Home',preventDefault(){}});t=h.render()
+ for(let i=0;i<7;i++){scoreInput(t).props.onKeyDown({key:'ArrowRight',preventDefault(){}});t=h.render()}
+ assert.equal(scoreInput(t).props.value,8)
+ button(t,'Submit review').props.onClick();await flush();t=h.render()
+ assert.equal(h.record.completedAt,null,'pressing Submit review alone never submits')
+ assert.match(text(t),/Submit a score of 8 \/ 10\? You can.t change your score or final thoughts after you submit\./)
+ assert.ok(confirmButton(t));assert.equal(text(confirmButton(t)),'Submit 8 / 10')
+ // Change score closes the question; so does moving the slider after asking.
+ button(t,'Change score').props.onClick();t=h.render();assert.equal(confirmButton(t),undefined);assert.equal(h.record.completedAt,null)
+ button(t,'Submit review').props.onClick();t=h.render();assert.ok(confirmButton(t))
+ scoreInput(t).props.onKeyDown({key:'ArrowLeft',shiftKey:true,preventDefault(){}});t=h.render()
+ assert.equal(scoreInput(t).props.value,7.5);assert.equal(confirmButton(t),undefined,'a changed score needs a new confirm')
+ // Confirming submits the score it named, once.
+ button(t,'Submit review').props.onClick();t=h.render();assert.equal(text(confirmButton(t)),'Submit 7.5 / 10')
+ confirmButton(t).props.onClick();await flush();t=h.render()
+ assert.equal(h.record.draft.score,7.5);assert.ok(h.record.completedAt);assert.equal(h.calls.filter(c=>c[0]==='complete').length,1)
+})

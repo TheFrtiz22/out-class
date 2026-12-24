@@ -11,6 +11,8 @@ import { isTimeZone } from "@/lib/time-format"
  * Members granted "interviews.import" upload it as pending; nothing is booked or sent until one of them
  * presses Approve new times. Applicants then get the usual booking notice and interviewers the usual
  * assignment notice; an owner's approval also approves the panels (actions/interview-schedule.ts).
+ * A later upload that only changes an applicant's time (same room, location and panel) moves the booking
+ * within its room: access carries over and the applicant and panel each get one "time changed" notice.
  * Pure rules for the export, the actions and the tests.
  */
 export const SCHEDULE_SHEET_MAX_BYTES = 1024 * 1024
@@ -20,6 +22,8 @@ export const SCHEDULE_MAX_INTERVIEWERS = 10
 /** Audit action on each imported booking: how a later upload tells its own bookings from ones applicants made. */
 export const SCHEDULE_IMPORT_BOOKING_ACTION = "interview.schedule-import.booking"
 export const SCHEDULE_IMPORT_ROOM_ACTION = "interview.schedule-import.room"
+/** Event keys of the notices an uploader gets when someone else discards or replaces their pending schedule. */
+export const scheduleImportNotificationPrefix = "interview-schedule-import:"
 
 export const SCHEDULE_SHEET_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Date", "Start", "End", "Time zone", "Room", "Location", "Interviewers"] as const
 
@@ -148,7 +152,9 @@ export type ScheduleMember = { id: string; userId: string; email: string; name: 
 /** Someone's or something's other commitment in the uploaded time range. */
 export type ScheduleBusy = { who: string; start: Date; end: Date; label: string; bookingId?: string
   /** An imported slot this upload may reuse: a row planned into the same slot shares it (a group interview). */
-  slotKey?: string }
+  slotKey?: string
+  /** An open interview time nobody has booked: never a conflict, only a note naming its room (null: another club's, never described). */
+  open?: { room: string | null } }
 export type ScheduleContext = {
   candidates: readonly ScheduleCandidate[]
   /** Active club members by lower-cased sign-in email. */
@@ -271,25 +277,49 @@ function markDuplicates(rows: SchedulePreviewRow[]) {
 /**
  * Conflicts among the rows to write, and with everything else on those people's and places' calendars.
  * Kept imported bookings stay busy; a booking this upload moves frees its old time.
+ * Only booked interviews clash: an open time nobody has booked is a note on the row, not a conflict.
  */
 function markConflicts(rows: SchedulePreviewRow[], ctx: ScheduleContext) {
   const moving = new Set(rows.filter(r => r.status === "MOVE" || r.status === "UNCHANGED").map(r => r.expectedBookingId))
   const students = new Map(ctx.candidates.map(c => [c.id, c.studentId]))
   const byMember = new Map([...ctx.members.values()].map(m => [m.id, m]))
   const planned = rows.filter(r => r.plan && (scheduleWrites.includes(r.status) || r.status === "UNCHANGED"))
-  const claims = (r: SchedulePreviewRow) => {
+  type Claim = { who: string; kind: "applicant" | "interviewer" | "location"; name: string; start: Date; end: Date }
+  const claimsOf = new Map(planned.map((r): [SchedulePreviewRow, Claim[]] => {
     const p = r.plan!, at = { start: new Date(p.start), end: new Date(p.end) }
-    return [`user:${students.get(r.applicationId!)}`, ...p.memberIds.map(id => `user:${byMember.get(id)?.userId}`), `location:${p.location.toLowerCase()}`].map(who => ({ who, ...at }))
-  }
+    return [r, [
+      { who: `user:${students.get(r.applicationId!)}`, kind: "applicant", name: r.applicant, ...at },
+      ...p.memberIds.map((id): Claim => ({ who: `user:${byMember.get(id)?.userId}`, kind: "interviewer", name: byMember.get(id)?.name ?? "An interviewer", ...at })),
+      { who: `location:${p.location.toLowerCase()}`, kind: "location", name: p.location, ...at },
+    ]]
+  }))
   for (const row of rows) {
     if (!scheduleWrites.includes(row.status)) continue
-    const mine = claims(row)
-    const outside = ctx.busy.find(b => !(b.bookingId && moving.has(b.bookingId)) && b.slotKey !== row.plan!.slotKey && mine.some(c => c.who === b.who && overlaps(c, b)))
+    const mine = claimsOf.get(row)!
+    const outside = ctx.busy.find(b => !b.open && !(b.bookingId && moving.has(b.bookingId)) && b.slotKey !== row.plan!.slotKey && mine.some(c => c.who === b.who && overlaps(c, b)))
     if (outside) { Object.assign(row, { status: "CONFLICT", message: `Overlaps ${outside.label}.` }); continue }
-    const clash = planned.find(other => other !== row && other.plan!.slotKey !== row.plan!.slotKey && claims(other).some(c => mine.some(m => m.who === c.who && overlaps(m, c))))
-    if (clash) Object.assign(row, { status: "CONFLICT", message: `Overlaps row ${clash.rowNumber} (same applicant, interviewer or location at another time).` })
+    // Every cause, in the row's own order (applicant, interviewers, location), each with the rows it clashes with.
+    const causes = new Map<string, { subject: string; rows: number[] }>()
+    for (const other of planned) {
+      if (other === row || other.plan!.slotKey === row.plan!.slotKey) continue
+      for (const theirs of claimsOf.get(other)!) {
+        const m = mine.find(c => c.who === theirs.who && overlaps(c, theirs))
+        if (!m) continue
+        const subject = m.kind === "location" ? `${m.name} is also used in`
+          : m.kind === theirs.kind ? `${m.name} is also in`
+          : m.kind === "applicant" ? `${m.name} is also an interviewer in` : `${m.name} is also the applicant in`
+        const key = `${mine.indexOf(m)}:${theirs.kind}`
+        causes.set(key, { subject, rows: [...(causes.get(key)?.rows ?? []), other.rowNumber] })
+      }
+    }
+    if (causes.size) Object.assign(row, { status: "CONFLICT", message: [...causes].sort(([a], [b]) => parseInt(a) - parseInt(b) || a.localeCompare(b))
+      .map(([, c]) => `${c.subject} ${c.rows.length > 1 ? "rows" : "row"} ${rowList.format(c.rows.sort((x, y) => x - y).map(String))} at this time.`).join(" ") })
+    if (causes.size) continue
+    const open = ctx.busy.filter(b => b.open && mine.some(c => c.who === b.who && overlaps(c, b)))
+    row.warnings = [...new Set(open.map(b => `Overlaps an open OutClass interview time in ${b.open!.room ?? "another club"}.`))]
   }
 }
+const rowList = new Intl.ListFormat("en-US", { type: "conjunction" })
 
 export function scheduleSheetSummary(rows: readonly SchedulePreviewRow[]) {
   return {
@@ -297,6 +327,14 @@ export function scheduleSheetSummary(rows: readonly SchedulePreviewRow[]) {
     unchanged: rows.filter(r => r.status === "UNCHANGED").length, skipped: rows.filter(r => r.status === "SKIPPED").length,
     problems: rows.filter(r => !["READY", "MOVE", "UNCHANGED", "SKIPPED"].includes(r.status)).length,
   }
+}
+/** The Save button and the line above it on the upload check. Rows that need attention never stop the save;
+ * the leader is told how many are left out, and that those applicants stay unscheduled. */
+export function scheduleSaveCopy(summary: { ready: number; moves: number; problems: number }) {
+  const saves = summary.ready + summary.moves, leftOut = summary.problems
+  if (!leftOut) return { saves, label: `Save ${saves} interview${saves === 1 ? "" : "s"} for approval`, leftOut: null }
+  return { saves, label: `Save ${saves}, leave out ${leftOut}`,
+    leftOut: `${leftOut} applicant${leftOut === 1 ? "" : "s"} won’t be scheduled until you fix their row${leftOut === 1 ? "" : "s"} and upload again.` }
 }
 /** The preview as a leader reads it, each group in sheet order: rows that need attention first, then the
  * rows to book or move. Unchanged rows and rows without a time are folded away under the list. The

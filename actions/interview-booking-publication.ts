@@ -15,11 +15,12 @@ export async function getInterviewBookingPublication(raw: unknown) {
   return prisma.$transaction(async tx => {
     await authorizeClubTransaction(tx, input.clubId, user.id, ["interviews.manage"])
     const rows = await interviewBookingCoverage(tx, input.clubId, input.roundId)
-    // Only invited applications in the published cycle can book, so the publish step shows how many each cycle holds.
-    const apps = await tx.application.findMany({ where: { clubId: input.clubId, roundId: input.roundId, status: "INTERVIEWING", student: { disabledAt: null } }, select: { recruitmentCycleId: true } })
-    const invited = new Map<string | null, number>()
-    for (const app of apps) invited.set(app.recruitmentCycleId, (invited.get(app.recruitmentCycleId) ?? 0) + 1)
-    return { slots: rows, invited: [...invited].map(([cycleId, count]) => ({ cycleId, count })) }
+    // Only invited applications in the published cycle can book, so the publish step shows how many each cycle holds,
+    // and how many of them already hold a time in this round (a booking kept from an earlier cycle is not theirs).
+    const apps = await tx.application.findMany({ where: { clubId: input.clubId, roundId: input.roundId, status: "INTERVIEWING", student: { disabledAt: null } }, select: { recruitmentCycleId: true, _count: { select: { bookings: { where: { roundId: input.roundId, slot: { roomId: { not: null } } } } } } } })
+    const invited = new Map<string | null, { count: number; booked: number }>()
+    for (const app of apps) { const g = invited.get(app.recruitmentCycleId) ?? { count: 0, booked: 0 }; g.count++; if (app._count.bookings) g.booked++; invited.set(app.recruitmentCycleId, g) }
+    return { slots: rows, invited: [...invited].map(([cycleId, g]) => ({ cycleId, ...g })) }
   }, { timeout: 60000 })
 }
 
