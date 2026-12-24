@@ -38,6 +38,9 @@ test('setup step 2 lists who can vote and offers owners one press; the action is
  assert.doesNotMatch(setup,/Any current member who scans the join QR can vote/)
  assert.match(setup,/<SetupRow title="Voters" why="Members whose role can vote, with the join QR\.">\s*<SetupVotersPanel data=\{data\} onLetLeadersVote=\{letLeaders\}\/>/)
  assert.match(setup,/· \{pluralize\(data\.joinableVoterCount,"member"\)\} can vote ·/)
+ // The refreshed counts land only on the cycle and round they were read for.
+ assert.match(setup,/const latestScope=useRef\(loadScope\);latestScope\.current=loadScope;/)
+ assert.match(setup,/if\(latestScope\.current===scope\)setData\(old=>old&&latestScope\.current===scope\?/)
  assert.match(panel,/<strong>\{pluralize\(data\.joinableVoterCount, "member"\)\}<\/strong> can join with the join QR and vote, including people who arrive late\./)
  assert.match(panel,/aria-label="Who can vote">\{data\.voterRoles\.map\(r => <li [^>]*>\{voterRowLine\(r\)\}<\/li>\)\}/)
  assert.match(panel,/data\.canLetLeadersVote\s*\?\s*<div className="vr-setup-leaders">[^]*?>\{busy \? "Turning on…" : "Let leaders vote"\}<\/Button>/)

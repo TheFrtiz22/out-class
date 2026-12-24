@@ -99,7 +99,9 @@ export function VotingRoomSetup({clubId,demoScoped,initialCycleId="",initialRoun
  },[selectionKey,permitted,identity,auth.user,clubId,demoScoped,retry]);
  const loadScope=`${identity}:${cycle}:${round}`,data=dataScope===loadScope?rawData:null;
  // "Let leaders vote" changes only who can vote, so only the voter counts are read again (the selection stays).
- async function letLeaders(){const result=await letLeadersVote({clubId}),scope=loadScope,v=await getLiveVotingSetup({clubId,cycleId:cycle||undefined,roundId:round||undefined});setData(old=>old&&dataScope===scope?{...old,joinableVoterCount:v.joinableVoterCount,voterRoles:v.voterRoles,leadersCantVote:v.leadersCantVote,canLetLeadersVote:v.canLetLeadersVote}:old);return result}
+ // The counts are merged only while the same cycle and round are still on screen (latestScope is the newest render's).
+ const latestScope=useRef(loadScope);latestScope.current=loadScope;
+ async function letLeaders(){const scope=loadScope,result=await letLeadersVote({clubId}),v=await getLiveVotingSetup({clubId,cycleId:cycle||undefined,roundId:round||undefined});if(latestScope.current===scope)setData(old=>old&&latestScope.current===scope?{...old,joinableVoterCount:v.joinableVoterCount,voterRoles:v.voterRoles,leadersCantVote:v.leadersCantVote,canLetLeadersVote:v.canLetLeadersVote}:old);return result}
  useEffect(()=>{if(data&&ruleDraft===null)setRuleDraft(draftFromRules((data as {defaultRules?:Parameters<typeof draftFromRules>[0]}).defaultRules));},[data,ruleDraft]);
  // Fields the club hides on applicant profiles are never offered; drop any already selected so a save is accepted.
  useEffect(()=>{const hidden=data?.hiddenProfileFields;if(hidden?.length)setFields(old=>old.some(f=>hidden.includes(f))?old.filter(f=>!hidden.includes(f)):old);},[data]);
