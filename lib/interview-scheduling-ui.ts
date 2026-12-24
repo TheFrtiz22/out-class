@@ -20,6 +20,26 @@ export function bookingProgress(progress: BookingProgress) {
   return `${booked} of ${invited} invited ${invited === 1 ? "applicant has" : "applicants have"} booked. ${times}`
 }
 
+/**
+ * Before publishing: are there enough open seats for the invited applicants who still need a time? Counts only
+ * seats in times that are ready to book (staffed, approved, future, open room). Presentation only: the server
+ * still decides what is bookable; this only warns the leader before applicants are notified. `invited` and `booked`
+ * are the same cohort, from the server: invited applicants in the chosen cycle and how many of them already hold a
+ * time. Seats taken by anyone else, such as applicants kept from an earlier cycle, are simply not free.
+ */
+export type BookingShortfall = { seats: number; needing: number; short: number }
+export function bookingShortfall(input: { readySlotIds: Iterable<string>; rooms: RoomWorkspace["rooms"]; invited: number; booked: number; now?: number }): BookingShortfall | null {
+  const ready = new Set(input.readySlotIds), now = input.now ?? Date.now()
+  const slots = input.rooms.filter(r => r.isOpen).flatMap(r => r.slots).filter(s => +new Date(s.startTime) > now)
+  const seats = slots.filter(s => ready.has(s.id)).reduce((n, s) => n + Math.max(0, s.capacity - s.booked), 0)
+  // Applicants who already hold a time don't need another one.
+  const needing = Math.max(0, input.invited - input.booked)
+  return needing > seats ? { seats, needing, short: needing - seats } : null
+}
+export function bookingShortfallMessage({ seats, needing, short }: BookingShortfall) {
+  return `${seats} open ${seats === 1 ? "time" : "times"} for ${needing} invited ${needing === 1 ? "applicant" : "applicants"}. ${short} won’t be able to book.`
+}
+
 /** Presentation only. Publication eligibility always comes from the server. */
 export function bookingState(settings: BookingSettings, rooms: RoomWorkspace["rooms"], now = Date.now()) {
   if (!settings.bookingPublishedAt) return "Draft"
