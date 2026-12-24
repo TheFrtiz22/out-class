@@ -20,6 +20,8 @@ export const SCHEDULE_MAX_INTERVIEWERS = 10
 /** Audit action on each imported booking: how a later upload tells its own bookings from ones applicants made. */
 export const SCHEDULE_IMPORT_BOOKING_ACTION = "interview.schedule-import.booking"
 export const SCHEDULE_IMPORT_ROOM_ACTION = "interview.schedule-import.room"
+/** Event keys of the notices an uploader gets when someone else discards or replaces their pending schedule. */
+export const scheduleImportNotificationPrefix = "interview-schedule-import:"
 
 export const SCHEDULE_SHEET_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Date", "Start", "End", "Time zone", "Room", "Location", "Interviewers"] as const
 
@@ -148,7 +150,9 @@ export type ScheduleMember = { id: string; userId: string; email: string; name: 
 /** Someone's or something's other commitment in the uploaded time range. */
 export type ScheduleBusy = { who: string; start: Date; end: Date; label: string; bookingId?: string
   /** An imported slot this upload may reuse: a row planned into the same slot shares it (a group interview). */
-  slotKey?: string }
+  slotKey?: string
+  /** An open interview time nobody has booked: never a conflict, only a note naming its room (null: another club's, never described). */
+  open?: { room: string | null } }
 export type ScheduleContext = {
   candidates: readonly ScheduleCandidate[]
   /** Active club members by lower-cased sign-in email. */
@@ -189,7 +193,6 @@ export function classifyScheduleSheet(rows: readonly ScheduleInputRow[], ctx: Sc
   const byId = new Map(ctx.candidates.map(c => [c.id.toLowerCase(), c]))
   const byComputingId = new Map<string, ScheduleCandidate[]>()
   for (const c of ctx.candidates) if (c.computingId) byComputingId.set(c.computingId.toLowerCase(), [...(byComputingId.get(c.computingId.toLowerCase()) ?? []), c])
-  const seen = new Map<string, number>()
   const out = rows.map((row): SchedulePreviewRow => {
     const base: SchedulePreviewRow = { rowNumber: row.rowNumber, status: "INVALID", message: "", warnings: [], applicationId: null,
       applicant: row.computingId || row.outclassId || `Row ${row.rowNumber}`, when: "", room: row.room, interviewers: [], plan: null,
@@ -205,9 +208,6 @@ export function classifyScheduleSheet(rows: readonly ScheduleInputRow[], ctx: Sc
     }
     if (!candidate) return fail("NOT_FOUND", row.outclassId || row.computingId ? "No application in this club matches this row." : "Add an OutClass ID or computing ID.")
     base.applicationId = candidate.id; base.applicant = candidate.label
-    const first = seen.get(candidate.id)
-    if (first) return fail("DUPLICATE", `This applicant is also on row ${first}. Keep one row per applicant.`)
-    seen.set(candidate.id, row.rowNumber)
     base.expectedRoundId = candidate.roundId; base.expectedStatus = candidate.status; base.expectedBookingId = candidate.booking?.id ?? null
     if (!row.start.trim() && !row.end.trim() && !row.date.trim()) return { ...base, status: "SKIPPED", message: "Left as it is." }
     if (candidate.status !== "INTERVIEWING") return fail("NOT_INTERVIEWING", "Only applicants invited to interview can be scheduled. Move them to an interview round first.")
@@ -249,32 +249,75 @@ export function classifyScheduleSheet(rows: readonly ScheduleInputRow[], ctx: Sc
     if (booking && +booking.start <= ctx.now) return fail("STARTED", "Their current interview has already started, so it can’t be moved.")
     return { ...base, status: booking ? "MOVE" : "READY", message: booking ? `Moves from ${scheduleWhen(booking.start, booking.end, ctx.importerZone)}.` : "", plan }
   })
+  markDuplicates(out)
   markConflicts(out, ctx)
   return out
 }
 
 /**
+ * An applicant listed more than once is ambiguous: every one of their rows needs attention and none is booked,
+ * whatever each row would have been alone. The time stays on the row so the leader can choose between them.
+ */
+function markDuplicates(rows: SchedulePreviewRow[]) {
+  const byApplicant = new Map<string, SchedulePreviewRow[]>()
+  for (const row of rows) if (row.applicationId) byApplicant.set(row.applicationId, [...(byApplicant.get(row.applicationId) ?? []), row])
+  for (const listed of byApplicant.values()) {
+    if (listed.length < 2) continue
+    for (const row of listed) {
+      const others = listed.filter(r => r !== row).map(r => r.rowNumber)
+      const where = others.length === 1 ? `row ${others[0]}` : `rows ${others.slice(0, -1).join(", ")} and ${others.at(-1)}`
+      Object.assign(row, { status: "DUPLICATE", plan: null, warnings: [],
+        message: `This applicant is also on ${where}. Keep the row with the right time and delete the other${others.length === 1 ? "" : "s"}.` })
+    }
+  }
+}
+
+/**
  * Conflicts among the rows to write, and with everything else on those people's and places' calendars.
  * Kept imported bookings stay busy; a booking this upload moves frees its old time.
+ * Only booked interviews clash: an open time nobody has booked is a note on the row, not a conflict.
  */
 function markConflicts(rows: SchedulePreviewRow[], ctx: ScheduleContext) {
   const moving = new Set(rows.filter(r => r.status === "MOVE" || r.status === "UNCHANGED").map(r => r.expectedBookingId))
   const students = new Map(ctx.candidates.map(c => [c.id, c.studentId]))
   const byMember = new Map([...ctx.members.values()].map(m => [m.id, m]))
   const planned = rows.filter(r => r.plan && (scheduleWrites.includes(r.status) || r.status === "UNCHANGED"))
-  const claims = (r: SchedulePreviewRow) => {
+  type Claim = { who: string; kind: "applicant" | "interviewer" | "location"; name: string; start: Date; end: Date }
+  const claimsOf = new Map(planned.map((r): [SchedulePreviewRow, Claim[]] => {
     const p = r.plan!, at = { start: new Date(p.start), end: new Date(p.end) }
-    return [`user:${students.get(r.applicationId!)}`, ...p.memberIds.map(id => `user:${byMember.get(id)?.userId}`), `location:${p.location.toLowerCase()}`].map(who => ({ who, ...at }))
-  }
+    return [r, [
+      { who: `user:${students.get(r.applicationId!)}`, kind: "applicant", name: r.applicant, ...at },
+      ...p.memberIds.map((id): Claim => ({ who: `user:${byMember.get(id)?.userId}`, kind: "interviewer", name: byMember.get(id)?.name ?? "An interviewer", ...at })),
+      { who: `location:${p.location.toLowerCase()}`, kind: "location", name: p.location, ...at },
+    ]]
+  }))
   for (const row of rows) {
     if (!scheduleWrites.includes(row.status)) continue
-    const mine = claims(row)
-    const outside = ctx.busy.find(b => !(b.bookingId && moving.has(b.bookingId)) && b.slotKey !== row.plan!.slotKey && mine.some(c => c.who === b.who && overlaps(c, b)))
+    const mine = claimsOf.get(row)!
+    const outside = ctx.busy.find(b => !b.open && !(b.bookingId && moving.has(b.bookingId)) && b.slotKey !== row.plan!.slotKey && mine.some(c => c.who === b.who && overlaps(c, b)))
     if (outside) { Object.assign(row, { status: "CONFLICT", message: `Overlaps ${outside.label}.` }); continue }
-    const clash = planned.find(other => other !== row && other.plan!.slotKey !== row.plan!.slotKey && claims(other).some(c => mine.some(m => m.who === c.who && overlaps(m, c))))
-    if (clash) Object.assign(row, { status: "CONFLICT", message: `Overlaps row ${clash.rowNumber} (same applicant, interviewer or location at another time).` })
+    // Every cause, in the row's own order (applicant, interviewers, location), each with the rows it clashes with.
+    const causes = new Map<string, { subject: string; rows: number[] }>()
+    for (const other of planned) {
+      if (other === row || other.plan!.slotKey === row.plan!.slotKey) continue
+      for (const theirs of claimsOf.get(other)!) {
+        const m = mine.find(c => c.who === theirs.who && overlaps(c, theirs))
+        if (!m) continue
+        const subject = m.kind === "location" ? `${m.name} is also used in`
+          : m.kind === theirs.kind ? `${m.name} is also in`
+          : m.kind === "applicant" ? `${m.name} is also an interviewer in` : `${m.name} is also the applicant in`
+        const key = `${mine.indexOf(m)}:${theirs.kind}`
+        causes.set(key, { subject, rows: [...(causes.get(key)?.rows ?? []), other.rowNumber] })
+      }
+    }
+    if (causes.size) Object.assign(row, { status: "CONFLICT", message: [...causes].sort(([a], [b]) => parseInt(a) - parseInt(b) || a.localeCompare(b))
+      .map(([, c]) => `${c.subject} ${c.rows.length > 1 ? "rows" : "row"} ${rowList.format(c.rows.sort((x, y) => x - y).map(String))} at this time.`).join(" ") })
+    if (causes.size) continue
+    const open = ctx.busy.filter(b => b.open && mine.some(c => c.who === b.who && overlaps(c, b)))
+    row.warnings = [...new Set(open.map(b => `Overlaps an open OutClass interview time in ${b.open!.room ?? "another club"}.`))]
   }
 }
+const rowList = new Intl.ListFormat("en-US", { type: "conjunction" })
 
 export function scheduleSheetSummary(rows: readonly SchedulePreviewRow[]) {
   return {
@@ -282,6 +325,14 @@ export function scheduleSheetSummary(rows: readonly SchedulePreviewRow[]) {
     unchanged: rows.filter(r => r.status === "UNCHANGED").length, skipped: rows.filter(r => r.status === "SKIPPED").length,
     problems: rows.filter(r => !["READY", "MOVE", "UNCHANGED", "SKIPPED"].includes(r.status)).length,
   }
+}
+/** The Save button and the line above it on the upload check. Rows that need attention never stop the save;
+ * the leader is told how many are left out, and that those applicants stay unscheduled. */
+export function scheduleSaveCopy(summary: { ready: number; moves: number; problems: number }) {
+  const saves = summary.ready + summary.moves, leftOut = summary.problems
+  if (!leftOut) return { saves, label: `Save ${saves} interview${saves === 1 ? "" : "s"} for approval`, leftOut: null }
+  return { saves, label: `Save ${saves}, leave out ${leftOut}`,
+    leftOut: `${leftOut} applicant${leftOut === 1 ? "" : "s"} won’t be scheduled until you fix their row${leftOut === 1 ? "" : "s"} and upload again.` }
 }
 /** The preview as a leader reads it, each group in sheet order: rows that need attention first, then the
  * rows to book or move. Unchanged rows and rows without a time are folded away under the list. The

@@ -1,6 +1,17 @@
 import { timingSafeEqual } from 'node:crypto';
 import { prisma } from '@/utils/prisma';
 import { processInvitationEmails } from '@/utils/invitation-delivery';
+import { processApplicationClaimEmails } from '@/utils/application-claim-delivery';
+
+/** Claim emails for imported applications share this route: started only while the run has time left. */
+const CLAIM_EMAIL_START_BUDGET_MS = 25_000; // its own loop stops by 25 s, inside maxDuration
+async function claimEmails(started: number) {
+  if (Date.now() - started > CLAIM_EMAIL_START_BUDGET_MS) return {};
+  // An absolute deadline inside maxDuration; a send cut off by the platform is never repeated (it is
+  // marked FAILED on the next run), so the cost of a late kill is one email the leader may resend.
+  try { const r = await processApplicationClaimEmails(10, undefined, started + 40_000); return r.sent ? { claimEmailsSent: r.sent } : {}; }
+  catch (error) { console.error(JSON.stringify({ event: "applicant-import.email.cron-failed", code: (error as { code?: string })?.code ?? null })); return { claimEmailsUnavailable: true }; }
+}
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -22,8 +33,9 @@ export async function POST(request: Request) {
       JOIN "Club" c ON c.id = i."clubId" AND c."suspendedAt" IS NULL
       WHERE d.status = 'QUEUED' AND d."nextAttemptAt" <= now()
       GROUP BY i."clubId" ORDER BY MIN(d."createdAt") ASC LIMIT ${CLUBS_PER_RUN}`;
-    if (!clubs.length) return Response.json({ sent: 0, remaining: 0, clubs: 0 });
-    const started = Date.now(), totals = { sent: 0, failed: 0, cancelled: 0, uncertain: 0, remaining: 0, clubs: 0 };
+    const started = Date.now();
+    if (!clubs.length) return Response.json({ sent: 0, remaining: 0, clubs: 0, ...await claimEmails(started) });
+    const totals = { sent: 0, failed: 0, cancelled: 0, uncertain: 0, remaining: 0, clubs: 0 };
     for (const { clubId } of clubs) {
       // Each club run is bounded to ~25s; only start another while it can finish within maxDuration.
       if (totals.clubs && Date.now() - started > SECOND_CLUB_START_BUDGET_MS) break;
@@ -32,7 +44,7 @@ export async function POST(request: Request) {
       totals.clubs++;
       if ('paused' in result && result.paused) return Response.json({ ...totals, paused: true });
     }
-    return Response.json(totals);
+    return Response.json({ ...totals, ...await claimEmails(started) });
   } catch { return Response.json({ error: 'Delivery unavailable; queued invitations are retained.' }, { status: 503 }); }
 }
 

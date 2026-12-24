@@ -1,7 +1,7 @@
-import { hasPermission, type ClubAccess, type ClubPermission } from "@/lib/permissions"
+import { hasPermission, INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS, type ClubPermission } from "@/lib/permissions"
 import { interviewCapabilities, type InterviewAccess } from "@/lib/interview-access"
 
-export const clubExportKinds = ["applicants", "roster", "attendance", "rsvps", "decision-sheet", "answers", "voting-results", "interview-schedule", "interview-results"] as const
+export const clubExportKinds = ["applicants", "roster", "attendance", "rsvps", "decision-sheet", "answers", "voting-results", "interview-schedule", "interview-results", "reviewer-scores", "decisions"] as const
 export type ClubExportKind = (typeof clubExportKinds)[number]
 
 /** Every permission listed is required. Each export needs `data.export`, which a leader grants
@@ -17,9 +17,13 @@ export const clubExportPermissions: Record<ClubExportKind, ClubPermission[]> = {
   // The people who can record decisions (actions/review-decisions.ts decideCaps), with export granted.
   "decision-sheet": ["data.export", "decisions.manage", "applicants.identify"],
   // The sheet the "Upload and approve interview schedules" permission fills in and uploads.
-  "interview-schedule": ["data.export", "interviews.import", "applicants.identify"],
+  "interview-schedule": ["data.export", ...INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS],
   // Also needs an interview office (interviewCapabilities().readClosing), checked by the builder and canExport.
   "interview-results": ["data.export", "applicants.identify"],
+  // Written reviews by reviewer: same people as interview results (also needs readClosing, below).
+  "reviewer-scores": ["data.export", "applicants.identify"],
+  // Sent decisions (and offer-call phone numbers): the people who record decisions, as for the decision sheet.
+  decisions: ["data.export", "decisions.manage", "applicants.identify"],
   // Same pair as the applicant export: answers belong to identified applicants.
   answers: ["data.export", "recruitment.manage", "applicants.identify"],
   // The people who can confirm outcomes in a voting room, with export granted.
@@ -37,13 +41,15 @@ export const clubExportFilter: Record<ClubExportKind, "roundId" | "eventId" | "s
   "decision-sheet": "roundId",
   "interview-schedule": "roundId",
   "interview-results": "roundId",
+  "reviewer-scores": "roundId",
+  decisions: "roundId",
   answers: "roundId",
   "voting-results": "sessionId",
 }
 
 export function canExport(member: InterviewAccess | null | undefined, kind: ClubExportKind) {
   return clubExportPermissions[kind].every(permission => hasPermission(member, permission))
-    && (kind !== "interview-results" || interviewCapabilities(member).readClosing)
+    && (!(kind === "interview-results" || kind === "reviewer-scores") || interviewCapabilities(member).readClosing)
 }
 
 export function clubExportHref(clubId: string, kind: ClubExportKind, filter?: string | null) {
@@ -55,7 +61,7 @@ export function clubExportHref(clubId: string, kind: ClubExportKind, filter?: st
 
 /** What each export is called in the export picker and as a workbook tab. */
 export const clubExportLabels: Record<ClubExportKind, string> = {
-  applicants: "Applicants", answers: "Answers", "decision-sheet": "Decision sheet", "voting-results": "Voting results", "interview-schedule": "Interview schedule", "interview-results": "Interview results",
+  applicants: "Applicants", answers: "Answers", "decision-sheet": "Decision sheet", "voting-results": "Voting results", "interview-schedule": "Interview schedule", "reviewer-scores": "Reviewer scores", decisions: "Decisions", "interview-results": "Interview results",
   roster: "Roster", attendance: "Attendance", rsvps: "RSVPs",
 }
 
