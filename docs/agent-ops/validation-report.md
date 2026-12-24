@@ -803,3 +803,6 @@ deploy dpl_HQoZNDgV3RpHeynWTccXNyRL1Ai4 READY yes | new runtime error classes 0 
 - After the last merge of main (#799): 46 related tests pass, including Chromium; the full suite ran in CI only.
 - CI jobs skipped on the PR: local Auth, settings and navigation; private Storage; accessibility; authenticated accessibility; native application transactions.
 - To close: open the Interview schedule signed in as an owner with a panel waiting, and the interview as that room's interviewer.
+
+2026-12-23 #792/a6596cd9 app gates: CI only, every job that ran passed on the PR head (63948ce4) and on main; test counts not recorded here | agent-hook tests n/a
+deploy dpl_EUE2oXLRhX9GbUmcPwgAraX8rQUB READY yes | new runtime error classes 0 (51 min after merge; 52 log records, all info) | advisor delta security 0, performance +9 unused_index since 2026-12-21 (10 are on ImportedApplication, from unmerged #795) | rollback target dpl_2YHgY42h4ZSMRsgYua5YxpsAaDzM | verdict WATCH (release-verifier: no regression; delivery crons logged nothing, uploader notice not seen in a live account)
