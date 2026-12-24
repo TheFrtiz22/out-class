@@ -49,8 +49,12 @@ test('browser: times → confirmed interviewers → booking, issue editor/overri
   await step('Explicit owner approval',dialog.getByRole('button',{name:'Approve interviewers',exact:true}))
   await publication.getByText('1 time slot ready',{exact:true}).waitFor()
   await shot(page,'scheduling-publish-desktop')
+  // One time for several invited applicants: the leader is warned before anyone is notified, and can still publish.
+  assert.match(await publication.getByRole('alert').first().innerText(),/1 open time for \d+ invited applicants\. \d+ won’t be able to book\./)
   await step('Publish schedule',publication.getByRole('button',{name:'Publish schedule',exact:true}))
-  await page.getByRole('heading',{name:'Bookings',exact:true}).waitFor();assert.equal(steps.length,6)
+  await dialog.getByRole('heading',{name:'Not enough interview times',exact:true}).waitFor()
+  await step('Publish anyway',dialog.getByRole('button',{name:'Publish anyway',exact:true}))
+  await page.getByRole('heading',{name:'Bookings',exact:true}).waitFor();assert.equal(steps.length,7)
   console.log('Ordinary setup/publish button actions:',JSON.stringify(steps))
   const applicant=await browser.newPage();await applicant.goto(f.url+'/?applicant=1')
   await applicant.locator('.ir-times button').first().click();await applicant.getByRole('button',{name:'Confirm interview',exact:true}).click();await applicant.getByText('Interview confirmed',{exact:true}).waitFor()
