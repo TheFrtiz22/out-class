@@ -770,6 +770,17 @@ deploy dpl_6mpRLqbFG38DUWhU2rHhAeTcQd2H READY yes | new runtime error classes 0 
 - Production was one migration ahead of main at the check (112 applied, 0 unfinished; 111 on main) and #795 was still open on Dec 23. Its migration file must not change before it merges.
 - Not done: cron HTTP statuses were not read. No page request was logged on the #791 deployment, so the panel is proven by tests only. To close: a signed-in approver who isn't an owner approves a pending schedule with a new room; the result and the owner-approval line should stay until Done.
 
+## Post-merge release check for #798 (collected 2026-12-22 21:20–21:25 UTC, read-only)
+2026-12-22 #798/bf93c00f app gates (CI `validate` on the PR head 48f6ee02): test 3781 pass / 0 fail / 112 skipped of 3893, migrations pass (111), lint ok, types ok, build ok | integration skips: 5 workflow jobs skipped by path filter (accessibility, authenticated-accessibility, native-application-transactions, Local Auth, Private Storage); Native PostgreSQL transactions (runs `interview-schedule-native`) and security ran green | agent-hook tests 31/0
+deploy dpl_8h3GTS694tkPWsfGkR1drZwrCM7a READY yes | new runtime error classes 0 | advisor delta security 0, performance 0 | rollback target dpl_4TLgtLMDzum2GxGVyU1n1kKi9RTH (stale: it would also remove #770, #790 and #804; a revert PR is narrower) | verdict WATCH (release-verifier: nothing points to a regression; see "Not done")
+- Deploy: READY 20:20:12 UTC, live for under 4 minutes until dpl_6b772YM66nZ7b3hDx4MKr54JkoFn (#770) was READY at 20:23:59. #790 and #804 followed; live at the check: dpl_GGJRWeRVfbWAtsSHL7Yz45GFWwHE (61563e9e). All three contain #798 (ancestry checked).
+- Merged code: the PR head was behind main by #799, #805 and #807. On bf93c00f, run locally: interview and schedule unit files 361 pass, 0 skipped; typecheck ok. The push runs of `validate` and disposable integration on bf93c00f were cancelled before any job started. On the next commit, ec59a97e (#770, contains #798): `validate` job 3808 pass / 0 fail / 112 skipped, disposable integration green.
+- The workflow run on ec59a97e is red for one job, `dependency-audit`: a new high advisory for `domutils` (GHSA-42h4-gpjh-8xhf). Not #798, which changes no dependencies. Still failing on main 61563e9e when run locally; #808, #810 and #811 are open for it.
+- Runtime errors in production 20:16–21:21 UTC: none. The project-wide list shows `health: database check failed` twice (20:54, 21:15); both are the `staging-preview` preview deployment dpl_4Xpcd684Ny9MH5fC2BDb5u2tanZo. The 24 hours before: site notices settings read over 1500 ms (4), the same health check (2), Prisma pool timeout revalidating platform notices (1), ADMIN_MFA_REQUIRED on /platform (4); each class was seen before #798.
+- Cron, production 20:20–21:21 UTC across the #798 and later deployments: scheduled-communications 61 lines, all info; the 4 runs on the #798 deployment report failed 0 and claimErrors 0. notification-delivery and invitation-delivery: no lines, which is not proof they succeeded.
+- Advisors (21:21 UTC): security 0; performance unindexed_foreign_keys 4, unused_index 85, auth_db_connections_absolute 1 (all INFO), unchanged from the 2026-12-21 row. #798 has no migration.
+- Not done: cron HTTP statuses were not read; no interview page request or schedule upload was seen in production since the deploy, so the new message is proven by tests only. To close: upload a schedule sheet listing an applicant still in Application Review with "Interview" in the Round cell; the preview should read "Not interviewing". Nothing is saved at that step.
+
 ## SCHEDULE-IMPORT-LISTED-TWICE (2026-12-21)
 - `node --test tests/interview-schedule-sheet.test.cjs`: 7 pass, 0 fail, 0 skipped. The new test fails on the old code at "the first row is not kept as Ready".
 - `tests/interview-schedule-native.test.cjs` against a throwaway local PostgreSQL 16 with all migrations: 1 pass, 0 skipped. It checks preview and save; approval of a sheet mixing a twice-listed applicant with others is covered only by the plan-key unit assertion.
@@ -840,3 +851,14 @@ deploy dpl_EUE2oXLRhX9GbUmcPwgAraX8rQUB READY yes | new runtime error classes 0 
 - Browser: club workspace entry, round workflow, room names, scheduling and publication status pass. `interview-tab-retention-browser` can't launch its browser in the sandbox and fails the same way on main. Other browser files and `build`: not run locally, left to CI.
 - Codex review on the PR: a swap between two full 20-person times was refused; reproduced, fixed and tested (those two applicants get a cancel and a confirm notice).
 - Reviewers: authz (one finding, a time with its own published panel: fixed and tested), nextjs (one finding, duplicate approval record: fixed and tested), failure-path and migration (none), test-gap (inbox and notice-key gaps closed).
+## Post-merge release check for #806 (collected 2026-12-23 21:45 UTC)
+
+```
+2026-12-23 #806/1c4d1beb app gates (CI validate on PR head f4ece17e): test 3828/0/113 migrations, lint, types ok | integration skips 113 in the plain suite (gated suites; the Native PostgreSQL, Local Auth and Private Storage jobs ran green on the merge commit) | agent-hook tests 31/0
+deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 | advisor delta 0 from #806 (security 0; performance 4/94/1, all INFO) | rollback target dpl_5pUHZs6dNSgkv9bowzr2aFFv6Ho1 (stale: also drops #800 and #792; prefer a revert PR) | verdict WATCH (release-verifier: nothing points to a regression; held for the gaps below)
+```
+
+- Runtime since deploy (18:59 to 21:45 UTC): no error, warning or fatal lines; 169 info lines. Replaced by later merges from 19:17 UTC, which contain #806. The 24 h before: `/api/health` database check failed (2) and scheduled-communications P2028 claim (1), both first seen before December.
+- Unused indexes 85 to 94: 10 are on `ImportedApplication`, from the migration of #795 (merged later that day), applied by the approved workflow on Dec 22 (run 51170275336). #806 has no migration.
+- `validate` did not run on the merge commit, and #796 merged after the PR's last run. Afterwards all interview and panel test files ran on a6596cd9 (contains #796, #806, #800, #792): 470 pass, 0 fail, 8 skipped; typecheck clean.
+- Not done: nobody has checked the changed screen signed in on production; cron HTTP statuses were not read; the two delivery crons logged nothing (known quiet on success).
