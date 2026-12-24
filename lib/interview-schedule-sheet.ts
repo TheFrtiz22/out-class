@@ -11,6 +11,8 @@ import { isTimeZone } from "@/lib/time-format"
  * Members granted "interviews.import" upload it as pending; nothing is booked or sent until one of them
  * presses Approve new times. Applicants then get the usual booking notice and interviewers the usual
  * assignment notice; an owner's approval also approves the panels (actions/interview-schedule.ts).
+ * A later upload that only changes an applicant's time (same room, location and panel) moves the booking
+ * within its room: access carries over and the applicant and panel each get one "time changed" notice.
  * Pure rules for the export, the actions and the tests.
  */
 export const SCHEDULE_SHEET_MAX_BYTES = 1024 * 1024

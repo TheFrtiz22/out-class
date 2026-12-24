@@ -16,7 +16,7 @@ import { resolveTimeZone } from "@/lib/time-format";
 import { lockSchedulingPeople } from "@/utils/panel-publication";
 import { assertOfficialPanelConflicts } from "@/utils/official-panel-conflicts";
 import { syncBookingPanel } from "@/utils/interview-scheduling-access";
-import { notifyInterviewBookingChange } from "@/utils/interview-assignment-notifications";
+import { notifyInterviewBookingChange, notifyInterviewTimeChange } from "@/utils/interview-assignment-notifications";
 import { notifyOwnersPanelsWaiting } from "@/utils/interview-panel-approval";
 import {
   SCHEDULE_IMPORT_BOOKING_ACTION, SCHEDULE_IMPORT_ROOM_ACTION, scheduleImportNotificationPrefix, SCHEDULE_SHEET_MAX_BYTES, classifyScheduleSheet, parseScheduleSheet,
@@ -36,7 +36,10 @@ import {
  * "Interviewer access and question editors", where approving grants the booked interviews
  * (actions/interview-access-setup.ts). The club's other owners are told then (utils/interview-panel-approval.ts).
  * Imported rooms and bookings are marked by audit rows, so a later upload can move them; a time an
- * applicant booked themselves is never touched.
+ * applicant booked themselves is never touched. A move that keeps its room and panel stays in the
+ * room it is in, whoever approves it: the booking itself moves to the new time, so the panel's access
+ * carries over and the applicant gets one "time changed" notice instead of a cancellation and a
+ * confirmation. Only a move to a different room or panel is released and booked again.
  * A pending schedule that someone else discards or replaces tells its uploader in OutClass
  * (notifyScheduleUploader); doing it to your own tells no one.
  */
@@ -198,6 +201,8 @@ async function notifyScheduleUploader(tx: AppTransactionClient, clubId: string, 
 
 const fileHash = (csv: string) => createHash("sha256").update(csv).digest("hex");
 const readCommand = { timeout: 20000 };
+/** The database's limit on one time (InterviewSlot_positive_window). */
+const SLOT_MAX_APPLICANTS = 20;
 const writeLimits = { maxWait: 5_000, timeout: 60_000 };
 
 async function previewInterviewScheduleCommand(raw: unknown): Promise<InterviewSchedulePreview> {
@@ -288,8 +293,10 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
     // Rooms this club imported before, by identity (round, name, location, panel), still open.
     const importedRoomIds = (await tx.auditLog.findMany({ where: { clubId: data.clubId, action: SCHEDULE_IMPORT_ROOM_ACTION }, select: { targetId: true } })).map(a => a.targetId);
     const existingRooms = importedRoomIds.length ? await tx.interviewRoom.findMany({ where: { id: { in: importedRoomIds }, clubId: data.clubId, isOpen: true } }) : [];
+    const openImportedRooms = new Map(existingRooms.map(room => [room.id, room]));
     // Someone who isn't an owner never adds applicants to a panel an owner approved: their rows go to a
-    // room of their own, whose panel waits for an owner like any new one.
+    // room of their own, whose panel waits for an owner like any new one. (An applicant already in the
+    // room isn't added to it: a move that keeps the room and panel stays there, below.)
     const rooms = new Map(existingRooms.filter(room => approvesPanels || !room.panelApprovedBy)
       .map(room => [scheduleRoomKey(room.roundId, room.name, room.location, room.panelMemberIds), room]));
     let created = 0;
@@ -297,18 +304,49 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
     const waiting = new Map<string, { id: string; roundId: string }>();
     const touchedSlots: { id: string; startTime: string; endTime: string; buffer: number; userIds?: string[] }[] = [];
     const memberUsers = new Map((await tx.clubMember.findMany({ where: { id: { in: [...new Set(writes.flatMap(r => r.plan!.memberIds))] }, clubId: data.clubId }, select: { id: true, userId: true } })).map(m => [m.id, m.userId]));
-    // Moves first: an old imported time is released before anything new is booked.
-    for (const row of writes.filter(r => r.status === "MOVE")) {
-      const old = await tx.interviewBooking.findUniqueOrThrow({ where: { id: row.expectedBookingId! }, include: { slot: { include: { _count: { select: { bookings: true, availabilityOverrides: true } } } } } });
+    // Moves first: an old imported time is released before anything new is booked. A move within its
+    // own room (same round, name, location and panel) isn't released: its booking changes time in place.
+    const staying = new Map<number, { id: string; slotId: string; roomId: string; released?: boolean }>();
+    const importedBooking = (id: string) => tx.interviewBooking.findUniqueOrThrow({ where: { id }, include: { slot: { include: { _count: { select: { bookings: true, availabilityOverrides: true } } } } } });
+    const release = async (row: SchedulePreviewRow, old: Awaited<ReturnType<typeof importedBooking>>) => {
       await notifyInterviewBookingChange(tx, old);
       await tx.interviewBooking.delete({ where: { id: old.id } });
       await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: old.id, action: "interview.schedule-import.booking.move", details: { applicationId: row.applicationId, fileHash: hash, rowNumber: row.rowNumber } } });
       // An imported slot left empty is removed, so its panel no longer counts as busy then.
       if (old.slot._count.bookings === 1 && !old.slot._count.availabilityOverrides) await tx.interviewSlot.delete({ where: { id: old.slotId } });
+    };
+    for (const row of writes.filter(r => r.status === "MOVE")) {
+      const old = await importedBooking(row.expectedBookingId!);
+      const oldRoom = old.slot.roomId ? openImportedRooms.get(old.slot.roomId) : undefined;
+      if (oldRoom && scheduleRoomKey(oldRoom.roundId, oldRoom.name, oldRoom.location, oldRoom.panelMemberIds) === row.plan!.roomKey) {
+        // An owner can publish a different panel for one time in a room. Moving to or from such a time changes
+        // who interviews the applicant, so it isn't a non-owner's to do in place: it waits for an owner, as below.
+        const published = approvesPanels ? 0 : await tx.interviewSlot.count({ where: { roomId: oldRoom.id, panelScheduleVersionId: { not: null },
+          OR: [{ id: old.slotId }, { startTime: new Date(row.plan!.start), endTime: new Date(row.plan!.end) }] } });
+        if (!published) {
+          staying.set(row.rowNumber, { id: old.id, slotId: old.slotId, roomId: oldRoom.id }); continue;
+        }
+      }
+      await release(row, old);
     }
+    // A time holds at most 20 applicants, so nobody can move into a full one, as in a swap, until someone leaves it.
+    // Whoever is leaving such a time gives up their seat first and is booked again in the same room.
+    const vacatedSlotIds = [...staying.values()].map(stay => stay.slotId);
+    for (const slot of vacatedSlotIds.length ? await tx.interviewSlot.findMany({ where: { id: { in: vacatedSlotIds } }, include: { _count: { select: { bookings: true } } } }) : []) {
+      const arriving = writes.filter(row => (staying.get(row.rowNumber)?.roomId ?? rooms.get(row.plan!.roomKey)?.id) === slot.roomId && +new Date(row.plan!.start) === +slot.startTime && +new Date(row.plan!.end) === +slot.endTime).length;
+      if (!arriving || slot._count.bookings + arriving <= SLOT_MAX_APPLICANTS) continue;
+      for (const row of writes) {
+        const stay = staying.get(row.rowNumber);
+        if (stay?.slotId !== slot.id) continue;
+        await release(row, await importedBooking(stay.id));
+        stay.released = true;
+      }
+    }
+    // Capacity raised to let a row in, by slot, with what it was: settled once every row is placed.
+    const raised = new Map<string, number>();
     for (const row of writes) {
-      const plan = row.plan!;
-      let room = rooms.get(scheduleRoomKey(plan.roundId, plan.roomName, plan.location, plan.memberIds));
+      const plan = row.plan!, stay = staying.get(row.rowNumber);
+      let room = stay ? openImportedRooms.get(stay.roomId) : rooms.get(scheduleRoomKey(plan.roundId, plan.roomName, plan.location, plan.memberIds));
       const minutes = Math.round((+new Date(plan.end) - +new Date(plan.start)) / 60000);
       if (!room) {
         room = await tx.interviewRoom.create({ data: { clubId: data.clubId, roundId: plan.roundId, name: plan.roomName, location: plan.location,
@@ -323,22 +361,48 @@ async function approveInterviewScheduleCommand(raw: unknown): Promise<InterviewS
         // This owner's approval of the same panel (an earlier one may have been left for an owner).
         room = await tx.interviewRoom.update({ where: { id: room.id }, data: { panelApprovedBy: user.id, approvedPanelMemberIds: plan.memberIds, panelApprovalRevision: { increment: 1 } } });
         await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: room.id, action: "interview.room.panel.approve", details: { members: plan.memberIds, source: "interview-schedule" } } });
-        rooms.set(scheduleRoomKey(plan.roundId, plan.roomName, plan.location, plan.memberIds), room);
+        openImportedRooms.set(room.id, room);
+        // Later rows for this room see the approval, so it's recorded once. (A club may hold two rooms with one identity.)
+        const key = scheduleRoomKey(plan.roundId, plan.roomName, plan.location, plan.memberIds);
+        if (rooms.get(key)?.id === room.id) rooms.set(key, room);
       }
       const startTime = new Date(plan.start), endTime = new Date(plan.end);
       let slot = await tx.interviewSlot.findFirst({ where: { roomId: room.id, startTime, endTime }, include: { _count: { select: { bookings: true } } } });
       if (!slot) slot = { ...(await tx.interviewSlot.create({ data: { clubId: data.clubId, roomId: room.id, startTime, endTime, location: plan.location, capacity: 1 } })), _count: { bookings: 0 } };
       else await tx.$queryRaw`SELECT id FROM "InterviewSlot" WHERE id=${slot.id} FOR UPDATE`;
       // A group interview: every applicant planned into this slot fits.
-      if (slot._count.bookings + 1 > slot.capacity) await tx.interviewSlot.update({ where: { id: slot.id }, data: { capacity: slot._count.bookings + 1 } });
-      // The InterviewBooking trigger tells the applicant now, as for any booking.
-      const booking = await tx.interviewBooking.create({ data: { slotId: slot.id, applicationId: row.applicationId!, roundId: plan.roundId } });
-      await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: booking.id, action: SCHEDULE_IMPORT_BOOKING_ACTION,
-        details: { applicationId: row.applicationId, roomId: room.id, startTime: plan.start, endTime: plan.end, fileHash: hash, importId: pending.id, rowNumber: row.rowNumber, moved: row.status === "MOVE" } } });
-      // Interview access for an approved panel, exactly as an applicant's own booking grants it (none until an owner approves).
-      await syncBookingPanel(tx, row.applicationId!, plan.roundId, user.id);
+      if (slot._count.bookings + 1 > slot.capacity) {
+        if (!raised.has(slot.id)) raised.set(slot.id, slot.capacity);
+        await tx.interviewSlot.update({ where: { id: slot.id }, data: { capacity: slot._count.bookings + 1 } });
+      }
+      if (stay && !stay.released) {
+        // The same booking at a new time: the InterviewBooking trigger sends the applicant one "time changed"
+        // notice, and the panel's grants (tied to this booking) are neither revoked nor granted again.
+        const kept = (await tx.interviewPanelAssignment.findMany({ where: { applicationId: row.applicationId!, roundId: plan.roundId, revokedAt: null }, select: { id: true } })).map(g => g.id);
+        const booking = await tx.interviewBooking.update({ where: { id: stay.id }, data: { slotId: slot.id } });
+        await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: booking.id, action: "interview.schedule-import.booking.move",
+          details: { applicationId: row.applicationId, roomId: room.id, keptRoom: true, startTime: plan.start, endTime: plan.end, fileHash: hash, importId: pending.id, rowNumber: row.rowNumber } } });
+        // The old slot, left empty, is removed, so its panel no longer counts as busy then.
+        const left = await tx.interviewSlot.findUnique({ where: { id: stay.slotId }, select: { _count: { select: { bookings: true, availabilityOverrides: true } } } });
+        if (left && !left._count.bookings && !left._count.availabilityOverrides) { await tx.interviewSlot.delete({ where: { id: stay.slotId } }); raised.delete(stay.slotId); }
+        await syncBookingPanel(tx, row.applicationId!, plan.roundId, user.id);
+        // Interviewers who keep their access are told the time changed, once.
+        await notifyInterviewTimeChange(tx, booking, pending.id, kept);
+      } else {
+        // The InterviewBooking trigger tells the applicant now, as for any booking.
+        const booking = await tx.interviewBooking.create({ data: { slotId: slot.id, applicationId: row.applicationId!, roundId: plan.roundId } });
+        await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: booking.id, action: SCHEDULE_IMPORT_BOOKING_ACTION,
+          details: { applicationId: row.applicationId, roomId: room.id, startTime: plan.start, endTime: plan.end, fileHash: hash, importId: pending.id, rowNumber: row.rowNumber, moved: row.status === "MOVE" } } });
+        // Interview access for an approved panel, exactly as an applicant's own booking grants it (none until an owner approves).
+        await syncBookingPanel(tx, row.applicationId!, plan.roundId, user.id);
+      }
       if (!room.panelApprovedBy) waiting.set(room.id, { id: room.id, roundId: plan.roundId });
       if (room.panelApprovedBy) touchedSlots.push({ id: slot.id, startTime: plan.start, endTime: plan.end, buffer: 0, userIds: plan.memberIds.map(id => memberUsers.get(id)!).filter(Boolean) });
+    }
+    // A slot that only needed the extra place while two applicants swapped times goes back to what it holds.
+    for (const [slotId, was] of raised) {
+      const holds = await tx.interviewBooking.count({ where: { slotId } });
+      await tx.interviewSlot.update({ where: { id: slotId }, data: { capacity: Math.max(was, holds) } });
     }
     // Final guard against any official panel commitment the review couldn't see. As in the review,
     // only booked interviews clash; an open time nobody has booked doesn't.
