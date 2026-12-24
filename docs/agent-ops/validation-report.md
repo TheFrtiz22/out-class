@@ -758,6 +758,18 @@ deploy dpl_QpJVrTmF7HqUeysXbF9AmZ2LY2D4 READY yes | new runtime error classes 0 
 - 2026-12-22, after merging main (#805 changed the same panel): the new test plus related scheduling and panel-approval files, 42 pass, 0 fail, 0 skipped; typecheck clean; lint 0 errors.
 - test-gap-reviewer: asked for a test that the waiting schedule and applicant rows are hidden while access is checked again. Added; it fails with the hiding code removed. The first test now holds the reload and checks the result is visible while the page is hidden. Integration coverage check run; no suite there covers this panel.
 
+## Post-merge release check for #791 and #811 (collected 2026-12-22 22:37–23:45 UTC and 2026-12-23 21:45 UTC, read-only)
+2026-12-22 #791/7af072bb app gates (CI `validate` on the PR head 958e4890, which already held #811): test 3823 pass / 0 fail / 113 skipped of 3936, migrations, lint, types and build pass (`pnpm validate`) | integration skips: 5 workflow jobs skipped by path filter (accessibility, authenticated-accessibility, native-application-transactions, Local Auth, Private Storage); both Native PostgreSQL jobs ran green | agent-hook tests 31/0
+2026-12-22 #811/24a88eb1 app gates (CI on e526d577): test 3820 pass / 0 fail / 113 skipped of 3933, `pnpm validate` pass | same 5 jobs skipped | agent-hook tests 31/0
+deploy dpl_6mpRLqbFG38DUWhU2rHhAeTcQd2H READY yes | new runtime error classes 0 | advisor delta security 0, performance +10 unused_index (not these PRs, see below) | rollback target dpl_5Wui2FJe9xH9hj5tMch49wRvEy1u (#811; stale: later merges have replaced both) | verdict WATCH (release-verifier: nothing points to a regression; see "Not done")
+- Deploy: #791 merged 22:26:38 UTC, READY by 22:37, production until #794's deployment was created at 18:04 UTC on Dec 23. #811 was live for under 40 minutes before it (dpl_5Wui2FJe9xH9hj5tMch49wRvEy1u): 26 log records, all info.
+- Runtime errors: none 22:26–23:43 UTC. Over the deployment's whole life, one: `scheduler.failure` at stage claim, P2028, 15:43 UTC on Dec 23 (waited over 1000 ms for a connection; existing class).
+- The 24 hours before, production: Prisma pool timeout revalidating platform notices (1), ADMIN_MFA_REQUIRED on /platform (2), both existing classes. The project-wide error list also shows `health: database check failed` (4) and site notices over 1500 ms (4); all eight are the `staging-preview` deployment dpl_4Xpcd684Ny9MH5fC2BDb5u2tanZo, not production.
+- Cron: scheduled-communications 73 records by 23:43 UTC, all info, the latest five with failed 0 and claimErrors 0. invitation-delivery and notification-delivery: no records on this deployment, which is not proof they succeeded.
+- Advisors (23:43 UTC): security 0; performance unindexed_foreign_keys 4, unused_index 95, auth_db_connections_absolute 1 (all INFO). The 10 new unused indexes are all on `ImportedApplication`, created by migration 20261221120000_imported_applications from #795, applied 21:57 UTC on Dec 22 by the "Migrate production" workflow (run 51170275336). #791 and #811 have no migration.
+- Production was one migration ahead of main at the check (112 applied, 0 unfinished; 111 on main) and #795 was still open on Dec 23. Its migration file must not change before it merges.
+- Not done: cron HTTP statuses were not read. No page request was logged on the #791 deployment, so the panel is proven by tests only. To close: a signed-in approver who isn't an owner approves a pending schedule with a new room; the result and the owner-approval line should stay until Done.
+
 ## SCHEDULE-IMPORT-LISTED-TWICE (2026-12-21)
 - `node --test tests/interview-schedule-sheet.test.cjs`: 7 pass, 0 fail, 0 skipped. The new test fails on the old code at "the first row is not kept as Ready".
 - `tests/interview-schedule-native.test.cjs` against a throwaway local PostgreSQL 16 with all migrations: 1 pass, 0 skipped. It checks preview and save; approval of a sheet mixing a twice-listed applicant with others is covered only by the plan-key unit assertion.
@@ -791,3 +803,20 @@ deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 
 - `@sentry/core` 11.8.0, the version when timings were added on Nov 10, also defaults to `"stream"` (read in its source, not run).
 - Reviewers: nextjs-reviewer no critical or high findings; test-gap-reviewer asked for browser and edge runs, added.
 - Not verified: what Sentry has stored since Nov 10; the full unit suite locally (CI `validate`); production after deploy.
+
+2026-12-23 #792/a6596cd9 app gates: CI only, every job that ran passed on the PR head (63948ce4) and on main; test counts not recorded here | agent-hook tests n/a
+deploy dpl_EUE2oXLRhX9GbUmcPwgAraX8rQUB READY yes | new runtime error classes 0 (51 min after merge; 52 log records, all info) | advisor delta security 0, performance +9 unused_index since 2026-12-21 (10 are on ImportedApplication, from unmerged #795) | rollback target dpl_2YHgY42h4ZSMRsgYua5YxpsAaDzM | verdict WATCH (release-verifier: no regression; delivery crons logged nothing, uploader notice not seen in a live account)
+
+## 2026-12-23 — QA retest fixes 2 to 6 (#822 to #826)
+
+- Five branches from main a857c555, merged together locally to run gates. `pnpm run test` (in the Playwright 1.66 image for Chromium): 3978 tests, 3855 pass, 114 skipped, 9 fail. 5 of the failures were browser tests launching branded Chrome (`channel: 'chrome'`), which isn't installed here; all 5 pass in Chromium with the channel removed. The other 4 were fixed in #824 and #825 and pass on rerun.
+- `pnpm run test:migrations` (112 migrations, RLS on 97 tables), `pnpm run lint` (0 errors, 16 existing warnings), `pnpm run typecheck` and `pnpm run build` pass; no public source maps.
+- Walk-through on a local Supabase CLI stack with a fake club (owner, recruiting chair, 3 interviewers, 12 applicants) and default role templates, no real email:
+  - Availability is not checked until an interviewer replies, and Assign points to Collect availability.
+  - Interview setup buttons read Share availability and Approve interviewers.
+  - The recheck notice clears after a fresh Assign.
+  - The chair is told when the owner approves.
+  - Publish warns "4 open times for 12 invited applicants. 8 won’t be able to book.", and Add times leaves the schedule a draft.
+  - Home plus seven arrow presses scores 8, and Submit review asks first.
+  - A phone sees voting open in 0.6 to 1.4 s (was 5.2 s), and the finalize preview reads "Interview → Accepted" with "10 unchanged" collapsed. Nothing was finalized.
+- Not verified: production or staging; the gated real-stack e2e suites; the voting experience for non-owner voters, because default roles still can't vote and role templates were left unchanged.
