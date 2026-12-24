@@ -142,7 +142,7 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
     const voterWb = await loader(prisma, v1.id)('app/api/club-exports/route.ts').GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&format=xlsx&kinds=voting-results`));
     assert.equal(voterWb.status, 403);
 
-    // Reviewer scores: written reviews only (not Ada's interview review), each category, blind rounds anonymous.
+    // Reviewer scores: written reviews only (not Ada's interview review), overall score per reviewer, blind rounds anonymous.
     const CAT_FIT = randomUUID(), CAT_WRITING = randomUUID();
     await prisma.club.update({ where: { id: clubA.id }, data: { reviewRubric: { categories: [{ id: CAT_FIT, label: 'Fit', max: 5 }, { id: CAT_WRITING, label: 'Writing', max: 10 }] } } });
     // Saved the way the review screen saves an identified written review: an evaluation linked from an interview record.
@@ -152,10 +152,10 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
     await prisma.evaluation.create({ data: { applicationId: appBea.id, interviewerId: voters[2].id, roundId: blind.id, round: 'Blind essays', score: 6, notes: 'Mentions her fund', submittedAt: new Date('2030-01-21T15:00:00Z') } });
     await prisma.evaluation.create({ data: { applicationId: appCal.id, interviewerId: voters[2].id, roundId: r1.id, round: 'Application', score: 3, notes: 'Unsubmitted' } });
     const [scoresHeader, ...scoreRows] = await read(`clubId=${clubA.id}&kind=reviewer-scores`);
-    assert.deepEqual(scoresHeader, ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Reviewer', 'Submitted', 'Overall score', 'Fit (out of 5)', 'Writing (out of 10)']);
-    assert.deepEqual(scoreRows[0], [appCal.id, `cal${tag}`, 'Cal', 'Test', 'Application', 'Voterb Test', '2030-01-20T15:00:00.000Z', '7.5', '4', '7.5']);
+    assert.deepEqual(scoresHeader, ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Reviewer', 'Submitted', 'Overall score']);
+    assert.deepEqual(scoreRows[0], [appCal.id, `cal${tag}`, 'Cal', 'Test', 'Application', 'Voterb Test', '2030-01-20T15:00:00.000Z', '7.5']);
     assert.equal(scoreRows.length, 2, 'the interview-round review and the unsubmitted one are left out');
-    assert.deepEqual([scoreRows[1][0], scoreRows[1][1], scoreRows[1][4], scoreRows[1][5], scoreRows[1][7], scoreRows[1][8], scoreRows[1][9]], [appBea.id, '', 'Blind essays', 'Voterc Test', '6', '', '']);
+    assert.deepEqual([scoreRows[1][0], scoreRows[1][1], scoreRows[1][4], scoreRows[1][5], scoreRows[1][6], scoreRows[1][7]], [appBea.id, '', 'Blind essays', 'Voterc Test', '', '6']);
     assert.doesNotMatch(JSON.stringify(scoreRows), /Bea|Mentions her fund|Unsubmitted|Strong fit|Clear writing/, 'no notes, no blind names');
     await prisma.clubMember.update({ where: { id: leaderMember.id }, data: { interviewOffices: [] } });
     assert.equal((await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&kind=reviewer-scores`))).status, 403, 'interview leadership only');

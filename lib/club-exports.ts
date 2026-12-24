@@ -20,7 +20,6 @@ import { publicChoice } from "@/lib/voting-room"
 import { ballotOutcome } from "@/lib/voting-engine"
 import { hasPermission } from "@/lib/permissions"
 import { applicationDecisionGroup, decisionGroups } from "@/lib/application-decisions"
-import { normalizeReviewRubric, rubricScoresSchema } from "@/lib/review-rubric"
 import { formatPhone, validPhone } from "@/lib/phone"
 
 type Member = ClubAccess & { id: string; userId: string }
@@ -453,33 +452,29 @@ export async function rsvpExport(tx: AppTransactionClient, clubId: string, event
 export const REVIEWER_SCORES_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Reviewer", "Submitted", "Overall score"] as const
 
 /**
- * Written reviews, one row per submitted review, with its grading categories (no notes: no screen shows them).
- * Same people and rules as interview results: interview leadership (an interview office) only, which on
- * screen is who sees other reviewers' scores (lib/application-review-visibility.ts). A member who must
- * still submit their own review of an applicant in its current round sees no one else's; a recused
- * member sees none of that applicant's; no one gets their own application. Blind (anonymous-review)
- * rounds give the anonymous label, reviewer and overall score only, as in the applicant drawer
- * (lib/anonymous-review.ts keeps the breakdown private). Interview-round reviews are in
- * Interview results, not here. Category columns follow the club's grading categories now, then any a
- * past review used that the club has since removed; each review's own scale is in the header.
+ * Written reviews, one row per submitted review: the reviewer and their overall score. Exactly what the
+ * applicant drawer shows of other reviewers (owner decision, Dec 23): no category breakdown (shown only
+ * for one's own review) and no notes (never shown). Same people and rules as interview results:
+ * interview leadership (an interview office) only, which on screen is who sees other reviewers' scores
+ * (lib/application-review-visibility.ts). A member who owes their own review in an applicant's current
+ * round sees only their own reviews of that applicant; a recused member sees none of that applicant's;
+ * no one gets their own application. Blind (anonymous-review) rounds give the anonymous label, reviewer
+ * and score only. Interview-round reviews are in Interview results, not here.
  */
 export async function reviewerScoresExport(tx: AppTransactionClient, clubId: string, member: Member & InterviewAccess, roundId?: string | null): Promise<ExportTable> {
   if (!interviewCapabilities(member).readClosing) throw new Error("Reviewer scores need interview leadership access")
-  const [reviews, club] = await Promise.all([
-    tx.evaluation.findMany({
-      // Written reviews: reviews in any round that isn't an interview round. (A written review in an
-      // identified round is saved through the interview session, so it has an interview record too.)
-      where: { submittedAt: { not: null }, roundId: roundId ? roundId : { not: null }, stableRound: { clubId, type: { notIn: ["INTERVIEW", "GROUP_INTERVIEW"] } },
-        interviewer: { clubId }, application: { clubId, studentId: { not: member.userId }, status: { not: "DRAFTING" } } },
-      // No notes: no screen shows another reviewer's written-review note (lib/pipeline-detail.ts).
-      select: { applicationId: true, roundId: true, interviewerId: true, submittedAt: true, score: true, rubricScores: true,
-        stableRound: { select: { name: true, order: true, anonymousReview: true } },
-        interviewer: { select: { user: { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } } } } } },
-        application: { select: { roundId: true, round: { select: { anonymousReview: true } }, student: { select: { studentProfile: { select: { firstName: true, lastName: true, computingId: true } } } } } } },
-      orderBy: [{ stableRound: { order: "asc" } }, { applicationId: "asc" }, { submittedAt: "asc" }, { id: "asc" }],
-    }),
-    tx.club.findUniqueOrThrow({ where: { id: clubId }, select: { reviewRubric: true } }),
-  ])
+  const reviews = await tx.evaluation.findMany({
+    // Written reviews: reviews in any round that isn't an interview round. (A written review in an
+    // identified round is saved through the interview session, so it has an interview record too.)
+    // Only the overall score is read: no category breakdown and no notes.
+    where: { submittedAt: { not: null }, roundId: roundId ? roundId : { not: null }, stableRound: { clubId, type: { notIn: ["INTERVIEW", "GROUP_INTERVIEW"] } },
+      interviewer: { clubId }, application: { clubId, studentId: { not: member.userId }, status: { not: "DRAFTING" } } },
+    select: { applicationId: true, roundId: true, interviewerId: true, submittedAt: true, score: true,
+      stableRound: { select: { name: true, order: true, anonymousReview: true } },
+      interviewer: { select: { user: { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } } } } } },
+      application: { select: { roundId: true, round: { select: { anonymousReview: true } }, student: { select: { studentProfile: { select: { firstName: true, lastName: true, computingId: true } } } } } } },
+    orderBy: [{ stableRound: { order: "asc" } }, { applicationId: "asc" }, { submittedAt: "asc" }, { id: "asc" }],
+  })
   const applicationIds = [...new Set(reviews.map(r => r.applicationId))]
   const [recusals, panels, own] = applicationIds.length ? await Promise.all([
     tx.applicantRecusal.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, liftedAt: null }, select: { applicationId: true } }),
@@ -492,22 +487,14 @@ export async function reviewerScoresExport(tx: AppTransactionClient, clubId: str
   // As on screen (lib/application-review-visibility.ts): a reader assigned to the applicant's current round who
   // hasn't submitted their own review there sees only their own reviews, from every round.
   const owesReview = (r: (typeof reviews)[number]) => assigned.has(key(r.applicationId, r.application.roundId)) && !submitted.has(key(r.applicationId, r.application.roundId))
-  const visible = reviews.filter(r => !recused.has(r.applicationId) && !(r.interviewerId !== member.id && owesReview(r)))
-  const anonymous = (r: (typeof reviews)[number]) => !!r.stableRound?.anonymousReview || r.application.round.anonymousReview
-  // Columns: the club's categories now (keyed by id, as reviews store them), then retired ones a shown review used.
-  const categories = new Map(normalizeReviewRubric(club.reviewRubric).categories.map(c => [c.id, { label: c.label, max: c.max }]))
-  const scored = visible.map(r => ({ r, rubric: anonymous(r) ? null : rubricScoresSchema.safeParse(r.rubricScores) }))
-  for (const { rubric } of scored) if (rubric?.success) for (const c of rubric.data.categories) if (!categories.has(c.id)) categories.set(c.id, { label: `${c.label} (removed)`, max: c.max })
-  const columns = [...categories.entries()]
-  const rows = scored.map(({ r, rubric }) => {
-    const hidden = anonymous(r), profile = r.application.student.studentProfile, reviewer = r.interviewer.user.studentProfile
-    const byId = new Map(rubric?.success ? rubric.data.categories.map(c => [c.id, c.score]) : [])
+  const rows = reviews.filter(r => !recused.has(r.applicationId) && !(r.interviewerId !== member.id && owesReview(r))).map(r => {
+    const hidden = !!r.stableRound?.anonymousReview || r.application.round.anonymousReview
+    const profile = r.application.student.studentProfile, reviewer = r.interviewer.user.studentProfile
     return [r.applicationId, hidden ? "" : profile?.computingId ?? "", hidden ? anonymousApplicantLabel(r.applicationId) : profile?.firstName ?? "", hidden ? "" : profile?.lastName ?? "",
       r.stableRound?.name ?? "", reviewer ? `${reviewer.firstName} ${reviewer.lastName}` : r.interviewer.user.email,
-      hidden || !r.submittedAt ? "" : r.submittedAt.toISOString(), formatScore(r.score),
-      ...columns.map(([id]) => byId.has(id) ? Math.round(byId.get(id)! * 100) / 100 : "")]
+      hidden || !r.submittedAt ? "" : r.submittedAt.toISOString(), formatScore(r.score)]
   })
-  return { header: [...REVIEWER_SCORES_HEADER, ...columns.map(([, c]) => `${c.label} (out of ${c.max})`)], rows }
+  return { header: [...REVIEWER_SCORES_HEADER], rows }
 }
 
 export const DECISIONS_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Decision", "Sent", "Sent by", "Decision version", "Formal letter", "Offer", "Phone"] as const

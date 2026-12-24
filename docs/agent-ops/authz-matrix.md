@@ -381,7 +381,7 @@ Resources: `GET /api/club-exports?kind=reviewer-scores|decisions` (optional `rou
 | Reader recused from an applicant | none of that applicant's reviews | unit |
 | Reader's own application | never included | unit (query) |
 | Blind (anonymous-review) round | anonymous label, reviewer and overall score; no computing ID, time or category breakdown | unit, native |
-| Reviewer notes | never exported: no screen shows another reviewer's written-review note | unit, native |
+| Reviewer notes and category breakdown | never read or exported: the screen shows other reviewers' overall scores only (owner decision Dec 23) | unit, native |
 | Decision sent by OutClass support (not a club member) | Sent by left blank | unit (query) |
 | Interview-round and unsubmitted reviews | not in reviewer scores; written reviews are chosen by round type, since identified ones have an interview record | unit (query), native |
 | Decisions without decisions.manage | refused (403) | unit (canExport), route |

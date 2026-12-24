@@ -49,22 +49,21 @@ function scoresTx({ reviews = [], rubric = { categories: [{ id: CAT_A, label: 'F
   }
 }
 
-test('reviewer scores: one row per submitted written review, with each grading category and no notes', async () => {
+test('reviewer scores: one row per submitted written review, reviewer and overall score only', async () => {
   const t = scoresTx({ reviews: [review(1),
     review(2, { interviewerId: 'm-ian', score: 6, notes: null, rubricScores: null, interviewer: { user: { email: 'ian@virginia.edu', studentProfile: null } } }),
     review(3, { rubricScores: { categories: [{ id: CAT_OLD, label: 'Leadership', max: 5, score: 3 }], overall: 6, overridden: false } })] })
   const out = await reviewerScoresExport(t, 'club', leader, 'r1')
-  assert.deepEqual(out.header, [...REVIEWER_SCORES_HEADER, 'Fit (out of 5)', 'Writing (out of 10)', 'Leadership (removed) (out of 5)'])
+  assert.deepEqual(out.header, [...REVIEWER_SCORES_HEADER])
   assert.deepEqual(out.rows, [
-    [id(1), 'ab1c', 'Ada', 'Lee1', 'Written review', 'Ivy Chen', '2027-01-20T15:00:00.000Z', '7.5', 4, 7.5, ''],
-    [id(2), 'ab2c', 'Ada', 'Lee2', 'Written review', 'ian@virginia.edu', '2027-01-20T15:00:00.000Z', '6', '', '', ''],
-    [id(3), 'ab3c', 'Ada', 'Lee3', 'Written review', 'Ivy Chen', '2027-01-20T15:00:00.000Z', '7.5', '', '', 3],
+    [id(1), 'ab1c', 'Ada', 'Lee1', 'Written review', 'Ivy Chen', '2027-01-20T15:00:00.000Z', '7.5'],
+    [id(2), 'ab2c', 'Ada', 'Lee2', 'Written review', 'ian@virginia.edu', '2027-01-20T15:00:00.000Z', '6'],
+    [id(3), 'ab3c', 'Ada', 'Lee3', 'Written review', 'Ivy Chen', '2027-01-20T15:00:00.000Z', '7.5'],
   ])
   const where = t.calls.reviews.where
   assert.deepEqual([where.submittedAt, where.roundId, where.stableRound, where.interviewer, where.application.clubId, where.application.studentId],
     [{ not: null }, 'r1', { clubId: 'club', type: { notIn: ['INTERVIEW', 'GROUP_INTERVIEW'] } }, { clubId: 'club' }, 'club', { not: 'u-lead' }], 'submitted reviews outside interview rounds, in this club, never the reader’s own application')
-  assert.equal('notes' in t.calls.reviews.select, false, 'notes are never read: no screen shows another reviewer’s note')
-  assert.equal((await reviewerScoresExport(scoresTx(), 'club', leader, null)).header.length, REVIEWER_SCORES_HEADER.length + 2)
+  assert.deepEqual(['notes', 'rubricScores'].filter(k => k in t.calls.reviews.select), [], 'neither notes nor the category breakdown are read: the screen shows other reviewers’ overall scores only')
   assert.deepEqual((await reviewerScoresExport(scoresTx({ reviews: [] }), 'club', leader, undefined)).rows, [])
   const all = scoresTx(); await reviewerScoresExport(all, 'club', leader)
   assert.deepEqual(all.calls.reviews.where.roundId, { not: null }, 'without a round filter: every round, never legacy unrounded rows')
@@ -80,7 +79,7 @@ test('reviewer scores: blind rounds show label, reviewer and score only; recusal
   const byApp = out.rows.map(r => r[0])
   assert.deepEqual(byApp, [id(4), id(5), id(5)], 'assigned to 6 without submitting: no peer scores; recused from 7: nothing')
   const [blindRow] = out.rows
-  assert.deepEqual([blindRow[1], blindRow[3], blindRow[6], blindRow[7], blindRow[8], blindRow[9]], ['', '', '', '7.5', '', ''], 'no computing ID, last name, time or breakdown')
+  assert.deepEqual([blindRow[1], blindRow[3], blindRow[6], blindRow[7]], ['', '', '', '7.5'], 'no computing ID, last name or time')
   assert.notEqual(blindRow[2], 'Ada')
   assert.equal(blindRow[5], 'Ivy Chen', 'the reviewer is shown, as in the applicant drawer')
   await assert.rejects(reviewerScoresExport(scoresTx(), 'club', { ...leader, interviewOffices: [] }), /interview leadership/)

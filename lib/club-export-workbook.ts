@@ -130,8 +130,7 @@ function interviewResultsSheet(table: ExportTable, timeZone: string) {
   }), table.rows, timeZone)
 }
 
-/** Reviewer scores keep their order (round, applicant, then when each review was submitted): the fixed columns,
- * then one number column per grading category. The submitted time is in the reader's zone, named in the header. */
+/** Reviewer scores keep their order (round, applicant, then when each review was submitted). The submitted time is in the reader's zone, named in the header. */
 const reviewerScoreTypes: ColumnType[] = ["id", "computingId", "name", "name", "short", "name", "dateTime", "short"]
 function reviewerScoresSheet(table: ExportTable, timeZone: string) {
   const zone = TIMEZONE_NAMES[timeZone]?.generic ?? timeZone
