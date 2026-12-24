@@ -832,3 +832,15 @@ deploy dpl_EUE2oXLRhX9GbUmcPwgAraX8rQUB READY yes | new runtime error classes 0 
   - Home plus seven arrow presses scores 8, and Submit review asks first.
   - A phone sees voting open in 0.6 to 1.4 s (was 5.2 s), and the finalize preview reads "Interview → Accepted" with "10 unchanged" collapsed. Nothing was finalized.
 - Not verified: production or staging; the gated real-stack e2e suites; the voting experience for non-owner voters, because default roles still can't vote and role templates were left unchanged.
+
+## Post-merge release check for #806 (collected 2026-12-23 21:45 UTC)
+
+```
+2026-12-23 #806/1c4d1beb app gates (CI validate on PR head f4ece17e): test 3828/0/113 migrations, lint, types ok | integration skips 113 in the plain suite (gated suites; the Native PostgreSQL, Local Auth and Private Storage jobs ran green on the merge commit) | agent-hook tests 31/0
+deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 | advisor delta 0 from #806 (security 0; performance 4/94/1, all INFO) | rollback target dpl_5pUHZs6dNSgkv9bowzr2aFFv6Ho1 (stale: also drops #800 and #792; prefer a revert PR) | verdict WATCH (release-verifier: nothing points to a regression; held for the gaps below)
+```
+
+- Runtime since deploy (18:59 to 21:45 UTC): no error, warning or fatal lines; 169 info lines. Replaced by later merges from 19:17 UTC, which contain #806. The 24 h before: `/api/health` database check failed (2) and scheduled-communications P2028 claim (1), both first seen before December.
+- Unused indexes 85 to 94: 10 are on `ImportedApplication`, from the migration of #795 (merged later that day), applied by the approved workflow on Dec 22 (run 51170275336). #806 has no migration.
+- `validate` did not run on the merge commit, and #796 merged after the PR's last run. Afterwards all interview and panel test files ran on a6596cd9 (contains #796, #806, #800, #792): 470 pass, 0 fail, 8 skipped; typecheck clean.
+- Not done: nobody has checked the changed screen signed in on production; cron HTTP statuses were not read; the two delivery crons logged nothing (known quiet on success).
