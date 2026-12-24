@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import { z } from 'zod';
 import { invitationEmail } from '@/lib/invitation-email';
+import { applicationClaimEmail } from '@/lib/application-claim-email';
 import { studentClaimEmail } from '@/lib/student-claim-email';
 import { twoStepNoticeEmail } from '@/lib/two-step-email';
 import { accountDeletionEmail } from '@/lib/account-deletion-email';
@@ -66,6 +67,18 @@ export async function sendAccountDeletionEmail(input: { recipient: string; sched
   try {
     const info = await transport.sendMail({ from: { name: 'OutClass', address: config.from }, to: z.string().email().parse(input.recipient), ...message, messageId: `<account-deletion-${input.requestId}@${new URL(config.siteUrl).hostname}>` });
     if (!info.accepted?.length) throw Error('The confirmation email was not accepted.');
+    return providerReceipt(info, config.host);
+  } finally { transport.close(); }
+}
+
+/** "Your application is on OutClass" for an imported application (utils/application-claim-delivery.ts). */
+export async function sendApplicationClaimEmail(input: { recipient: string; importId: string; organizationName: string; organizationLogoUrl?: string | null; deliveryKey: string }) {
+  const config = invitationEmailConfig();
+  const message = applicationClaimEmail({ importId: input.importId, organizationName: input.organizationName, organizationLogoUrl: input.organizationLogoUrl, siteUrl: config.siteUrl });
+  const transport = nodemailer.createTransport({ host: config.host, port: config.port, secure: config.port === 465, requireTLS: config.port !== 465, auth: { user: config.user, pass: config.password }, connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 10000, disableFileAccess: true, disableUrlAccess: true });
+  try {
+    const info = await transport.sendMail({ from: { name: 'OutClass', address: config.from }, to: { address: z.string().email().parse(input.recipient), name: '' }, ...message, messageId: `<claim-${input.deliveryKey}@${new URL(config.siteUrl).hostname}>` });
+    if (!info.accepted?.length) throw Object.assign(new Error('SMTP rejected the recipient.'), { responseCode: 550 });
     return providerReceipt(info, config.host);
   } finally { transport.close(); }
 }

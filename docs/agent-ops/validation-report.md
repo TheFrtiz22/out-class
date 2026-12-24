@@ -792,6 +792,9 @@ deploy dpl_HcNE299d3scvNhFRDmQsnJdQYbUK READY yes | new runtime error classes 0 
 - Reviewers: nextjs-reviewer no critical or high findings; test-gap-reviewer asked for browser and edge runs, added.
 - Not verified: what Sentry has stored since Nov 10; the full unit suite locally (CI `validate`); production after deploy.
 
+2026-12-23 #792/a6596cd9 app gates: CI only, every job that ran passed on the PR head (63948ce4) and on main; test counts not recorded here | agent-hook tests n/a
+deploy dpl_EUE2oXLRhX9GbUmcPwgAraX8rQUB READY yes | new runtime error classes 0 (51 min after merge; 52 log records, all info) | advisor delta security 0, performance +9 unused_index since 2026-12-21 (10 are on ImportedApplication, from unmerged #795) | rollback target dpl_2YHgY42h4ZSMRsgYua5YxpsAaDzM | verdict WATCH (release-verifier: no regression; delivery crons logged nothing, uploader notice not seen in a live account)
+
 ## Post-merge release check for #798 (collected 2026-12-22 21:20–21:25 UTC, read-only)
 2026-12-22 #798/bf93c00f app gates (CI `validate` on the PR head 48f6ee02): test 3781 pass / 0 fail / 112 skipped of 3893, migrations pass (111), lint ok, types ok, build ok | integration skips: 5 workflow jobs skipped by path filter (accessibility, authenticated-accessibility, native-application-transactions, Local Auth, Private Storage); Native PostgreSQL transactions (runs `interview-schedule-native`) and security ran green | agent-hook tests 31/0
 deploy dpl_8h3GTS694tkPWsfGkR1drZwrCM7a READY yes | new runtime error classes 0 | advisor delta security 0, performance 0 | rollback target dpl_4TLgtLMDzum2GxGVyU1n1kKi9RTH (stale: it would also remove #770, #790 and #804; a revert PR is narrower) | verdict WATCH (release-verifier: nothing points to a regression; see "Not done")
