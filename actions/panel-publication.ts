@@ -11,6 +11,7 @@ import { loadPanelPlanningScene } from "@/utils/panel-planning"
 import { activePanelPublication, assertCurrentPanelDocument, assertPanelBookingSafety, publicationDocument, lockSchedulingPeople, PanelPublicationError, draftApprovalReset } from "@/utils/panel-publication"
 import { syncBookingPanel,type BookingPanelBatch } from "@/utils/interview-scheduling-access"
 import { panelScheduleNotificationPrefix } from "@/utils/official-panel-schedule"
+import { notifyPanelApprovalAskers } from "@/utils/panel-approval-notice"
 import { logContentionExhausted, retryTransactionConflict, TransactionConflictError } from "@/utils/club-write-transaction"
 const draftScope=panelScopeSchema.extend({proposalId:z.string().uuid(),revision:z.number().int().positive()}).strict()
 type Result<T>={ok:true;value:T}|{ok:false;error:string;code?:string}
@@ -118,6 +119,7 @@ export async function publishPanelSchedule(raw:unknown){
   // These intents commit with the publication; the existing worker performs provider I/O after commit.
   if(members.length)await tx.userNotification.createMany({data:members.map(m=>({userId:m.userId,clubId:input.clubId,eventKey:`${panelScheduleNotificationPrefix}${version.id}:${m.id}`,type:"INTERVIEW",title:"Interview panel schedule updated",body:"An approved interview panel schedule changed. Open your interview schedule to review your assignments.",href:`/settings/interviews?clubId=${input.clubId}&roundId=${input.roundId}`})),skipDuplicates:true})
   await tx.auditLog.create({data:{actorId,clubId:input.clubId,targetId:version.id,action:"interview.panels.publish",details:{previousVersion:version.previousVersion,version:version.version,proposalId:row.id,revision:row.revision,changes,understaffedOverride:understaffed,overrideReason:understaffed?input.overrideReason:null,unstaffedSlotIds:unstaffing.removedSlotIds,notifiedMembers:affected}}})
+  await notifyPanelApprovalAskers(tx,{clubId:input.clubId,roundId:input.roundId,proposalCreatedAt:row.createdAt,approverId:actorId,publicationId:version.id})
   await tx.interviewPanelProposal.delete({where:{id:row.id}})
   return{publicationId:version.id,version:version.version,idempotent:false}
  })
