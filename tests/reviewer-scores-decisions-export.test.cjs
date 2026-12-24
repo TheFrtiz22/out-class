@@ -115,8 +115,8 @@ function decisionsTx({ apps = [], notices = [], letters = [], sends = [], recuse
 test('decisions: sent time from the decision notice, sender from that send’s audit row, letter, offer and offer-call phone', async () => {
   const sent = new Date('2027-02-10T22:00:00Z')
   const t = decisionsTx({
-    apps: [app(1), app(2, { status: 'REJECTED', recruitmentOffer: null }), app(3, { decisionVersion: 2 }), app(4, { studentId: 'u-lead' }), app(5), app(6, { round: { anonymousReview: true } })],
-    notices: [{ eventKey: `decision:${id(1)}:1`, createdAt: sent }, { eventKey: `decision:${id(2)}:1`, createdAt: sent }, { eventKey: `decision:${id(3)}:1`, createdAt: sent }],
+    apps: [app(1), app(2, { status: 'REJECTED', recruitmentOffer: null }), app(3, { decisionVersion: 2 }), app(4, { studentId: 'u-lead' }), app(5), app(6, { round: { anonymousReview: true } }), app(7, { recruitmentOffer: { status: 'REVOKED' } })],
+    notices: [1, 2, 3, 4, 5, 6, 7].map(n => ({ eventKey: `decision:${id(n)}:1`, createdAt: sent })),
     letters: [{ id: 'letter-1', applicationId: id(1), version: 1 }, { id: 'letter-3', applicationId: id(3), version: 1 }],
     sends: [{ targetId: 'letter-1', actorId: 'u-pres', details: { applicationId: id(1), version: 1 } }, { targetId: id(2), actorId: 'u-vp', details: { applicationId: id(2), version: 1 } },
       { targetId: id(3), actorId: 'u-pres', details: { applicationId: id(3), version: 1 } }, { targetId: id(6), actorId: 'u-pres', details: { applicationId: id(6), version: 1 } }],
@@ -129,16 +129,18 @@ test('decisions: sent time from the decision notice, sender from that send’s a
   assert.deepEqual(row(1), [id(1), 'cd1e', 'First1', 'Last1', 'Final round', 'Accepted', sent.toISOString(), 'Pat Pres', 1, 'Yes', 'Waiting for a reply', '(434) 555-0123'])
   assert.deepEqual(row(2).slice(5, 12), ['Not selected', sent.toISOString(), 'vp@virginia.edu', 1, 'No', '', ''], 'the sender of the decision they have now, found without a letter; no offer or phone for a rejection')
   assert.deepEqual(row(3).slice(6, 10), ['Not sent yet', '', 2, 'No'], 'a changed decision is a new version, not yet sent, so an earlier send names no one')
+  assert.equal(row(3)[11], '', 'no phone until the current decision is sent')
   assert.equal(row(4)[11], '', 'no phone on the exporter’s own application')
   assert.equal(row(5)[11], '', 'no phone for an applicant the exporter is recused from')
+  assert.deepEqual(row(7).slice(10, 12), ['Withdrawn', ''], 'no phone once the offer is withdrawn')
   assert.deepEqual([row(6)[1], row(6)[7], row(6)[11]], ['', '', ''], 'blind round: no computing ID, sender or phone')
   assert.ok(!row(6).slice(2, 4).some(cell => /First6|Last6/.test(String(cell))), 'and only the anonymous label, never the name')
   const where = t.calls.apps.where
   assert.deepEqual([where.clubId, where.status, where.decisionVersion, where.roundId], ['club', { in: ['ACCEPTED', 'WAITLISTED', 'REJECTED'] }, { gt: 0 }, 'r3'])
-  assert.deepEqual(t.calls.sends.where, { clubId: 'club', action: 'recruitment.notification.created', targetId: { in: ['letter-1', id(2), id(3), id(4), id(5), id(6)] } })
+  assert.deepEqual(t.calls.sends.where, { clubId: 'club', action: 'recruitment.notification.created', targetId: { in: ['letter-1', id(2), id(3), id(4), id(5), id(6), id(7)] } })
   assert.deepEqual(t.calls.users.where.memberships, { some: { clubId: 'club' } }, 'a sender who isn’t in the club (OutClass support) is never named')
   assert.equal(out.applicants.length, out.rows.length, 'workbook applicant columns line up with rows')
   assert.deepEqual((await decisionsExport(decisionsTx(), 'club', leader)).rows, [])
   // Without decision access the phone is never included, even if the builder were reached.
-  assert.equal((await decisionsExport(decisionsTx({ apps: [app(1)] }), 'club', { ...leader, permissions: ['data.export', 'applicants.identify'] })).rows[0][11], '')
+  assert.equal((await decisionsExport(decisionsTx({ apps: [app(1)], notices: [{ eventKey: `decision:${id(1)}:1`, createdAt: sent }] }), 'club', { ...leader, permissions: ['data.export', 'applicants.identify'] })).rows[0][11], '')
 })
