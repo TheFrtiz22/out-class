@@ -123,10 +123,19 @@ export async function verifyTurnstile(token: unknown, { action, remoteIp, env = 
  */
 export async function authTurnstile(token: unknown, opts: {
   action: TurnstileAction; remoteIp?: string; env?: Env; fetcher?: Fetcher; timeoutMs?: number
+  /** "outclass" when the Auth call uses the secret key, which Supabase's captcha check does not cover. */
+  verifier?: "outclass"
 }): Promise<{ ok: true; captcha: { captchaToken?: string } } | { ok: false; reason: "missing" | "rejected" | "unavailable" }> {
   const env = opts.env ?? process.env
-  if (!turnstileConfigured(env)) return { ok: true, captcha: captchaOption(token) }
-  if (supabaseVerifiesCaptcha(env)) return turnstileTokenPresent(token, env) ? { ok: true, captcha: captchaOption(token) } : { ok: false, reason: "missing" }
+  if (!turnstileConfigured(env)) {
+    // Supabase skips its captcha on secret-key calls, so a project that relies on it must not lose the check here.
+    if (opts.verifier === "outclass" && supabaseVerifiesCaptcha(env)) {
+      console.warn("Turnstile keys missing while Supabase is set to verify captcha; refusing a secret-key Auth call")
+      return { ok: false, reason: "unavailable" }
+    }
+    return { ok: true, captcha: opts.verifier === "outclass" ? {} : captchaOption(token) }
+  }
+  if (opts.verifier !== "outclass" && supabaseVerifiesCaptcha(env)) return turnstileTokenPresent(token, env) ? { ok: true, captcha: captchaOption(token) } : { ok: false, reason: "missing" }
   const check = await verifyTurnstile(token, { ...opts, env })
   return check.ok ? { ok: true, captcha: {} } : check
 }
