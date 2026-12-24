@@ -416,11 +416,11 @@ enabled = true
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":180,\"commaStyle\":\"trailing\"}"
 
 [auth.email.template.confirmation]
-subject = "Welcome to OutClass. Your code is {{ .Token }}"
+subject = "Welcome to OutClass. Verify your email"
 content_path = "./supabase/templates/confirmation.html"
 
 [auth.email.template.magic_link]
-subject = "{{ .Token }} is your OutClass sign-in code"
+subject = "Your OutClass sign-in code"
 content_path = "./supabase/templates/magic-link.html"
 
 # Local Auth preview configuration only; hosted templates require separate approval.
@@ -442,5 +442,5 @@ subject = "Confirm your new email for OutClass"
 content_path = "./supabase/templates/email-change.html"
 
 [auth.email.template.reauthentication]
-subject = "{{ .Token }} is your OutClass verification code"
+subject = "Your OutClass verification code"
 content_path = "./supabase/templates/reauthentication.html"

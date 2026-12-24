@@ -1,13 +1,13 @@
 import { emailButton, emailCode, emailFallback, emailNotice, emailParagraph, emailTextFooter, transactionalEmailHtml } from '@/lib/transactional-email';
 
 export const authEmailSubjects = {
-  confirmation: 'Welcome to OutClass. Your code is {{ .Token }}',
-  'magic-link': '{{ .Token }} is your OutClass sign-in code',
+  confirmation: 'Welcome to OutClass. Verify your email',
+  'magic-link': 'Your OutClass sign-in code',
   recovery: 'Reset your OutClass password',
   'password-changed': 'Your OutClass password was changed',
   invite: "You're invited to join OutClass",
   'email-change': 'Confirm your new email for OutClass',
-  reauthentication: '{{ .Token }} is your OutClass verification code',
+  reauthentication: 'Your OutClass verification code',
 };
 
 /** Versioned Go-template variables preserve the existing Auth flows. No provider mutations. */
