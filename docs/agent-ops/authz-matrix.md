@@ -383,6 +383,7 @@ Resources: `GET /api/club-exports?kind=reviewer-scores|decisions` (optional `rou
 | Blind (anonymous-review) round | anonymous label, reviewer and overall score; no computing ID, time or category breakdown | unit, native |
 | Reviewer notes and category breakdown | never read or exported: the screen shows other reviewers' overall scores only (owner decision Dec 23) | unit, native |
 | Decision sent by OutClass support (not a club member) | Sent by left blank | unit (query) |
+| Finalized by one leader, sent by another | Sent by names the sender, read from the audit row for the current decision version; blank until that version is sent | unit, native |
 | Interview-round and unsubmitted reviews | not in reviewer scores; written reviews are chosen by round type, since identified ones have an interview record | unit (query), native |
 | Decisions without decisions.manage | refused (403) | unit (canExport), route |
 | Another club's owner | refused (403) | native |

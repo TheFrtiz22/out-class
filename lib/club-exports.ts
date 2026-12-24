@@ -505,7 +505,7 @@ const offerLabels: Record<string, string> = { PENDING: "Waiting for a reply", AC
  * people as the decision sheet (decisions.manage with applicants.identify, plus data.export). Sent is
  * when the student's decision notice was created (the marker every send writes, lib/decide.ts
  * decisionEventKey); a decision recorded but still scheduled shows "Not sent yet". Sent by is the
- * leader on the publish audit row. The phone number follows the applicant drawer's offer-call rule
+ * actor on that send's own audit row, not whoever finalized the decision. The phone number follows the applicant drawer's offer-call rule
  * (lib/pipeline-detail.ts offerPhone): accepted, identified, not the exporter's own application and
  * not one they're recused from. Blind rounds give the anonymous label only.
  */
@@ -521,22 +521,24 @@ export async function decisionsExport(tx: AppTransactionClient, clubId: string, 
   ])
   const roundName = new Map(rounds.map(round => [round.id, round.name]))
   const ids = apps.map(app => app.id)
-  const [notices, letters, published, recusals] = ids.length ? await Promise.all([
+  const [notices, letters, recusals] = ids.length ? await Promise.all([
     tx.userNotification.findMany({ where: { clubId, eventKey: { in: apps.map(app => `decision:${app.id}:${app.decisionVersion}`) } }, select: { eventKey: true, createdAt: true } }),
-    tx.decisionLetter.findMany({ where: { clubId, applicationId: { in: ids } }, select: { applicationId: true, version: true } }),
-    tx.auditLog.findMany({ where: { clubId, action: "recruitment.decision.published", targetId: { in: ids } }, orderBy: { createdAt: "desc" },
-      select: { targetId: true, details: true, actorId: true } }),
+    tx.decisionLetter.findMany({ where: { clubId, applicationId: { in: ids } }, select: { id: true, applicationId: true, version: true } }),
     tx.applicantRecusal.findMany({ where: { clubId, memberId: member.id, liftedAt: null, applicationId: { in: ids } }, select: { applicationId: true } }),
-  ]) : [[], [], [], []]
+  ]) : [[], [], []]
   const sentAt = new Map(notices.map(n => [n.eventKey, n.createdAt]))
   const letter = new Set(letters.map(l => `${l.applicationId}:${l.version}`))
   const recused = new Set(recusals.map(r => r.applicationId))
-  // The newest publish of the decision the applicant has now, named by the leader who sent it.
-  const statusOf = new Map(apps.map(app => [app.id, app.status as string]))
+  // utils/decision-communications.ts writes one audit row per send, on the letter when there is one and otherwise
+  // on the application, with the decision version it sent. Only the current version's row names the sender.
+  const letterId = new Map(letters.map(l => [`${l.applicationId}:${l.version}`, l.id]))
+  const sentTarget = new Map(apps.map(app => [letterId.get(`${app.id}:${app.decisionVersion}`) ?? app.id, app]))
+  const sends = apps.length ? await tx.auditLog.findMany({ where: { clubId, action: "recruitment.notification.created", targetId: { in: [...sentTarget.keys()] } },
+    select: { targetId: true, details: true, actorId: true } }) : []
   const senderId = new Map<string, string>()
-  for (const row of published) {
-    const status = (row.details as { status?: string } | null)?.status
-    if (!senderId.has(row.targetId) && statusOf.get(row.targetId) === status) senderId.set(row.targetId, row.actorId)
+  for (const row of sends) {
+    const app = sentTarget.get(row.targetId), details = row.details as { applicationId?: string; version?: number } | null
+    if (app && details?.applicationId === app.id && details.version === app.decisionVersion) senderId.set(app.id, row.actorId)
   }
   // Named only when the sender is a member of this club: a decision sent by OutClass support names no one.
   const actors = senderId.size ? await tx.user.findMany({ where: { id: { in: [...new Set(senderId.values())] }, memberships: { some: { clubId } } }, select: { id: true, email: true, studentProfile: { select: { firstName: true, lastName: true } } } }) : []

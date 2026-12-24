@@ -161,12 +161,13 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
     assert.equal((await GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&kind=reviewer-scores`))).status, 403, 'interview leadership only');
     await prisma.clubMember.update({ where: { id: leaderMember.id }, data: { interviewOffices: ['PRESIDENT'] } });
 
-    // Decisions: sent time from the decision notice, sender from the publish audit, offer-call phone for accepted.
+    // Decisions: sent time from the decision notice, sender from that send's audit row (not the leader who finalized), offer-call phone for accepted.
     await prisma.studentProfile.update({ where: { userId: ada.id }, data: { phone: '+14345550123' } });
     await prisma.application.update({ where: { id: appAda.id }, data: { status: 'ACCEPTED', decisionVersion: 1 } });
     await prisma.application.update({ where: { id: appCal.id }, data: { status: 'REJECTED', decisionVersion: 1 } });
-    await prisma.auditLog.create({ data: { actorId: leader.id, clubId: clubA.id, targetId: appAda.id, action: 'recruitment.decision.published', details: { previousStatus: 'IN_REVIEW', status: 'ACCEPTED' } } });
-    await prisma.decisionLetter.create({ data: { applicationId: appAda.id, clubId: clubA.id, version: 1, decision: 'ACCEPTED', content: {} } });
+    for (const app of [appAda, appCal]) await prisma.auditLog.create({ data: { actorId: voters[1].userId, clubId: clubA.id, targetId: app.id, action: 'recruitment.decision.published', details: { previousStatus: 'IN_REVIEW', status: app === appAda ? 'ACCEPTED' : 'REJECTED' } } });
+    const adaLetter = await prisma.decisionLetter.create({ data: { applicationId: appAda.id, clubId: clubA.id, version: 1, decision: 'ACCEPTED', content: {} } });
+    await prisma.auditLog.create({ data: { actorId: leader.id, clubId: clubA.id, targetId: adaLetter.id, action: 'recruitment.notification.created', details: { applicationId: appAda.id, version: 1 } } });
     await prisma.userNotification.create({ data: { userId: ada.id, clubId: clubA.id, eventKey: `decision:${appAda.id}:1`, type: 'DECISION', title: 'Decision', body: 'Open it', href: '/applications', createdAt: new Date('2030-02-10T22:00:00Z') } });
     const [decisionsHeader, ...decisionRows] = await read(`clubId=${clubA.id}&kind=decisions`);
     assert.deepEqual(decisionsHeader, ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Decision', 'Sent', 'Sent by', 'Decision version', 'Formal letter', 'Offer', 'Phone']);

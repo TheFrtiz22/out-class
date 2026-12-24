@@ -98,26 +98,27 @@ const app = (n, over = {}) => ({ id: id(n), roundId: 'r3', status: 'ACCEPTED', s
   round: { anonymousReview: false },
   student: { email: `s${n}@virginia.edu`, studentProfile: { firstName: `First${n}`, lastName: `Last${n}`, major: null, gradYear: 2028, transferStudent: false, gpa: null, satScore: null, actScore: null, scholarStatus: null, computingId: `cd${n}e`, phone: '+14345550123' } },
   evaluations: [], interviewAssignments: [], ...over })
-function decisionsTx({ apps = [], notices = [], letters = [], published = [], recused = [], users = [] } = {}) {
+function decisionsTx({ apps = [], notices = [], letters = [], sends = [], recused = [], users = [] } = {}) {
   const calls = {}
   return { calls,
     application: { findMany: async query => { calls.apps = query; return apps } },
     pipelineRound: { findMany: async () => [{ id: 'r3', name: 'Final round' }] },
     userNotification: { findMany: async query => { calls.notices = query; return notices } },
     decisionLetter: { findMany: async () => letters },
-    auditLog: { findMany: async query => { calls.published = query; return published } },
+    auditLog: { findMany: async query => { calls.sends = query; return sends } },
     applicantRecusal: { findMany: async () => recused.map(applicationId => ({ applicationId })) },
     user: { findMany: async query => { calls.users = query; return users } },
   }
 }
 
-test('decisions: sent time from the decision notice, sender from the publish audit, letter, offer and offer-call phone', async () => {
+test('decisions: sent time from the decision notice, sender from that send’s audit row, letter, offer and offer-call phone', async () => {
   const sent = new Date('2027-02-10T22:00:00Z')
   const t = decisionsTx({
     apps: [app(1), app(2, { status: 'REJECTED', recruitmentOffer: null }), app(3, { decisionVersion: 2 }), app(4, { studentId: 'u-lead' }), app(5), app(6, { round: { anonymousReview: true } })],
     notices: [{ eventKey: `decision:${id(1)}:1`, createdAt: sent }, { eventKey: `decision:${id(2)}:1`, createdAt: sent }, { eventKey: `decision:${id(3)}:1`, createdAt: sent }],
-    letters: [{ applicationId: id(1), version: 1 }, { applicationId: id(3), version: 1 }],
-    published: [{ targetId: id(1), actorId: 'u-pres', details: { status: 'ACCEPTED' } }, { targetId: id(2), actorId: 'u-pres', details: { status: 'WAITLISTED' } }, { targetId: id(2), actorId: 'u-vp', details: { status: 'REJECTED' } }],
+    letters: [{ id: 'letter-1', applicationId: id(1), version: 1 }, { id: 'letter-3', applicationId: id(3), version: 1 }],
+    sends: [{ targetId: 'letter-1', actorId: 'u-pres', details: { applicationId: id(1), version: 1 } }, { targetId: id(2), actorId: 'u-vp', details: { applicationId: id(2), version: 1 } },
+      { targetId: id(3), actorId: 'u-pres', details: { applicationId: id(3), version: 1 } }, { targetId: id(6), actorId: 'u-pres', details: { applicationId: id(6), version: 1 } }],
     recused: [id(5)],
     users: [{ id: 'u-pres', email: 'pres@virginia.edu', studentProfile: { firstName: 'Pat', lastName: 'Pres' } }, { id: 'u-vp', email: 'vp@virginia.edu', studentProfile: null }],
   })
@@ -125,15 +126,15 @@ test('decisions: sent time from the decision notice, sender from the publish aud
   assert.deepEqual(out.header, [...DECISIONS_HEADER])
   const row = n => out.rows.find(r => r[0] === id(n))
   assert.deepEqual(row(1), [id(1), 'cd1e', 'First1', 'Last1', 'Final round', 'Accepted', sent.toISOString(), 'Pat Pres', 1, 'Yes', 'Waiting for a reply', '(434) 555-0123'])
-  assert.deepEqual(row(2).slice(5, 12), ['Not selected', sent.toISOString(), 'vp@virginia.edu', 1, 'No', '', ''], 'the sender of the decision they have now; no offer or phone for a rejection')
-  assert.deepEqual(row(3).slice(6, 10), ['Not sent yet', '', 2, 'No'], 'a changed decision is a new version, not yet sent')
+  assert.deepEqual(row(2).slice(5, 12), ['Not selected', sent.toISOString(), 'vp@virginia.edu', 1, 'No', '', ''], 'the sender of the decision they have now, found without a letter; no offer or phone for a rejection')
+  assert.deepEqual(row(3).slice(6, 10), ['Not sent yet', '', 2, 'No'], 'a changed decision is a new version, not yet sent, so an earlier send names no one')
   assert.equal(row(4)[11], '', 'no phone on the exporter’s own application')
   assert.equal(row(5)[11], '', 'no phone for an applicant the exporter is recused from')
   assert.deepEqual([row(6)[1], row(6)[7], row(6)[11]], ['', '', ''], 'blind round: no computing ID, sender or phone')
   assert.ok(!row(6).slice(2, 4).some(cell => /First6|Last6/.test(String(cell))), 'and only the anonymous label, never the name')
   const where = t.calls.apps.where
   assert.deepEqual([where.clubId, where.status, where.decisionVersion, where.roundId], ['club', { in: ['ACCEPTED', 'WAITLISTED', 'REJECTED'] }, { gt: 0 }, 'r3'])
-  assert.deepEqual(t.calls.published.where, { clubId: 'club', action: 'recruitment.decision.published', targetId: { in: [id(1), id(2), id(3), id(4), id(5), id(6)] } })
+  assert.deepEqual(t.calls.sends.where, { clubId: 'club', action: 'recruitment.notification.created', targetId: { in: ['letter-1', id(2), id(3), id(4), id(5), id(6)] } })
   assert.deepEqual(t.calls.users.where.memberships, { some: { clubId: 'club' } }, 'a sender who isn’t in the club (OutClass support) is never named')
   assert.equal(out.applicants.length, out.rows.length, 'workbook applicant columns line up with rows')
   assert.deepEqual((await decisionsExport(decisionsTx(), 'club', leader)).rows, [])
