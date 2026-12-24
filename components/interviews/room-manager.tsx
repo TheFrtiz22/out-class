@@ -29,6 +29,7 @@ import { getRoundStaffingCoverage } from "@/lib/availability-workspace-read"
 import { schedulingEntry, schedulingSections, bookingState, bookingProgress } from "@/lib/interview-scheduling-ui"
 import { availabilityProgress, availabilityStepDone, availabilityWaitingLine, type AvailabilityProgress } from "@/lib/interview-availability-step"
 import { AdminAvailabilityOverview } from "@/components/availability/admin-overview"
+import { interviewSetupHref } from "@/lib/interview-setup"
 import { addDays, localDateSchema, monday, today, type SessionCoverage } from "@/lib/availability"
 import { staffingShortageSessionIds } from "@/lib/interview-staffing-capacity"
 import { interviewRoundWeek } from "@/lib/interview-scheduling-context"
@@ -219,6 +220,7 @@ export function RoomManager({ clubId, active = true, interviewerAccess }: { club
           {tab === "preview" && <BookingPicker key={round} rooms={data.rooms.filter(r => r.roundId === round)} clubName={data.clubName} roundName={roundName ?? "Interview"} preview />}
         </div>
         {panelVisited && <div hidden={tab !== "fill" && tab !== "review"}>{<PanelPreviewWorkspace key={round} visible={tab === "fill" || tab === "review"} clubId={clubId} roundId={round} bookingSettings={data.rounds.find(r => r.id === round)?.booking} autoStart={autoStart} autoRequest={autoRequest} autoFillPublished={autoFillPublished} initialWindow={date && rooms[0] ? { start: dayStartInstant(date, zone).toISOString(), end: dayStartInstant(addDays(date, 1), zone).toISOString() } : undefined} initialSession={selectedSession} initialDate={date || undefined} onGenerated={proposalGenerated} onRooms={() => navigateSection("rooms")} onApproved={() => navigateSection("publish")} />}</div>}
+        {tab === "publish" && data.rounds.find(r => r.id === round)?.questions === 0 && <p className="text-sm text-muted-foreground">Optional: this round has no interview questions yet, so interviewers start with an empty list. {data.canEditQuestions ? <Link href={interviewSetupHref(clubId, round)} className="underline underline-offset-4">Add questions</Link> : "A President, Vice-president or Board member can add them under Questions."}</p>}
         {interviewerAccess && <details ref={accessSection} id={INTERVIEWER_ACCESS_ANCHOR} open={accessOpen} onToggle={event => setAccessOpen(event.currentTarget.open)} hidden={tab !== "fill" && tab !== "review"} className="scroll-mt-24 border-t pt-2"><summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">{INTERVIEWER_ACCESS_SECTION}</summary>{interviewerAccess}</details>}
         {stepIndex >= 0 && <StepperNav onBack={stepIndex > 0 ? () => navigateSection(schedulingSteps[stepIndex - 1].id) : undefined} backLabel={stepIndex > 0 ? `Back: ${schedulingSteps[stepIndex - 1].label}` : undefined}
           onNext={stepIndex < schedulingSteps.length - 1 ? () => navigateSection(schedulingSteps[stepIndex + 1].id) : undefined} nextLabel={stepIndex < schedulingSteps.length - 1 ? `Next: ${schedulingSteps[stepIndex + 1].label}` : undefined}
