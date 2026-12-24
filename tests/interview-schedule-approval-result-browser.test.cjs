@@ -44,7 +44,7 @@ test('schedule approval: the result stays open through the page reload until the
   release();await shown(page);await page.waitForTimeout(1500)
   assert.ok(reloads>=1,'the page reloaded after the approval')
   assert.ok(await result.isVisible(),'the result stays on screen after the page reloads')
-  await result.getByText('Applicants got the usual interview confirmation.').waitFor()
+  await result.getByText('Applicants were told their interview times.').waitFor()
   const owner=result.getByText('An owner approves the new rooms’ panels under Schedule › Edit schedule › “Interviewer access and question editors”; interviewers can open the interviews after that. An owner has been notified.')
   assert.ok(await owner.isVisible(),'a leader who is not an owner reads that an owner still has to approve the panels')
   await owner.scrollIntoViewIfNeeded();const box=await owner.boundingBox();assert.ok(box&&box.y>=0&&box.y+box.height<=900,'the owner-approval line is on screen, not below the fold')

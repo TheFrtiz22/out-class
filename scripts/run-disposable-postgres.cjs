@@ -27,6 +27,7 @@ const suites = {
       "tests/club-claim-race-native.test.cjs",
       "tests/student-calendar-scope-native.test.cjs",
       "tests/voting-ballot-race-native.test.cjs",
+      "tests/voting-leaders-native.test.cjs",
       "tests/mock-recruiting-cycle-native.test.cjs",
       // Sets OUTCLASS_DECISION_RELEASE_ENABLED itself, off and then on, and restores it.
       "tests/decision-release-switch-native.test.cjs",

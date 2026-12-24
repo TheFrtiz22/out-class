@@ -184,7 +184,7 @@ export function PendingInterviewSchedule({ clubId, refresh, visible = true, onCh
           <p className={done.panelsApproved ? "text-sm text-muted-foreground" : "text-sm"}>{scheduleApprovedMessage(done)}</p>
         </div> : visible && pending && <>
           <ScheduleRows preview={pending} />
-          <p className="text-sm text-muted-foreground">Approving books {plural(count, "interview")} and sends applicants the usual interview confirmation.{pending.approvesPanels ? " It also approves these panels." : ` New rooms’ panels then need an owner’s approval under ${INTERVIEWER_ACCESS_PATH}; owners are notified.`}</p>
+          <p className="text-sm text-muted-foreground">Approving books {plural(count, "interview")} and tells applicants their times.{pending.approvesPanels ? " It also approves these panels." : ` New rooms’ panels then need an owner’s approval under ${INTERVIEWER_ACCESS_PATH}; owners are notified.`}</p>
           <div className="flex flex-wrap items-center gap-3">
             <Button disabled={busy || !count} onClick={() => void decide("approve")}>{busy ? "Working…" : `Approve ${plural(count, "new time")}`}</Button>
             <Button variant="outline" disabled={busy} onClick={() => void decide("discard")}>Discard</Button>

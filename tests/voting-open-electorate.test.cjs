@@ -104,11 +104,12 @@ test('sessions saved with a voter list keep it: only listed members join or vote
 });
 
 test('the setup page shows the open-electorate text instead of a voter picker',()=>{
- const src=fs.readFileSync('components/live-voting/room-setup.tsx','utf8');
- assert.doesNotMatch(src,/Search voters|Select all voters|Clear voters|E-board|setVoters|voterSearch|participantIds/);
- assert.match(src,/Any current member who scans the join QR can vote, including people who arrive late\. <strong>\{pluralize\(data\.joinableVoterCount,"member"\)\}<\/strong> can join\./);
- assert.match(src,/Alumni and applicants can’t vote\. Late arrivals vote from the applicant on screen onward\./);
- assert.match(src,/\{pluralize\(applicants\.length,"applicant"\)\} · any member who joins votes · \{target\?`target \$\{target\}`:'no target'\}/);
+ const src=fs.readFileSync('components/live-voting/room-setup.tsx','utf8'),panel=fs.readFileSync('components/live-voting/setup-voters.tsx','utf8');
+ assert.doesNotMatch(src+panel,/Search voters|Select all voters|Clear voters|E-board|setVoters|voterSearch|participantIds/);
+ // Who can vote is listed by role in tests/voting-leaders-vote.test.cjs.
+ assert.match(panel,/<strong>\{pluralize\(data\.joinableVoterCount, "member"\)\}<\/strong> can join with the join QR and vote, including people who arrive late\./);
+ assert.match(panel,/Alumni and applicants can’t vote\. Late arrivals vote from the applicant on screen onward\./);
+ assert.match(src,/\{pluralize\(applicants\.length,"applicant"\)\} · \{pluralize\(data\.joinableVoterCount,"member"\)\} can vote · \{target\?`target \$\{target\}`:'no target'\}/);
  assert.match(fs.readFileSync('components/live-voting/room-view.tsx','utf8'),/\{room\.participation\.voted\} of \{room\.participation\.eligible\} in the room voted/);
 });
 

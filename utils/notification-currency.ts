@@ -2,7 +2,7 @@ import type { AppTransactionClient } from "@/utils/prisma";
 import { requireCommunicationAccess } from "@/lib/communications-policy";
 import { panelScheduleNotificationPrefix, currentPanelScheduleNotification } from "@/utils/official-panel-schedule";
 import { availabilityRequestPrefix, currentAvailabilityRequest } from "@/utils/availability-request-notifications";
-import { assignmentNotificationPrefix, currentAssignmentNotification } from "@/utils/interview-assignment-notifications";
+import { assignmentNotificationNeedsAccess, currentAssignmentNotification } from "@/utils/interview-assignment-notifications";
 import { applicantBookingNotificationPrefix, currentApplicantBookingNotification } from "@/utils/applicant-booking-notifications";
 
 type CurrencyNotification = { eventKey: string; clubId: string | null; href: string; type: string };
@@ -15,7 +15,7 @@ type CurrencyNotification = { eventKey: string; clubId: string | null; href: str
  */
 export async function notificationStillCurrent(tx: AppTransactionClient, notification: CurrencyNotification, userId: string, siteUrl: string, { panel = false } = {}) {
   if (notification.eventKey.startsWith(applicantBookingNotificationPrefix) && !await currentApplicantBookingNotification(tx, notification, userId)) return false;
-  if (notification.eventKey?.startsWith(assignmentNotificationPrefix) && notification.eventKey.includes(":assigned:") && !await currentAssignmentNotification(tx, notification, userId)) return false;
+  if (notification.eventKey && assignmentNotificationNeedsAccess(notification.eventKey) && !await currentAssignmentNotification(tx, notification, userId)) return false;
   if (notification.eventKey.startsWith(availabilityRequestPrefix) && !await currentAvailabilityRequest(tx, notification, userId)) return false;
   if (panel && notification.eventKey?.startsWith(panelScheduleNotificationPrefix) && !await currentPanelScheduleNotification(tx, notification, userId)) return false;
   if (notification.type === "MESSAGE") {

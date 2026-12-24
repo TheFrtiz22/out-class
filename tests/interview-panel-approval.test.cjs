@@ -24,8 +24,8 @@ test('wording names the real section, and the link opens it on the waiting round
 
 test('the approval message says who acts, where, and only claims owners were told when they were', () => {
   const { scheduleApprovedMessage } = harness().load('lib/interview-panel-approval.ts');
-  const waiting = 'Applicants got the usual interview confirmation. An owner approves the new rooms’ panels under Schedule › Edit schedule › “Interviewer access and question editors”; interviewers can open the interviews after that.';
-  assert.equal(scheduleApprovedMessage({ panelsApproved: true, ownersNotified: 0 }), 'Applicants got the usual interview confirmation. Interviewers can open these interviews now.');
+  const waiting = 'Applicants were told their interview times. An owner approves the new rooms’ panels under Schedule › Edit schedule › “Interviewer access and question editors”; interviewers can open the interviews after that.';
+  assert.equal(scheduleApprovedMessage({ panelsApproved: true, ownersNotified: 0 }), 'Applicants were told their interview times. Interviewers can open these interviews now.');
   assert.equal(scheduleApprovedMessage({ panelsApproved: false, ownersNotified: 0 }), waiting);
   assert.equal(scheduleApprovedMessage({ panelsApproved: false, ownersNotified: 1 }), `${waiting} An owner has been notified.`);
   assert.equal(scheduleApprovedMessage({ panelsApproved: false, ownersNotified: 2 }), `${waiting} 2 owners have been notified.`);
