@@ -8,12 +8,19 @@ test('Auth publication files reproduce the shared generator and preserve each su
     assert.ok(m.text.trim());
     assert.ok(m.html.includes('[data-ogsc]')); assert.ok(m.html.includes('[data-ogsb]'));
     assert.ok(m.html.includes('width="560"')); assert.ok(m.html.includes('PixelsPerInch'));
-    assert.ok(m.html.includes('/brand/premium-board/email_wordmark.png'));
+    assert.ok(m.html.includes('/brand/email/outclass-logo.png'));
   }
   for (const type of ['confirmation', 'magic-link', 'reauthentication']) {
     assert.equal(templates[type].html.match(/\{\{ \.Token \}\}/g).length, 1);
     assert.ok(!templates[type].html.includes('{{ .ConfirmationURL }}'));
   }
+  // Codes stay in the body: a subject shows in lock-screen notification previews. The inbox preview text has none either.
+  const { authEmailSubjects } = load('lib/auth-email-templates.ts'), config = fs.readFileSync('supabase/config.toml', 'utf8');
+  for (const [type, subject] of Object.entries(authEmailSubjects)) {
+    assert.doesNotMatch(subject, /\{\{/, `${type} subject carries a variable`);
+    assert.ok(config.includes(`subject = ${JSON.stringify(subject)}`), `${type} subject differs in supabase/config.toml`);
+  }
+  assert.doesNotMatch(config, /^subject = .*Token/m);
   const recoveryHref = '{{ .RedirectTo }}#token_hash={{ .TokenHash }}';
   assert.equal(templates.recovery.html.match(/href="\{\{ \.RedirectTo \}\}#token_hash=\{\{ \.TokenHash \}\}"/g).length, 3, 'VML, HTML button and fallback must share the supported fragment route');
   assert.ok(templates.recovery.text.includes(recoveryHref));

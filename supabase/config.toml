@@ -416,7 +416,7 @@ enabled = true
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":180,\"commaStyle\":\"trailing\"}"
 
 [auth.email.template.confirmation]
-subject = "Verify your UVA email for OutClass"
+subject = "Welcome to OutClass. Verify your email"
 content_path = "./supabase/templates/confirmation.html"
 
 [auth.email.template.magic_link]
@@ -425,20 +425,20 @@ content_path = "./supabase/templates/magic-link.html"
 
 # Local Auth preview configuration only; hosted templates require separate approval.
 [auth.email.template.recovery]
-subject = "Reset your password"
+subject = "Reset your OutClass password"
 content_path = "./supabase/templates/recovery.html"
 
 [auth.email.notification.password_changed]
 enabled = true
-subject = "Your password was changed"
+subject = "Your OutClass password was changed"
 content_path = "./supabase/templates/password-changed.html"
 
 [auth.email.template.invite]
-subject = "Your OutClass invitation"
+subject = "You're invited to join OutClass"
 content_path = "./supabase/templates/invite.html"
 
 [auth.email.template.email_change]
-subject = "Confirm your new email address"
+subject = "Confirm your new email for OutClass"
 content_path = "./supabase/templates/email-change.html"
 
 [auth.email.template.reauthentication]
