@@ -2,7 +2,7 @@
 // Next build, local Supabase Auth and PostgreSQL, real browsers. One leader (owner), five voters on phones (one joins
 // late, one is revoked mid-session), a member without voting rights, a student outside the club, and a projector.
 // Covers: joining, concurrent ballots, a tie, reconnecting, a late joiner, revocation, who sees what while voting is
-// open and after it closes, ending, and finalization that sends nothing. Synthetic data on the disposable fixture only.
+// open and after it closes, ending, finalization that changes nothing, and Send releasing it all. Synthetic data on the disposable fixture only.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path'), { randomUUID } = require('node:crypto')
 const { PrismaClient } = require('@prisma/client')
@@ -150,14 +150,24 @@ test('live voting with several signed-in people: ties, late joiners, reconnects,
   await ended(phones[0], /Voting ended/, 'PHONE')
   assert.equal(await projector.locator('.vr-aud-join').count(), 0, 'no join code after the end')
 
-  // Finalization: Pass means advance to the interview round; nothing is sent.
+  // Finalization stages the outcomes (Pass means advance to the interview round): nobody moves and nothing is sent.
   const mapping = { kind: 'ADVANCE', roundId: next.id }
   const preview = await act(leader, 'actions/voting-room-finalization.ts', 'previewLiveVotingFinalization', [{ ...scope, mapping }])
   const r = await room(leader)
   await act(leader, 'actions/voting-room-finalization.ts', 'finalizeLiveVotingRoom', [{ ...scope, mapping, requestId: randomUUID(), revision: r.revision, guard: preview.guard, confirmed: true }])
-  const moved = await db.application.findMany({ where: { id: { in: apps.map(a => a.id) } }, select: { id: true, roundId: true } })
-  assert.deepEqual(moved.filter(a => a.roundId === next.id).map(a => a.id).sort(), [apps[0].id, apps[1].id, apps[3].id].sort(), 'the three passed applicants advance; the rejected one stays')
+  const applications = () => db.application.findMany({ where: { id: { in: apps.map(a => a.id) } }, select: { id: true, roundId: true, status: true } })
+  const staged = () => db.stagedDecision.count({ where: { applicationId: { in: apps.map(a => a.id) } } })
+  assert.ok((await applications()).every(a => a.roundId !== next.id && a.status !== 'REJECTED'), 'finalizing moves and rejects no one')
+  assert.equal(await staged(), 4, 'every outcome is staged')
   assert.equal(await db.userNotification.count({ where: { clubId } }), notificationsBefore, 'voting and finalization notify no one')
+  // Send releases the whole room together.
+  const release = await act(leader, 'actions/voting-room-finalization.ts', 'sendLiveVotingNotifications', [{ ...scope, requestId: randomUUID(), confirmed: true }])
+  assert.equal((release.data ?? release).sent, 4, JSON.stringify(release))
+  assert.equal(await staged(), 0)
+  const moved = await applications()
+  assert.deepEqual(moved.filter(a => a.roundId === next.id).map(a => a.id).sort(), [apps[0].id, apps[1].id, apps[3].id].sort(), 'the three passed applicants advance; the rejected one stays')
+  assert.equal(moved.find(a => a.id === apps[2].id).status, 'REJECTED')
+  assert.ok(await db.userNotification.count({ where: { clubId } }) > notificationsBefore, 'Send notifies applicants')
   fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify({ voters: 5, lateJoiner: true, tie: 'Hold with reason', finalized: true, pageErrors: errors }, null, 1))
   assert.deepEqual(errors, [], 'no page errors in any browser')
 })
