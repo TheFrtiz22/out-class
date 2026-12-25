@@ -15,33 +15,42 @@ const adminFailure = load('lib/admin-failure.ts')
 const clubId = '00000000-0000-4000-8000-00000000000a'
 const reason = 'Pilot with one club this week.'
 
-test('registry: Phase 0 keys, all off by default', () => {
+test('registry: Phase 0 keys; pilots off by default, csvExport on for every club', () => {
   assert.deepEqual([...lib.clubFeatureKeys], ['csvExport', 'cloneCycle', 'previouslyApplied', 'pushNotifications'])
-  assert.deepEqual(lib.normalizeClubFeatures(null), { csvExport: false, cloneCycle: false, previouslyApplied: false, pushNotifications: false })
+  assert.deepEqual([...lib.defaultOnClubFeatures], ['csvExport'])
+  assert.deepEqual(lib.normalizeClubFeatures(null), { csvExport: true, cloneCycle: false, previouslyApplied: false, pushNotifications: false })
   for (const key of lib.clubFeatureKeys) assert.ok(lib.clubFeatureLabels[key], key)
 })
 
-test('isFeatureEnabled: only a literal true on a known key turns a feature on', () => {
-  for (const value of [null, undefined, 'csvExport', 7, true, [], ['csvExport'], {}, { csvExport: 'true' }, { csvExport: 1 }, { csvExport: null }, { csvExport: { on: true } }])
-    assert.equal(lib.isFeatureEnabled(value, 'csvExport'), false, JSON.stringify(value))
-  assert.equal(lib.isFeatureEnabled({ csvExport: true }, 'csvExport'), true)
-  assert.equal(lib.isFeatureEnabled({ csvExport: true }, 'cloneCycle'), false)
+test('isFeatureEnabled: a pilot key needs a literal true; a default-on key is off only for a literal false', () => {
+  for (const value of [null, undefined, 'cloneCycle', 7, true, [], ['cloneCycle'], {}, { cloneCycle: 'true' }, { cloneCycle: 1 }, { cloneCycle: null }, { cloneCycle: { on: true } }])
+    assert.equal(lib.isFeatureEnabled(value, 'cloneCycle'), false, JSON.stringify(value))
+  assert.equal(lib.isFeatureEnabled({ cloneCycle: true }, 'cloneCycle'), true)
+  assert.equal(lib.isFeatureEnabled({ cloneCycle: true }, 'previouslyApplied'), false)
+  assert.equal(lib.isFeatureEnabled(Object.create({ cloneCycle: true }), 'cloneCycle'), false, 'inherited values are ignored')
+  assert.equal(lib.isFeatureEnabled(JSON.parse('{"__proto__":{"cloneCycle":true}}'), 'cloneCycle'), false)
+  // csvExport is on for every club; only an admin's stored false turns it off for one club.
+  for (const value of [null, undefined, 'csvExport', 7, true, [], {}, { csvExport: true }, { csvExport: 'false' }, { csvExport: 0 }, { csvExport: null }])
+    assert.equal(lib.isFeatureEnabled(value, 'csvExport'), true, JSON.stringify(value))
+  assert.equal(lib.isFeatureEnabled({ csvExport: false }, 'csvExport'), false)
+  assert.equal(lib.isFeatureEnabled(Object.create({ csvExport: false }), 'csvExport'), true, 'inherited values are ignored')
   assert.equal(lib.isFeatureEnabled({ futureFeature: true }, 'futureFeature'), false, 'unknown key is off')
-  assert.equal(lib.isFeatureEnabled(Object.create({ csvExport: true }), 'csvExport'), false, 'inherited values are ignored')
-  assert.equal(lib.isFeatureEnabled(JSON.parse('{"__proto__":{"csvExport":true}}'), 'csvExport'), false)
-  assert.deepEqual(lib.normalizeClubFeatures({ csvExport: true, futureFeature: true, cloneCycle: 'yes' }), { csvExport: true, cloneCycle: false, previouslyApplied: false, pushNotifications: false })
+  assert.deepEqual(lib.normalizeClubFeatures({ csvExport: false, futureFeature: true, cloneCycle: 'yes' }), { csvExport: false, cloneCycle: false, previouslyApplied: false, pushNotifications: false })
 })
 
-test('clubHasFeature reads the stored switch on the server; missing clubs and malformed rows read as off', async () => {
+test('clubHasFeature reads the stored switch on the server; missing clubs read as off, malformed rows as the default', async () => {
   const { clubHasFeature } = load('utils/club-features.ts')
-  const rows = { a: { features: { csvExport: true } }, b: { features: '{"csvExport":true}' }, c: { features: null } }
+  const rows = { a: { features: { cloneCycle: true } }, b: { features: '{"cloneCycle":true}' }, c: { features: null }, d: { features: { csvExport: false } } }
   let query
   const db = { club: { findUnique: async q => { query = q; return rows[q.where.id] ?? null } } }
-  assert.equal(await clubHasFeature(db, 'a', 'csvExport'), true)
+  assert.equal(await clubHasFeature(db, 'a', 'cloneCycle'), true)
   assert.deepEqual(query.select, { features: true }, 'narrow projection')
-  assert.equal(await clubHasFeature(db, 'a', 'cloneCycle'), false)
-  assert.equal(await clubHasFeature(db, 'b', 'csvExport'), false, 'a JSON string is not an object')
-  assert.equal(await clubHasFeature(db, 'c', 'csvExport'), false)
+  assert.equal(await clubHasFeature(db, 'a', 'previouslyApplied'), false)
+  assert.equal(await clubHasFeature(db, 'b', 'cloneCycle'), false, 'a JSON string is not an object')
+  assert.equal(await clubHasFeature(db, 'c', 'cloneCycle'), false)
+  assert.equal(await clubHasFeature(db, 'a', 'csvExport'), true, 'csvExport is on unless turned off')
+  assert.equal(await clubHasFeature(db, 'c', 'csvExport'), true)
+  assert.equal(await clubHasFeature(db, 'd', 'csvExport'), false, 'an admin turned it off for this club')
   assert.equal(await clubHasFeature(db, 'missing', 'csvExport'), false)
   assert.equal(await clubHasFeature(db, '', 'csvExport'), false)
   assert.match(fs.readFileSync('utils/club-features.ts', 'utf8'), /^import "server-only";/)
@@ -71,17 +80,29 @@ function setup({ admin = async () => ({ id: 'admin' }) } = {}) {
 
 test('a platform admin turns one feature on for one club, with reauthorization and an audit entry', async () => {
   const h = setup()
-  const r = await h.api.setAdminClubFeature({ clubId, key: 'csvExport', enabled: true, expected: false, reason })
+  const r = await h.api.setAdminClubFeature({ clubId, key: 'cloneCycle', enabled: true, expected: false, reason })
   assert.equal(r.error, undefined)
-  assert.equal(r.features.csvExport, true)
-  assert.deepEqual(h.stored().features, { csvExport: true, cloneCycle: false, previouslyApplied: false, pushNotifications: false })
+  assert.equal(r.features.cloneCycle, true)
+  assert.deepEqual(h.stored().features, { csvExport: true, cloneCycle: true, previouslyApplied: false, pushNotifications: false }, 'saving one switch keeps csvExport on')
   assert.equal(h.reauth(), 1)
   assert.equal(h.audits.length, 1)
   assert.equal(h.audits[0].action, 'platform.club.feature')
   assert.equal(h.audits[0].clubId, clubId)
   assert.equal(h.audits[0].reason, reason)
-  assert.deepEqual(h.audits[0].details, { key: 'csvExport', enabled: true, previous: false, result: 'success' })
-  assert.equal((await h.api.getAdminClub(clubId)).value.features.csvExport, true, 'the admin loader reports the server state')
+  assert.deepEqual(h.audits[0].details, { key: 'cloneCycle', enabled: true, previous: false, result: 'success' })
+  assert.equal((await h.api.getAdminClub(clubId)).value.features.cloneCycle, true, 'the admin loader reports the server state')
+})
+
+test('a platform admin can still turn csvExport off for one club, and back on', async () => {
+  const h = setup()
+  assert.equal((await h.api.getAdminClub(clubId)).value.features.csvExport, true, 'on before anyone touches it')
+  const off = await h.api.setAdminClubFeature({ clubId, key: 'csvExport', enabled: false, expected: true, reason })
+  assert.equal(off.error, undefined)
+  assert.equal(h.stored().features.csvExport, false)
+  assert.deepEqual(h.audits[0].details, { key: 'csvExport', enabled: false, previous: true, result: 'success' })
+  const on = await h.api.setAdminClubFeature({ clubId, key: 'csvExport', enabled: true, expected: false, reason })
+  assert.equal(on.error, undefined)
+  assert.equal(h.stored().features.csvExport, true)
 })
 
 test('stale expected state is a conflict; a no-op writes and audits nothing', async () => {
@@ -178,18 +199,21 @@ test('the migration applies after the existing chain, keeps rows NULL (all off),
   assert.deepEqual({ acl: (await db.query(acl)).rows, policies: (await db.query(policies)).rows }, before, 'table ACL and policies unchanged')
   const read = async id => (await db.query(`SELECT features FROM "Club" WHERE id=$1`, [id])).rows[0].features
   assert.equal(await read('existing'), null)
-  assert.deepEqual(lib.normalizeClubFeatures(await read('existing')), lib.normalizeClubFeatures(null), 'NULL reads as all off')
+  assert.deepEqual(lib.normalizeClubFeatures(await read('existing')), lib.normalizeClubFeatures(null), 'NULL reads as the defaults')
   await db.exec(`INSERT INTO "Club"(id,slug,name,tagline,description,color,category) VALUES('fresh','fresh','Fresh','','','#123456','Finance')`)
   assert.equal(await read('fresh'), null, 'new clubs start with every feature off')
   const write = value => db.query(`UPDATE "Club" SET features=$1::jsonb WHERE id='existing'`, [value])
-  await write(JSON.stringify({ csvExport: true }))
-  assert.equal(lib.isFeatureEnabled(await read('existing'), 'csvExport'), true)
-  assert.equal(lib.isFeatureEnabled(await read('fresh'), 'csvExport'), false, 'one club only')
+  await write(JSON.stringify({ cloneCycle: true }))
+  assert.equal(lib.isFeatureEnabled(await read('existing'), 'cloneCycle'), true)
+  assert.equal(lib.isFeatureEnabled(await read('fresh'), 'cloneCycle'), false, 'one club only')
+  await write(JSON.stringify({ csvExport: false }))
+  assert.equal(lib.isFeatureEnabled(await read('existing'), 'csvExport'), false)
+  assert.equal(lib.isFeatureEnabled(await read('fresh'), 'csvExport'), true, 'off for one club only')
   await write(null)
   for (const bad of ['[]', '"on"', 'true', '1']) await assert.rejects(write(bad), /Club_features_object/, bad)
 })
 
-test('every export link in the interface is hidden while the club\'s csvExport switch is off', () => {
+test('every export link in the interface is hidden while the club\'s csvExport switch is turned off', () => {
   // A link offered with the switch off would download a 403. Each component that builds an export
   // href must apply the same display rule as ClubExportLink.
   const sources = fs.readdirSync('components', { recursive: true })
@@ -211,13 +235,13 @@ test('every export link in the interface is hidden while the club\'s csvExport s
   assert.match(scheduleTools, /const access = interviewScheduleSheetAccess\(/)
   assert.match(scheduleTools, /upload = !demo\.isDemoEnabled && access\.upload, download = !demo\.isDemoEnabled && access\.download/)
   const scheduleRule = fs.readFileSync('lib/interview-schedule-access.ts', 'utf8')
-  assert.match(scheduleRule, /const on = isFeatureEnabled\(member\?\.club\?\.features, "csvExport"\)/)
+  assert.match(scheduleRule, /const on = clubFeatureOn\(member\?\.club, "csvExport"\)/)
   for (const gate of ['upload', 'download']) assert.match(scheduleRule, new RegExp(`const ${gate} = on && `), gate)
   for (const file of [...sources.filter(file => !['components/club-export-picker.tsx', 'components/decision-sheet-download.tsx', scheduleSheet].includes(file)), ...pickerHosts, ...sheetHosts])
-    assert.match(fs.readFileSync(file, 'utf8'), /isFeatureEnabled\([^)]*"csvExport"\)/, `${file} offers an export without checking the csvExport switch`)
+    assert.match(fs.readFileSync(file, 'utf8'), /(?:isFeatureEnabled|clubFeatureOn)\([^\n]*"csvExport"\)/, `${file} offers an export without checking the csvExport switch`)
   // The Applicants menu's own gate, not just any mention of the switch in the file.
   const workspace = fs.readFileSync('components/views/leader-dashboard/live-leader-workspace.tsx', 'utf8')
-  assert.match(workspace, /const csvOn = [^\n]*isFeatureEnabled\(membership\.club\?\.features, "csvExport"\)/)
+  assert.match(workspace, /const csvOn = [^\n]*clubFeatureOn\(membership\.club, "csvExport"\)/)
   // Every item in that menu that downloads or uploads a CSV starts from csvOn.
   for (const gate of ['exportable', 'answersExportable', 'sheetDownload', 'sheetUpload']) assert.match(workspace, new RegExp(`const ${gate} = csvOn && `), gate)
   // "Export several…" lists only what this leader may export, and nothing while the switch is off.

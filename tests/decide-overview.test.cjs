@@ -285,7 +285,7 @@ test("Voting sessions card: Export results on each started session, the same dow
   assert.equal((html.match(/>View details<span class="sr-only"> · /g) ?? []).length, 2)
   // Same gates as the Voting room: the club's csvExport switch, the export permission set, never in Demo.
   for (const [name, off] of [
-    ["switch off", render({ features: { csvExport: false } })], ["no features", render({ features: null })],
+    ["switch off", render({ features: { csvExport: false } })],
     ["no data.export", render({ permissions: exporter.filter(p => p !== "data.export") })],
     ["no decisions.manage", render({ permissions: exporter.filter(p => p !== "decisions.manage") })],
     ["no applicants.identify", render({ permissions: exporter.filter(p => p !== "applicants.identify") })],
