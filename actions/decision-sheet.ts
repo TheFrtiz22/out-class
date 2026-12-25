@@ -10,7 +10,7 @@ import { clubWriteTransaction } from "@/utils/club-write-transaction";
 import { auditSupportAction } from "@/utils/support-audit";
 import { clubHasFeature } from "@/utils/club-features";
 import { ActionError, actionResult } from "@/lib/action-result";
-import { hasPermission } from "@/lib/permissions";
+import { DECISION_SHEET_IMPORT_PERMISSIONS, hasPermission } from "@/lib/permissions";
 import { anonymousApplicantLabel } from "@/lib/anonymous-review";
 import {
   DECISION_NOTE_CONTEXT, DECISION_SHEET_MAX_BYTES, classifyDecisionSheet, decisionSheetPlanKey, decisionSheetSummary, parseDecisionSheet,
@@ -23,7 +23,8 @@ import {
  * way stageDecision does (actions/review-decisions.ts) and saves notes as additional observations.
  * Nothing reaches applicants until Decide › Send.
  */
-const decideCaps = ["decisions.manage", "applicants.identify"] as const;
+// Recording decisions from a sheet is a president-granted upload (lib/permissions.ts OWNER_DELEGATED_PERMISSIONS).
+const decideCaps = DECISION_SHEET_IMPORT_PERMISSIONS;
 const input = z.object({
   clubId: z.string().uuid(),
   filename: z.string().trim().min(1).max(255).regex(/\.csv$/i, "Choose a CSV file."),

@@ -1,7 +1,7 @@
 import type { MembershipAccessRole } from "@prisma/client";
 import { membershipRoleLabels } from "@/lib/copy/terms";
 import { canGrantOnboardingRole, onboardingRolePermissions } from "@/lib/club-onboarding";
-import { hasPermission, isActiveMembership, isRosterMembership, type ClubAccess, type ClubPermission } from "@/lib/permissions";
+import { canDelegatePermission, hasPermission, isActiveMembership, isRosterMembership, type ClubAccess } from "@/lib/permissions";
 
 export const organizationRoles = ["OWNER", "ADMIN", "RECRUITING_ADMIN", "INTERVIEWER", "MEMBER"] as const;
 export const organizationRoleLabels: Record<MembershipAccessRole, string> = membershipRoleLabels;
@@ -23,8 +23,10 @@ export function canControlOrganizationAccess(actor: ClubAccess | null | undefine
   if (!isActiveMembership(actor)) return false;
   if (actor?.isOwner) return true;
   if (target.interviewOffices?.length) return false;
-  return !target.isOwner && target.accessRole !== "OWNER" &&
-    (target.permissions || []).every(p => hasPermission(actor, p as ClubPermission));
+  // A non-owner can't touch someone holding a president-only permission: only owners remove those.
+  // Admins are the owner's to change, as before Admin left out the president-only permissions.
+  return !target.isOwner && target.accessRole !== "OWNER" && target.accessRole !== "ADMIN" &&
+    (target.permissions || []).every(p => canDelegatePermission(actor, p));
 }
 
 export function canChangeOrganizationRole(actor: ClubAccess | null | undefined, target: ClubAccess & { accessRole?: string }, role: MembershipAccessRole) {
@@ -55,5 +57,5 @@ export function canManageOrganizationInvitation(actor: ClubAccess | null | undef
   // A graduate kept as owner hands over by transfer or by making a current member owner, not by invitation.
   if (actor?.handOverOnly) return false;
   return canGrantOnboardingRole(actor || null, invitation.requestedRole) &&
-    invitation.permissions.every(p => hasPermission(actor, p as ClubPermission));
+    invitation.permissions.every(p => canDelegatePermission(actor, p));
 }

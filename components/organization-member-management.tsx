@@ -17,9 +17,9 @@ import { addClubMember as addClubMemberAction } from "@/actions/club-access";
 import {InvitationScheduleComposer} from "@/components/invitation-schedules";
 import { InvitationEmailControls } from "@/components/invitation-email-controls";
 import {
+  canDelegatePermission,
   clubPermissions,
   permissionLabels,
-  hasPermission,
 } from "@/lib/permissions";
 import {
   DropdownMenu,
@@ -900,7 +900,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
           </SheetDescription>
           <fieldset disabled={busy} className="mt-6 space-y-3">
             {clubPermissions
-              .filter((p) => hasPermission(data?.actor, p))
+              .filter((p) => canDelegatePermission(data?.actor, p))
               .map((p) => (
                 <label
                   className="flex min-h-11 items-center gap-3 text-sm"
