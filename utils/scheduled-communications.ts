@@ -2,6 +2,7 @@ import {publishAvailabilityRequest} from "@/utils/availability-publication";
 import {availabilityScheduleScope} from "@/lib/availability-schedule";
 import {publishScheduledInvitations} from "@/utils/invitation-scheduling";
 import { publishScheduledDecision } from "@/utils/decision-scheduling";
+import { decisionReleaseEnabled, DECISION_RELEASE_OFF } from "@/lib/decision-release";
 import { prisma } from "@/utils/prisma";
 import { publishAnnouncementTransaction } from "@/utils/announcement-publication";
 import { evaluateRecipientSnapshot, type AudienceSnapshot } from "@/utils/recipient-audience";
@@ -102,6 +103,12 @@ export async function processScheduledCommunications(limit:number=schedulerCapac
      await tx.auditLog.create({data:{actorId:row.actorId,clubId:row.clubId,targetId:row.id,action:"communication.schedule.publish",details:{recipientCount,kind:row.kind}}});
      return true;
     }
+    if(row.kind==="DECISION"&&!decisionReleaseEnabled()){
+     // Release is switched off (lib/decision-release.ts): nothing publishes, and the leader sees why.
+     await tx.scheduledCommunication.update({where:{id:row.id},data:{status:"FAILED",failureCode:DECISION_RELEASE_OFF}});
+     await tx.auditLog.create({data:{actorId:row.actorId,clubId:row.clubId,targetId:row.id,action:"communication.schedule.held",details:{kind:"DECISION",reason:DECISION_RELEASE_OFF,revision:row.revision}}});
+     return "RELEASE_OFF" as const;
+    }
     if(row.kind==="DECISION"){
      const recipientCount=await publishScheduledDecision(tx,row);
      await tx.scheduledCommunication.update({where:{id:row.id},data:{status:"PUBLISHED",decisionPublishedAt:new Date(),recipientCount,failureCode:null}});
@@ -120,7 +127,7 @@ export async function processScheduledCommunications(limit:number=schedulerCapac
     await tx.auditLog.create({data:{actorId:row.actorId,effectiveUserId:row.senderId,clubId:row.clubId,targetId:row.id,action:"communication.schedule.publish",details:{publicationId:publication.id,recipientCount:publication.recipientCount,revision:row.revision}}});
     return true;
    },{maxWait:2000,timeout:claimed.kind==="DECISION"?20000:12000});
-   if(result)published++;else skipped++;
+   if(result==="RELEASE_OFF")failed++;else if(result)published++;else skipped++;
   }catch(error){
    schedulerDiagnostic(claimRevision===null?"claim":"publication",error,claimRevision===null?claimTrace:undefined);
    // Before a claim, a transient failure leaves SCHEDULED work due. After a

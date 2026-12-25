@@ -452,6 +452,7 @@ function sheetRoute(roundRows) {
     club: { findUniqueOrThrow: async () => ({ name: 'Test Club', profileFieldVisibility: null }), findUnique: async () => ({ features: { csvExport: true } }) },
     application: { findMany: async () => [sheetApp(2, 'Zoe', 'Adams'), sheetApp(1, 'Ada', 'Lee')] },
     pipelineRound: { findMany: async () => rounds, findFirst: async q => { state.roundQueries.push(q.where); return roundRows.find(r => r.id === q.where.id && r.clubId === q.where.clubId) ?? null } },
+    stagedDecision: { findMany: async () => [] },
     applicantRecusal: { findMany: async () => [] }, clubMember: { findMany: async () => [] },
     auditLog: { create: async () => {} },
   }

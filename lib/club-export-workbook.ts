@@ -39,7 +39,7 @@ const fixedTypes: Record<string, ColumnType> = {
   "First name": "name", "Last name": "name", "Computing ID": "computingId", Email: "email", "OutClass ID": "id",
   "Grad year": "number", "Average score": "number", "Reviews submitted": "number",
   Submitted: "date", "Meeting date": "date", "Event date": "date", "Checked in": "dateTime", "RSVP at": "dateTime",
-  Exec: "short", "Recruitment cycle": "short", "Final outcome": "short", "Decided without a vote": "short", Note: "long",
+  Exec: "short", "Recruitment cycle": "short", "Final outcome": "short", "Decision not sent": "short", "Decided without a vote": "short", Note: "long",
 }
 /** The type of one of a tab's own columns. Answer columns are found by position: a question can be called anything. */
 function ownColumnType(kind: ClubExportKind, header: string, position: number): ColumnType {

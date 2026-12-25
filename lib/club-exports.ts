@@ -1,6 +1,7 @@
 import type { AppTransactionClient } from "@/utils/prisma"
 import type { ClubAccess } from "@/lib/permissions"
 import { activeMemberWhere } from "@/lib/permissions"
+import { stagedLabel, type StagedDecisionView } from "@/lib/staged-decisions"
 import { pipelineSummarySelect, pipelineSummaryProjection } from "@/lib/pipeline-summary"
 import { applicationStatusLabel } from "@/lib/application-status"
 import type { CsvCell } from "@/lib/csv"
@@ -88,6 +89,17 @@ export async function applicantExport(tx: AppTransactionClient, clubId: string, 
     tx.pipelineRound.findMany({ where: { clubId }, select: { id: true, name: true } }),
   ])
   const roundName = new Map(rounds.map(round => [round.id, round.name]))
+  // A staged decision (from review or a finalized voting room) is not released: the applicant still sees Status
+  // and Round. The export says so instead of presenting it as sent; the outcome itself needs decision access.
+  const staged = new Map((apps.length ? await tx.stagedDecision.findMany({
+    where: { clubId, applicationId: { in: apps.map(app => app.id) } }, select: { applicationId: true, outcome: true, targetStatus: true, targetRoundId: true } }) : []).map(row => [row.applicationId, row]))
+  const showStagedOutcome = hasPermission(member, "decisions.manage")
+  const stagedCell = (applicationId: string) => {
+    const row = staged.get(applicationId)
+    if (!row) return ""
+    if (!showStagedOutcome) return "Staged, not sent"
+    return `${stagedLabel({ ...row, outcome: row.outcome as StagedDecisionView["outcome"], targetStatus: row.targetStatus as StagedDecisionView["targetStatus"] }, rounds)} (staged, not sent)`
+  }
   // Same rule as the pipeline (actions/crm.ts loadPipelineDetails): a member recused from an
   // applicant stops seeing that applicant's scores; the row and name stay.
   const recused = new Set((apps.length ? await tx.applicantRecusal.findMany({
@@ -100,7 +112,7 @@ export async function applicantExport(tx: AppTransactionClient, clubId: string, 
   const identifiedIds = [...new Set(views.filter(({ app, view }) => view.studentId === app.studentId).map(({ app }) => app.studentId))]
   const memberships = identifiedIds.length ? await tx.clubMember.findMany({ where: { clubId, userId: { in: identifiedIds } }, select: { userId: true, ...memberRoleSelect } }) : []
   const memberOf = new Map(memberships.map(m => [m.userId, m]))
-  const header = [...personHeader(profileFields), "Status", "Round", "Submitted", "Average score", "Reviews submitted"]
+  const header = [...personHeader(profileFields), "Status", "Round", "Decision not sent", "Submitted", "Average score", "Reviews submitted"]
   const rows = views.map(({ app, view }) => {
     const identified = view.studentId === app.studentId
     const profile = view.student.studentProfile
@@ -110,7 +122,7 @@ export async function applicantExport(tx: AppTransactionClient, clubId: string, 
       ...(identified ? memberRoleCells(memberOf.get(app.studentId)) : ["", ""]),
       app.recruitmentCycle?.name ?? "",
       identified ? view.student.email : "", identified ? app.student.studentProfile?.computingId ?? "" : "",
-      applicationStatusLabel(view.status), roundName.get(view.roundId) ?? "",
+      applicationStatusLabel(view.status), roundName.get(view.roundId) ?? "", stagedCell(app.id),
       app.submittedAt ? app.submittedAt.toISOString().slice(0, 10) : "",
       view.roundScore?.average == null ? "" : Math.round(view.roundScore.average * 10) / 10,
       view.roundScore ? view.roundScore.submitted : "",
