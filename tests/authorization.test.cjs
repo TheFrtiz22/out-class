@@ -252,6 +252,11 @@ test("no role but owner comes with imports or exports; the rule has one list", (
   assert.equal(authz.canControlOrganizationAccess(nonOwnerAdmin, { accessRole: "ADMIN", isOwner: false, permissions: [] }), false)
   assert.equal(authz.canControlOrganizationAccess(owner, { accessRole: "ADMIN", isOwner: false, permissions: [] }), true)
   assert.equal(authz.canChangeOrganizationRole(nonOwnerAdmin, { accessRole: "MEMBER", isOwner: false, status: "ACTIVE", permissions: [] }, "ADMIN"), false)
+  // An Admin with member management can still remove themselves, not another Admin.
+  const meAdmin = { ...nonOwnerAdmin, id: "m1", accessRole: "ADMIN" }
+  assert.equal(authz.canRemoveOrganizationMember(meAdmin, meAdmin), true)
+  assert.equal(authz.canRemoveOrganizationMember(meAdmin, { ...meAdmin, id: "m2" }), false)
+  assert.equal(authz.canRemoveOrganizationMember({ ...owner, id: "o" }, { ...meAdmin, id: "m2" }), true)
   // Accepting an invitation re-checks the inviter with the same rule.
   assert.match(fs.readFileSync("utils/club-onboarding.ts", "utf8"), /invitation\.permissions\.some\(p => !canDelegatePermission\(inviter, p\)\)/)
   // A holder can still use what the owner gave them.

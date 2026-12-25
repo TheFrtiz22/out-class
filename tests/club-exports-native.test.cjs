@@ -80,7 +80,8 @@ test('native leader CSV exports: cross-club filters return headers only; anonymo
     await prisma.eventRsvp.create({ data: { eventId: eventB.id, userId: plain.id } });
 
     const get = exportRoute(prisma, leader.id);
-    // csvExport pilot switch defaults off (NULL features): refused, nothing audited. Then turned on for club A only.
+    // csvExport is on for every club unless an admin turns it off: off for club A refuses, nothing audited. Then back on.
+    await prisma.club.update({ where: { id: clubA.id }, data: { features: { csvExport: false } } });
     const off = await get(`clubId=${clubA.id}&kind=roster`);
     assert.equal(off.status, 403);
     assert.deepEqual(off.lines, ['CSV export is not enabled for this club.']);

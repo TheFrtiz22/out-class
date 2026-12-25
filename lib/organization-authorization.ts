@@ -36,9 +36,11 @@ export function canChangeOrganizationRole(actor: ClubAccess | null | undefined, 
     canControlOrganizationAccess(actor, target) && canGrantOnboardingRole(actor || null, role);
 }
 
-export function canRemoveOrganizationMember(actor: ClubAccess | null | undefined, target: ClubAccess & { accessRole?: string }) {
+export function canRemoveOrganizationMember(actor: ClubAccess & { id?: string } | null | undefined, target: ClubAccess & { id?: string; accessRole?: string }) {
   // Alumni stay removable (isRosterMembership), unlike role changes, which need a current member.
-  return organizationCapabilities(actor).canManageMembers && isRosterMembership(target) && canControlOrganizationAccess(actor, target);
+  // An Admin may still remove themselves, though changing another Admin is the owner's.
+  const self = !!actor?.id && actor.id === target.id && !target.isOwner;
+  return organizationCapabilities(actor).canManageMembers && isRosterMembership(target) && (self || canControlOrganizationAccess(actor, target));
 }
 
 /**
