@@ -96,7 +96,7 @@ test('native decision release: nothing an applicant can see or do changes before
    const finalize=async()=>{const r=await leader.finalizeLiveVotingRoom({...scope,mapping,guard:plan.guard,revision:plan.revision,requestId:randomUUID(),confirmed:true});assert.equal(r.ok,true,JSON.stringify(r));return r};
    const sendRaw=(as=leader)=>as.sendLiveVotingNotifications({...scope,requestId:randomUUID(),confirmed:true});
    const send=async requestId=>{const r=await leader.sendLiveVotingNotifications({...scope,requestId:requestId??randomUUID(),confirmed:true});assert.equal(r.ok,true,JSON.stringify(r));return r.data};
-   return {scope,students,apps,before,finalize,send,sendRaw,now:()=>Promise.all(students.map((s,i)=>seen(s,apps[i].id)))};
+   return {scope,students,apps,before,plan,finalize,send,sendRaw,now:()=>Promise.all(students.map((s,i)=>seen(s,apps[i].id)))};
   }
 
   await t.test('finalizing an admission room changes nothing an applicant sees on the website, mobile API, notifications or calendar',async()=>{
@@ -234,6 +234,33 @@ test('native decision release: nothing an applicant can see or do changes before
    return {student,app,id,before:await seen(student,app.id)};
   }
   const runScheduler=async()=>{const {processScheduledCommunications}=load('utils/scheduled-communications.ts',mocks(staff[0]));return processScheduledCommunications()};
+
+  await t.test('a room finalized before release-on-send sends once, round moves included',async()=>{
+   // Finalize the way rooms were finalized before release-on-send: outcomes applied at once with the
+   // applicant notification suppressed, no staged rows, and finalGuards in the audit entry.
+   const mapping={kind:'ADVANCE',roundId:later.id},room=await closedRoom({mapping});
+   const changes=room.plan.changes.filter(c=>c.outcome!=='HOLD'&&c.outcome!=='UNREVIEWED');
+   assert.equal(changes.length,2,JSON.stringify(room.plan.changes));
+   await owner.$transaction(async tx=>{
+    await tx.$executeRaw`SELECT set_config('outclass.voting_finalization',${room.scope.sessionId},true)`;
+    for(const c of changes)await tx.application.update({where:{id:c.applicationId},data:{roundId:c.toRoundId,status:c.toStatus,...(['ACCEPTED','WAITLISTED','REJECTED'].includes(c.toStatus)?{decisionVersion:{increment:1}}:{})}});
+    await tx.$executeRaw`SELECT set_config('outclass.voting_finalization','',true)`;
+    await tx.votingSession.update({where:{id:room.scope.sessionId},data:{finalizedAt:new Date(),revision:{increment:1}}});
+    const finalRows=await tx.application.findMany({where:{id:{in:changes.filter(c=>c.outcome==='ACCEPT'||c.outcome==='REJECT').map(c=>c.applicationId)}}});
+    await tx.auditLog.create({data:{clubId:club.id,actorId:staff[0].id,targetId:room.scope.sessionId,action:'voting.room.finalized',details:{mapping,changes:changes.map(({label:_label,...c})=>c),finalGuards:finalRows.map(a=>({applicationId:a.id,guard:decisionPublicationGuard(a)})),notifications:'DEFERRED'}}});
+   });
+   const before=await room.now();
+   assert.equal(before[0].roundId,later.id,'older rooms moved the applicant at finalize');
+   assert.equal(before[1].status,'REJECTED');
+   for(const v of before)assert.equal(v.notifications,0,'older rooms sent nothing at finalize');
+   const first=await room.send();assert.equal(first.sent,2,JSON.stringify(first));
+   const [advanced,rejected]=await room.now();
+   assert.equal(advanced.notifications,1,`one round-move notice: ${advanced.notices}`);assert.equal(advanced.outbox,1,'one round-move email');
+   assert.equal(rejected.notifications,1,`one decision notice: ${rejected.notices}`);assert.equal(rejected.outbox,1,'one decision email');assert.equal(rejected.letterIds.length,1,'one letter');
+   const again=await room.send();assert.equal(again.sent,0,'a repeated Send sends nothing new');
+   const after=await room.now();
+   for(const i of [0,1]){assert.equal(after[i].notifications,1);assert.equal(after[i].outbox,1);}
+  });
 
   await t.test('a cancelled scheduled decision never reaches the applicant',async()=>{
    const d=await directApplicant();

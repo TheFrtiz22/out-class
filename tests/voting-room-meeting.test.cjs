@@ -75,7 +75,9 @@ test('a room finalized before release-on-send keeps its guarded, once-only messa
  const {decisionPublicationGuard}=load('lib/decision-publication-guard.ts',{}),app=h.state().apps[0];
  // The earlier code applied outcomes at finalization and recorded each applicant's resulting state.
  h.state().sessions[0].finalizedAt=new Date();h.state().audit.push({clubId,actorId:leaderId,targetId:sessionId,action:'voting.room.finalized',details:{mapping:{kind:'ADVANCE'},changes:[],finalGuards:[{applicationId:app.id,guard:decisionPublicationGuard(app)}]}});
- h.tx.$queryRaw=async(strings,...params)=>{if(Array.isArray(strings)&&strings.join('').includes('outclass_notify'))h.state().notifications.push({userId:params[0],eventKey:params[2]});return []};
+ // outclass_notify returns void, which Prisma's $queryRaw cannot read back (it throws), so the send must use $executeRaw.
+ const queryRaw=h.tx.$queryRaw;h.tx.$queryRaw=async(strings,...params)=>{if(Array.isArray(strings)&&strings.join('').includes('outclass_notify'))throw Error("Failed to deserialize column of type 'void'");return queryRaw?queryRaw(strings,...params):[]};
+ h.tx.$executeRaw=async(strings,...params)=>{if(Array.isArray(strings)&&strings.join('').includes('outclass_notify'))h.state().notifications.push({userId:params[0],eventKey:params[2]});return 1};
  const api=finalApi(h),send=extra=>api.sendLiveVotingNotifications({...h.scope,requestId:uuid(911),confirmed:true,...extra});
  const first=await send();ok(first);assert.equal(first.data.sent,1);assert.equal((await send()).data.sent,1,'the same request replays its receipt');assert.equal((await send({requestId:uuid(912)})).data.sent,0);assert.equal(h.state().notifications.length,1);
  h.state().apps[0].decisionStateRevision++;const refused=await send({requestId:uuid(913)});assert.equal(refused.ok,false);assert.match(refused.error,/changed/);assert.equal(h.state().notifications.length,1);
