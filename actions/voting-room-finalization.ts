@@ -14,6 +14,7 @@ import { Prisma } from "@prisma/client";
 import {z} from "zod";
 import {decisionPublicationGuard} from "@/lib/decision-publication-guard";
 import {publishDecisionCommunication} from "@/utils/decision-communications";
+import {decisionReleaseEnabled,DECISION_RELEASE_OFF_MESSAGE} from "@/lib/decision-release";
 const caps=["applications.review","decisions.start","decisions.manage","decisions.publish","applicants.identify"] as const;
 export async function getLiveVotingSummary(input:unknown){
  const d=roomScope.parse(input),{user}=await requireClubPermission(d.clubId,["applications.review","decisions.start"]);
@@ -30,6 +31,7 @@ export async function previewLiveVotingFinalization(input:unknown){
 }
 export async function finalizeLiveVotingRoom(input:unknown){
  const d=finalizeRoomInput.parse(input),{user}=await requireClubPermission(d.clubId,[...caps]);
+ if(!decisionReleaseEnabled())return {ok:false as const,message:DECISION_RELEASE_OFF_MESSAGE};
  try{return {ok:true as const,result:await clubWriteTransaction(async tx=>{
   const m=await authorizeClubTransaction(tx,d.clubId,user.id,[...caps,...(d.mapping.kind==="ADVANCE"?["recruitment.manage" as const]:[])]);const {s}=await loadVotingRoom(tx,d.clubId,d.sessionId,true);requireRoomLeader(s,m,"decisions.publish");
   const fingerprint=roomFingerprint(d),key={sessionId:s.id,requestId:d.requestId},prior=await tx.votingRoomCommand.findUnique({where:{sessionId_requestId:key}});
@@ -53,6 +55,8 @@ export async function finalizeLiveVotingRoom(input:unknown){
  * finalization never calls this action. Exact current decisions are rechecked. */
 export async function sendLiveVotingNotifications(input:unknown){
  const d=roomScope.extend({requestId:z.string().uuid(),confirmed:z.literal(true)}).parse(input),{user}=await requireClubPermission(d.clubId,[...caps]);
+ // A refusal the leader reads (thrown errors are masked in production).
+ if(!decisionReleaseEnabled())return {sent:0,refused:DECISION_RELEASE_OFF_MESSAGE};
  return clubWriteTransaction(async tx=>{
   const m=await authorizeClubTransaction(tx,d.clubId,user.id,caps),{s}=await loadVotingRoom(tx,d.clubId,d.sessionId);requireRoomLeader(s,m,"decisions.publish");
   if(!s.finalizedAt)throw Error("Finalize before preparing applicant messages.");
