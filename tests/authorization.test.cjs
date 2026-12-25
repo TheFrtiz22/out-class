@@ -222,6 +222,16 @@ test("imports and exports: only an owner gives them out or takes them away, even
   await h.api.updateClubAccess({ clubId, memberId, isOwner: false, permissions: [] })
   assert.equal(h.writes(), 1)
 })
+test("only an owner names an Admin, including by ticking an Admin's exact permissions", async () => {
+  const adminPermissions = [...load("lib/club-onboarding.ts").onboardingRolePermissions.ADMIN]
+  const target = { id: memberId, isOwner: false, status: "ACTIVE", permissions: [] }
+  let h = accessHarness({ isOwner: false, status: "ACTIVE", accessRole: "ADMIN", permissions: adminPermissions }, target)
+  await assert.rejects(h.api.updateClubAccess({ clubId, memberId, isOwner: false, permissions: adminPermissions }), /Only an owner/)
+  assert.equal(h.writes(), 0)
+  h = accessHarness({ isOwner: true, status: "ACTIVE", permissions: [] }, target)
+  await h.api.updateClubAccess({ clubId, memberId, isOwner: false, permissions: adminPermissions })
+  assert.equal(h.writes(), 1)
+})
 test("no role but owner comes with imports or exports; the rule has one list", () => {
   const presidentOnly = ["data.export", "applicants.import", "interviews.import", "decisions.import", "attendance.import"]
   assert.deepEqual([...permissions.OWNER_DELEGATED_PERMISSIONS], presidentOnly)

@@ -16,7 +16,7 @@ import { z } from "zod";
 import { prisma } from "@/utils/prisma";
 import { requireAuth, requireClubPermission } from "@/utils/auth";
 import { canDelegatePermission, clubPermissions, hasPermission, activeMemberWhere } from "@/lib/permissions";
-import { onboardingRolePermissions } from "@/lib/club-onboarding";
+import { canGrantOnboardingRole, onboardingRolePermissions } from "@/lib/club-onboarding";
 import { canControlOrganizationAccess, canManageOfferInvitation, canManageOrganizationInvitation, canSeeRecruitmentOffers, organizationCapabilities } from "@/lib/organization-authorization";
 import { isUvaEmail } from "@/lib/auth";
 import { hasConfirmedUniversityEmail } from "@/utils/verified-email-policy";
@@ -222,6 +222,9 @@ async function updateClubAccessCommand(input: {
     )
       throw new ActionError("Assign another owner before removing the last owner.");
     const template = Object.entries(onboardingRolePermissions).find(([role, permissions]) => role !== "OWNER" && permissions.length === new Set(data.permissions).size && permissions.every(p => data.permissions.includes(p)))?.[0];
+    // A custom selection that matches a role grants that role, so it needs the same authority: only an owner names an Admin.
+    if (!actor.isOwner && template && !canGrantOnboardingRole(actor, template as keyof typeof onboardingRolePermissions))
+      throw new ActionError("Only an owner can change higher-authority access.");
     const accessRole = data.isOwner ? "OWNER" : template || (target.isOwner ? "MEMBER" : target.accessRole || "MEMBER");
     await tx.clubMember.update({
       where: { id: target.id },
