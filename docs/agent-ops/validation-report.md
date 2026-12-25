@@ -646,6 +646,15 @@ Final full run on the finished branch (2026-11-18, same loaded machine): **3178 
 - `pnpm run typecheck` clean; `pnpm run lint` 0 errors (16 existing warnings).
 - Not run here: the full `pnpm run test` (browser suites cannot start in this sandbox), `decision-transactions-native` (needs commits a shallow clone lacks), `test:migrations` and `build` (no schema or route-shape change); CI runs them on the PR.
 
+## 2026-12-15 DECISION-RELEASE-ON-SEND (live voting room decisions released by Send)
+
+- Owner's rule: a decision (outcome, round move, offer) is visible to or usable by an applicant only after the club presses Send or a scheduled send comes due, and the offer window starts at that release.
+- Change: room finalization writes `StagedDecision` rows (the table Decide › Send already uses) and no Application, offer, letter or notice. Room Send locks the applicants, rechecks each staged decision, and applies status, round, offer, letter and notice in one transaction, then removes the staged rows. A refusal names the affected applicants by anonymous label and points to Decide › Send. Rooms finalized by the earlier code keep their existing guarded message send. No schema migration; no change to auth, Storage or CSP.
+- Native PostgreSQL 17.11 with every migration (`tests/decision-release-native.test.cjs`, security job): 12/12. Covers the applicant's website and mobile reads, notices, email outbox, calendar and the leader export before Send; an offer that cannot be answered before Send; release together with the offer window from Send; repeated and concurrent Send; two overlapping rooms; Decide › Send releasing part of a room first; a cleared staged decision; missing round access; an archived target round; a cancelled and a due scheduled decision.
+- Updated to the new rule: `voting-room-native`, `mock-recruiting-cycle-native`, `voting-room-meeting`, `voting-every-round`, `club-exports`, `profile-field-gaps`, `voting-room-meeting-browser` (copy). Security suite: every other file passing.
+- Reviewers (authz, failure-path, nextjs, test-gap): nothing blocking. Fixed: Send refuses support impersonation and applicants the sender is recused from or is; refusals return as action results; the replaced staged decision is kept in the finalize audit; the earlier send path regained its test. Follow-ups: Demo mode still applies outcomes at finalization (synthetic data only); the room page does not yet show a "sent" state after reload (a second Send releases nothing).
+- Browser suites not run here (no Chromium in the agent workspace); CI runs them.
+
 ## 2026-12-17 O-09 application deadlines follow the server's clock (#755)
 
 - Before: the application form, the drafts list and the leader's Recruiting countdown read the device's clock, so a phone 6 minutes fast showed a club closed while the server still took submissions, and a phone 6 minutes slow showed it open after closing.

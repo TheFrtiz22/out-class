@@ -1,8 +1,8 @@
 // Decision release switch (lib/decision-release.ts, docs/decision-release.md) on the disposable
 // native PostgreSQL of the security runner (scripts/run-disposable-postgres.cjs security). With the
 // switch off, every release path refuses, changes nothing a student can see and says why: Decide ›
-// Send, scheduling a send, the scheduled-communications cron route, live-room Finalize and notices,
-// the mobile API, a direct decision and a platform-admin decision. With it on, the same calls publish.
+// Send, scheduling a send, the scheduled-communications cron route, live-room Send, the
+// mobile API, a direct decision and a platform-admin decision. With it on, the same calls publish.
 // Release is on by default, so this suite sets the value explicitly for each phase and restores it.
 // Synthetic users at a reserved domain only; never inherits DATABASE_URL or connects to a hosted project.
 const { unwrapActions } = require('./helpers/action-result.cjs');
@@ -170,25 +170,33 @@ test('decision release switch: every release path refuses while off and publishe
     await command('END');
     return { a, b, scope };
   }
-  await t.test('6. website: live-room Finalize (finalizeLiveVotingRoom)', async () => {
-    room = await endedRoom(); const { a, b, scope } = room;
-    const mapping = { kind: 'ADMISSION' };
+  const stagedCount = (...people) => operator.stagedDecision.count({ where: { applicationId: { in: people.map(p => p.app.id) } } });
+  async function finalize({ a, b, scope }, mapping) {
     const plan = await as(leader, () => voting.previewLiveVotingFinalization({ ...scope, mapping }));
-    expectOff(await probe('live-room Finalize', [a.app, b.app], () => as(leader, () => voting.finalizeLiveVotingRoom({ ...scope, mapping, guard: plan.guard, revision: plan.revision, requestId: randomUUID(), confirmed: true }))));
+    return probe('live-room Finalize', [a.app, b.app], () => as(leader, () => voting.finalizeLiveVotingRoom({ ...scope, mapping, guard: plan.guard, revision: plan.revision, requestId: randomUUID(), confirmed: true })));
+  }
+  const sendRoom = ({ a, b, scope }) => probe('live-room Send', [a.app, b.app], () => as(leader, () => voting.sendLiveVotingNotifications({ ...scope, requestId: randomUUID(), confirmed: true })));
+  await t.test('6. website: live-room Finalize only stages outcomes, so it stays available (finalizeLiveVotingRoom)', async () => {
+    room = await endedRoom();
+    const r = await finalize(room, { kind: 'ADMISSION' });
+    assert.equal(r.refusal, null); assert.equal(r.changed, false, 'Finalize showed an applicant something');
+    assert.equal(await stagedCount(room.a, room.b), 2);
   });
-  await t.test('7. mobile API: a student has no offer to answer after a refused Finalize (offers.respond)', async () => {
+  await t.test('7. mobile API: a student has no offer to answer before Send (offers.respond)', async () => {
     assert.equal(await operator.clubInvitation.count({ where: { applicationId: room.a.app.id } }), 0);
     const r = await probe('mobile offers.respond', [room.a.app], () => as(room.a.user, () => mobile['offers.respond'].run({ applicationId: room.a.app.id, response: 'ACCEPT' })));
     assert.equal(r.changed, false); assert.ok(r.refusal, 'answering a missing offer was not refused');
     assert.equal(await operator.clubMember.count({ where: { clubId: club.id, userId: room.a.user.id } }), 0);
   });
-  await t.test('8. website: live-room send notices (sendLiveVotingNotifications)', async () => {
-    expectOff(await probe('live-room send notices', [room.a.app, room.b.app], () => as(leader, () => voting.sendLiveVotingNotifications({ ...room.scope, requestId: randomUUID(), confirmed: true }))));
+  await t.test('8. website: live-room Send refuses and keeps the staged outcomes (sendLiveVotingNotifications)', async () => {
+    expectOff(await sendRoom(room)); assert.equal(await stagedCount(room.a, room.b), 2);
   });
-  await t.test('9. mobile API: FINALIZE command from the app on an ended, unfinalized room (voting.command)', async () => {
-    const fresh = await endedRoom();
-    const r = await probe('mobile voting.command FINALIZE', [fresh.a.app, fresh.b.app], () => as(leader, async () => mobile['voting.command'].run({ ...fresh.scope, action: 'FINALIZE', requestId: randomUUID(), revision: (await voting.getLiveVotingRoom(fresh.scope)).revision, confirmed: true })));
-    expectOff(r);
+  let advancing;
+  await t.test('9. website: a room that advances applicants to another round also waits at Send', async () => {
+    const r3 = await operator.pipelineRound.create({ data: { clubId: club.id, name: 'Final interview', type: 'INTERVIEW', order: 2 } });
+    advancing = { ...await endedRoom(), roundId: r3.id };
+    assert.equal((await finalize(advancing, { kind: 'ADVANCE', roundId: r3.id })).changed, false);
+    const r = await sendRoom(advancing); expectOff(r); assert.equal(r.after[0].roundId, r2.id);
   });
   await t.test('10. platform admin: a decision from the admin console (changePlatformResource)', async () => {
     const adminLoad = loader({ ...mocks, '@/utils/platform-admin': { requirePlatformAdmin: async () => request.getStore() } });
@@ -216,6 +224,15 @@ test('decision release switch: every release path refuses while off and publishe
       assert.deepEqual([a.status, a.letters], ['REJECTED', 1]);
       assert.deepEqual([st.status, st.letters], ['REJECTED', 1]);
       assert.deepEqual([l.status, l.letters], ['WAITLISTED', 1]);
+      // The rooms that waited at Send now release: an admission room and one that advances to another round.
+      for (const waiting of [room, advancing]) {
+        const r = await as(leader, () => voting.sendLiveVotingNotifications({ ...waiting.scope, requestId: randomUUID(), confirmed: true }));
+        assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.data.sent, await stagedCount(waiting.a, waiting.b) + 2, 'nothing left staged');
+      }
+      const [won, lost, moved] = await Promise.all([room.a.app, room.b.app, advancing.a.app].map(seen));
+      assert.deepEqual([won.status, won.offers, won.letters], ['ACCEPTED', 1, 1]);
+      assert.deepEqual([lost.status, lost.offers, lost.letters], ['REJECTED', 0, 1]);
+      assert.deepEqual([moved.roundId, moved.offers], [advancing.roundId, 0]);
     } finally { process.env.OUTCLASS_DECISION_RELEASE_ENABLED = 'false'; delete globalThis.releaseSwitchAdmin; }
   });
 });

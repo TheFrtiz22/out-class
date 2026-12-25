@@ -26,7 +26,6 @@ import {lockPresentedSlide,presentedSlideHighlights} from '@/utils/voting-slide-
 import { boundedParse } from "@/lib/bounded-input";
 import { alumniRefusal } from "@/utils/graduation";
 import { ALUMNI_REFUSED } from "@/lib/graduation";
-import { decisionReleaseEnabled, DECISION_RELEASE_OFF, DECISION_RELEASE_OFF_MESSAGE } from "@/lib/decision-release";
 
 class RoomConflict extends Error { constructor(public code:string,message:string){super(message);} }
 async function domainResult<T>(work:()=>Promise<T>) { try { return {ok:true as const,result:await work()}; } catch(e) { if(e instanceof RoomConflict)return {ok:false as const,code:e.code,message:e.message}; throw e; } }
@@ -439,7 +438,6 @@ export async function commandLiveVotingRoom(input:unknown) {
         if(pass?.state==="OPEN")await tx.votingPass.update({where:{sessionId_number:{sessionId:s.id,number:s.currentPass}},data:{state:"COMPLETED",completedAt:new Date()}});
         Object.assign(patch,{state:"COMPLETED",endedAt:new Date()});break;
       case "FINALIZE":
-        if(!decisionReleaseEnabled())throw new RoomConflict(DECISION_RELEASE_OFF,DECISION_RELEASE_OFF_MESSAGE);
         throw new RoomConflict("PREVIEW_REQUIRED","Use the recruitment mapping preview before finalizing decisions.");
       case "CORRECT": {
         const entry=s.passes.find(p=>p.number===d.passNumber)?.candidates.find(c=>c.applicationId===d.applicationId);

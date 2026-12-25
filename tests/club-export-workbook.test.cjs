@@ -109,6 +109,7 @@ function harness({ member = { id: 'm1', userId: 'u1', isOwner: true, status: 'AC
     application: { findMany: async q => { assert.equal(q.where.clubId, clubId); return matching(q.where) } },
     pipelineRound: { findMany: async q => { assert.deepEqual(q.where, { clubId }); state.roundQueries.push(q); return rounds } },
     applicationQuestion: { findMany: async () => questions },
+    stagedDecision: { findMany: async () => [] },
     applicantRecusal: { findMany: async () => [] },
     votingSession: { findMany: async () => sessions },
     clubMember: { findMany: async q => q.where.userId ? [] : members },
@@ -150,7 +151,7 @@ test('column order: every applicant tab starts with the same seven headers, then
   const { book } = await harness().open(`format=xlsx&kinds=${everyKind}`)
   assert.deepEqual([...applicantLeadHeader], ['Last name', 'First name', 'Computing ID', 'Email', 'Round', 'Status', 'Outcome'])
   for (const name of applicantTabs) assert.deepEqual(book.sheet(name).header.slice(0, 7), [...applicantLeadHeader], name)
-  assert.deepEqual(book.sheet('Applicants').header.slice(7), ['Grad year', 'Role within org', 'Exec', 'Recruitment cycle', 'Submitted', 'Average score', 'Reviews submitted'])
+  assert.deepEqual(book.sheet('Applicants').header.slice(7), ['Grad year', 'Role within org', 'Exec', 'Recruitment cycle', 'Decision not sent', 'Submitted', 'Average score', 'Reviews submitted'])
   assert.deepEqual(book.sheet('Voting results').header.slice(7), ['Session', 'OutClass ID', 'Pass 1: Pass', 'Pass 1: Not pass', 'Pass 1: Hold', 'Pass 1: Outcome', 'Decided without a vote'])
   // A question the club named "Email" keeps its own column after the shared ones.
   assert.deepEqual(book.sheet('Answers').header.slice(7), ['OutClass ID', 'Why this club?', 'Email', 'Anonymous review summary'])
@@ -346,8 +347,8 @@ test('the separate CSV downloads and the audit row are unchanged', async () => {
   const s = harness()
   const csv = async kind => { const res = await s.get(`kind=${kind}`); assert.equal(res.status, 200); assert.match(res.headers.get('content-disposition'), new RegExp(`filename="test-club-${kind}-\\d{4}-\\d{2}-\\d{2}\\.csv"`)); return (await res.text()).replace(/^\uFEFF/, '').split('\r\n') }
   const applicantsCsv = await csv('applicants')
-  assert.equal(applicantsCsv[0], 'First name,Last name,Grad year,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Submitted,Average score,Reviews submitted')
-  assert.match(applicantsCsv[1], /^Zed,Adams,2028,,,Fall 2026,zed1@virginia\.edu,cid1,In review,Application,2026-12-01,/, 'submission order, plain text date')
+  assert.equal(applicantsCsv[0], 'First name,Last name,Grad year,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Decision not sent,Submitted,Average score,Reviews submitted')
+  assert.match(applicantsCsv[1], /^Zed,Adams,2028,,,Fall 2026,zed1@virginia\.edu,cid1,In review,Application,,2026-12-01,/, 'submission order, plain text date')
   assert.equal((await csv('answers'))[0], 'OutClass ID,First name,Last name,Computing ID,Round,Status,Why this club?,Email,Anonymous review summary')
   assert.equal((await csv('decision-sheet'))[0], 'OutClass ID,Computing ID,First name,Last name,Round,Status,Outcome,Note')
   assert.equal((await csv('voting-results'))[0], 'Session,OutClass ID,First name,Last name,Pass 1: Pass,Pass 1: Not pass,Pass 1: Hold,Pass 1: Outcome,Final outcome,Decided without a vote')

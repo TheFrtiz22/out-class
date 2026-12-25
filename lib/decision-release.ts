@@ -7,7 +7,7 @@ import { ActionError } from "@/lib/action-result";
  * or "no", in any case, spaces ignored), so an unset or mistyped value never blocks release by surprise
  * and turning it off is one value. While it is off, nothing publishes a final outcome (accept, reject, waitlist), creates an offer,
  * writes a decision letter or decision notice, or runs a batch release: Decide › Send, scheduling
- * a decision send, a scheduled decision send coming due, live-room Finalize and live-room notices,
+ * a decision send, a scheduled decision send coming due, live-room Send (Finalize only stages outcomes),
  * a direct decision from the applicant page, and a platform-admin decision all refuse with
  * DECISION_RELEASE_OFF_MESSAGE. Moving one applicant between rounds from the applicant page stays
  * available.

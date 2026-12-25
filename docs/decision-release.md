@@ -14,12 +14,10 @@ While it is off, each of these refuses before it writes anything, and the leader
 | Decide › Send | `actions/review-decisions.ts` `sendStagedDecisions` |
 | Scheduling a decision send | `actions/decision-schedules.ts` `scheduleDecisionPublication` |
 | A scheduled decision send coming due (cron) | `utils/scheduled-communications.ts`: the row becomes `FAILED` with `failureCode = DECISION_RELEASE_OFF`, and Scheduled decisions shows the reason |
-| Live-room Finalize | `actions/voting-room-finalization.ts` `finalizeLiveVotingRoom` (returns `{ ok: false, message }`) |
-| Live-room applicant notices | `sendLiveVotingNotifications` (returns `{ sent: 0, refused }`) |
-| Live-room FINALIZE command (website or mobile API `voting.command`) | `actions/voting-room.ts` (`DECISION_RELEASE_OFF` room conflict) |
+| Live-room Send decisions to applicants | `actions/voting-room-finalization.ts` `sendLiveVotingNotifications`, before any outcome, round move, offer, letter or notice |
 | Direct decision on the applicant page, platform-admin decision, and any other caller | `utils/recruitment-offers.ts` `publishRecruitmentDecision`: entering or leaving accepted, waitlisted or rejected |
 
-Still available: staging decisions, previews, reading schedules and decisions, cancelling a
+Still available: staging decisions, live-room Finalize (it only stages outcomes; applicants see nothing), previews, reading schedules and decisions, cancelling a
 schedule, and moving one applicant between rounds (or to in review / interviewing) from the
 applicant page. Offers that were already released can still be answered.
 

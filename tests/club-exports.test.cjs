@@ -147,6 +147,7 @@ function harness(memberships, data = {}, { support = null, profileFieldVisibilit
     club: { findUniqueOrThrow: async () => ({ name: 'Test Club', profileFieldVisibility, suspendedAt }), findUnique: async ({ where }) => where.id === clubId ? { features } : null },
     applicantRecusal: { findMany: async q => { state.queries.applicantRecusal = q; return (data.recusals || []).filter(id => q.where.applicationId.in.includes(id)).map(applicationId => ({ applicationId })) } },
     application: { findMany: record('application', data.applications || []) },
+    stagedDecision: { findMany: async q => { state.queries.stagedDecision = q; return (data.staged || []).filter(row => q.where.applicationId.in.includes(row.applicationId)) } },
     pipelineRound: { findMany: record('pipelineRound', data.rounds || []) },
     clubMember: { findMany: record('clubMember', data.members || []) },
     eventAttendance: { findMany: record('eventAttendance', data.attendance || []) },
@@ -249,7 +250,7 @@ test('applicant export: per round, anonymous round hides names, no notes/votes/r
   assert.equal(res.status, 200)
   const body = await res.text()
   const [header, identified, anonymous] = body.replace(/^\uFEFF/, '').trim().split('\r\n')
-  assert.equal(header, 'First name,Last name,Grad year,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Submitted,Average score,Reviews submitted')
+  assert.equal(header, 'First name,Last name,Grad year,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Decision not sent,Submitted,Average score,Reviews submitted')
   assert.doesNotMatch(header, /note|vote|ballot|resume|resumé|gpa|sat|act\b|linkedin/i)
   assert.match(identified, /^Realx1,Name,2028,Admin,true,Fall 2026,x1@virginia\.edu,cidx1,Submitted,/)
   assert.match(anonymous, /^Applicant,[^,]+,,,,Fall 2026,,,Submitted,/)
@@ -258,7 +259,7 @@ test('applicant export: per round, anonymous round hides names, no notes/votes/r
   assert.deepEqual(s.queries.clubMember.where, { clubId, userId: { in: ['s-x1'] } })
   assert.doesNotMatch(body, /Realx2|x2@virginia\.edu/)
   // This recruiter has no interview read capability, so no score columns are filled.
-  assert.match(identified, /,First round,2026-10-01,,$/)
+  assert.match(identified, /,First round,,2026-10-01,,$/)
   assert.doesNotMatch(body, /3\.9|1500/)
   assert.deepEqual(s.queries.application.where, { clubId, status: { not: 'DRAFTING' }, roundId: roundA })
   assert.deepEqual(s.audits, [{ actorId: 'u1', action: 'club.export.applicants', targetId: clubId, clubId, details: { rows: 2, roundId: roundA } }])
@@ -298,8 +299,8 @@ test('recusal blanks score cells for that applicant only; the row and name stay'
   const s = harness({ [clubId]: closingReader }, { rounds: [{ id: roundA, name: 'R1' }], recusals: ['x1'],
     applications: [application('x1', { evaluations: scored }), application('x2', { evaluations: scored })] })
   const [, x1, x2] = await csvLines(await s.get(`clubId=${clubId}&kind=applicants`))
-  assert.match(x1, /^Realx1,Name,.*,R1,2026-10-01,,$/)
-  assert.match(x2, /^Realx2,Name,.*,R1,2026-10-01,3,2$/)
+  assert.match(x1, /^Realx1,Name,.*,R1,,2026-10-01,,$/)
+  assert.match(x2, /^Realx2,Name,.*,R1,,2026-10-01,3,2$/)
   assert.deepEqual(s.queries.applicantRecusal.where, { clubId, memberId: 'm1', liftedAt: null, applicationId: { in: ['x1', 'x2'] } })
 })
 
@@ -325,7 +326,7 @@ test('clubs that hide class year get no Grad year column in roster or applicants
   assert.deepEqual(await csvLines(await roster.get(`clubId=${clubId}&kind=roster`)), ['First name,Last name,Role within org,Exec,Recruitment cycle,Email,Computing ID', 'F,L,Member,false,,f@virginia.edu,fl1'])
   const apps = harness({ [clubId]: closingReader }, { rounds: [{ id: roundA, name: 'R1' }], applications: [application('x1')] }, hidden)
   const [header, row] = await csvLines(await apps.get(`clubId=${clubId}&kind=applicants`))
-  assert.equal(header, 'First name,Last name,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Submitted,Average score,Reviews submitted')
+  assert.equal(header, 'First name,Last name,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Decision not sent,Submitted,Average score,Reviews submitted')
   assert.doesNotMatch(row, /2028/)
 })
 
@@ -462,6 +463,25 @@ test('switch state reaches the UI only through the account\'s own memberships, n
   assert.doesNotMatch(src.slice(src.indexOf('export const accountClubSelect'), src.indexOf('} as const')), /features/)
   assert.match(src, /memberships: \{\n    where: \{ status: "ACTIVE" \},\n    include: \{ club: \{ select: accountMembershipClubSelect \} \}/)
   assert.match(src, /applications: \{\n    omit: \{ anonymousReviewText: true \},\n    include: \{ club: \{ select: accountClubSelect \} \}/)
+})
+
+test('applicant export marks a staged decision as not sent; the outcome needs decision access', async () => {
+  const rounds = [{ id: roundA, name: 'First round' }]
+  const data = { rounds, members: [], applications: [application('x1'), application('x2')], staged: [{ applicationId: 'x1', outcome: 'ACCEPT', targetStatus: 'ACCEPTED', targetRoundId: null }] }
+  const rows = async perms => {
+    const s = harness({ [clubId]: { permissions: perms } }, data)
+    const res = await s.get(`clubId=${clubId}&kind=applicants`)
+    assert.equal(res.status, 200)
+    assert.deepEqual(s.queries.stagedDecision.where, { clubId, applicationId: { in: ['x1', 'x2'] } })
+    return (await res.text()).replace(/^\uFEFF/, '').trim().split('\r\n').slice(1)
+  }
+  const [decider1, decider2] = await rows(['data.export', 'recruitment.manage', 'applicants.identify', 'decisions.manage'])
+  // Status and Round stay what the applicant sees; the staged outcome is labelled as not sent.
+  assert.match(decider1, /,Submitted,First round,"Accept \(staged, not sent\)",2026-10-01,/)
+  assert.match(decider2, /,Submitted,First round,,2026-10-01,/)
+  const [recruiter1] = await rows(['data.export', 'recruitment.manage', 'applicants.identify'])
+  assert.match(recruiter1, /,Submitted,First round,"Staged, not sent",2026-10-01,/)
+  assert.doesNotMatch(recruiter1, /Accept/)
 })
 
 test('route: viewing the data without the granted data.export permission is refused before any read or audit', async () => {

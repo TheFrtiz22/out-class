@@ -16,6 +16,7 @@ const suites = {
       "tests/interview-collaboration-native.test.cjs",
       "tests/interview-shared-timer-native.test.cjs",
       "tests/voting-room-native.test.cjs",
+      "tests/decision-release-native.test.cjs",
       "tests/recruitment-cycle-start-native.test.cjs",
       "tests/inbox-realtime-signal-native.test.cjs",
       "tests/new-user-trigger-execute-native.test.cjs",
