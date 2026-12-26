@@ -100,7 +100,7 @@ test('ordinary read fetches overlap rather than enter the Server Action queue', 
 
 test('root bootstrap starts authenticated content without an identity HTTP waterfall', async () => {
   const h = hooks(), identity = { id: 'user', memberships: [{ clubId, isOwner: true }] }; let calls = 0;
-  const { AuthProvider } = loader({ '@/utils/supabase/client': { createClient: () => ({ auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } }) }, react: h.react, '@/contexts/demo-context': { useDemoMode: () => ({ isDemoEnabled: false }) }, '@/lib/demo/store': {}, '@/lib/permissions': { hasWorkspace: m => m.isOwner } }, { fetch: () => { calls++; throw Error('Unexpected bootstrap request'); } })('contexts/auth-context.tsx');
+  const { AuthProvider } = loader({ '@/utils/supabase/client': { createClient: () => ({ auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } }) }, react: h.react, '@/contexts/demo-context': { useDemoMode: () => ({ isDemoEnabled: false }) }, '@/lib/demo/store': {}, '@/lib/permissions': { hasOpenWorkspace: m => m.isOwner } }, { fetch: () => { calls++; throw Error('Unexpected bootstrap request'); } })('contexts/auth-context.tsx');
   const render = () => h.render(() => AuthProvider({ children: 'children', hasSession: true, initialUser: identity }).props.value);
   assert.equal(render().user, identity); assert.equal(render().sessionPending, false);
   await h.flush(); assert.equal(calls, 0); assert.equal(render().loading, false);
@@ -126,7 +126,7 @@ test('verified Supabase identity is reused only inside the same React request; m
 test('duplicate identity refreshes coalesce and a late old-account response cannot replace the new bootstrap', async () => {
   const h = hooks(), requests = [];
   let identity = { id: 'user-a', memberships: [] };
-  const { AuthProvider } = loader({ '@/utils/supabase/client': { createClient: () => ({ auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } }) }, react: h.react, '@/contexts/demo-context': { useDemoMode: () => ({ isDemoEnabled: false }) }, '@/lib/demo/store': {}, '@/lib/permissions': { hasWorkspace: () => false } }, { fetch: () => new Promise(resolve => requests.push(resolve)) })('contexts/auth-context.tsx');
+  const { AuthProvider } = loader({ '@/utils/supabase/client': { createClient: () => ({ auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } }) }, react: h.react, '@/contexts/demo-context': { useDemoMode: () => ({ isDemoEnabled: false }) }, '@/lib/demo/store': {}, '@/lib/permissions': { hasOpenWorkspace: () => false } }, { fetch: () => new Promise(resolve => requests.push(resolve)) })('contexts/auth-context.tsx');
   const render = () => h.render(() => AuthProvider({ children: null, hasSession: true, initialUser: identity }).props.value);
   render(); await h.flush();
   const first = render().refreshUser(), duplicate = render().refreshUser();
@@ -221,7 +221,7 @@ test('a stalled workspace read times out, aborts its request and releases the de
 
 test('a changed browser Auth token rotates pending-read authority without treating the token as authorization',async()=>{
  const h=hooks(),identity={id:'user',memberships:[]};let observe;
- const {AuthProvider}=loader({react:h.react,'@/contexts/demo-context':{useDemoMode:()=>({isDemoEnabled:false})},'@/lib/demo/store':{},'@/lib/permissions':{hasWorkspace:()=>false},'@/utils/supabase/client':{createClient:()=>({auth:{onAuthStateChange:fn=>{observe=fn;return{data:{subscription:{unsubscribe(){}}}}}}})}})('contexts/auth-context.tsx');
+ const {AuthProvider}=loader({react:h.react,'@/contexts/demo-context':{useDemoMode:()=>({isDemoEnabled:false})},'@/lib/demo/store':{},'@/lib/permissions':{hasOpenWorkspace:()=>false},'@/utils/supabase/client':{createClient:()=>({auth:{onAuthStateChange:fn=>{observe=fn;return{data:{subscription:{unsubscribe(){}}}}}}})}})('contexts/auth-context.tsx');
  const render=()=>h.render(()=>AuthProvider({initialUser:identity,children:null}).props.value);
  const initial=render().readAuthority;await h.flush();observe('INITIAL_SESSION',{access_token:'opaque-A'});assert.equal(render().readAuthority,initial);
  observe('TOKEN_REFRESHED',{access_token:'opaque-B'});const rotated=render().readAuthority;assert.notEqual(rotated,initial);assert.equal(render().user,identity);
@@ -230,7 +230,7 @@ test('a changed browser Auth token rotates pending-read authority without treati
 
 test('Auth publishes its opaque epoch fence before React commits, without dropping any token-change invalidation',async()=>{
  const h=hooks(),identity={id:'user',memberships:[]};let observe;
- const {AuthProvider}=loader({react:h.react,'@/contexts/demo-context':{useDemoMode:()=>({isDemoEnabled:false})},'@/lib/demo/store':{},'@/lib/permissions':{hasWorkspace:()=>false},'@/utils/supabase/client':{createClient:()=>({auth:{onAuthStateChange:fn=>{observe=fn;return{data:{subscription:{unsubscribe(){}}}}}}})}})('contexts/auth-context.tsx');
+ const {AuthProvider}=loader({react:h.react,'@/contexts/demo-context':{useDemoMode:()=>({isDemoEnabled:false})},'@/lib/demo/store':{},'@/lib/permissions':{hasOpenWorkspace:()=>false},'@/utils/supabase/client':{createClient:()=>({auth:{onAuthStateChange:fn=>{observe=fn;return{data:{subscription:{unsubscribe(){}}}}}}})}})('contexts/auth-context.tsx');
  const render=()=>h.render(()=>AuthProvider({initialUser:identity,children:null}).props.value),initial=render();await h.flush();assert.ok(initial.isReadAuthorityCurrent(initial.readAuthority));
  observe('INITIAL_SESSION',{access_token:'opaque-A'});assert.ok(initial.isReadAuthorityCurrent(initial.readAuthority));
  observe('TOKEN_REFRESHED',{access_token:'opaque-B'});assert.equal(initial.isReadAuthorityCurrent(initial.readAuthority),false,'The previously rendered context must fence reads before a rerender');

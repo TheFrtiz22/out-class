@@ -17,7 +17,7 @@ import { ApplicantReviewFlow } from "@/components/applicant-review/applicant-rev
 import { useListSort } from "@/hooks/use-list-sort"
 import { SortControl } from "@/components/ui/sort-control"
 import { useDemoMode } from "@/contexts/demo-context"
-import { DECISION_SHEET_IMPORT_PERMISSIONS, hasPermission } from "@/lib/permissions"
+import { DECISION_SHEET_IMPORT_PERMISSIONS, hasPermission, isClubSuspended } from "@/lib/permissions"
 import { canExport, clubExportHref, type ClubExportKind } from "@/lib/club-exports-access"
 import { clubFeatureOn } from "@/lib/club-features"
 import { useRouter } from "next/navigation"
@@ -88,7 +88,7 @@ export function LiveLeaderWorkspace({ scoped = false, decisionsOnly = false, rej
   const demo = useDemoMode()
   const { leaderFocus } = useApplicationState()
   const clubs = (user?.memberships || []).filter(
-    (item) => (hasPermission(item, "applicants.identify") || hasPermission(item, "applications.review")),
+    (item) => !isClubSuspended(item) && (hasPermission(item, "applicants.identify") || hasPermission(item, "applications.review")),
   )
   const clubId = activeClubId
   const setClubId = selectClub

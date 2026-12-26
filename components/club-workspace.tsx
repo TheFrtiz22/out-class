@@ -5,6 +5,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { ClubCalendar } from "@/components/events/club-meetings-workspace";
 import dynamic from "next/dynamic";
 import { PageHeader } from "@/components/ui/page-header"
+import { ClubSuspendedNotice } from "@/components/club-suspended-notice"
 import { ClubOverviewHeader } from "@/components/product/welcome-header"
 import { Card } from "@/components/ui/card"
 import { DashboardHero } from "@/components/product/dashboard/dashboard"
@@ -152,6 +153,7 @@ export function ClubWorkspace({
   // Legacy recruitment components share a selected club. Synchronize before mounting them.
   const needsSelection =
     !!membership &&
+    !suspended &&
     hasWorkspace(membership) &&
     (activeClubId !== clubId ||
       (demo.isDemoEnabled && demo.state?.perspective.role !== "leader"));
@@ -224,7 +226,7 @@ export function ClubWorkspace({
     if (document.querySelector('[data-rule-dirty="true"]') && !(await confirm({ title: "Discard rule changes?", description: "Your unsaved rule changes will be lost.", confirmLabel: "Discard changes", cancelLabel: "Keep editing", tone: "danger" }))) return;
     router.replace(`/club/${encodeURIComponent(clubId)}/workspace?${withRecruitingSettings(params.toString(), null)}`, { scroll: false });
   }
-  if (suspended) return <div className="max-w-[var(--oc-reading-width)] space-y-4"><PageHeader title="This club is suspended" /><p className="mt-3">Club operations are unavailable until an administrator restores it. Your membership and existing records are preserved.</p><Link href="/" className="mt-6 inline-block underline">Return to Personal</Link></div>;
+  if (suspended) return <ClubSuspendedNotice clubId={clubId} clubName={membership?.club.name} />;
   if (resolvingEntry || moved || legacyRoom) return <WorkspaceLoading label="Opening club workspace…" />;
   const unknownPage = !(workspacePageIds[mode === "recruiting" ? "recruiting" : "club"] as readonly string[]).includes(active);
   // Send a stale link to a page this member can open: their first recruiting page, or club home.
