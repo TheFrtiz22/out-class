@@ -10,7 +10,7 @@ import { auditSupportAction } from "@/utils/support-audit";
 import { clubHasFeature } from "@/utils/club-features";
 import { resolveAccountSchool } from "@/utils/school-scope";
 import { ActionError, actionResult } from "@/lib/action-result";
-import { isActiveMembership } from "@/lib/permissions";
+import { ATTENDANCE_SHEET_IMPORT_PERMISSIONS, isActiveMembership } from "@/lib/permissions";
 import { canReadMeeting } from "@/lib/meetings";
 import {
   ATTENDANCE_SHEET_MAX_BYTES, attendanceSheetPlanKey, attendanceSheetRows, attendanceSheetSummary, classifyAttendanceSheet, parseAttendanceSheet,
@@ -33,7 +33,8 @@ import { isAlumniProfile } from "@/lib/graduation";
  */
 const UPLOAD_DAYS = 14, DAY = 86_400_000, RATE_LIMIT = 30, HOUR = 3_600_000;
 const AUDIT = "meeting.attendance.sheet-import", PREVIEW_AUDIT = "meeting.attendance.sheet-preview";
-const caps = ["meetings.attendance"] as const;
+// A president-granted upload (lib/permissions.ts OWNER_DELEGATED_PERMISSIONS) plus meeting attendance.
+const caps = ATTENDANCE_SHEET_IMPORT_PERMISSIONS;
 const input = z.object({
   clubId: z.string().uuid(), meetingId: z.string().uuid(),
   filename: z.string().trim().min(1).max(255).regex(/\.csv$/i, "Choose a CSV file."),

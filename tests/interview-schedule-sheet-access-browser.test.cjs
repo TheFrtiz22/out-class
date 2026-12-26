@@ -114,7 +114,7 @@ test('interview schedule sheet without "Manage interview slots": the page, its s
     assert.deepEqual(page.errors, []); await page.close()
 
     // 5. What the server refuses stays hidden: the permission without identified applicants, and a club with the switch off.
-    for (const member of [{ permissions: ['interviews.import'], club }, { permissions: ['interviews.import', 'applicants.identify', 'data.export'], club: { features: {} } }]) {
+    for (const member of [{ permissions: ['interviews.import'], club }, { permissions: ['interviews.import', 'applicants.identify', 'data.export'], club: { features: { csvExport: false } } }]) {
       page = await open(browser, server, member, { pendingSchedule: pending, query: '?interviewTab=schedule' })
       await page.getByText('Question kits').waitFor()
       assert.equal(await page.getByRole('heading', { name: 'Interview schedule' }).count(), 0)

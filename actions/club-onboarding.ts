@@ -13,7 +13,7 @@ import { requirePlatformAdmin } from "@/utils/platform-admin";
 import { previewVerifiedSchoolIdentities, prepareVerifiedSchoolAccount } from "@/utils/school-identity";
 import { canGrantOnboardingRole } from "@/lib/club-onboarding";
 import { acceptIdentityInvitationInTransaction, recipientInvitation, createIdentityInvitationInTransaction } from "@/utils/club-onboarding";
-import { hasPermission, type ClubPermission } from "@/lib/permissions";
+import { canDelegatePermission, hasPermission } from "@/lib/permissions";
 import { boundedParse } from "@/lib/bounded-input";
 import { ActionError, actionResult } from "@/lib/action-result";
 import { adminActionResult } from "@/lib/admin-failure";
@@ -100,7 +100,7 @@ async function revokeIdentityClubInvitationCommand(invitationId: string, platfor
     await lockOperationalClub(tx, hint.clubId);
     const invitation = await tx.clubInvitation.findUniqueOrThrow({ where: { id: invitationId } });
     const member = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId: invitation.clubId } } }));
-    if (!platformOperation && (!canGrantOnboardingRole(member, invitation.requestedRole) || invitation.permissions.some(p => !hasPermission(member, p as ClubPermission)))) {
+    if (!platformOperation && (!canGrantOnboardingRole(member, invitation.requestedRole) || invitation.permissions.some(p => !canDelegatePermission(member, p)))) {
       throw new ActionError("You cannot revoke this invitation's grant.");
     }
     if (!invitation.schoolIdentityId || invitation.status !== "PENDING") throw new ActionError("Invitation unavailable.");

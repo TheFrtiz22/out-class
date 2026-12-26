@@ -15,8 +15,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/utils/prisma";
 import { requireAuth, requireClubPermission } from "@/utils/auth";
-import { clubPermissions, hasPermission, activeMemberWhere } from "@/lib/permissions";
-import { onboardingRolePermissions } from "@/lib/club-onboarding";
+import { canDelegatePermission, clubPermissions, hasPermission, activeMemberWhere } from "@/lib/permissions";
+import { canGrantOnboardingRole, onboardingRolePermissions } from "@/lib/club-onboarding";
 import { canControlOrganizationAccess, canManageOfferInvitation, canManageOrganizationInvitation, canSeeRecruitmentOffers, organizationCapabilities } from "@/lib/organization-authorization";
 import { isUvaEmail } from "@/lib/auth";
 import { hasConfirmedUniversityEmail } from "@/utils/verified-email-policy";
@@ -72,7 +72,7 @@ async function inviteClubManagerCommand(
     if (
       !hasPermission(actor, "leaders.manage") ||
       !actor ||
-      data.permissions.some((p) => !hasPermission(actor, p))
+      data.permissions.some((p) => !canDelegatePermission(actor, p))
     )
       throw new ActionError("You cannot grant these permissions.");
     const invitation = await tx.clubInvitation.create({
@@ -135,9 +135,8 @@ async function acceptClubInvitationCommand(invitationId: string) {
     if (
       !inviterAccount || inviterAccount.disabledAt || inviter?.handOverOnly ||
       !hasPermission(inviter, "leaders.manage") ||
-      invitation.permissions.some(
-        (p) => !hasPermission(inviter, p as (typeof clubPermissions)[number]),
-      )
+      // An invitation from a president stops granting president-only access once they aren't one.
+      invitation.permissions.some((p) => !canDelegatePermission(inviter, p))
     )
       throw new ActionError(
         "The inviter no longer has permission to grant this access.",
@@ -208,10 +207,8 @@ async function updateClubAccessCommand(input: {
       !actor.isOwner &&
       (!canControlOrganizationAccess(actor, target) || target.isOwner ||
         data.isOwner ||
-        data.permissions.some((p) => !hasPermission(actor, p)) ||
-        target.permissions.some(
-          (p) => !hasPermission(actor, p as (typeof clubPermissions)[number]),
-        ))
+        data.permissions.some((p) => !canDelegatePermission(actor, p)) ||
+        target.permissions.some((p) => !canDelegatePermission(actor, p)))
     )
       throw new ActionError("Only an owner can change higher-authority access.");
     const targetAccount = await tx.user.findUnique({ where: { id: target.userId }, select: { disabledAt: true } });
@@ -225,6 +222,9 @@ async function updateClubAccessCommand(input: {
     )
       throw new ActionError("Assign another owner before removing the last owner.");
     const template = Object.entries(onboardingRolePermissions).find(([role, permissions]) => role !== "OWNER" && permissions.length === new Set(data.permissions).size && permissions.every(p => data.permissions.includes(p)))?.[0];
+    // A custom selection that matches a role grants that role, so it needs the same authority: only an owner names an Admin.
+    if (!actor.isOwner && template && !canGrantOnboardingRole(actor, template as keyof typeof onboardingRolePermissions))
+      throw new ActionError("Only an owner can change higher-authority access.");
     const accessRole = data.isOwner ? "OWNER" : template || (target.isOwner ? "MEMBER" : target.accessRole || "MEMBER");
     await tx.clubMember.update({
       where: { id: target.id },

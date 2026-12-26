@@ -17,9 +17,9 @@ import { ApplicantReviewFlow } from "@/components/applicant-review/applicant-rev
 import { useListSort } from "@/hooks/use-list-sort"
 import { SortControl } from "@/components/ui/sort-control"
 import { useDemoMode } from "@/contexts/demo-context"
-import { hasPermission } from "@/lib/permissions"
+import { DECISION_SHEET_IMPORT_PERMISSIONS, hasPermission } from "@/lib/permissions"
 import { canExport, clubExportHref, type ClubExportKind } from "@/lib/club-exports-access"
-import { isFeatureEnabled } from "@/lib/club-features"
+import { clubFeatureOn } from "@/lib/club-features"
 import { useRouter } from "next/navigation"
 import { saveVotingSelection, votingSetupHref, decisionsHref } from "@/lib/voting-navigation"
 import { RankedReviewList, type RankedReviewApi } from "@/components/ranked-review-list"
@@ -420,11 +420,12 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
     )
   // Same display rule as ClubExportLink: the server re-checks access and the club's csvExport switch,
   // so the menu item is only offered when the download would succeed.
-  const csvOn = !demo.isDemoEnabled && isFeatureEnabled(membership.club?.features, "csvExport")
+  const csvOn = !demo.isDemoEnabled && clubFeatureOn(membership.club, "csvExport")
   const exportable = csvOn && canExport(membership, "applicants")
-  // Decision sheet (lib/decision-sheet.ts): download needs export access; upload needs decision access only.
+  // Decision sheet (lib/decision-sheet.ts): download needs export access; upload needs the president-granted
+  // "Upload decision sheets" permission with decision access (DECISION_SHEET_IMPORT_PERMISSIONS).
   const sheetDownload = csvOn && canExport(membership, "decision-sheet")
-  const sheetUpload = csvOn && canDecide
+  const sheetUpload = csvOn && DECISION_SHEET_IMPORT_PERMISSIONS.every(permission => hasPermission(membership, permission))
   const answersExportable = csvOn && canExport(membership, "answers")
   // Submitted interview reviews: interview leadership only (an interview office), as on the review screen.
   const interviewResultsExportable = csvOn && canExport(membership, "interview-results")

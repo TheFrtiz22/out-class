@@ -9,7 +9,7 @@ import {
   revokeClubInvitation as revokeClubInvitationAction,
 } from "@/actions/club-access"
 import { useAuth } from "@/contexts/auth-context"
-import { clubPermissions, permissionTemplates, permissionLabels, hasPermission, type ClubPermission } from "@/lib/permissions"
+import { canDelegatePermission, clubPermissions, isOwnerDelegatedPermission, permissionTemplates, permissionLabels, hasPermission } from "@/lib/permissions"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { NativeSelect } from "@/components/ui/native-select"
@@ -43,7 +43,7 @@ export function ClubAccessEditor({
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("")
   const target = data.members.find(m => m.id === memberId)
-  const higherAuthority = !!target && !actor?.isOwner && (target.isOwner || target.permissions.some(p => !hasPermission(actor, p as ClubPermission)))
+  const higherAuthority = !!target && !actor?.isOwner && (target.isOwner || target.permissions.some(p => !canDelegatePermission(actor, p)))
   async function run(action: () => Promise<unknown>) {
     let ownerRefreshed = false
     setBusy(true)
@@ -106,7 +106,7 @@ export function ClubAccessEditor({
             onChange={(e) => {
               if (e.target.value)
                 setSelected([
-                  ...permissionTemplates[e.target.value as keyof typeof permissionTemplates].filter(p => hasPermission(actor, p)),
+                  ...permissionTemplates[e.target.value as keyof typeof permissionTemplates].filter(p => canDelegatePermission(actor, p)),
                 ])
             }}
           >
@@ -116,7 +116,7 @@ export function ClubAccessEditor({
             ))}
           </NativeSelect>
         </label>
-        <p className="text-xs leading-5 text-muted-foreground">Anonymous reviewers need only “Review applications”. Seeing names, revealing identities, moving applicants and recording decisions also need “View identified applicants”. “Export club data to CSV” only downloads what the member can already see. “Upload and approve interview schedules” books interviews from a sheet; panels still need an owner’s approval.</p>
+        <p className="text-xs leading-5 text-muted-foreground">Anonymous reviewers need only “Review applications”. Seeing names, revealing identities, moving applicants and recording decisions also need “View identified applicants”. “Export club data to CSV” only downloads what the member can already see. “Upload and approve interview schedules” books interviews from a sheet; panels still need an owner’s approval. Imports and exports are owners only: only an owner can give or take them away.</p>
         <div className="grid gap-x-3 sm:grid-cols-2">
           {clubPermissions.map((p) => (
             <label key={p} className="flex min-h-11 items-center gap-3">
@@ -124,12 +124,12 @@ export function ClubAccessEditor({
                 type="checkbox"
                 className="oc-checkbox"
                 checked={selected.includes(p)}
-                disabled={!hasPermission(actor, p)}
+                disabled={!canDelegatePermission(actor, p)}
                 onChange={(e) =>
                   setSelected(e.target.checked ? [...selected, p] : selected.filter((v) => v !== p))
                 }
               />
-              {permissionLabels[p]}
+              <span>{permissionLabels[p]}{isOwnerDelegatedPermission(p) && <span className="text-muted-foreground"> · Owners only</span>}</span>
             </label>
           ))}
         </div>
