@@ -48,7 +48,7 @@ test('export is a granted permission: viewing the data on screen is not enough',
 
 // The real server switch reader, with the server-only marker stubbed.
 const clubFeatures = () => load('utils/club-features.ts', { 'server-only': {} })
-const on = { csvExport: true }
+const on = { csvExport: true }, off = { csvExport: false }
 function route({ deny = false, denyInTx = false, features = on, member = { id: 'm1', userId: 'u1', isOwner: true, status: 'ACTIVE' } } = {}) {
   const state = { audits: [], checks: [], featureReads: [] }
   const tx = {
@@ -355,15 +355,15 @@ test('support view-as export writes a support audit with admin actor, target use
   assert.deepEqual(plain.supportAudits, [])
 })
 
-// ---- csvExport pilot switch (PR #273 registry; default off) ----
+// ---- csvExport switch (PR #273 registry; on for every club unless an admin stores false) ----
 const kinds = [['applicants', { permissions: ['data.export', 'recruitment.manage', 'applicants.identify'] }], ['roster', { permissions: ['data.export', 'members.manage'] }], ['attendance', { permissions: ['data.export', 'meetings.attendance'] }], ['rsvps', { permissions: ['data.export', 'meetings.attendance'] }]]
 const sample = { rounds: [{ id: roundA, name: 'R1' }], applications: [application('x1')],
   members: [{ title: null, cohort: null, isOwner: false, accessRole: 'MEMBER', role: 'GENERAL_MEMBER', interviewOffices: [], user: { email: 'f@virginia.edu', studentProfile: { firstName: 'F', lastName: 'L', gradYear: 2027, computingId: 'fl1' }, applications: [] } }],
   attendance: [{ checkedInAt: new Date(), event: { title: 'GBM', date: new Date() }, student: person('Ada', 'Lee', 'ada@virginia.edu') }],
   rsvps: [{ createdAt: new Date(), event: { title: 'E', date: new Date() }, user: person('Ada', 'Lee', 'ada@virginia.edu') }] }
 
-test('csvExport off (NULL, {}, false, malformed): every kind refused with a plain 403, no rows read, no audit', async () => {
-  for (const [kind, access] of kinds) for (const features of [null, {}, { csvExport: false }, '{"csvExport":true}', { csvExport: 'true' }]) {
+test('csvExport turned off for a club: every kind refused with a plain 403, no rows read, no audit', async () => {
+  for (const [kind, access] of kinds) for (const features of [off]) {
     const s = harness({ [clubId]: access }, sample, { features })
     const res = await s.get(`clubId=${clubId}&kind=${kind}`)
     assert.equal(res.status, 403, `${kind} ${JSON.stringify(features)}`)
@@ -376,9 +376,9 @@ test('csvExport off (NULL, {}, false, malformed): every kind refused with a plai
   }
 })
 
-test('csvExport on: every kind exports, with exactly one audit row', async () => {
-  for (const [kind, access] of kinds) {
-    const s = harness({ [clubId]: access }, sample)
+test('csvExport on (stored true, never set, or malformed): every kind exports, with exactly one audit row', async () => {
+  for (const [kind, access] of kinds) for (const features of [on, null, {}, '{"csvExport":false}', { csvExport: 'false' }]) {
+    const s = harness({ [clubId]: access }, sample, { features })
     const res = await s.get(`clubId=${clubId}&kind=${kind}`)
     assert.equal(res.status, 200, kind)
     assert.match(res.headers.get('content-type'), /^text\/csv/)
@@ -387,17 +387,17 @@ test('csvExport on: every kind exports, with exactly one audit row', async () =>
 })
 
 test('the switch is checked after both capability checks: outsiders get the generic refusal either way', async () => {
-  for (const features of [null, on]) {
+  for (const features of [off, on]) {
     const outsider = harness({ [otherClub]: { isOwner: true } }, sample, { features })
     const res = await outsider.get(`clubId=${clubId}&kind=roster`)
     assert.equal(res.status, 403)
     assert.equal(await res.text(), 'Export unavailable')
   }
-  const r = route({ features: null })
+  const r = route({ features: off })
   assert.equal((await r.get(`clubId=${clubId}&kind=roster`)).status, 403)
   assert.deepEqual(r.checks.map(c => c[0]), ['request', 'tx'], 'auth ran first')
   assert.deepEqual(r.featureReads, [{ where: { id: clubId }, select: { features: true } }], 'read on the server via clubHasFeature')
-  const denied = route({ deny: true, features: null })
+  const denied = route({ deny: true, features: off })
   assert.equal(await (await denied.get(`clubId=${clubId}&kind=roster`)).text(), 'Export unavailable')
   assert.deepEqual(denied.featureReads, [], 'switch never read for a denied caller')
 })
@@ -408,7 +408,7 @@ test('support view-as: may export when on (both audits written); refused when of
   assert.equal((await onRun.get(`clubId=${clubId}&kind=roster`)).status, 200)
   assert.deepEqual(onRun.audits.map(a => a.action), ['club.export.roster'])
   assert.deepEqual(onRun.supportAudits.map(a => [a.action, a.actorId, a.supportSessionId]), [['platform.impersonation.club-export.roster', 'admin-1', 'support-session-2']])
-  const offRun = harness({ [clubId]: { isOwner: true } }, sample, { support, features: null })
+  const offRun = harness({ [clubId]: { isOwner: true } }, sample, { support, features: off })
   assert.equal((await offRun.get(`clubId=${clubId}&kind=roster`)).status, 403)
   assert.equal(offRun.audits.length + offRun.supportAudits.length, 0)
 })
@@ -445,12 +445,10 @@ test('UI: in a list of rows the export link is a button that names its row and n
   assert.equal(renderLink({ features: { csvExport: false }, kind: 'voting-results', filter: 'session-1', variant: 'outline' }), '')
 })
 
-test('UI: export link shown only when the club switch is on; off hides the control without a note', () => {
+test('UI: export link shown unless the club switch is turned off; off hides the control without a note', () => {
   assert.match(renderLink({ features: on }), /<a href="\/api\/club-exports\?clubId=[^"]+&amp;kind=roster" download=""[^>]*>Export CSV<\/a>/)
-  for (const features of [undefined, null, {}, { csvExport: false }]) {
-    const html = renderLink({ features })
-    assert.equal(html, '', JSON.stringify(features))
-  }
+  for (const features of [undefined, null, {}]) assert.match(renderLink({ features }), /Export CSV<\/a>$/, `never set is on: ${JSON.stringify(features)}`)
+  assert.equal(renderLink({ features: off }), '', 'turned off for this club')
   assert.equal(renderLink({ features: on, membership: { permissions: [] } }), '', 'no capability: nothing, not even the note')
   assert.equal(renderLink({ features: null, membership: { permissions: [] } }), '')
   assert.equal(renderLink({ features: on, demo: true }), '', 'demo stays hidden')
@@ -537,7 +535,7 @@ test('a workbook with even one tab the leader cannot export is refused whole', a
     const bad = await t.get(`clubId=${clubId}&${q.startsWith('format') ? q : 'format=xlsx&' + q}`)
     assert.equal(bad.status, 400, q); assert.deepEqual(t.audits, [])
   }
-  for (const opts of [{ deny: true }, { denyInTx: true }, { features: {} }]) {
+  for (const opts of [{ deny: true }, { denyInTx: true }, { features: off }]) {
     const t = route(opts)
     const res2 = await t.get(`clubId=${clubId}&format=xlsx&kinds=roster`)
     assert.equal(res2.status, 403); assert.deepEqual(t.audits, [])

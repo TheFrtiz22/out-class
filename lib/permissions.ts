@@ -12,6 +12,8 @@ export const clubPermissions = [
   "applicants.import",
   "interviews.manage",
   "interviews.import",
+  "decisions.import",
+  "attendance.import",
   "decisions.vote",
   "decisions.manage",
   "decisions.publish",
@@ -35,7 +37,27 @@ export const HAND_OVER_PERMISSIONS: readonly ClubPermission[] = ["leaders.manage
  * sheet need every permission here. The server (actions/interview-schedule.ts, and the sheet's download
  * in lib/club-exports-access.ts) and the screens (lib/interview-schedule-access.ts) all read this list.
  */
+/**
+ * Imports and exports move applicant and member data in and out of OutClass in bulk, so they are the
+ * president's to use and to hand out. Owners hold them; a non-owner holds one only when an owner
+ * granted it, and only an owner can grant or remove one (canDelegatePermission). No role other than
+ * OWNER includes them, so naming someone Admin never passes them on.
+ */
+export const OWNER_DELEGATED_PERMISSIONS = ["data.export", "applicants.import", "interviews.import", "decisions.import", "attendance.import"] as const satisfies readonly ClubPermission[]
+export function isOwnerDelegatedPermission(permission: string): boolean {
+  return (OWNER_DELEGATED_PERMISSIONS as readonly string[]).includes(permission)
+}
+/** Whether `actor` may give or take away `permission`: owners for the president-only set, otherwise
+ * anyone who holds it. Callers still apply their own role-management checks. */
+export function canDelegatePermission(actor: ClubAccess | null | undefined, permission: string): boolean {
+  if (isOwnerDelegatedPermission(permission)) return isActiveMembership(actor) && actor?.isOwner === true && !actor?.handOverOnly
+  return hasPermission(actor, permission as ClubPermission)
+}
 export const INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS = ["interviews.import", "applicants.identify"] as const satisfies readonly ClubPermission[]
+/** Upload a filled-in decision sheet: the president-granted upload permission plus recording decisions (actions/decision-sheet.ts). */
+export const DECISION_SHEET_IMPORT_PERMISSIONS = ["decisions.import", "decisions.manage", "applicants.identify"] as const satisfies readonly ClubPermission[]
+/** Upload a sign-in sheet: the president-granted upload permission plus meeting attendance (actions/attendance-sheet.ts). */
+export const ATTENDANCE_SHEET_IMPORT_PERMISSIONS = ["attendance.import", "meetings.attendance"] as const satisfies readonly ClubPermission[]
 /** On the roster (ACTIVE), current member or alumni. Clubs can still remove alumni. */
 export function isRosterMembership(member: ClubAccess | null | undefined) {
   return !!member && (!member.status || member.status === "ACTIVE")
@@ -63,7 +85,7 @@ export function hasWorkspace(member: ClubAccess) {
   )
 }
 export const permissionTemplates = {
-  manager: [...clubPermissions],
+  manager: clubPermissions.filter(p => !isOwnerDelegatedPermission(p)),
   recruiter: [
     "application.manage",
   "recruitment.manage",
@@ -90,6 +112,8 @@ export const permissionLabels: Record<ClubPermission, string> = {
   "interviews.manage": "Manage interview slots",
   "applicants.import": "Import applicants from another form",
   "interviews.import": "Upload and approve interview schedules",
+  "decisions.import": "Upload decision sheets",
+  "attendance.import": "Upload sign-in sheets",
   "decisions.vote": "Participate in recruitment voting",
   "decisions.manage": "Manage voting sessions and application decisions",
   "decisions.publish": "Publish voting outcomes",

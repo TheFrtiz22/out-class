@@ -24,7 +24,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useRevalidate } from "@/hooks/use-revalidate";
 import { useDemoMode } from "@/contexts/demo-context";
 import { useAuth } from "@/contexts/auth-context";
-import { hasPermission } from "@/lib/permissions";
+import { ATTENDANCE_SHEET_IMPORT_PERMISSIONS, hasPermission } from "@/lib/permissions";
 import {
   listMeetings,
   saveMeeting,
@@ -38,7 +38,7 @@ import { OutClassQRCode } from "@/components/qr/outclass-qr-code";
 import { QrPresentButton, QrPresenterDialog } from "@/components/qr/qr-presenter-dialog";
 import { Button } from "@/components/ui/button";
 import { ClubExportLink } from "@/components/club-export-link";
-import { isFeatureEnabled } from "@/lib/club-features";
+import { clubFeatureOn } from "@/lib/club-features";
 const AttendanceSheetImporter = dynamic(() => import("@/components/attendance-sheet-importer").then(m => m.AttendanceSheetImporter), { ssr: false });
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { PillSelect } from "@/components/ui/pill-select";
@@ -463,10 +463,11 @@ export function MeetingDetail({ id, onUpdated, headerAction }: { id: string; onU
 }
 function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Parameters<typeof hasPermission>[0] }) {
   const demo = useDemoMode(), timeZone = useTimeZone();
-  // A paper sign-in sheet, typed up: same attendance permission, behind the club's CSV switch; only once the meeting has begun.
+  // A paper sign-in sheet, typed up: the president-granted "Upload sign-in sheets" permission with attendance
+  // access (ATTENDANCE_SHEET_IMPORT_PERMISSIONS), behind the club's CSV switch; only once the meeting has begun.
   const { user: account } = useAuth();
-  const sheetUpload = !demo.isDemoEnabled && hasPermission(member, "meetings.attendance")
-    && isFeatureEnabled(account?.memberships.find(m => m.clubId === meeting.clubId)?.club?.features, "csvExport")
+  const sheetUpload = !demo.isDemoEnabled && ATTENDANCE_SHEET_IMPORT_PERMISSIONS.every(permission => hasPermission(member, permission))
+    && clubFeatureOn(account?.memberships.find(m => m.clubId === meeting.clubId)?.club, "csvExport")
     && new Date(meeting.date).getTime() <= Date.now();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [attendanceLoading, setAttendanceLoading] = useState(true);

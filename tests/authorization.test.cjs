@@ -191,6 +191,92 @@ test("access editing cannot escalate or remove the last owner", async () => {
   assert.equal(h.writes(), 1)
   assert.equal(h.logs(), 1)
 })
+test("imports and exports: only an owner gives them out or takes them away, even from a holder", async () => {
+  const presidentOnly = ["data.export", "applicants.import", "interviews.import", "decisions.import", "attendance.import"]
+  // A vice president the owner trusted with exports and access management still can't pass exports on.
+  const vp = { isOwner: false, status: "ACTIVE", permissions: ["leaders.manage", "members.manage", "tasks.manage", ...presidentOnly] }
+  for (const permission of presidentOnly) {
+    const h = accessHarness(vp, { id: memberId, isOwner: false, permissions: [] })
+    await assert.rejects(h.api.updateClubAccess({ clubId, memberId, isOwner: false, permissions: [permission] }), /higher-authority/, permission)
+    assert.equal(h.writes(), 0, permission)
+  }
+  // Nor take one away from someone who holds it, even while changing something else.
+  let h = accessHarness(vp, { id: memberId, isOwner: false, status: "ACTIVE", permissions: ["tasks.manage", "data.export"] })
+  await assert.rejects(h.api.updateClubAccess({ clubId, memberId, isOwner: false, permissions: ["tasks.manage"] }), /higher-authority/)
+  assert.equal(h.writes(), 0)
+  // Ordinary permissions the VP holds still pass on as before.
+  h = accessHarness(vp, { id: memberId, isOwner: false, status: "ACTIVE", permissions: [] })
+  await h.api.updateClubAccess({ clubId, memberId, isOwner: false, permissions: ["tasks.manage"] })
+  assert.equal(h.writes(), 1)
+  // An invitation from a non-owner can't carry them either.
+  h = accessHarness(vp, null)
+  await assert.rejects(h.api.inviteClubManager({ clubId, email: "new@virginia.edu", permissions: ["data.export"] }), /cannot grant/)
+  assert.equal(h.writes(), 0)
+  // The owner can give and remove each one.
+  for (const permission of presidentOnly) {
+    h = accessHarness({ isOwner: true, status: "ACTIVE", permissions: [] }, { id: memberId, isOwner: false, status: "ACTIVE", permissions: [] })
+    await h.api.updateClubAccess({ clubId, memberId, isOwner: false, permissions: [permission] })
+    assert.equal(h.writes(), 1, permission)
+  }
+  h = accessHarness({ isOwner: true, status: "ACTIVE", permissions: [] }, { id: memberId, isOwner: false, status: "ACTIVE", permissions: ["data.export"] })
+  await h.api.updateClubAccess({ clubId, memberId, isOwner: false, permissions: [] })
+  assert.equal(h.writes(), 1)
+})
+test("only an owner names an Admin, including by ticking an Admin's exact permissions", async () => {
+  const adminPermissions = [...load("lib/club-onboarding.ts").onboardingRolePermissions.ADMIN]
+  const target = { id: memberId, isOwner: false, status: "ACTIVE", permissions: [] }
+  let h = accessHarness({ isOwner: false, status: "ACTIVE", accessRole: "ADMIN", permissions: adminPermissions }, target)
+  await assert.rejects(h.api.updateClubAccess({ clubId, memberId, isOwner: false, permissions: adminPermissions }), /Only an owner/)
+  assert.equal(h.writes(), 0)
+  h = accessHarness({ isOwner: true, status: "ACTIVE", permissions: [] }, target)
+  await h.api.updateClubAccess({ clubId, memberId, isOwner: false, permissions: adminPermissions })
+  assert.equal(h.writes(), 1)
+})
+test("no role but owner comes with imports or exports; the rule has one list", () => {
+  const presidentOnly = ["data.export", "applicants.import", "interviews.import", "decisions.import", "attendance.import"]
+  assert.deepEqual([...permissions.OWNER_DELEGATED_PERMISSIONS], presidentOnly)
+  for (const p of presidentOnly) assert.ok(permissions.clubPermissions.includes(p), p)
+  const onboarding = load("lib/club-onboarding.ts", { "@/lib/permissions": permissions })
+  for (const [role, granted] of Object.entries(onboarding.onboardingRolePermissions))
+    for (const p of presidentOnly) assert.equal(granted.includes(p), role === "OWNER", `${role} ${p}`)
+  for (const [name, granted] of Object.entries(permissions.permissionTemplates))
+    for (const p of presidentOnly) assert.equal(granted.includes(p), false, `template ${name} ${p}`)
+  // Admins keep every other permission.
+  assert.deepEqual(onboarding.onboardingRolePermissions.ADMIN, permissions.clubPermissions.filter(p => !presidentOnly.includes(p)))
+  // canDelegatePermission: owners only for the list, holders otherwise; a graduate kept as owner hands over only.
+  const owner = { isOwner: true, status: "ACTIVE", permissions: [] }
+  const holder = { isOwner: false, status: "ACTIVE", permissions: ["data.export", "tasks.manage"] }
+  assert.equal(permissions.canDelegatePermission(owner, "data.export"), true)
+  assert.equal(permissions.canDelegatePermission(holder, "data.export"), false)
+  assert.equal(permissions.canDelegatePermission(holder, "tasks.manage"), true)
+  assert.equal(permissions.canDelegatePermission({ ...owner, handOverOnly: true }, "data.export"), false)
+  assert.equal(permissions.canDelegatePermission({ ...owner, alumniSince: "2026-05-01" }, "data.export"), false)
+  assert.equal(permissions.canDelegatePermission({ ...owner, status: "REMOVED" }, "data.export"), false)
+  assert.equal(permissions.canDelegatePermission(null, "data.export"), false)
+  // Only an owner names or changes an Admin, as when Admin meant every permission.
+  const authz = load("lib/organization-authorization.ts", { "@/lib/permissions": permissions, "@/lib/club-onboarding": onboarding })
+  const nonOwnerAdmin = { isOwner: false, status: "ACTIVE", permissions: onboarding.onboardingRolePermissions.ADMIN }
+  assert.equal(onboarding.canGrantOnboardingRole(nonOwnerAdmin, "ADMIN"), false)
+  assert.equal(onboarding.canGrantOnboardingRole(owner, "ADMIN"), true)
+  assert.equal(onboarding.canGrantOnboardingRole(nonOwnerAdmin, "RECRUITING_ADMIN"), true, "lesser roles unchanged")
+  assert.equal(authz.canControlOrganizationAccess(nonOwnerAdmin, { accessRole: "ADMIN", isOwner: false, permissions: [] }), false)
+  assert.equal(authz.canControlOrganizationAccess(owner, { accessRole: "ADMIN", isOwner: false, permissions: [] }), true)
+  assert.equal(authz.canChangeOrganizationRole(nonOwnerAdmin, { accessRole: "MEMBER", isOwner: false, status: "ACTIVE", permissions: [] }, "ADMIN"), false)
+  // An Admin with member management can still remove themselves, not another Admin.
+  const meAdmin = { ...nonOwnerAdmin, id: "m1", accessRole: "ADMIN" }
+  assert.equal(authz.canRemoveOrganizationMember(meAdmin, meAdmin), true)
+  assert.equal(authz.canRemoveOrganizationMember(meAdmin, { ...meAdmin, id: "m2" }), false)
+  assert.equal(authz.canRemoveOrganizationMember({ ...owner, id: "o" }, { ...meAdmin, id: "m2" }), true)
+  // Accepting an invitation re-checks the inviter with the same rule.
+  assert.match(fs.readFileSync("utils/club-onboarding.ts", "utf8"), /invitation\.permissions\.some\(p => !canDelegatePermission\(inviter, p\)\)/)
+  // A holder can still use what the owner gave them.
+  assert.equal(permissions.hasPermission(holder, "data.export"), true)
+  // The decision-sheet and sign-in-sheet uploads authorize with the shared lists.
+  assert.match(fs.readFileSync("actions/decision-sheet.ts", "utf8"), /const decideCaps = DECISION_SHEET_IMPORT_PERMISSIONS;/)
+  assert.match(fs.readFileSync("actions/attendance-sheet.ts", "utf8"), /const caps = ATTENDANCE_SHEET_IMPORT_PERMISSIONS;/)
+  assert.deepEqual([...permissions.DECISION_SHEET_IMPORT_PERMISSIONS], ["decisions.import", "decisions.manage", "applicants.identify"])
+  assert.deepEqual([...permissions.ATTENDANCE_SHEET_IMPORT_PERMISSIONS], ["attendance.import", "meetings.attendance"])
+})
 test("invitations bind acceptance to verified email, expiry, and current inviter authority", async () => {
   const base = {
     id: inviteId,

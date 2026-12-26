@@ -10,7 +10,7 @@ import { assertOfficialPanelConflicts } from "@/utils/official-panel-conflicts";
 import { lockOperationalClub } from "@/lib/club-suspension";
 import { interviewCapabilities, interviewOfficesSchema, interviewScopeSchema } from "@/lib/interview-access";
 
-import { activeMemberWhere, clubPermissions, hasPermission } from "@/lib/permissions";
+import { activeMemberWhere, canDelegatePermission, clubPermissions, hasPermission } from "@/lib/permissions";
 import { canControlOrganizationAccess } from "@/lib/organization-authorization";
 import { enqueueInvitationEmails } from "@/utils/invitation-delivery";
 import { invitationEmailConfig } from "@/utils/email";
@@ -255,7 +255,7 @@ async function bulkOrganizationMembersCommand(input: unknown) {
     if (data.action === "ROLE" && (!data.role || targets.some(t => !canChangeOrganizationRole(actor, t, data.role!)))) throw new ActionError("You cannot grant this role to the complete selection.");
     if (data.action === "REMOVE" && targets.some(t => !canRemoveOrganizationMember(actor, t))) throw new ActionError("You cannot remove the complete selection.");
     if (data.action === "PERMISSIONS" && targets.some(t => t.alumniSince)) throw new ActionError("Alumni keep no club permissions. Remove alumni from the selection.");
-    if (data.action === "PERMISSIONS" && (!data.permissions || !hasPermission(actor, "leaders.manage") || targets.some(t => t.isOwner || !canControlOrganizationAccess(actor, t)) || data.permissions.some(p => !hasPermission(actor, p)))) throw new ActionError("These permissions exceed your authority, or the selection contains an owner.");
+    if (data.action === "PERMISSIONS" && (!data.permissions || !hasPermission(actor, "leaders.manage") || targets.some(t => t.isOwner || !canControlOrganizationAccess(actor, t)) || data.permissions.some(p => !canDelegatePermission(actor, p)))) throw new ActionError("These permissions exceed your authority, or the selection contains an owner.");
     const ids = targets.map(t => t.id);
     if ((data.action === "REMOVE" || data.action === "ROLE" && data.role !== "OWNER") && targets.some(t => t.isOwner && !t.alumniSince) && !await tx.clubMember.count({ where: { clubId: data.clubId, isOwner: true, ...activeMemberWhere, id: { notIn: ids }, user: { disabledAt: null } } })) throw new ActionError("Assign another active owner before changing all selected owners.");
     const fields = data.action === "REMOVE" ? { status: "LEFT" as const, accessRole: "MEMBER" as const, isOwner: false, permissions: [] } : data.action === "ROLE" ? { accessRole: data.role!, isOwner: data.role === "OWNER", permissions: organizationRolePermissions[data.role!] } : { permissions: [...new Set(data.permissions!)] };

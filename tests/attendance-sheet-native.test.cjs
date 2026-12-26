@@ -53,7 +53,7 @@ test('native sign-in sheet: preview, mark present once, refuse who check-in woul
     await prisma.studentProfile.update({ where: { userId: old.id }, data: { graduatedAt: new Date(Date.now() - 30 * 24 * 3600000) } });
     const club = await prisma.club.create({ data: { name: `Sheet ${tag}`, slug: randomUUID(), tagline: '', description: '', color: '#fff', category: 'Other', features: { csvExport: true } } });
     await prisma.clubMember.create({ data: { clubId: club.id, userId: owner.id, isOwner: true, accessRole: 'OWNER' } });
-    await prisma.clubMember.create({ data: { clubId: club.id, userId: lead.id, accessRole: 'MEMBER', permissions: ['meetings.attendance'] } });
+    await prisma.clubMember.create({ data: { clubId: club.id, userId: lead.id, accessRole: 'MEMBER', permissions: ['attendance.import', 'meetings.attendance'] } });
     await prisma.clubMember.create({ data: { clubId: club.id, userId: plain.id, accessRole: 'MEMBER', permissions: ['meetings.manage'] } });
     await prisma.clubMember.create({ data: { clubId: club.id, userId: mia.id, accessRole: 'MEMBER' } });
     // Ann applied in an anonymous review round: the preview must not name her.
