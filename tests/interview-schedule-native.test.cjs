@@ -114,7 +114,7 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     const { getPendingInterviewSchedule, approveInterviewSchedule, discardInterviewSchedule, saveInterviewSchedule } = ownerLoad('actions/interview-schedule.ts');
     const pending = await getPendingInterviewSchedule(club.id);
     assert.equal(pending.ok, true, pending.error);
-    assert.deepEqual([pending.data.id, pending.data.filename, pending.data.uploadedBy, pending.data.approvesPanels, pending.data.summary.ready], [saved.data.id, 'schedule.csv', 'Manager Test', true, 2]);
+    assert.deepEqual([pending.data.id, pending.data.filename, pending.data.uploadedBy, pending.data.approvesPanels, pending.data.leavesPanelsWaiting, pending.data.summary.ready], [saved.data.id, 'schedule.csv', 'Manager Test', true, false, 2]);
     const confirmed = await approveInterviewSchedule({ clubId: club.id, importId: pending.data.id, planKey: pending.data.planKey });
     assert.equal(confirmed.ok, true, confirmed.error);
     assert.deepEqual(confirmed.data, { booked: 2, moved: 0, rooms: 1, panelsApproved: true, panelsWaiting: 0, ownersNotified: 0 });
@@ -123,6 +123,13 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     assert.deepEqual([room.roundId, room.location, room.kind, room.panelApprovedBy, [...room.approvedPanelMemberIds].sort(), [...room.panelMemberIds].sort()],
       [r2.id, 'Rice 120', 'IN_PERSON', owner.id, [ivyM.id, ianM.id].sort(), [ivyM.id, ianM.id].sort()]);
     assert.equal(room.slots.length, 1);
+    // The schedule page knows which rooms came from a sheet. This round also has a room of OutClass times, so it
+    // keeps its scheduling steps; a round of sheet rooms only would show what the sheets booked instead.
+    const workspace = await ownerLoad('actions/interview-rooms.ts').getRoomWorkspace(club.id);
+    assert.deepEqual(workspace.rooms.filter(r => r.roundId === r2.id).map(r => [r.name, r.imported]).sort(), [['Club room', false], ['Room A', true]]);
+    const { sheetOnlyRound } = ownerLoad('lib/interview-scheduling-ui.ts');
+    assert.equal(sheetOnlyRound(workspace.rooms, r2.id), false, 'a round with OutClass times is not sheet-only');
+    assert.equal(sheetOnlyRound(workspace.rooms.filter(r => r.imported), r2.id), true);
     assert.deepEqual([room.slots[0].startTime.toISOString(), room.slots[0].capacity, room.slots[0].bookings.map(b => b.applicationId).sort()],
       ['2030-02-04T23:00:00.000Z', 2, [appAda.id, appBen.id].sort()]);
     const grants = await prisma.interviewPanelAssignment.findMany({ where: { roundId: r2.id, revokedAt: null, applicationId: { in: [appAda.id, appBen.id] } } });
@@ -160,7 +167,7 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     const moved = sheet([rowFor(appAda, '7:00 PM', '7:30 PM'), rowFor(appBen, '6:00 PM', '6:30 PM')]);
     assert.equal((await managerActions.saveInterviewSchedule({ ...input, csv: moved })).ok, true);
     const movePending = await managerActions.getPendingInterviewSchedule(club.id);
-    assert.deepEqual([movePending.data.rows.map(r => r.status), movePending.data.approvesPanels], [['MOVE', 'UNCHANGED'], false]);
+    assert.deepEqual([movePending.data.rows.map(r => r.status), movePending.data.approvesPanels, movePending.data.leavesPanelsWaiting], [['MOVE', 'UNCHANGED'], false, false], 'a move within the approved room leaves no panel waiting');
     const moveDone = await managerActions.approveInterviewSchedule({ clubId: club.id, importId: movePending.data.id, planKey: movePending.data.planKey });
     assert.equal(moveDone.ok, true, moveDone.error);
     assert.deepEqual(moveDone.data, { booked: 0, moved: 1, rooms: 0, panelsApproved: false, panelsWaiting: 0, ownersNotified: 0 }, 'no second room');
@@ -230,7 +237,7 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     const repanel = sheet([rowFor(appAda, '6:00 PM', '6:30 PM', { panel: ivy.email }), rowFor(appBen, '7:00 PM', '7:30 PM')]);
     assert.equal((await managerActions.saveInterviewSchedule({ ...input, csv: repanel })).ok, true);
     const repanelPending = (await managerActions.getPendingInterviewSchedule(club.id)).data;
-    assert.deepEqual(repanelPending.rows.map(r => r.status), ['MOVE', 'UNCHANGED']);
+    assert.deepEqual([repanelPending.rows.map(r => r.status), repanelPending.leavesPanelsWaiting], [['MOVE', 'UNCHANGED'], true], 'a new panel is a new room an owner approves');
     const repanelDone = await managerActions.approveInterviewSchedule({ clubId: club.id, importId: repanelPending.id, planKey: repanelPending.planKey });
     assert.equal(repanelDone.ok, true, repanelDone.error);
     assert.deepEqual(repanelDone.data, { booked: 0, moved: 1, rooms: 1, panelsApproved: false, panelsWaiting: 1, ownersNotified: 1 });
@@ -579,7 +586,7 @@ test('native interview schedule: download, fill in, save for approval, approve, 
     assert.deepEqual([umaPreview.ok, umaPreview.data?.rows.map(r => r.status)], [true, ['MOVE']], umaPreview.error);
     assert.equal((await umaActions.saveInterviewSchedule({ ...input, csv: eveRow('9:00 PM') })).ok, true);
     const umaPending = await umaActions.getPendingInterviewSchedule(club.id);
-    assert.deepEqual([umaPending.ok, umaPending.data?.uploadedBy, umaPending.data?.approvesPanels], [true, 'Uma Test', false], umaPending.error);
+    assert.deepEqual([umaPending.ok, umaPending.data?.uploadedBy, umaPending.data?.approvesPanels, umaPending.data?.leavesPanelsWaiting], [true, 'Uma Test', false, true], umaPending.error);
     const umaDone = await umaActions.approveInterviewSchedule({ clubId: club.id, importId: umaPending.data.id, planKey: umaPending.data.planKey });
     assert.deepEqual([umaDone.ok, umaDone.data], [true, { booked: 0, moved: 1, rooms: 1, panelsApproved: false, panelsWaiting: 1, ownersNotified: 1 }], umaDone.error);
     assert.deepEqual((await waitingNotice(umaPending.data.id)).map(n => n.userId), [owner.id], 'the owner hears that her approval left a panel waiting');

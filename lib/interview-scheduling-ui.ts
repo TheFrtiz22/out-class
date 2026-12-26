@@ -4,8 +4,27 @@ export const schedulingSections = ["rooms", "review", "publish", "bookings", "av
 export function schedulingEntry(data: RoomWorkspace, roundId: string, requested?: string | null) {
   if (requested === "fill") return "review"
   if (schedulingSections.includes(requested as typeof schedulingSections[number])) return requested!
-  if (data.rounds.find(r => r.id === roundId)?.booking?.bookingPublishedAt) return "bookings"
+  if (data.rounds.find(r => r.id === roundId)?.booking?.bookingPublishedAt || sheetOnlyRound(data.rooms, roundId)) return "bookings"
   return data.rooms.some(r => r.roundId === roundId) ? "review" : "rooms"
+}
+
+/**
+ * A round booked only from approved schedule sheets: it has rooms, and every one came from a sheet. The sheet
+ * already chose each interview's time and interviewers, so OutClass has no open times to collect availability
+ * for, assign interviewers to or publish. A round that also has a room of OutClass times is a normal round.
+ */
+export function sheetOnlyRound(rooms: Pick<RoomWorkspace["rooms"][number], "roundId" | "imported">[], roundId: string) {
+  const inRound = rooms.filter(room => room.roundId === roundId)
+  return inRound.length > 0 && inRound.every(room => room.imported === true)
+}
+/** What the schedule page says for such a round, in place of the scheduling steps. */
+export function sheetRoundSummary(booked: number, roomsWaiting: number) {
+  const interviews = `${booked} ${booked === 1 ? "interview" : "interviews"}`
+  const head = booked ? `${interviews} booked from schedule sheets.` : "This round’s interviews come from schedule sheets."
+  const who = roomsWaiting
+    ? ` ${roomsWaiting === 1 ? "1 room’s interviewers wait" : `Interviewers for ${roomsWaiting} rooms wait`} for an owner’s approval before they can open those interviews.`
+    : booked ? " Interviewers can open them now." : ""
+  return `${head}${who} The sheet set the times and interviewers, so there’s nothing to assign or publish here.`
 }
 
 /** Booking progress for one round after publishing, from counts the server works out for the same cohort:
