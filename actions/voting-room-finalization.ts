@@ -140,7 +140,8 @@ async function sendFinalizedBeforeRelease(tx:Tx,s:Room,clubId:string,details:unk
   const final=["ACCEPTED","REJECTED"].includes(a.status),eventKey=final?`decision:${a.id}:${a.decisionVersion}`:`voting-round:${s.id}:${a.id}`;
   if(await tx.userNotification.findUnique({where:{userId_eventKey:{userId:a.studentId,eventKey}}}))continue;
   if(final)await publishDecisionCommunication(tx,a.id,actorId);
-  else await tx.$queryRaw`SELECT outclass_notify(${a.studentId},${clubId},${eventKey},'APPLICATION','Application update','Your application has advanced. Open OutClass for your current round.','/applications')`;
+  // outclass_notify returns void, which $queryRaw cannot read back; $executeRaw only runs it.
+  else await tx.$executeRaw`SELECT outclass_notify(${a.studentId},${clubId},${eventKey},'APPLICATION','Application update','Your application has advanced. Open OutClass for your current round.','/applications')`;
   sent++;
  }
  return sent;
