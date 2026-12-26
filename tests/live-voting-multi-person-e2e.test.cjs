@@ -160,7 +160,8 @@ test('live voting with several signed-in people: ties, late joiners, reconnects,
   assert.equal((await rounds()).filter(a => a.roundId === next.id).length, 0, 'finalizing moves no one before Send')
   assert.equal(await db.userNotification.count({ where: { clubId } }), notificationsBefore, 'voting and finalization notify no one')
   const sent = await act(leader, 'actions/voting-room-finalization.ts', 'sendLiveVotingNotifications', [{ ...scope, requestId: randomUUID(), confirmed: true }])
-  assert.equal(sent?.ok, true, JSON.stringify(sent))
+  // The e2e helper returns the action's data: one release per applicant (three advance, one stays).
+  assert.equal(sent?.sent, 4, JSON.stringify(sent))
   assert.deepEqual((await rounds()).filter(a => a.roundId === next.id).map(a => a.id).sort(), [apps[0].id, apps[1].id, apps[3].id].sort(), 'Send moves the three passed applicants; the rejected one stays')
   fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify({ voters: 5, lateJoiner: true, tie: 'Hold with reason', finalized: true, pageErrors: errors }, null, 1))
   assert.deepEqual(errors, [], 'no page errors in any browser')
