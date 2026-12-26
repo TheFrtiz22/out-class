@@ -11,11 +11,12 @@ export function schedulingEntry(data: RoomWorkspace, roundId: string, requested?
 /**
  * A round booked only from approved schedule sheets: it has rooms, and every one came from a sheet. The sheet
  * already chose each interview's time and interviewers, so OutClass has no open times to collect availability
- * for, assign interviewers to or publish. A round that also has a room of OutClass times is a normal round.
+ * for, assign interviewers to or publish. A round that also has a room of OutClass times is a normal round, and so
+ * is one where an upcoming time has its own published panel: only the panel workspace can change those panels.
  */
-export function sheetOnlyRound(rooms: Pick<RoomWorkspace["rooms"][number], "roundId" | "imported">[], roundId: string) {
+export function sheetOnlyRound(rooms: (Pick<RoomWorkspace["rooms"][number], "roundId" | "imported"> & { slots?: { startTime: string; panelScheduleVersionId?: string | null }[] })[], roundId: string, now = Date.now()) {
   const inRound = rooms.filter(room => room.roundId === roundId)
-  return inRound.length > 0 && inRound.every(room => room.imported === true)
+  return inRound.length > 0 && inRound.every(room => room.imported === true && !(room.slots ?? []).some(slot => !!slot.panelScheduleVersionId && +new Date(slot.startTime) > now))
 }
 /** What the schedule page says for such a round, in place of the scheduling steps. */
 export function sheetRoundSummary(booked: number, roomsWaiting: number) {
