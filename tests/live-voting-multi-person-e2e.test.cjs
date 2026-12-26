@@ -150,14 +150,18 @@ test('live voting with several signed-in people: ties, late joiners, reconnects,
   await ended(phones[0], /Voting ended/, 'PHONE')
   assert.equal(await projector.locator('.vr-aud-join').count(), 0, 'no join code after the end')
 
-  // Finalization: Pass means advance to the interview round; nothing is sent.
+  // Finalization: Pass means advance to the interview round. Since #750 it only stages each outcome;
+  // applicants move when the leader presses Send.
   const mapping = { kind: 'ADVANCE', roundId: next.id }
   const preview = await act(leader, 'actions/voting-room-finalization.ts', 'previewLiveVotingFinalization', [{ ...scope, mapping }])
   const r = await room(leader)
   await act(leader, 'actions/voting-room-finalization.ts', 'finalizeLiveVotingRoom', [{ ...scope, mapping, requestId: randomUUID(), revision: r.revision, guard: preview.guard, confirmed: true }])
-  const moved = await db.application.findMany({ where: { id: { in: apps.map(a => a.id) } }, select: { id: true, roundId: true } })
-  assert.deepEqual(moved.filter(a => a.roundId === next.id).map(a => a.id).sort(), [apps[0].id, apps[1].id, apps[3].id].sort(), 'the three passed applicants advance; the rejected one stays')
+  const rounds = () => db.application.findMany({ where: { id: { in: apps.map(a => a.id) } }, select: { id: true, roundId: true } })
+  assert.equal((await rounds()).filter(a => a.roundId === next.id).length, 0, 'finalizing moves no one before Send')
   assert.equal(await db.userNotification.count({ where: { clubId } }), notificationsBefore, 'voting and finalization notify no one')
+  const sent = await act(leader, 'actions/voting-room-finalization.ts', 'sendLiveVotingNotifications', [{ ...scope, requestId: randomUUID(), confirmed: true }])
+  assert.equal(sent?.ok, true, JSON.stringify(sent))
+  assert.deepEqual((await rounds()).filter(a => a.roundId === next.id).map(a => a.id).sort(), [apps[0].id, apps[1].id, apps[3].id].sort(), 'Send moves the three passed applicants; the rejected one stays')
   fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify({ voters: 5, lateJoiner: true, tie: 'Hold with reason', finalized: true, pageErrors: errors }, null, 1))
   assert.deepEqual(errors, [], 'no page errors in any browser')
 })
