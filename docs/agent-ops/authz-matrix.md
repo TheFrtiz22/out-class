@@ -363,6 +363,8 @@ Resources: `actions/applicant-import.ts` (8 server actions), `utils/imported-app
 | Student already applied in OutClass | their application kept; import ALREADY_APPLIED, answers untouched | native |
 | Decision, interview, vote or offer on an unclaimed import | impossible: no Application row exists | design |
 | Withdrawn import | can't be claimed; queued email cancelled | native |
+| Column choices from the browser: another club's or an archived question, an unknown use, one question twice, or other choices than the preview showed | refused, nothing written | native, `applicant-import-sheet.test` |
+| Send while the club's applications are closed or past the deadline, without the leader's confirmation | refused, nothing queued; students still can't submit after the deadline | native, `applicant-import-browser.test` |
 | Claim step with an arbitrary user ID from the browser | not reachable: not exported from a "use server" module | `applicant-import-sheet.test` |
 | Account deletion | rows claimed by or emailed to the person become ERASED; club's score and note stay | `imported-applications-table`, `account-deletion` |
 | Account whose school email isn't mailbox-proven (autoconfirm, skipped verification) opens, starts or submits | refused ("Verify your UVA email"); a submit never claims | native, `applicant-import-sheet.test` |
