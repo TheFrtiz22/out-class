@@ -116,7 +116,7 @@ export type ApplicantImportPreview = {
 };
 
 async function previewApplicantImportCommand(raw: unknown): Promise<ApplicantImportPreview> {
-  const data = sheetInput.parse(raw);
+  const data = boundedParse(sheetInput, raw);
   const { user } = await requireClubPermission(data.clubId, IMPORT_CAPS);
   await assertUnderRateLimit(user.id);
   await auditSupportAction("platform.impersonation.applicant-import.preview", data.clubId);
@@ -137,7 +137,7 @@ async function previewApplicantImportCommand(raw: unknown): Promise<ApplicantImp
 }
 
 async function confirmApplicantImportCommand(raw: unknown) {
-  const data = sheetInput.extend({ planKey: z.string().regex(/^[0-9a-f]{64}$/) }).strict().parse(raw);
+  const data = boundedParse(sheetInput.extend({ planKey: z.string().regex(/^[0-9a-f]{64}$/) }).strict(), raw);
   const { user } = await requireClubPermission(data.clubId, IMPORT_CAPS);
   await assertUnderRateLimit(user.id);
   await auditSupportAction("platform.impersonation.applicant-import.confirm", data.clubId);
