@@ -9,7 +9,7 @@ test('pending interview schedule: Discard asks "Discard this schedule?" first; C
   createRoot(document.getElementById('root')).render(<PendingInterviewSchedule clubId="club" onChanged={()=>{window.changed++}}/>);`, {
     '@/actions/interview-schedule': `const ok=data=>({$action:'outclass.action/v1',ok:true,data});
    const row={rowNumber:2,status:'READY',message:'',warnings:[],applicationId:'a',applicant:'Ada Lee',when:'Mon, Feb 4, 6:00 PM EST – 6:30 PM',room:'Room A',interviewers:['Ivy Test'],plan:{}};
-   let pending={id:'import-1',filename:'schedule.csv',uploadedBy:'Manager Test',uploadedAt:'2030-02-01T15:00:00.000Z',approvesPanels:true,rows:[row],summary:{ready:1,moves:0,unchanged:0,problems:0},planKey:'k',timezone:'America/New_York'};
+   let pending={id:'import-1',filename:'schedule.csv',uploadedBy:'Manager Test',uploadedAt:'2030-02-01T15:00:00.000Z',approvesPanels:true,leavesPanelsWaiting:false,rows:[row],summary:{ready:1,moves:0,unchanged:0,problems:0},planKey:'k',timezone:'America/New_York'};
    exports.getPendingInterviewSchedule=async()=>ok(pending);
    exports.discardInterviewSchedule=async input=>{window.calls.push(input);if(window.hold)await new Promise(r=>window.release=r);pending=null;return ok({discarded:true})};
    for(const name of ['previewInterviewSchedule','saveInterviewSchedule','approveInterviewSchedule'])exports[name]=async()=>{throw Error('Not in this fixture')}`,

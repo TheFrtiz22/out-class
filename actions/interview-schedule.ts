@@ -58,6 +58,8 @@ export type PendingInterviewSchedule = InterviewSchedulePreview & {
   id: string; filename: string; uploadedBy: string; uploadedAt: string
   /** An owner's approval also approves the panels; anyone else's leaves them for an owner. */
   approvesPanels: boolean
+  /** Whether approving now would leave a booked room for an owner (always false for an owner). */
+  leavesPanelsWaiting: boolean
 };
 /** panelsWaiting: booked rooms left for an owner; ownersNotified: owners told about them. */
 export type InterviewScheduleResult = { booked: number; moved: number; rooms: number; panelsApproved: boolean; panelsWaiting: number; ownersNotified: number };
@@ -199,6 +201,26 @@ async function notifyScheduleUploader(tx: AppTransactionClient, clubId: string, 
   if (created.count) await tx.notificationEmailOutbox.updateMany({ where: { status: "PENDING", notification: { userId: pending.uploadedById, eventKey } }, data: { status: "SUPPRESSED" } });
 }
 
+/**
+ * Whether a non-owner's approval of these rows would book anyone into a room no owner has approved. It mirrors
+ * Approve new times: the only rows that keep an owner's approval are moves within their own approved imported
+ * room (same round, name, location and panel) that neither leave nor enter a time with its own published panel.
+ * Every other row lands in a new room, or in an imported room still waiting, whose panel an owner approves.
+ */
+async function leavesPanelsWaiting(tx: AppTransactionClient, clubId: string, preview: SchedulePreviewRow[], candidates: ScheduleCandidate[]) {
+  const writes = preview.filter(row => scheduleWrites.includes(row.status));
+  const roomIds = [...new Set(candidates.flatMap(c => c.booking?.imported && c.booking.roomId ? [c.booking.roomId] : []))];
+  const approved = new Set(roomIds.length ? (await tx.interviewRoom.findMany({ where: { id: { in: roomIds }, clubId, isOpen: true, panelApprovedBy: { not: null } }, select: { id: true } })).map(r => r.id) : []);
+  for (const row of writes) {
+    const booking = row.status === "MOVE" ? candidates.find(c => c.id === row.applicationId)?.booking : null;
+    if (!booking?.imported || !booking.roomId || !approved.has(booking.roomId) || booking.roomKey !== row.plan!.roomKey) return true;
+    const published = await tx.interviewSlot.count({ where: { roomId: booking.roomId, panelScheduleVersionId: { not: null },
+      OR: [{ id: booking.slotId }, { startTime: new Date(row.plan!.start), endTime: new Date(row.plan!.end) }] } });
+    if (published) return true;
+  }
+  return false;
+}
+
 const fileHash = (csv: string) => createHash("sha256").update(csv).digest("hex");
 const readCommand = { timeout: 20000 };
 /** The database's limit on one time (InterviewSlot_positive_window). */
@@ -248,10 +270,11 @@ async function getPendingInterviewScheduleCommand(clubId: string): Promise<Pendi
     const pending = await tx.interviewScheduleImport.findFirst({ where: { clubId, status: "PENDING" },
       include: { uploadedBy: { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } } } } } });
     if (!pending?.csv) return null;
-    const { member, preview, zone } = await classify(tx, clubId, user.id, parseScheduleSheet(pending.csv), false);
-    const p = pending.uploadedBy.studentProfile;
+    const { member, preview, zone, candidates } = await classify(tx, clubId, user.id, parseScheduleSheet(pending.csv), false);
+    const p = pending.uploadedBy.studentProfile, approvesPanels = interviewCapabilities(member).manageGrants;
     return { id: pending.id, filename: pending.filename, uploadedBy: p ? `${p.firstName} ${p.lastName}` : pending.uploadedBy.email, uploadedAt: pending.uploadedAt.toISOString(),
-      rows: preview, summary: scheduleSheetSummary(preview), planKey: scheduleSheetPlanKey(preview), timezone: zone, approvesPanels: interviewCapabilities(member).manageGrants };
+      rows: preview, summary: scheduleSheetSummary(preview), planKey: scheduleSheetPlanKey(preview), timezone: zone, approvesPanels,
+      leavesPanelsWaiting: !approvesPanels && await leavesPanelsWaiting(tx, clubId, preview, candidates) };
   }, readCommand);
 }
 
