@@ -89,6 +89,60 @@ test('a question whose wording looks like a special column still counts as the q
   assert.deepEqual(classifyApplicantSheet(records, plan, qs, none)[0].answers, [{ questionId: 'q1', response: 'Pat' }])
 })
 
+test('a long written answer is kept whole; one past the limit is refused with its row; other sheets keep their own limit', () => {
+  const essay = 'word '.repeat(1200).trim()
+  const { rows } = run([['Email', 'Why do you want to join?', 'Extra'], ['a1@virginia.edu', essay, essay]])
+  assert.equal(rows[0].status, 'READY')
+  assert.equal(rows[0].answers[0].response, essay)
+  assert.equal(rows[0].extraAnswers[0].response, essay)
+  const tooLong = [['a1@virginia.edu', 'ok'], ['b2@virginia.edu', 'line\nbreak'], ['c3@virginia.edu', 'x'.repeat(30001)]]
+  assert.throws(() => planApplicantSheet(toCsv(['Email', 'Why do you want to join?'], tooLong), questions), /^\w*Error: Row 4 has an answer longer than 30,000 characters\. Shorten it/)
+  assert.doesNotThrow(() => planApplicantSheet(toCsv(['Email', 'Why do you want to join?'], [['c3@virginia.edu', 'x'.repeat(30000)]]), questions))
+  const { parseCsvRecords } = load('lib/csv.ts')
+  assert.throws(() => parseCsvRecords(`a,${'x'.repeat(2001)}`, { maxBytes: 1e6, maxRows: 5, maxColumns: 5, tooManyColumns: '' }), /cannot exceed 2,000 characters/)
+})
+
+test('who applied: the applicant’s own email with a school address, then a computing ID; never someone else’s email by guess', () => {
+  const plan = (header, ...rows) => sheet.matchApplicantColumns(sheet.readApplicantSheet(toCsv(header, rows)), questions)
+  const uses = (...args) => { const p = plan(...args); return [p.uses, p.needsEmail, p.emailHint] }
+  // Google Forms' own column is a personal account; the form asked for the UVA email separately.
+  assert.deepEqual(uses(['Email Address', 'What is your UVA email?', 'Why?'], ['pat@gmail.com', 'pat1@virginia.edu', 'x']), [['extra', 'email', 'extra'], false, null])
+  assert.deepEqual(uses(['Email Address', 'Please enter your UVA email'], ['pat1@virginia.edu', 'pat1@virginia.edu'], ['sam@gmail.com', 'sam2@virginia.edu']), [['extra', 'email'], false, null])
+  assert.deepEqual(uses(['Email', 'UVA Email'], ['pat1@virginia.edu', 'pat1@virginia.edu']), [['email', 'extra'], false, null], 'a tie keeps the first')
+  // A computing ID identifies them when no email of theirs is a school one.
+  assert.deepEqual(uses(['Email Address', 'Computing ID'], ['pat@gmail.com', 'pat1ab']), [['extra', 'computingId'], false, null])
+  assert.deepEqual(uses(['Name', 'Computing ID', 'Faculty reference email'], ['Pat', 'aa1aa', 'prof1@virginia.edu']), [['name', 'computingId', 'extra'], false, null])
+  // Whoever holds the email can read the application, so another column is only pointed out.
+  assert.deepEqual(uses(['Email Address', 'Reference email'], ['pat@gmail.com', 'prof1@virginia.edu']), [['extra', 'extra'], true, 'Reference email'])
+  assert.throws(() => planApplicantSheet(toCsv(['Email Address', 'Reference email'], [['pat@gmail.com', 'prof1@virginia.edu']]), questions), /Email column/)
+  assert.deepEqual(uses(['Email', 'Contact'], ['pat1@virginia.edu', 'pat1@virginia.edu'], ['sam@gmail.com', 'sam2@virginia.edu']), [['email', 'extra'], false, 'Contact'])
+  assert.deepEqual(uses(['Email'], ['pat@gmail.com']), [['email'], false, null], 'the rows say why they can’t be claimed')
+})
+
+test('the leader can choose what each column is used for; anything else is refused', () => {
+  const { matchApplicantColumns, readApplicantSheet } = sheet
+  const file = readApplicantSheet(toCsv(['Contact', 'Motivation', 'Which year are you?', 'Internal'], [['ada1@virginia.edu', 'To build.', 'second year', 'x']]))
+  assert.equal(matchApplicantColumns(file, questions).needsEmail, true)
+  const uses = ['email', 'question:q1', 'question:q2', 'ignored']
+  const plan = matchApplicantColumns(file, questions, uses)
+  assert.equal(plan.needsEmail, false)
+  assert.deepEqual(plan.unanswered.map(u => u.questionId), ['q3', 'q4', 'q5'])
+  const [row] = classifyApplicantSheet(file.records, plan, questions, none)
+  assert.deepEqual([row.status, row.email, row.answers, row.extraAnswers], ['READY', 'ada1@virginia.edu', [{ questionId: 'q1', response: 'To build.' }, { questionId: 'q2', response: 'Second year' }], []])
+  for (const [bad, message] of [[['email'], /columns changed/], [['email', 'question:gone', 'extra', 'extra'], /questions changed/], [['email', 'constructor', 'extra', 'extra'], /questions changed/], [['email', 'question:q1', 'question:q1', 'extra'], /one column only/], [['email', 'email', 'extra', 'extra'], /one column only/]])
+    assert.throws(() => matchApplicantColumns(file, questions, bad), message)
+  assert.equal(matchApplicantColumns(file, questions, ['extra', 'extra', 'extra', 'extra']).needsEmail, true)
+})
+
+test('applications closed: the leader is told why students can’t submit', () => {
+  const { closedApplicationsWarning } = sheet, now = new Date('2027-01-03T12:00:00Z'), zone = 'America/New_York'
+  assert.equal(closedApplicationsWarning({ applicationOpen: true, applicationDeadline: null }, zone, now), null)
+  assert.equal(closedApplicationsWarning({ applicationOpen: true, applicationDeadline: '2027-01-04T04:59:00Z' }, zone, now), null)
+  assert.match(closedApplicationsWarning({ applicationOpen: false, applicationDeadline: null }, zone, now), /applications are closed\..*until you reopen/)
+  assert.match(closedApplicationsWarning({ applicationOpen: false, applicationDeadline: '2027-01-03T04:59:00Z' }, zone, now), /reopen applications and extend the deadline/)
+  assert.match(closedApplicationsWarning({ applicationOpen: true, applicationDeadline: '2027-01-03T04:59:00Z' }, zone, now), /deadline was Jan 2, 2027, 11:59 PM EST\..*unless you extend it/)
+})
+
 test('the carried note always fits a reviewer note: the score prefix counts toward the 50-word limit', () => {
   const { importedNoteBody, IMPORT_NOTE_WORDS, IMPORT_NOTE_CHARS } = sheet
   const { wordCount } = load('lib/student-applications.ts')
@@ -131,5 +185,17 @@ test('claim email: the link names only the import, and is refused for anything b
   assert.equal(mail.subject, 'Your application to Chess  Club is on OutClass')
   assert.match(mail.text, new RegExp(`https://out-class.net/claim/${id}`))
   assert.match(mail.html, new RegExp(`/claim/${id}`))
+  // The deadline, in the student's zone; or that applications are closed.
+  const now = new Date('2026-12-28T00:00:00Z'), base = { importId: id, organizationName: 'Chess Club', siteUrl: 'https://out-class.net', applicationOpen: true, applicationDeadline: new Date('2027-01-03T04:59:00Z') }
+  const due = applicationClaimEmail(base, now)
+  assert.match(due.text, /Submit by: Saturday, January 2, 2027 at 11:59 PM EST\. After that you can’t submit\./)
+  assert.match(due.html, /January 2, 2027 at 11:59 PM EST/)
+  assert.match(applicationClaimEmail({ ...base, timeZone: 'America/Los_Angeles' }, now).text, /January 2, 2027 at 8:59 PM PST/)
+  for (const closed of [{ applicationOpen: false }, { applicationDeadline: new Date('2026-12-27T00:00:00Z') }]) {
+    const late = applicationClaimEmail({ ...base, ...closed }, now)
+    assert.match(late.text, /Applications are closed right now: You can check your answers, but you can’t submit until Chess Club reopens applications\./)
+    assert.doesNotMatch(late.text, /Submit by/)
+  }
+  assert.doesNotMatch(applicationClaimEmail({ ...base, applicationDeadline: null }, now).text, /Submit by|closed right now/)
   assert.throws(() => applicationClaimEmail({ importId: '../admin', organizationName: 'x', siteUrl: 'https://out-class.net' }))
 })

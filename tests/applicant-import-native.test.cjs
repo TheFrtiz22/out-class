@@ -10,7 +10,7 @@ const { randomUUID } = require('node:crypto');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const databaseUrl = process.env.OUTCLASS_RECRUITMENT_TEST_DATABASE_URL;
 
-function loader(prisma, request) {
+function loader(prisma, request, replaced = {}) {
   const cache = {};
   const mocks = {
     '@/utils/prisma': { prisma },
@@ -31,7 +31,7 @@ function loader(prisma, request) {
     'next/cache': { revalidatePath() {}, revalidateTag() {}, unstable_cache: fn => fn },
     'next/headers': { cookies: async () => ({ has: () => false, get: () => undefined }), headers: async () => new Headers() },
     'next/server': { after() {} },
-    'server-only': {},
+    'server-only': {}, ...replaced,
   };
   function load(file) {
     file = path.resolve(file); if (cache[file]) return cache[file].exports;
@@ -184,11 +184,55 @@ test('native applicant import: preview, import, score, send, claim via the norma
     assert.deepEqual([cyAfter.status, cyAfter.emailStatus, cyAfter.closedById], ['WITHDRAWN', 'NONE', importer.id]);
     await assert.rejects(ok(as(cy, () => actions.startImportedApplication(cyImport.id))), /isn't available/);
 
+    // 9b. The leader chooses the columns; long and "choose any" answers read as people wrote them.
+    const teams = await prisma.applicationQuestion.create({ data: { clubId: club.id, prompt: 'Teams', type: 'MULTI_SELECT', options: ['Events', 'Design'], required: false, order: 2 } });
+    const essay = 'word '.repeat(1200).trim();
+    const own2 = ['Contact,Motivation,Interests,Note', `${fay.email},${essay},"Events, Design",x`].join('\n');
+    const chosen = extra => ({ clubId: club.id, filename: 'other.csv', csv: own2, ...extra });
+    const unnamed = await ok(as(importer, () => actions.previewApplicantImport(chosen())));
+    assert.deepEqual([unnamed.needsEmail, unnamed.rows, unnamed.columns.map(c => c.use)], [true, [], ['extra', 'extra', 'extra', 'extra']]);
+    await assert.rejects(ok(as(importer, () => actions.confirmApplicantImport(chosen({ planKey: unnamed.planKey })))), /needs an Email column/);
+    const columns = ['email', `question:${why.id}`, `question:${teams.id}`, 'ignored'];
+    const mapped = await ok(as(importer, () => actions.previewApplicantImport(chosen({ columns }))));
+    assert.deepEqual([mapped.needsEmail, mapped.rows.map(r => r.status), mapped.columns[0].sample], [false, ['READY'], fay.email]);
+    // The preview's key covers how columns are used: the same people with other columns is a new preview.
+    await assert.rejects(ok(as(importer, () => actions.confirmApplicantImport(chosen({ columns: ['email', 'extra', 'extra', 'ignored'], planKey: mapped.planKey })))), /changed since the preview/);
+    await assert.rejects(ok(as(importer, () => actions.previewApplicantImport(chosen({ columns: ['email', `question:${randomUUID()}`, 'extra', 'extra'] })))), /questions changed/);
+    assert.deepEqual(await ok(as(importer, () => actions.confirmApplicantImport(chosen({ columns, planKey: mapped.planKey })))), { imported: 1 });
+    const fayImport = await prisma.importedApplication.findFirstOrThrow({ where: { clubId: club.id, email: fay.email } });
+    assert.deepEqual(fayImport.answers, [{ questionId: why.id, response: essay }, { questionId: teams.id, response: '["Events","Design"]' }]);
+    const shown = [{ prompt: 'Why do you want to join?', response: essay }, { prompt: 'Teams', response: 'Events, Design' }];
+    assert.deepEqual((await ok(as(reviewer, () => actions.listImportedApplications({ clubId: club.id })))).rows.find(r => r.id === fayImport.id).answers, shown);
+    assert.deepEqual((await ok(as(fay, () => actions.getImportedApplication(fayImport.id)))).answers, shown);
+
+    // 9c. While applications are closed, Send needs the leader to have said so; nothing is queued otherwise.
+    const passed = new Date(Date.now() - 60_000);
+    await prisma.club.update({ where: { id: club.id }, data: { applicationDeadline: passed } });
+    assert.deepEqual((await ok(as(importer, () => actions.listImportedApplications({ clubId: club.id })))).applications, { applicationOpen: true, applicationDeadline: passed.toISOString() });
+    assert.equal((await ok(as(importer, () => actions.previewApplicantImport(sheet())))).applications.applicationDeadline, passed.toISOString());
+    await assert.rejects(ok(as(importer, () => actions.sendClaimEmails({ clubId: club.id, importIds: [fayImport.id] }))), /applications are closed.*Nothing was sent/);
+    assert.equal((await prisma.importedApplication.findUniqueOrThrow({ where: { id: fayImport.id } })).emailStatus, 'NONE');
+    assert.deepEqual(await ok(as(importer, () => actions.sendClaimEmails({ clubId: club.id, importIds: [fayImport.id], sendWhileClosed: true }))), { queued: 1, skipped: 0, limited: 0 });
+    // Delivery passes the club's window and the student's saved zone, or the deadline's own zone before they have an account.
+    const sent = [], deliver = loader(prisma, request, { '@/utils/email': { invitationEmailConfig: () => ({}), sendApplicationClaimEmail: async message => { sent.push(message); } } })('utils/application-claim-delivery.ts');
+    await prisma.user.update({ where: { id: fay.id }, data: { timezone: 'America/Denver' } });
+    await prisma.club.update({ where: { id: club.id }, data: { applicationDeadlineTimezone: 'America/Chicago' } });
+    const newcomer = await prisma.importedApplication.create({ data: { clubId: club.id, roundId: round.id, email: `new${tag}@virginia.edu`, fileHash: 'e'.repeat(64), importedById: importer.id } });
+    await ok(as(importer, () => actions.sendClaimEmails({ clubId: club.id, importIds: [newcomer.id], sendWhileClosed: true })));
+    await deliver.processApplicationClaimEmails(10, club.id);
+    const mail = importId => { const m = sent.find(x => x.importId === importId); return [m.recipient, m.applicationOpen, m.applicationDeadline.toISOString(), m.timeZone]; };
+    assert.deepEqual(mail(fayImport.id), [fay.email, true, passed.toISOString(), 'America/Denver']);
+    assert.deepEqual(mail(newcomer.id), [newcomer.email, true, passed.toISOString(), 'America/Chicago']);
+    assert.equal((await prisma.importedApplication.findUniqueOrThrow({ where: { id: newcomer.id } })).emailStatus, 'SENT');
+    // Imported applicants follow the club's deadline like everyone else.
+    await ok(as(fay, () => actions.startImportedApplication(fayImport.id)));
+    await assert.rejects(ok(as(fay, () => applications.submitApplication({ clubId: club.id, answers: [{ questionId: why.id, response: 'On time?' }] }))), /closed|no longer|not accepting/i);
+
     // 10. The switch off stops imports and sends, not reading the list.
     await prisma.club.update({ where: { id: club.id }, data: { features: { csvExport: false } } });
     await assert.rejects(ok(as(importer, () => actions.previewApplicantImport(sheet()))), /aren't turned on/);
     assert.ok((await ok(as(reviewer, () => actions.listImportedApplications({ clubId: club.id })))).rows.length >= 1);
-    assert.ok(await prisma.auditLog.count({ where: { clubId: club.id, action: 'club.applicant-import.confirm' } }) === 1);
+    assert.ok(await prisma.auditLog.count({ where: { clubId: club.id, action: 'club.applicant-import.confirm' } }) === 2);
   } finally {
     if (pausedBefore === undefined) delete process.env.COMMUNICATIONS_EMAIL_ENABLED; else process.env.COMMUNICATIONS_EMAIL_ENABLED = pausedBefore;
     await prisma.$disconnect();
