@@ -4,7 +4,8 @@ const {chromium}=require('playwright'),{fixture}=require('./helpers/scheduling-u
 // real page then hides its content and loads again while it checks that access. The result of the approval
 // must stay on screen through that, until the leader closes it, and a leader who isn't an owner must be able
 // to read that an owner still has to approve the panels.
-const schedulePage=()=>fixture({
+// move: a non-owner's sheet that only moves a time within a room an owner already approved (nothing waits).
+const schedulePage=(move=false)=>fixture({
  entry:`import React from'react';import{createRoot}from'react-dom/client';import{InterviewReadScope}from'@/components/interviews/interview-read-scope';import{RoomManager}from'@/components/interviews/room-manager';
   createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-6xl p-5"><InterviewReadScope clubId={window.initial.club.id}><RoomManager clubId={window.initial.club.id}/></InterviewReadScope></main>);`,
  extraMocks:{
@@ -17,10 +18,11 @@ const schedulePage=()=>fixture({
   '@/lib/availability-workspace-read':"exports.getRoundStaffingCoverage=async()=>null",
   '@/actions/interview-schedule':`const ok=data=>({$action:'outclass.action/v1',ok:true,data}),no=async()=>{throw Error('Not in this fixture')};
    const row={rowNumber:2,status:'READY',message:'',warnings:[],applicationId:'a',applicant:'Ada Lee',when:'Mon, Sep 14, 3:00 PM',room:'Rouss 101',interviewers:['Ian Interviewer'],plan:{}};
-   let pending={id:'import',filename:'schedule.csv',uploadedBy:'Uma Uploader',uploadedAt:'2099-09-07T15:00:00.000Z',rows:[row,{...row,rowNumber:3,applicant:'Eve Park'}],summary:{ready:2,moves:0,unchanged:0,problems:0},planKey:'k',timezone:'America/New_York',approvesPanels:false};
+   let pending={id:'import',filename:'schedule.csv',uploadedBy:'Uma Uploader',uploadedAt:'2099-09-07T15:00:00.000Z',rows:[row,{...row,rowNumber:3,applicant:'Eve Park'}],summary:{ready:2,moves:0,unchanged:0,problems:0},planKey:'k',timezone:'America/New_York',approvesPanels:false,leavesPanelsWaiting:true};
+   if(${move})pending={...pending,rows:[{...row,status:'MOVE',message:'Moves from Mon, Sep 14, 2:00 PM.'}],summary:{ready:0,moves:1,unchanged:0,problems:0},leavesPanelsWaiting:false};
    exports.previewInterviewSchedule=no;exports.saveInterviewSchedule=no;exports.discardInterviewSchedule=no;
    exports.getPendingInterviewSchedule=async()=>ok(pending);
-   exports.approveInterviewSchedule=async()=>{pending=null;const refreshed=()=>dispatchEvent(new Event('fixture:access-refreshed'));refreshed();setTimeout(refreshed,150);return ok({booked:2,moved:0,rooms:1,panelsApproved:false,panelsWaiting:1,ownersNotified:1})}`,
+   exports.approveInterviewSchedule=async()=>{pending=null;const refreshed=()=>dispatchEvent(new Event('fixture:access-refreshed'));refreshed();setTimeout(refreshed,150);return ok(${move}?{booked:0,moved:1,rooms:0,panelsApproved:false,panelsWaiting:0,ownersNotified:0}:{booked:2,moved:0,rooms:1,panelsApproved:false,panelsWaiting:1,ownersNotified:1})}`,
  },
  })
 // Holds the page's reload (getRoomWorkspace) so the moment it is hidden while access is checked can be read.
@@ -70,6 +72,22 @@ test('schedule approval: while access is checked again, the waiting schedule and
   // Access confirmed: the schedule is read again, and nothing reopens by itself.
   release();await shown(page);await waiting.waitFor();assert.equal(await panel.count(),0)
   await page.getByRole('button',{name:'Review'}).click();await panel.getByText('Ada Lee').waitFor()
+  assert.deepEqual(errors,[])
+ }finally{await browser?.close();await f.close()}
+})
+
+test('schedule approval: a non-owner who only moves a time within an approved room is told interviewers keep their access, not to wait for an owner',{timeout:120000},async()=>{
+ const f=await schedulePage(true);let browser
+ try{
+  browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message))
+  await page.goto(f.url);await page.getByText('Interview schedule waiting for approval').waitFor()
+  await page.getByRole('button',{name:'Review'}).click()
+  const panel=page.getByRole('dialog',{name:'Approve new times'});await panel.getByText('Interviewers keep their access to these interviews.').waitFor()
+  assert.equal(await panel.getByText(/New rooms’ panels/).count(),0,'the review names no room waiting for an owner')
+  await panel.getByRole('button',{name:'Approve 1 new time'}).click()
+  const result=panel.getByRole('status').filter({hasText:'0 booked · 1 moved'});await result.waitFor()
+  await result.getByText('Applicants were told their interview times. Interviewers can open these interviews now.').waitFor()
+  assert.equal(await result.getByText(/owner/).count(),0,'no owner approval is claimed')
   assert.deepEqual(errors,[])
  }finally{await browser?.close();await f.close()}
 })
