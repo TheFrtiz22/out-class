@@ -1,4 +1,5 @@
 import { ActionError } from "@/lib/action-result";
+import { hasMailboxProof } from "@/lib/mailbox-proof";
 import { UNIVERSITY_VERIFICATION_UNAVAILABLE_MESSAGE, verificationRequiredMessage, type VerificationContext } from "@/lib/invitation-access";
 export class UniversityVerificationError extends ActionError {
   /** How this account can confirm its mailbox and the school's name, for the refusal copy only. */
@@ -25,18 +26,14 @@ export function hasConfirmedUniversityEmail(account: {
   const { user, supabaseUser: auth } = account;
   const sent = Date.parse(auth.confirmation_sent_at || "");
   const confirmed = Date.parse(auth.email_confirmed_at || "");
-  // Only the recovery endpoint writes this receipt after consuming an email
-  // recovery token. User-editable metadata is never accepted as identity proof.
-  const receipt = auth.app_metadata?.outclass_verified_email;
-  const proof = receipt && typeof receipt === "object" ? receipt as Record<string, unknown> : undefined;
-  const recovered = proof?.method === "password_recovery_v1" && proof.userId === auth.id &&
-    proof.email === auth.email?.trim().toLowerCase() && proof.emailConfirmedAt === auth.email_confirmed_at &&
-    typeof proof.verifiedAt === "string" && Number.isFinite(Date.parse(proof.verifiedAt)) &&
-    Date.parse(proof.verifiedAt) >= confirmed && Date.parse(proof.verifiedAt) <= Date.now();
+  // Only the server writes this record, after Auth consumed a token it emailed (lib/mailbox-proof.ts).
+  // User-editable metadata is never accepted as identity proof. A sign-up needs it because the server sets
+  // the password after the code (lib/email-confirmation.ts), and Auth then clears confirmation_sent_at.
+  const proven = hasMailboxProof(auth);
   const microsoft = auth.identities?.some(identity => identity.provider === "azure" && identity.user_id === auth.id &&
     typeof identity.identity_data?.email === "string" && identity.identity_data.email.trim().toLowerCase() === auth.email?.trim().toLowerCase());
   return auth.id === user.id && auth.email?.trim().toLowerCase() === user.email.trim().toLowerCase() &&
-    Number.isFinite(confirmed) && (microsoft || recovered ||
+    Number.isFinite(confirmed) && (microsoft || proven ||
       (auth.app_metadata?.email_verification_skipped !== true && Number.isFinite(sent) && confirmed >= sent));
 }
 

@@ -35,6 +35,11 @@ function sameEmail(record: unknown, user: ConfirmedUser) {
     (value.userId === undefined || value.userId === user.id);
 }
 
+/** True when this server recorded the password as set by a verified session, with every other session ended. */
+export function passwordRecorded(user: ConfirmedUser) {
+  return sameEmail(user.app_metadata?.[PASSWORD_SECURED_KEY], user);
+}
+
 /**
  * True when the account's password needs no change at this verification. The record lives in
  * app_metadata, which only the service role can write; password recovery writes its own record, and
@@ -42,7 +47,7 @@ function sameEmail(record: unknown, user: ConfirmedUser) {
  */
 export function passwordAlreadySecured(user: ConfirmedUser) {
   const metadata = user.app_metadata ?? {};
-  if (sameEmail(metadata[PASSWORD_SECURED_KEY], user)) return true;
+  if (passwordRecorded(user)) return true;
   if (sameEmail(metadata.outclass_verified_email, user)) return true;
   if (user.invited_at) return true;
   const confirmedAt = Date.parse(user.email_confirmed_at || "");
@@ -103,10 +108,13 @@ async function adminHasVerifiedFactor(admin: AdminClient, userId: string) {
  * the address owner cannot be told here, so the caller refuses and the owner uses password recovery. The
  * factors are read through the service role before any change; if they cannot be read, nothing changes.
  *
+ * Setting the password as an administrator also makes Auth clear confirmation_sent_at, so a caller whose
+ * user just entered an emailed code passes that proof (lib/mailbox-proof.ts) to be written with the record.
+ *
  * Each step is safe to repeat, so a later verification finishes an incomplete one. The new session is
  * returned for the caller to attach.
  */
-export async function secureVerifiedAccount(client: SessionClient, admin: AdminClient, user: ConfirmedUser, password: string | undefined) {
+export async function secureVerifiedAccount(client: SessionClient, admin: AdminClient, user: ConfirmedUser, password: string | undefined, proof: Record<string, unknown> = {}) {
   const blocked = { passwordSaved: false, secured: false, recorded: false, session: null, factorBlocked: true };
   if (hasVerifiedFactor(user)) return blocked;
   // Checked again through the service role before anything changes; when the factors cannot be read, nothing changes.
@@ -131,7 +139,7 @@ export async function secureVerifiedAccount(client: SessionClient, admin: AdminC
   if (!(await setPasswordAfterConfirmation(client, finalPassword)).saved) return failed;
   if (!(await succeeded(() => client.auth.signOut({ scope: "others" })))) return failed;
   const recorded = await succeeded(() => admin.auth.admin.updateUserById(user.id, {
-    app_metadata: { [PASSWORD_SECURED_KEY]: { userId: user.id, email: user.email?.trim().toLowerCase(), securedAt: new Date().toISOString() } },
+    app_metadata: { [PASSWORD_SECURED_KEY]: { userId: user.id, email: user.email?.trim().toLowerCase(), securedAt: new Date().toISOString() }, ...proof },
   }));
   return { passwordSaved: saved, secured: true, recorded, session, factorBlocked: false };
 }
