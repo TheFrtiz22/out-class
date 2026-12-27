@@ -12,18 +12,19 @@ import { resolveAccountSchool } from "@/utils/school-scope";
 import { ActionError, actionResult } from "@/lib/action-result";
 import { boundedParse } from "@/lib/bounded-input";
 import { hasPermission, type ClubPermission } from "@/lib/permissions";
-import { answerErrors, applicationAnswersKey, wordCount, type ApplicationQuestion } from "@/lib/student-applications";
+import { answerErrors, answerText, applicationAnswersKey, wordCount, type ApplicationQuestion } from "@/lib/student-applications";
+import { applicationAvailability } from "@/lib/club-settings";
 import { applicationFormVersion } from "@/lib/application-form-version";
-import { hasConfirmedUniversityEmail } from "@/utils/verified-email-policy";
+import { hasConfirmedUniversityEmail, verificationRemedyFor } from "@/utils/verified-email-policy";
 import { prepareVerifiedSchoolAccount } from "@/utils/school-identity";
 import { claimImportedApplications } from "@/utils/imported-application-claim";
 import { saveApplicationDraft } from "@/actions/applications";
 import { processApplicationClaimEmails } from "@/utils/application-claim-delivery";
 import { after } from "next/server";
 import {
-  APPLICANT_SHEET_MAX_BYTES, IMPORT_NOTE_CHARS, IMPORT_NOTE_WORDS,
-  applicantSheetPlanKey, applicantSheetSummary, classifyApplicantSheet, planApplicantSheet,
-  type ApplicantRowStatus, type ExtraAnswer, type ImportedAnswer, type SheetQuestion,
+  APPLICANT_SHEET_MAX_BYTES, APPLICANT_SHEET_MAX_COLUMNS, IMPORT_NOTE_CHARS, IMPORT_NOTE_WORDS, NEEDS_EMAIL_COLUMN,
+  applicantSheetPlanKey, applicantSheetSummary, classifyApplicantSheet, matchApplicantColumns, readApplicantSheet,
+  type ApplicantRowStatus, type ApplicantSheetRow, type ColumnPlan, type ColumnUse, type ExtraAnswer, type ImportedAnswer, type SheetQuestion,
 } from "@/lib/applicant-import-sheet";
 
 /**
@@ -50,7 +51,9 @@ const IMPORT_CAPS: ClubPermission[] = ["applicants.import", "applicants.identify
 const REVIEW_CAPS: ClubPermission[] = ["applications.review", "applicants.identify"];
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const id = z.string().uuid();
-const sheetInput = z.object({ clubId: id, filename: z.string().trim().min(1).max(255).regex(/\.csv$/i, "Choose a CSV file."), csv: z.string().max(APPLICANT_SHEET_MAX_BYTES) }).strict();
+const sheetInput = z.object({ clubId: id, filename: z.string().trim().min(1).max(255).regex(/\.csv$/i, "Choose a CSV file."), csv: z.string().max(APPLICANT_SHEET_MAX_BYTES),
+  /** What the leader uses each column for (checked by matchApplicantColumns); left out, headings decide. */
+  columns: z.array(z.string().max(60)).max(APPLICANT_SHEET_MAX_COLUMNS).optional() }).strict();
 
 async function assertUnderRateLimit(userId: string) {
   const recent = await prisma.auditLog.count({ where: { actorId: userId, action: { in: [AUDIT.preview, AUDIT.import] }, createdAt: { gte: new Date(Date.now() - HOUR) } } });
@@ -80,24 +83,40 @@ async function appliedEmails(tx: AppTransactionClient, clubId: string, emails: s
   return new Set(rows.map(r => r.student.email.toLowerCase()));
 }
 
-async function classifySheet(tx: AppTransactionClient, clubId: string, csv: string) {
+/** The club's opening and deadline: imported applicants can submit only while applications are open. */
+const applicationWindow = (tx: AppTransactionClient, clubId: string) =>
+  tx.club.findUniqueOrThrow({ where: { id: clubId }, select: { applicationOpen: true, applicationDeadline: true } });
+const windowView = (w: { applicationOpen: boolean; applicationDeadline: Date | null }) => ({ applicationOpen: w.applicationOpen, applicationDeadline: w.applicationDeadline?.toISOString() ?? null });
+/** An answer as people read it: "Choose any" answers are stored as a list. */
+const readable = (type: ApplicationQuestion["type"] | undefined, response: string) => type ? answerText({ type }, response) || response : response;
+
+async function classifySheet(tx: AppTransactionClient, clubId: string, csv: string, columns?: string[]) {
   const questions = await formQuestions(tx, clubId);
-  const { plan, records } = planApplicantSheet(csv, questions as SheetQuestion[]);
+  const sheet = readApplicantSheet(csv), { records } = sheet;
+  const plan = matchApplicantColumns(sheet, questions as SheetQuestion[], columns);
+  // Without a column saying who applied there is nothing to check yet: the leader chooses one.
+  if (plan.needsEmail) return { plan, sheet, rows: [] as ApplicantSheetRow[], questions };
   const pending = await tx.importedApplication.findMany({ where: { clubId, status: "PENDING" }, select: { email: true } });
   const draft = classifyApplicantSheet(records, plan, questions as SheetQuestion[], { pendingEmails: new Set(), appliedEmails: new Set() });
   const emails = [...new Set(draft.map(r => r.email).filter(Boolean))];
   const rows = classifyApplicantSheet(records, plan, questions as SheetQuestion[], { pendingEmails: new Set(pending.map(p => p.email)), appliedEmails: await appliedEmails(tx, clubId, emails) });
-  return { plan, rows, questions };
+  return { plan, sheet, rows, questions };
 }
+/** Confirm must find the same people and the same use of every column as the preview showed. */
+const planKeyOf = (rows: ApplicantSheetRow[], plan: ColumnPlan) => hash(JSON.stringify([applicantSheetPlanKey(rows), plan.uses]));
 
 export type ApplicantImportPreview = {
   summary: ReturnType<typeof applicantSheetSummary>; planKey: string; round: string
   matched: { prompt: string; header: string }[]; unanswered: string[]; extraHeaders: string[]
+  /** Every column with an example value, and what it is used for; the leader can change it. */
+  columns: { header: string; sample: string; use: ColumnUse }[]; questions: { id: string; prompt: string }[]
+  needsEmail: boolean; emailHint: string | null
+  applications: { applicationOpen: boolean; applicationDeadline: string | null }
   rows: { rowNumber: number; status: ApplicantRowStatus; message: string; email: string; name: string; answered: number }[]
 };
 
 async function previewApplicantImportCommand(raw: unknown): Promise<ApplicantImportPreview> {
-  const data = sheetInput.parse(raw);
+  const data = boundedParse(sheetInput, raw);
   const { user } = await requireClubPermission(data.clubId, IMPORT_CAPS);
   await assertUnderRateLimit(user.id);
   await auditSupportAction("platform.impersonation.applicant-import.preview", data.clubId);
@@ -105,8 +124,11 @@ async function previewApplicantImportCommand(raw: unknown): Promise<ApplicantImp
     await authorizeClubTransaction(tx, data.clubId, user.id, IMPORT_CAPS, { readOnly: true });
     await assertSwitch(tx, data.clubId);
     const round = await firstRound(tx, data.clubId);
-    const { plan, rows } = await classifySheet(tx, data.clubId, data.csv);
-    return { summary: applicantSheetSummary(rows), planKey: hash(applicantSheetPlanKey(rows)), round: round.name,
+    const { plan, sheet, rows, questions } = await classifySheet(tx, data.clubId, data.csv, data.columns);
+    return { summary: applicantSheetSummary(rows), planKey: planKeyOf(rows, plan), round: round.name,
+      columns: sheet.headers.map((header, i) => ({ header: header.trim().slice(0, 500), sample: (sheet.records.find(r => r[i]?.trim())?.[i] ?? "").trim().slice(0, 80), use: plan.uses[i] })),
+      questions: questions.map(q => ({ id: q.id, prompt: q.prompt })), needsEmail: plan.needsEmail, emailHint: plan.emailHint,
+      applications: windowView(await applicationWindow(tx, data.clubId)),
       matched: plan.matched.map(({ prompt, header }) => ({ prompt, header })), unanswered: plan.unanswered.map(u => u.prompt), extraHeaders: plan.extraHeaders,
       rows: rows.map(r => ({ rowNumber: r.rowNumber, status: r.status, message: r.message, email: r.email, name: r.name, answered: r.answers.length })) };
   }, { timeout: 20_000 });
@@ -115,7 +137,7 @@ async function previewApplicantImportCommand(raw: unknown): Promise<ApplicantImp
 }
 
 async function confirmApplicantImportCommand(raw: unknown) {
-  const data = sheetInput.extend({ planKey: z.string().regex(/^[0-9a-f]{64}$/) }).strict().parse(raw);
+  const data = boundedParse(sheetInput.extend({ planKey: z.string().regex(/^[0-9a-f]{64}$/) }).strict(), raw);
   const { user } = await requireClubPermission(data.clubId, IMPORT_CAPS);
   await assertUnderRateLimit(user.id);
   await auditSupportAction("platform.impersonation.applicant-import.confirm", data.clubId);
@@ -127,15 +149,16 @@ async function confirmApplicantImportCommand(raw: unknown) {
     await assertClubOperational(tx, data.clubId);
     await assertSwitch(tx, data.clubId);
     const round = await firstRound(tx, data.clubId);
-    const { rows } = await classifySheet(tx, data.clubId, data.csv);
-    if (hash(applicantSheetPlanKey(rows)) !== data.planKey) throw new ActionError("Something changed since the preview (someone applied or was imported). Nothing was imported; check the sheet again.", "STALE");
+    const { plan, rows } = await classifySheet(tx, data.clubId, data.csv, data.columns);
+    if (plan.needsEmail) throw new ActionError(NEEDS_EMAIL_COLUMN, "INVALID");
+    if (planKeyOf(rows, plan) !== data.planKey) throw new ActionError("Something changed since the preview (someone applied or was imported, or your form changed). Nothing was imported; check the sheet again.", "STALE");
     const ready = rows.filter(r => r.status === "READY");
     if (!ready.length) throw new ActionError("No one on the sheet is ready to import.", "INVALID");
     const created = await tx.importedApplication.createMany({ skipDuplicates: true, data: ready.map(r => ({
       clubId: data.clubId, roundId: round.id, email: r.email, name: r.name, answers: r.answers, extraAnswers: r.extraAnswers,
       submittedAt: r.submittedAt ? new Date(r.submittedAt) : null, fileHash, importedById: user.id })) });
     await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: data.clubId, action: AUDIT.import,
-      details: { fileHash, filename: data.filename, rows: rows.length, imported: created.count, ...applicantSheetSummary(rows) } } });
+      details: { fileHash, filename: data.filename, rows: rows.length, imported: created.count, columnsChosen: !!data.columns, ...applicantSheetSummary(rows) } } });
     return { imported: created.count };
   }, { maxWait: 5_000, timeout: 30_000 });
 }
@@ -149,24 +172,25 @@ async function listImportedApplicationsCommand(raw: unknown) {
   await auditSupportAction("platform.impersonation.applicant-import.list", clubId);
   return prisma.$transaction(async tx => {
     await authorizeClubTransaction(tx, clubId, user.id, ["applicants.identify"], { readOnly: true });
-    const [questions, rows, account] = await Promise.all([
-      tx.applicationQuestion.findMany({ where: { clubId }, select: { id: true, prompt: true, archivedAt: true, order: true }, orderBy: [{ order: "asc" }, { id: "asc" }] }),
+    const [questions, rows, account, window] = await Promise.all([
+      tx.applicationQuestion.findMany({ where: { clubId }, select: { id: true, prompt: true, type: true, archivedAt: true, order: true }, orderBy: [{ order: "asc" }, { id: "asc" }] }),
       tx.importedApplication.findMany({ where: { clubId, status: { in: ["PENDING", "CLAIMED", "ALREADY_APPLIED"] } }, orderBy: [{ status: "asc" }, { importedAt: "desc" }], take: 2000,
         include: { round: { select: { name: true } }, scoredBy: { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } } } } } }),
       tx.user.findUnique({ where: { id: user.id }, select: { email: true } }),
+      applicationWindow(tx, clubId),
     ]);
-    const prompt = new Map(questions.map(q => [q.id, q.prompt]));
+    const asked = new Map(questions.map(q => [q.id, q]));
     const applied = await appliedEmails(tx, clubId, rows.filter(r => r.status === "PENDING").map(r => r.email));
     const own = account?.email.toLowerCase();
     return {
-      canReview, canImport,
+      canReview, canImport, applications: windowView(window),
       rows: rows.map(r => ({
         id: r.id, revision: r.revision, status: r.status, email: r.email, name: r.name, round: r.round.name,
         submittedAt: r.submittedAt?.toISOString() ?? null, importedAt: r.importedAt.toISOString(),
         // Someone with this email applied in OutClass since (their submission closes this on its own).
         appliedSince: r.status === "PENDING" && applied.has(r.email),
         own: r.email === own,
-        answers: (r.answers as ImportedAnswer[]).map(a => ({ prompt: prompt.get(a.questionId) ?? "Removed question", response: a.response })),
+        answers: (r.answers as ImportedAnswer[]).map(a => ({ prompt: asked.get(a.questionId)?.prompt ?? "Removed question", response: readable(asked.get(a.questionId)?.type, a.response) })),
         extraAnswers: r.extraAnswers as ExtraAnswer[],
         // No one sees the club's score and note on their own application (as with reviewer notes).
         ...(r.email === own ? { score: null, note: null, scoredBy: null, scoredAt: null } : {
@@ -228,7 +252,7 @@ async function withdrawImportedApplicationCommand(raw: unknown) {
 
 /** Queues claim emails for the chosen pending imports; delivery runs after the response and by cron. */
 async function sendClaimEmailsCommand(raw: unknown) {
-  const data = boundedParse(z.object({ clubId: id, importIds: z.array(id).min(1).max(SEND_BATCH) }).strict(), raw);
+  const data = boundedParse(z.object({ clubId: id, importIds: z.array(id).min(1).max(SEND_BATCH), sendWhileClosed: z.boolean().optional() }).strict(), raw);
   const { user } = await requireClubPermission(data.clubId, IMPORT_CAPS);
   if (process.env.COMMUNICATIONS_EMAIL_ENABLED === "false") throw new ActionError("OutClass email is paused right now. Nothing was sent; try again later.", "UNAVAILABLE");
   await auditSupportAction("platform.impersonation.applicant-import.send", data.clubId);
@@ -236,8 +260,10 @@ async function sendClaimEmailsCommand(raw: unknown) {
     await authorizeClubTransaction(tx, data.clubId, user.id, IMPORT_CAPS, { sharedClubLock: true });
     await assertClubOperational(tx, data.clubId);
     await assertSwitch(tx, data.clubId);
-    const club = await tx.club.findUniqueOrThrow({ where: { id: data.clubId }, select: { invitationEmailEnabled: true } });
+    const club = await tx.club.findUniqueOrThrow({ where: { id: data.clubId }, select: { invitationEmailEnabled: true, applicationOpen: true, applicationDeadline: true } });
     if (!club.invitationEmailEnabled) throw new ActionError("This club has invitation emails turned off. Turn them on in the club's settings to send claim emails.", "FORBIDDEN");
+    // Students couldn't submit yet, so the leader has to have seen that (the screen asks, then sends this).
+    if (!data.sendWhileClosed && !applicationAvailability(club)) throw new ActionError("Your club’s applications are closed, so students couldn’t submit yet. Nothing was sent. To email them anyway, press Send again.", "INVALID");
     const ids = [...new Set(data.importIds)].sort();
     await tx.$queryRaw`SELECT id FROM "ImportedApplication" WHERE id = ANY(${ids}::text[]) AND "clubId" = ${data.clubId} ORDER BY id FOR UPDATE`;
     const rows = await tx.importedApplication.findMany({ where: { id: { in: ids }, clubId: data.clubId } });
@@ -283,7 +309,9 @@ type ClaimView = {
  * email proven by mailbox confirmation, under the verified-email policy. */
 async function verifiedStudent() {
   const account = await requireAuth({ verifyEmail: true });
-  if (!hasConfirmedUniversityEmail(account)) throw new ActionError("Verify your UVA email to open this application.", "FORBIDDEN");
+  if (!hasConfirmedUniversityEmail(account)) throw new ActionError(verificationRemedyFor(account) === "provider"
+    ? "Verify your UVA email to open this application: sign out, then sign in with Microsoft again."
+    : "Verify your UVA email to open this application: send yourself a password reset from Account settings, then sign in again.", "FORBIDDEN");
   await prepareVerifiedSchoolAccount(account);
   return account.user;
 }
@@ -306,7 +334,7 @@ function fitAnswers(questions: ApplicationQuestion[], answers: ImportedAnswer[],
     if (!current.has(a.questionId)) continue;
     (Object.keys(answerErrors(questions, [...kept, a], false)).includes(a.questionId) ? misfit : fit).push(a);
   }
-  return { fit, misfit, prompt: (id: string) => current.get(id)?.prompt ?? "" };
+  return { fit, misfit, prompt: (id: string) => current.get(id)?.prompt ?? "", type: (id: string) => current.get(id)?.type };
 }
 
 async function getImportedApplicationCommand(raw: unknown): Promise<ClaimView> {
@@ -317,13 +345,13 @@ async function getImportedApplicationCommand(raw: unknown): Promise<ClaimView> {
     const row = await claimableImport(tx, user.id, importId);
     const questions = await formQuestions(tx, row.clubId) as unknown as ApplicationQuestion[];
     const answers = row.answers as ImportedAnswer[];
-    const { fit, misfit, prompt } = fitAnswers(questions, answers);
+    const { fit, misfit, prompt, type } = fitAnswers(questions, answers);
     const answered = new Set(fit.map(a => a.questionId));
     return {
       id: row.id, status: row.status as ClaimView["status"], club: { id: row.club.id, name: row.club.name, logoUrl: row.club.logoUrl },
       submittedAt: row.submittedAt?.toISOString() ?? null,
-      answers: fit.map(a => ({ prompt: prompt(a.questionId), response: a.response })),
-      reenter: misfit.map(a => ({ prompt: prompt(a.questionId), response: a.response })),
+      answers: fit.map(a => ({ prompt: prompt(a.questionId), response: readable(type(a.questionId), a.response) })),
+      reenter: misfit.map(a => ({ prompt: prompt(a.questionId), response: readable(type(a.questionId), a.response) })),
       alsoOnForm: row.extraAnswers as ExtraAnswer[],
       toAnswer: questions.filter(q => !answered.has(q.id) && !misfit.some(m => m.questionId === q.id)).map(q => q.prompt),
       applicationId: row.applicationId,
