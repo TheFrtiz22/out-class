@@ -22,15 +22,12 @@ const GATED = [
   'actions/interview-schedule.ts#saveInterviewSchedule',
   'actions/interview-schedule.ts#getPendingInterviewSchedule',
   'actions/interview-schedule.ts#approveInterviewSchedule',
-  // Club exports: every CSV and the Excel workbook
-  'app/api/club-exports/route.ts#GET',
-];
-
-// KNOWN GAP, not an approved exemption: the member roster upload needs only "members.manage" and does
-// not read the csvExport switch. Once it has both checks, move these to GATED (the test says so).
-const KNOWN_GAPS = [
+  // Member roster
   'actions/roster-import.ts#previewRosterImport',
   'actions/roster-import.ts#confirmRosterImport',
+  'actions/club-onboarding.ts#recordRosterImport',
+  // Club exports: every CSV and the Excel workbook
+  'app/api/club-exports/route.ts#GET',
 ];
 
 // Reach only the shared file-type list (lib/task-file-content.ts): task files may be spreadsheets, stored as
@@ -48,17 +45,16 @@ const missing = (overlay, entry) => analyze(overlay, entry.split('#')[0])[entry]
 const source = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 test('every club sheet upload and club data download checks the csvExport switch and a president-only permission', () => {
-  const exempt = new Set([...KNOWN_GAPS, ...ATTACHMENTS]);
+  const exempt = new Set(ATTACHMENTS);
   const ungated = Object.entries(current).filter(([entry, r]) => !exempt.has(entry) && r.missing.length).map(([entry, r]) => `${entry} is missing: ${r.missing.join(', ')} (uses ${r.uses.join(', ')})`);
   assert.deepEqual(ungated, [], FIX);
 });
 
 test('the list of club data entry points is complete and current', () => {
-  assert.deepEqual(Object.keys(current).sort(), [...GATED, ...KNOWN_GAPS, ...ATTACHMENTS].sort(), `A club data entry point was added, renamed or removed. ${FIX}`);
+  assert.deepEqual(Object.keys(current).sort(), [...GATED, ...ATTACHMENTS].sort(), `A club data entry point was added, renamed or removed. ${FIX}`);
 });
 
-test('the known gaps are still gaps, and attachments are still only stored', () => {
-  for (const entry of KNOWN_GAPS) assert.notDeepEqual(current[entry]?.missing, [], `${entry} now has both checks: move it to GATED.`);
+test('attachments are still only stored', () => {
   for (const entry of ATTACHMENTS) assert.deepEqual(current[entry]?.uses, ['sheet file type'], `${entry} now reads or builds a sheet, so it needs both checks.`);
 });
 
@@ -113,6 +109,7 @@ test('a new entry point is found through helpers, routes, packages and file type
   const helper = { 'lib/new-helper.ts': 'import { toCsv } from "@/lib/csv";\nexport const build = (rows: string[][]) => toCsv([], rows);' };
   assert.deepEqual(missing({ ...helper, 'app/api/new/route.ts': 'import { build } from "@/lib/new-helper";\nexport const GET = async () => new Response(build([]));' }, 'app/api/new/route.ts#GET'), both);
   assert.deepEqual(missing({ ...helper, 'actions/new.ts': 'import * as h from "@/lib/new-helper";\nexport async function run() { return h.build([]); }' }, 'actions/new.ts#run'), both);
+  assert.deepEqual(missing({ 'actions/new.ts': 'export async function run(tx: any, rows: object[]) { return tx.rosterImport.create({ data: { rows } }); }' }, 'actions/new.ts#run'), both);
   assert.deepEqual(missing({ 'actions/new.ts': 'import Papa from "papaparse";\nexport async function run(t: string) { return Papa.parse(t); }' }, 'actions/new.ts#run'), both);
   assert.deepEqual(missing({ 'actions/new.ts': 'export async function run(t: string) { const x = await import("exceljs"); return x; }' }, 'actions/new.ts#run'), both);
   assert.deepEqual(missing({ 'app/api/new/route.ts': 'export async function GET() { return new Response("a,b", { headers: { "Content-Type": "text/csv" } }); }' }, 'app/api/new/route.ts#GET'), both);

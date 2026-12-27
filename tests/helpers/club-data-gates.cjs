@@ -21,6 +21,8 @@ const DATA_FUNCTIONS = { 'lib/csv.ts': ['parseCsvRecords', 'toCsv', 'csvCell', '
 const EXPORT_BUILDERS = 'lib/club-exports.ts';
 const SHEET_PACKAGES = /^(papaparse|csv-parse|csv-parser|csv-stringify|fast-csv|@fast-csv\/.*|csvtojson|xlsx|exceljs|read-excel-file|write-excel-file|node-xlsx)(\/|$)/;
 const SHEET_TEXT = /\.(csv|tsv|xlsx?)\b|text\/csv|spreadsheetml|ms-excel/i;
+// Tables that hold an uploaded sheet: saving to one is an upload, even when the browser parsed the file.
+const UPLOAD_TABLES = new Set(['rosterImport', 'interviewScheduleImport', 'importedApplication']);
 const PERMISSION_GATES = { requireClubPermission: 1, authorizeClubTransaction: 3 }; // name → index of the permissions argument
 const GATE_FILES = { requireClubPermission: 'utils/auth.ts', authorizeClubTransaction: 'lib/club-transaction-authorization.ts', clubHasFeature: 'utils/club-features.ts', isFeatureEnabled: 'lib/club-features.ts' };
 const PER_ITEM = new Set(['map', 'flatMap', 'forEach', 'filter', 'some', 'every', 'find', 'reduce']);
@@ -209,6 +211,8 @@ function analyze(overlay = {}, only) {
         // A regular expression writes the dot as "\." and may list several endings.
         && SHEET_TEXT.test(node.text.replace(/\\/g, '').replace(/\.\((?:\?:)?/g, '.'))) data.push({ node, what: 'sheet file type', missing: GATES });
       if (ts.isCallExpression(node) && node.expression.kind === K.ImportKeyword && SHEET_PACKAGES.test(node.arguments[0]?.text ?? '')) data.push({ node, what: node.arguments[0].text, missing: GATES });
+      if (ts.isPropertyAccessExpression(node) && ['create', 'createMany', 'createManyAndReturn', 'upsert'].includes(node.name.text)
+        && ts.isPropertyAccessExpression(node.expression) && UPLOAD_TABLES.has(node.expression.name.text)) data.push({ node, what: node.expression.name.text, missing: GATES });
       if (ts.isIdentifier(node) && isReference(node) && !shadow(node, unit)) {
         let at = fromLocal(file, node.text);
         const imported = load(file).imports.get(node.text);
