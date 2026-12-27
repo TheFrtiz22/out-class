@@ -14,7 +14,7 @@ import { boundedParse } from "@/lib/bounded-input";
 import { hasPermission, type ClubPermission } from "@/lib/permissions";
 import { answerErrors, applicationAnswersKey, wordCount, type ApplicationQuestion } from "@/lib/student-applications";
 import { applicationFormVersion } from "@/lib/application-form-version";
-import { hasConfirmedUniversityEmail } from "@/utils/verified-email-policy";
+import { hasConfirmedUniversityEmail, verificationRemedyFor } from "@/utils/verified-email-policy";
 import { prepareVerifiedSchoolAccount } from "@/utils/school-identity";
 import { claimImportedApplications } from "@/utils/imported-application-claim";
 import { saveApplicationDraft } from "@/actions/applications";
@@ -283,7 +283,9 @@ type ClaimView = {
  * email proven by mailbox confirmation, under the verified-email policy. */
 async function verifiedStudent() {
   const account = await requireAuth({ verifyEmail: true });
-  if (!hasConfirmedUniversityEmail(account)) throw new ActionError("Verify your UVA email to open this application.", "FORBIDDEN");
+  if (!hasConfirmedUniversityEmail(account)) throw new ActionError(verificationRemedyFor(account) === "provider"
+    ? "Verify your UVA email to open this application: sign out, then sign in with Microsoft again."
+    : "Verify your UVA email to open this application: send yourself a password reset from Account settings, then sign in again.", "FORBIDDEN");
   await prepareVerifiedSchoolAccount(account);
   return account.user;
 }

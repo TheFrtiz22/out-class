@@ -31,19 +31,20 @@ const schemas = load("lib/onboarding-schemas.ts", { "@/lib/student-profile": { g
 // `adminRevokesSessions` models Supabase Auth ending every session when an administrator sets a password.
 // `factorsInSession: false` models a session response that does not list the account's factors.
 function authServer({ confirmedAt = null, password = null, appMetadata = {}, skewMs = 0, adminRevokesSessions = true, factorsInSession = true } = {}) {
-  const account = { id: "user-1", email: EMAIL, password, email_confirmed_at: confirmedAt, app_metadata: { provider: "email", ...appMetadata } }
+  const account = { id: "user-1", email: EMAIL, password, email_confirmed_at: confirmedAt, confirmation_sent_at: null, app_metadata: { provider: "email", ...appMetadata } }
   const sessions = new Set(), code = "123456", failures = {}, forwardedIps = [], linkTokens = new Set()
   let next = 0
   const authNow = () => new Date(Date.now() + skewMs).toISOString()
-  const user = () => ({ id: account.id, email: account.email, email_confirmed_at: account.email_confirmed_at, app_metadata: { ...account.app_metadata }, ...(factorsInSession ? { factors: account.factors } : {}) })
+  const user = () => ({ id: account.id, email: account.email, email_confirmed_at: account.email_confirmed_at, confirmation_sent_at: account.confirmation_sent_at, app_metadata: { ...account.app_metadata }, ...(factorsInSession ? { factors: account.factors } : {}) })
   const open = () => { const id = `s${++next}`; sessions.add(id); return { access_token: id, user: user() } }
   const server = {
-    account, sessions, code, failures, forwardedIps, verifies: 0,
+    account, sessions, code, failures, forwardedIps, verifies: 0, authUser: user,
     // Called before each server step so a test can act as another party between steps.
     beforeStep: async () => {},
     signUp(chosen) {
       // Supabase Auth keeps the first password for an address that is still unconfirmed.
       if (account.password === null) account.password = chosen
+      if (!account.email_confirmed_at) account.confirmation_sent_at = authNow()
     },
     signInWithPassword(typed) {
       if (!account.email_confirmed_at || typed !== account.password) return { error: { message: "Invalid login credentials" } }
@@ -96,7 +97,8 @@ function authServer({ confirmedAt = null, password = null, appMetadata = {}, ske
         assert.equal(id, account.id)
         await server.beforeStep(input.password ? "adminPassword" : "adminRecord")
         if (input.app_metadata && failures.record) return { error: { status: 500 } }
-        if (input.password) { account.password = input.password; if (adminRevokesSessions) sessions.clear() }
+        // Auth also clears the pending-confirmation time when an administrator sets a password.
+        if (input.password) { account.password = input.password; account.confirmation_sent_at = null; if (adminRevokesSessions) sessions.clear() }
         if (input.app_metadata) account.app_metadata = { ...account.app_metadata, ...input.app_metadata }
         return { error: null }
       },
@@ -365,6 +367,104 @@ test("a failed record write returns 503 and logs an error; the next code tries a
   const later = await route(server).send({ email: EMAIL, code: server.code })
   assert.deepEqual(await later.json(), { success: true, passwordUpdated: false, passwordSaved: false }, "no further password change once recorded")
   assert.ok(server.signInWithPassword("Owner-Pass-22!").session)
+})
+
+// What club invitations and imported applications check (utils/verified-email-policy.ts).
+const { hasConfirmedUniversityEmail } = load("utils/verified-email-policy.ts")
+const SECURED = { outclass_password_secured: { userId: "user-1", email: EMAIL } }
+const mailboxProven = server => hasConfirmedUniversityEmail({ user: { id: server.account.id, email: server.account.email }, supabaseUser: server.authUser() })
+
+test("a new account that entered its email code counts as a confirmed school email", async () => {
+  const server = authServer()
+  server.signUp("Owner-Pass-22!")
+  assert.equal(mailboxProven(server), false, "not before the code")
+  await route(server).send({ email: EMAIL, code: "000000", password: "Owner-Pass-22!" })
+  assert.equal(mailboxProven(server), false, "not after a wrong code")
+  assert.equal(server.account.app_metadata.outclass_verified_email, undefined)
+  assert.equal((await route(server).send({ email: EMAIL, code: server.code, password: "Owner-Pass-22!" })).status, 200)
+  assert.equal(server.account.confirmation_sent_at, null, "Auth no longer says when the email was sent")
+  assert.equal(server.account.app_metadata.outclass_verified_email.method, "email_code_v1")
+  assert.equal(mailboxProven(server), true)
+})
+
+test("an account that signed up before the record was kept gets it at its next email code", async () => {
+  const server = authServer({ confirmedAt: "2026-12-05T12:00:00.123456Z", password: "Owner-Pass-22!", appMetadata: SECURED })
+  server.sessions.add("phone")
+  assert.equal(mailboxProven(server), false)
+  assert.ok(server.signInWithPassword("Owner-Pass-22!").session)
+  assert.equal(mailboxProven(server), false, "a password sign-in proves nothing about the mailbox")
+  const response = await route(server).send({ email: EMAIL, code: server.code })
+  assert.deepEqual(await response.json(), { success: true, passwordUpdated: false, passwordSaved: false })
+  assert.equal(mailboxProven(server), true)
+  assert.equal(server.account.password, "Owner-Pass-22!")
+  assert.ok(server.sessions.has("phone"))
+})
+
+test("an account created already confirmed stays refused after password and code sign-ins", async () => {
+  for (const appMetadata of [{}, { email_verification_skipped: true }, { outclass_password_secured: { userId: "user-1", email: "earlier@virginia.edu" } }]) {
+    const server = authServer({ confirmedAt: "2026-10-05T12:00:00.000Z", password: "Owner-Pass-22!", appMetadata })
+    assert.equal(mailboxProven(server), false)
+    assert.ok(server.signInWithPassword("Owner-Pass-22!").session)
+    assert.equal((await route(server).send({ email: EMAIL, code: server.code })).status, 200)
+    assert.equal(server.account.app_metadata.outclass_verified_email, undefined)
+    assert.equal(mailboxProven(server), false, "it still needs a password reset, which ends its other sessions")
+  }
+})
+
+test("an unfinished account created already confirmed passes only once a code has replaced its password and ended its sessions", async () => {
+  const server = authServer({ confirmedAt: "2026-12-05T12:00:00.000Z", password: "Earlier-Pass-1!", appMetadata: { email_verification_skipped: true } })
+  server.sessions.add("earlier")
+  assert.equal(mailboxProven(server), false)
+  assert.equal((await route(server).send({ email: EMAIL, code: server.code, password: "Owner-Pass-22!" })).status, 200)
+  assert.equal(mailboxProven(server), true)
+  assert.ok(server.signInWithPassword("Earlier-Pass-1!").error)
+  assert.equal(server.sessions.has("earlier"), false)
+})
+
+test("a code sign-in whose mailbox record cannot be saved still signs in, stays refused, and the next code saves it", async () => {
+  for (const [failure, cause] of [["returned", 500], ["thrown", "network"], ["stalled", "timeout"]]) {
+    const server = authServer({ confirmedAt: "2026-12-05T12:00:00.000Z", password: "Owner-Pass-22!", appMetadata: SECURED })
+    const update = server.admin.auth.admin.updateUserById, warnings = [], realWarn = console.warn
+    server.admin.auth.admin.updateUserById = async () => { if (failure === "thrown") throw new Error("network"); if (failure === "stalled") return new Promise(() => {}); return { error: { status: 500 } } }
+    console.warn = message => warnings.push(message)
+    let response
+    try { response = await route(server).send({ email: EMAIL, code: server.code }) } finally { console.warn = realWarn }
+    assert.equal(response.status, 200)
+    assert.deepEqual(warnings, [`Email code verified; mailbox proof not recorded (${cause})`])
+    assert.equal(mailboxProven(server), false)
+    server.admin.auth.admin.updateUserById = update
+    assert.equal((await route(server).send({ email: EMAIL, code: server.code })).status, 200)
+    assert.equal(mailboxProven(server), true)
+  }
+})
+
+test("a sign-up whose record write fails is not signed in and is not counted as confirmed", async () => {
+  const server = authServer(), realError = console.error
+  server.signUp("Owner-Pass-22!")
+  server.failures.record = true
+  console.error = () => {}
+  try { assert.equal((await route(server).send({ email: EMAIL, code: server.code, password: "Owner-Pass-22!" })).status, 503) } finally { console.error = realError }
+  assert.equal(mailboxProven(server), false)
+})
+
+test("the mailbox record counts only for the exact account, address and confirmation, and only from server metadata", () => {
+  const { emailCodeProof, hasMailboxProof } = load("lib/mailbox-proof.ts")
+  const confirmed = "2026-12-01T12:00:00.123456Z", now = Date.parse("2026-12-02T00:00:00Z")
+  const user = { id: "user-1", email: "Student@Virginia.edu", email_confirmed_at: confirmed }
+  const proof = emailCodeProof(user, now), auth = { ...user, app_metadata: { outclass_verified_email: proof } }
+  assert.equal(proof.email, EMAIL)
+  assert.equal(hasMailboxProof(auth, now), true)
+  assert.equal(hasMailboxProof({ ...auth, email_confirmed_at: "2026-12-01T12:00:00.123Z" }, now), true, "the same instant in other precision")
+  for (const change of [{ id: "other" }, { email: "other@virginia.edu" }, { email: null }, { email_confirmed_at: null }, { email_confirmed_at: "2026-12-01T13:00:00Z" }])
+    assert.equal(hasMailboxProof({ ...auth, ...change }, now), false, JSON.stringify(change))
+  for (const change of [{ method: "browser" }, { method: undefined }, { userId: "other" }, { email: "other@virginia.edu" }, { emailConfirmedAt: "2026-11-01T00:00:00Z" }, { emailConfirmedAt: undefined }, { verifiedAt: "invalid" }, { verifiedAt: "2026-11-30T00:00:00Z" }, { verifiedAt: "2099-01-01T00:00:00Z" }])
+    assert.equal(hasMailboxProof({ ...auth, app_metadata: { outclass_verified_email: { ...proof, ...change } } }, now), false, JSON.stringify(change))
+  assert.equal(hasMailboxProof({ ...user, user_metadata: { outclass_verified_email: proof } }, now), false, "browser-editable metadata")
+  assert.equal(emailCodeProof({ ...user, email_confirmed_at: null }), null)
+  // Auth's clock ahead of this server: the record is dated from the confirmation, never before it, and counts at once.
+  const early = Date.parse(confirmed) - 90_000
+  assert.equal(hasMailboxProof({ ...user, app_metadata: { outclass_verified_email: emailCodeProof(user, early) } }, early), true)
+  assert.equal(emailCodeProof(user, Date.parse(confirmed) - 90_000).verifiedAt, new Date(Date.parse(confirmed)).toISOString())
 })
 
 test("once recorded, a code sign-in changes no password and keeps other sessions", async () => {
