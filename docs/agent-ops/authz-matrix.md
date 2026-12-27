@@ -390,3 +390,15 @@ Resources: `GET /api/club-exports?kind=reviewer-scores|decisions` (optional `rou
 | Another club's owner | refused (403) | native |
 | Phone number | only accepted, identified, not the reader's own application, not recused, with decision access (the drawer's offer-call rule) | unit, native |
 | Blind round decision | anonymous label only; no computing ID, sender or phone | unit |
+
+## 2026-12-27 · ROSTER-IMPORT-GATES · Member roster upload (branch `access/roster-import-gates`)
+Resources: `previewRosterImport`, `confirmRosterImport` (`actions/roster-import.ts`) and the unused `recordRosterImport` (`actions/club-onboarding.ts`). All need `members.import` + `members.manage` at request time and again under the club lock, then the club's `csvExport` switch. Uploader-only confirmation, club scoping and support audit unchanged.
+
+| Case | Result | Test |
+| --- | --- | --- |
+| Owner, switch on or never set | allowed | `roster-import.test` |
+| Admin or manager with `members.manage` only | refused, nothing written | `roster-import.test` |
+| `members.import` without `members.manage` | refused, nothing written | `roster-import.test` |
+| Member granted both by an owner | allowed | `roster-import.test` |
+| Permission removed, or switch turned off, between preview and confirm | confirm refused, no invitation created | `roster-import.test` |
+| Non-owner grants or removes `members.import`, or invites with it | refused | `authorization.test` |

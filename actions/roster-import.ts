@@ -10,17 +10,22 @@ import type { RosterImportRow, RosterRowStatus } from "@prisma/client";
 import { prisma, type AppTransactionClient } from "@/utils/prisma";
 import { requireClubPermission } from "@/utils/auth";
 import { auditSupportAction } from "@/utils/support-audit";
-import { hasPermission } from "@/lib/permissions";
+import { hasPermission, ROSTER_IMPORT_PERMISSIONS } from "@/lib/permissions";
+import { isFeatureEnabled } from "@/lib/club-features";
 import { onboardingIdentifierPattern } from "@/lib/platform-organization-onboarding";
 import { parseRosterCsv, validateRosterRows, rosterSummary, ROSTER_MAX_BYTES, ROSTER_MAX_ROWS, type RosterInputRow, type RosterRow } from "@/lib/roster-csv";
+
+// A president-granted upload (lib/permissions.ts OWNER_DELEGATED_PERMISSIONS) plus member management.
+const caps = ROSTER_IMPORT_PERMISSIONS;
 
 async function authorize(tx: AppTransactionClient, clubId: string, userId: string) {
   await lockOperationalClub(tx, clubId);
   // A graduate kept as owner is handOverOnly here too (lib/graduate-access.ts).
   const member = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId, clubId } } }));
   const actor = await tx.user.findUnique({ where: { id: userId }, select: { disabledAt: true } });
-  if (!actor || actor.disabledAt || !hasPermission(member, "members.manage")) throw new ActionError("Roster upload requires member-management access. Ask a club owner to grant it.", "FORBIDDEN");
+  if (!actor || actor.disabledAt || !caps.every(permission => hasPermission(member, permission))) throw new ActionError("Roster uploads need the “Upload member rosters” permission and member-management access. Ask a club owner to grant them.", "FORBIDDEN");
   const club = await tx.club.findUniqueOrThrow({ where: { id: clubId } });
+  if (!isFeatureEnabled(club.features, "csvExport")) throw new ActionError("Roster uploads aren't turned on for this club.", "FORBIDDEN");
   const configs = await tx.schoolIdentifierType.findMany({ where: { schoolId: club.schoolId, verification: "EMAIL_LOCAL_PART", emailDomain: { not: null }, school: { active: true } }, include: { school: true } });
   if (configs.length !== 1) throw new ActionError("CSV imports are not set up for this school yet. Invite members one at a time, or contact OutClass support.", "UNAVAILABLE");
   const config = configs[0];
@@ -66,7 +71,7 @@ const inputSchema = z.object({ clubId: z.string().uuid(), requestId: z.string().
 /** Preview persists input/audit only. No invitation, identity, User or membership is created. */
 async function previewRosterImportCommand(input: unknown) {
   const data = inputSchema.parse(input);
-  const { user } = await requireClubPermission(data.clubId, ["members.manage"]);
+  const { user } = await requireClubPermission(data.clubId, [...caps]);
   const inputs = parseRosterCsv(data.csv);
   const fileHash = createHash("sha256").update(data.csv).digest("hex");
   // Row outcomes are written with raw statements, which pass the ORM's support audit by. One record per
@@ -195,7 +200,7 @@ async function settleRosterRows(tx: AppTransactionClient, record: { id: string; 
 async function confirmRosterImportCommand(importId: string) {
   z.string().uuid().parse(importId);
   const hint = await prisma.rosterImport.findUniqueOrThrow({ where: { id: importId } });
-  const { user } = await requireClubPermission(hint.clubId, ["members.manage"]);
+  const { user } = await requireClubPermission(hint.clubId, [...caps]);
   await auditSupportAction("platform.impersonation.roster-import", importId);
   return prisma.$transaction(async tx => {
     const config = await authorize(tx, hint.clubId, user.id);
