@@ -1,7 +1,7 @@
 "use client"
 import { recordWorkspaceRead } from "@/lib/workspace-read-diagnostics";
 
-import { hasWorkspace } from "@/lib/permissions";
+import { hasOpenWorkspace } from "@/lib/permissions";
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { User, StudentProfile, Application, ClubMember } from '@prisma/client';
 import type { AccountClub } from '@/lib/account-data';
@@ -122,7 +122,8 @@ export function AuthProvider({ children, initialUser = null, isImpersonating = f
   };
 
   const identity = isDemoEnabled && state && demoIdentity ? demoIdentity as unknown as PopulatedUser : !hasSession ? null : bootstrapChanged ? initialUser : user;
-  const workspaces = identity?.memberships.filter(hasWorkspace) || [];
+  // A suspended club is never the selected club: it would hide the account's other clubs behind a closed page.
+  const workspaces = identity?.memberships.filter(hasOpenWorkspace) || [];
   // Impersonation flips the owner too, so the admin's and the impersonated account's copies never mix.
   const ownerId = !isDemoEnabled ? identity?.id : undefined;
   useEffect(() => { if (ownerId) adoptAutosaveOwner(ownerId); }, [ownerId]);

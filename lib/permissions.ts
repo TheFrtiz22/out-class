@@ -84,6 +84,17 @@ export function hasWorkspace(member: ClubAccess) {
     )
   )
 }
+/** Suspended by an administrator: the club's workspace is closed, though the membership and its roles remain. */
+export function isClubSuspended(member: { club?: { suspendedAt?: Date | string | null } | null } | null | undefined) {
+  return !!member?.club?.suspendedAt
+}
+/**
+ * A workspace that can be opened now. Use this, not hasWorkspace, wherever the app picks or offers a club
+ * (default club, workspace pill, club menu, search): one suspended club must never stand in for the others.
+ */
+export function hasOpenWorkspace(member: ClubAccess & { club?: { suspendedAt?: Date | string | null } | null }) {
+  return hasWorkspace(member) && !isClubSuspended(member)
+}
 export const permissionTemplates = {
   manager: clubPermissions.filter(p => !isOwnerDelegatedPermission(p)),
   recruiter: [

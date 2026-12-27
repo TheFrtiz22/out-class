@@ -84,5 +84,5 @@ test('URL restoration still waits for current membership and selected club permi
 });
 test('a club suspended after the page loaded shows the notice and never mounts the room',()=>{
  const suspended=room('applicationId=a&roundId=r',{suspendedAt:'2026-11-06T00:00:00Z'});
- assert.equal(suspended.nodes.some(node=>node.type==='Dynamic'),false);assert.ok(suspended.nodes.some(node=>node.props?.title==='This club is suspended'));
+ assert.equal(suspended.nodes.some(node=>node.type==='Dynamic'),false);assert.ok(suspended.nodes.some(node=>node.type==='ClubSuspendedNotice'));
 });

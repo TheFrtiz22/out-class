@@ -7,7 +7,7 @@ import "@/components/shell/responsive-workspace.css"
 import { PageHeader } from "@/components/ui/page-header"
 import { useFocusFrame } from "@/components/shell/focus-frame-context"
 import { InterviewKitSession } from "@/components/interview-kit-session"
-import { hasPermission } from "@/lib/permissions"
+import { hasPermission, isClubSuspended } from "@/lib/permissions"
 
 import { useApplicationState } from "@/lib/application-state"
 import { WorkspaceLoading } from "@/components/workspace-loading"
@@ -31,7 +31,7 @@ export function InterviewWorkspaceView({ onExit, scoped = false, badge, demo = f
   const { user, loading, activeClubId, selectClub } = useAuth()
   const confirm = useConfirm()
   const { leaderFocus } = useApplicationState()
-  const memberships = (user?.memberships || []).filter(m => hasPermission(m, "applications.review"))
+  const memberships = (user?.memberships || []).filter(m => !isClubSuspended(m) && hasPermission(m, "applications.review"))
   const clubId = activeClubId
   const setClubId = selectClub
   useEffect(() => {

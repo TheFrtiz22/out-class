@@ -9,7 +9,7 @@ import { TimeZoneSync } from "@/components/time-zone/time-zone-sync"
 import { WorkspaceShellContext, useShellBindingsState, type ShellBindings } from "@/components/shell/workspace-shell-context"
 import { useAuth } from "@/contexts/auth-context"
 import { useDemoMode } from "@/contexts/demo-context"
-import { hasWorkspace, type ClubAccess } from "@/lib/permissions"
+import { hasOpenWorkspace, hasWorkspace, type ClubAccess } from "@/lib/permissions"
 import { personalDestination } from "@/lib/product-navigation"
 import { personalSettingsSectionFor } from "@/lib/settings-navigation"
 import { adminNavigation, adminSectionId } from "@/lib/admin-navigation"
@@ -60,7 +60,7 @@ export function workspaceRoute(pathname: string, params: URLSearchParams, member
     }
   }
   const accessClubId = pathname.match(/^\/club-access\/([^/]+)/)?.[1]
-  const access = accessClubId ? memberships.find(member => member.clubId === decodeURIComponent(accessClubId) && hasWorkspace(member)) : undefined
+  const access = accessClubId ? memberships.find(member => member.clubId === decodeURIComponent(accessClubId) && (demo ? hasWorkspace(member) : hasOpenWorkspace(member))) : undefined
   if (access) return { kind: "club", clubId: access.clubId, membership: access, manager: true, mode: "club", sections: leaderRailSections(access, access.clubId), active: "settings", title: "Workspace access" }
   const schedule = pathname === "/settings/interviews"
   const settings = pathname.startsWith("/settings") && !schedule
