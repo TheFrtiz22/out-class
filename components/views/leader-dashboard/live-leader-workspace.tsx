@@ -18,7 +18,7 @@ import { useListSort } from "@/hooks/use-list-sort"
 import { SortControl } from "@/components/ui/sort-control"
 import { useDemoMode } from "@/contexts/demo-context"
 import { DECISION_SHEET_IMPORT_PERMISSIONS, hasPermission, isClubSuspended } from "@/lib/permissions"
-import { canExport, clubExportHref, type ClubExportKind } from "@/lib/club-exports-access"
+import { canExport, clubExportHref, interviewOfficeExportNote, missesOnlyInterviewOffice, type ClubExportKind } from "@/lib/club-exports-access"
 import { clubFeatureOn } from "@/lib/club-features"
 import { useRouter } from "next/navigation"
 import { saveVotingSelection, votingSetupHref, decisionsHref } from "@/lib/voting-navigation"
@@ -443,6 +443,9 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   const anyFileExport = exportable || answersExportable || interviewResultsExportable || reviewerScoresExportable || decisionsExportable
   const anyExport = anyFileExport || sheetDownload || pickerKinds.length > 1
   const anyImport = sheetUpload || applicantImport || importedList
+  // Everything the interview results and reviewer scores exports need except the interview office: the menu says why
+  // they are missing instead of leaving them out silently.
+  const interviewOfficeNote = csvOn && missesOnlyInterviewOffice(membership)
   const reviewButton = (canReview || canDecide) && !rejectedOnly && <Button disabled={busy} onClick={() => void startReview()}>{opening ? "Loading…" : decisionsOnly ? "Review applicants needing a decision" : "Review applicants"}</Button>
   const statusSelect = view !== "ranked" && !decisionsOnly && !rejectedOnly && <PillSelect label="Decision" prefix="Status" size="compact" className="oc-status-select" active={decisionGroup !== "all"} value={decisionGroup} onChange={value => setDecisionGroup(value as DecisionFilter)} options={decisionFilters.map(group => ({ value: group.id, label: `${group.label} (${group.id === "all" ? listData?.page.baseTotal ?? 0 : listData?.facets.decisions[group.id] ?? 0})` }))} />
   return (
@@ -536,6 +539,8 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
             {/* Recruiting settings open from the URL, so Back closes the drawer. Opening waits a frame for the menu to close. */}
             {settingsAllowed && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => openSettings("grading"))}><SlidersHorizontal aria-hidden="true" />Grading categories</DropdownMenuItem>}
             {settingsAllowed && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => openSettings("anonymous"))}><SettingsIcon aria-hidden="true" />Recruiting settings</DropdownMenuItem>}
+            {/* aria-disabled rather than disabled: arrow keys still reach it, so it is read out like any other row. */}
+            {interviewOfficeNote && <><DropdownMenuSeparator /><DropdownMenuItem aria-disabled="true" onSelect={e => e.preventDefault()} className="max-w-64 text-xs text-muted-foreground focus:bg-transparent focus:text-muted-foreground">{interviewOfficeExportNote(membership)}</DropdownMenuItem></>}
           </DropdownMenuContent>
         </DropdownMenu>}
         {pickerKinds.length > 1 && <ActionWorkflow title="Export several" description="Choose what to download: one Excel workbook with a tab for each, or separate CSV files." open={pickerOpen} onOpenChange={setPickerOpen}>
