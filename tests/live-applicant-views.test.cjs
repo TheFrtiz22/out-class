@@ -113,29 +113,33 @@ test('grading: any number of categories on their own scales, averaged out of 10;
   assert.equal(rubric.rubricScoresSchema.safeParse({ categories: [{ ...cat, score: 11 }], overall: 7, overridden: true }).success, false)
 })
 
-test('one toolbar: view · status dropdown · search · sort · filters · Export ▾ · ⋯ (uploads, imports, settings); one Review applicants button', () => {
+test('one toolbar: view · status dropdown · search · sort · filters · ⋯ (Export ▸, Import ▸, settings); one Review applicants button', () => {
   const src = read('components/views/leader-dashboard/live-leader-workspace.tsx')
-  const order = ['label="Applicant view"', '{statusSelect}', 'containerClassName="oc-toolbar-search"', 'oc-toolbar-sort', '<FilterPopover', 'aria-label="Export applicant data"', 'aria-label="More applicant tools"']
+  const order = ['label="Applicant view"', '{statusSelect}', 'containerClassName="oc-toolbar-search"', 'oc-toolbar-sort', '<FilterPopover', 'aria-label="More applicant tools"']
   const at = order.map(token => src.indexOf(token))
   assert.ok(at.every(i => i > 0), JSON.stringify(at))
   assert.deepEqual([...at].sort((a, b) => a - b), at)
-  // Each menu, up to its closing tag: every download in Export, nothing else; uploads, imports and settings in ⋯.
-  const exportStart = src.indexOf('aria-label="Export applicant data"'), moreStart = src.indexOf('aria-label="More applicant tools"')
-  const exportMenu = src.slice(exportStart, src.indexOf('</DropdownMenu>', exportStart))
-  const more = src.slice(moreStart, src.indexOf('</DropdownMenu>', moreStart))
-  for (const kind of ['applicants', 'answers', 'interview-results', 'reviewer-scores', 'decisions']) {
-    assert.match(exportMenu, new RegExp(`clubExportHref\\(membership\\.clubId, "${kind}", round \\|\\| null\\)`), kind)
-    assert.doesNotMatch(more, new RegExp(`"${kind}"`), `${kind} is not also in ⋯`)
-  }
-  assert.match(exportMenu, />Applicants<\/a>/); assert.match(exportMenu, />Answers<\/a>/)
-  assert.match(exportMenu, /setSheetDownloadOpen\(true\)[^\n]*Decision sheet…/, 'the menu item opens the round dialog instead of downloading the filtered round')
-  assert.match(exportMenu, /pickerKinds\.length > 1 && <DropdownMenuItem[\s\S]*?setPickerOpen\(true\)[\s\S]*?Several at once…/)
-  assert.doesNotMatch(exportMenu, /Upload|Import|settings/i)
-  assert.doesNotMatch(more, /clubExportHref|setPickerOpen|setSheetDownloadOpen/)
-  assert.match(more, /Upload decision sheet/); assert.match(more, /Recruiting settings/); assert.match(more, /Grading categories/); assert.match(more, /Import applicants…/)
-  // Export appears only when something is exportable; ⋯ only when it has something.
-  assert.match(src, /\{!decisionsOnly && \(exportable \|\| answersExportable \|\| interviewResultsExportable \|\| reviewerScoresExportable \|\| decisionsExportable \|\| sheetDownload \|\| pickerKinds\.length > 1\) && <DropdownMenu>/)
-  assert.match(src, /\{!decisionsOnly && \(sheetUpload \|\| applicantImport \|\| importedList \|\| settingsAllowed\) && <DropdownMenu>/)
+  assert.equal((src.match(/aria-label="More applicant tools"/g) || []).length, 1, 'one ⋯ menu, no second toolbar button')
+  // The whole ⋯ menu, up to its closing tag, so adding an item never pushes the others out of view.
+  const start = src.indexOf('aria-label="More applicant tools"')
+  const more = src.slice(start, src.indexOf('</DropdownMenu>', start))
+  const sub = name => { const k = more.indexOf(`aria-hidden="true" />${name}</DropdownMenuSubTrigger>`); assert.ok(k > 0, name); return more.slice(k, more.indexOf('</DropdownMenuSub>', k)) }
+  const exp = sub('Export'), imp = sub('Import')
+  for (const kind of ['applicants', 'answers', 'interview-results', 'reviewer-scores', 'decisions'])
+    assert.match(exp, new RegExp(`clubExportHref\\(membership\\.clubId, "${kind}", round \\|\\| null\\)`), kind)
+  assert.match(exp, />Applicants<\/a>/); assert.match(exp, />Answers<\/a>/)
+  assert.match(exp, /setSheetDownloadOpen\(true\)[^\n]*Decision sheet…/, 'the menu item opens the round dialog instead of downloading the filtered round')
+  assert.match(exp, /pickerKinds\.length > 1 && <DropdownMenuItem[\s\S]*?setPickerOpen\(true\)[\s\S]*?Several at once…/)
+  assert.doesNotMatch(exp, /setSheetOpen|setImportOpen/)
+  assert.match(imp, /setSheetOpen\(true\)[^\n]*Decision sheet…/); assert.match(imp, /setImportOpen\(true\)[^\n]*Applicants from another form…/); assert.match(imp, /Imported applicants/)
+  assert.doesNotMatch(imp, /clubExportHref|setPickerOpen|setSheetDownloadOpen/)
+  // Settings stay at the top level; downloads and uploads live only in the submenus.
+  const top = more.replace(exp, '').replace(imp, '')
+  assert.match(top, /Recruiting settings/); assert.match(top, /Grading categories/)
+  assert.doesNotMatch(top, /clubExportHref|setSheetOpen|setImportOpen/)
+  assert.match(src, /const anyExport = anyFileExport \|\| sheetDownload \|\| pickerKinds\.length > 1/)
+  assert.match(src, /const anyImport = sheetUpload \|\| applicantImport \|\| importedList/)
+  assert.match(more, /\{anyExport && <DropdownMenuSub>/); assert.match(more, /\{anyImport && <DropdownMenuSub>/)
   assert.match(src, /<PillSelect label="Decision" prefix="Status" size="compact" className="oc-status-select"/, 'status is one "Status: All ▾" dropdown with counts')
   assert.match(src, /label: `\$\{group\.label\} \(\$\{/)
   assert.match(src, /url\.searchParams\.set\("decision", value\)/, 'the status dropdown keeps ?decision=')
