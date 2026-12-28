@@ -474,7 +474,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
   const [sheetOpen, setSheetOpen] = useState(false);
   const confirm = useConfirm(), canRemove = canRemoveAttendance(member);
   const [removingId, setRemovingId] = useState<string | null>(null), [removal, setRemoval] = useState<{ text: string; failed: boolean } | null>(null);
-  const historyHeading = useRef<HTMLHeadingElement>(null);
+  const historyList = useRef<HTMLUListElement>(null);
   const [attendanceLoading, setAttendanceLoading] = useState(true);
   const [open, setOpen] = useState(false),
     [code, setCode] = useState<{ token: string; expiresAt: string; shortUrl?: string; shortCode?: string } | null>(
@@ -506,7 +506,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
     };
   }, [meeting.clubId, meeting.id, refresh]);
   async function remove(row: (typeof rows)[number]) {
-    if (removingId || !(await confirm({ title: `Remove ${row.name} from attendance?`, confirmLabel: "Remove", tone: "danger", key: `attendance-${row.id}`, returnFocus: historyHeading,
+    if (removingId || !(await confirm({ title: `Remove ${row.name} from attendance?`, confirmLabel: "Remove", tone: "danger", key: `attendance-${row.id}`, returnFocus: historyList,
       description: `They will no longer count as present at ${meeting.title}. They can check in or be marked present again.` }))) return;
     setRemovingId(row.id); setRemoval(null);
     try {
@@ -629,7 +629,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
       )}
       {error && <p role="alert">{error}</p>}
       <div className="flex items-center gap-4">
-        <h3 ref={historyHeading} tabIndex={-1} className="oc-card-heading outline-none">Attendance history{!attendanceLoading && !error ? ` · ${rows.length}` : ""}</h3>
+        <h3 className="oc-card-heading ">Attendance history{!attendanceLoading && !error ? ` · ${rows.length}` : ""}</h3>
         <Button variant="ghost" onClick={() => setRefresh((v) => v + 1)}>
           Refresh
         </Button>
@@ -640,7 +640,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
         <AttendanceSheetImporter clubId={meeting.clubId} meetingId={meeting.id} onMarked={() => setRefresh((v) => v + 1)} />
       </ActionWorkflow>}
       {removal && <p role={removal.failed ? "alert" : "status"} className={removal.failed ? "text-sm text-destructive" : "text-sm"}>{removal.text}</p>}
-      <ul className="divide-y">
+      <ul ref={historyList} tabIndex={-1} aria-label="Attendance history" className="divide-y outline-none">
         {rows.map((row) => (
           <li key={row.id} className="flex items-start justify-between gap-4 py-3 text-sm">
             <div className="min-w-0">
