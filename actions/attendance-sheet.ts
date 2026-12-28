@@ -27,7 +27,9 @@ import { isAlumniProfile } from "@/lib/graduation";
  * must be someone check-in would admit to this meeting (actions/meetings.ts checkInMeeting): a member
  * for a members-only meeting, otherwise a student at the club's school, and never an alumni account.
  * Accounts at another school are reported as not found. The preview shows back only what the sheet
- * said (no profile names, membership or review status) and sends no account IDs to the browser.
+ * said (no profile names, membership or review status) and sends no account IDs to the browser. For a
+ * person it would mark present, it also says whether the typed name fits the account, yes or no, so a
+ * mistyped ID is caught; the rule is the same for everyone.
  * Sheets are accepted from the meeting's start until UPLOAD_DAYS after its end (or start), every
  * preview and confirm is audited, and each account may run RATE_LIMIT of them an hour.
  */
@@ -71,7 +73,7 @@ async function classify(tx: AppTransactionClient, clubId: string, meetingId: str
   const lockIds = found.map(u => u.id).sort();
   if (lock && lockIds.length) await tx.$queryRaw`SELECT id FROM "User" WHERE id=ANY(${lockIds}::text[]) ORDER BY id FOR SHARE`;
   const users = found.length ? await tx.user.findMany({ where: { id: { in: found.map(u => u.id) }, disabledAt: null },
-    select: { id: true, email: true, studentProfile: { select: { computingId: true, graduatedAt: true } },
+    select: { id: true, email: true, studentProfile: { select: { computingId: true, graduatedAt: true, firstName: true, lastName: true } },
       memberships: { where: { clubId } }, attendances: { where: { eventId: meetingId }, select: { id: true } } } }) : [];
   const byComputingId = new Map<string, AttendancePerson>(), byEmail = new Map<string, AttendancePerson>();
   for (const u of users) {
@@ -81,7 +83,9 @@ async function classify(tx: AppTransactionClient, clubId: string, meetingId: str
     // Check-in refuses alumni accounts (assertNotAlumni) and non-members at members-only meetings.
     const refusal = isAlumniProfile(u.studentProfile) ? "They've graduated; alumni accounts can't check in."
       : canReadMeeting(meeting, membership) ? null : "This meeting is for members, and they aren't an active member.";
-    const person: AttendancePerson = { userId: u.id, attended: u.attendances.length > 0, refusal };
+    const person: AttendancePerson = { userId: u.id, attended: u.attendances.length > 0, refusal,
+      // Compared with the typed name on the server (signInNameDiffers); attendanceSheetRows never sends it.
+      name: u.studentProfile ? { first: u.studentProfile.firstName, last: u.studentProfile.lastName } : null };
     byEmail.set(u.email.toLowerCase(), person);
     if (u.studentProfile?.computingId) byComputingId.set(u.studentProfile.computingId.toLowerCase(), person);
   }

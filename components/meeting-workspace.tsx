@@ -611,7 +611,8 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
         />
       )}
       {error && <p role="alert">{error}</p>}
-      <div className="flex items-center gap-4">
+      {/* On a phone the buttons take their own line; they fit beside the heading on a wider screen. */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <h3 className="oc-card-heading ">Attendance history{!attendanceLoading && !error ? ` · ${rows.length}` : ""}</h3>
         <Button variant="ghost" onClick={() => setRefresh((v) => v + 1)}>
           Refresh

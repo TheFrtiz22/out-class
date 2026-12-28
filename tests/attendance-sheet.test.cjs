@@ -10,7 +10,7 @@ function load(file) {
     name => name.startsWith('@/') ? load(`${name.slice(2)}.ts`) : require(name), mod, mod.exports)
   return mod.exports
 }
-const { parseAttendanceSheet, classifyAttendanceSheet, attendanceSheetSummary, attendanceSheetPlanKey, attendanceSheetRows, ATTENDANCE_SHEET_MAX_ROWS } = load('lib/attendance-sheet.ts')
+const { parseAttendanceSheet, classifyAttendanceSheet, attendanceSheetSummary, attendanceSheetPlanKey, attendanceSheetRows, signInNameDiffers, ATTENDANCE_SHEET_MAX_ROWS } = load('lib/attendance-sheet.ts')
 
 const person = (n, over = {}) => ({ userId: `user-${n}`, attended: false, refusal: null, ...over })
 const ctx = people => ({
@@ -36,6 +36,54 @@ test('refuses sheets it cannot match from, with a message a leader can act on', 
   assert.throws(() => parseAttendanceSheet('Email\n' + 'x@y.edu\n'.repeat(ATTENDANCE_SHEET_MAX_ROWS + 1)))
 })
 
+test('reads other common headings, and prefers the exact ones when a sheet has both', () => {
+  for (const heading of ['UVA Email Address', 'Student Email', 'School email', 'Your UVA Email'])
+    assert.equal(parseAttendanceSheet(`Name,${heading}\nAda,s1@virginia.edu`)[0].email, 's1@virginia.edu', heading)
+  for (const heading of ['Comp ID', 'UVA Computing ID', 'ID', 'Username', 'Computing ID or Email', 'Email / Computing ID', 'Computing ID*'])
+    assert.equal(parseAttendanceSheet(`Name,${heading}\nAda,ab1c`)[0].computingId, 'ab1c', heading)
+  // Sheets that already worked keep reading the same column.
+  const both = parseAttendanceSheet('Email,Student Email,ID,Computing ID\ns1@virginia.edu,other@gmail.com,17,ab1c')[0]
+  assert.deepEqual([both.email, both.computingId], ['s1@virginia.edu', 'ab1c'])
+})
+
+test('skips a title above the headings and keeps the spreadsheet row numbers', () => {
+  const rows = parseAttendanceSheet('Winter kickoff sign-in,,\n"Dec 27, Newcomb",,\nName,Computing ID,Email\nAda,ab1c,\nBo,,s2@virginia.edu')
+  assert.deepEqual(rows.map(r => [r.rowNumber, r.computingId || r.email]), [[4, 'ab1c'], [5, 's2@virginia.edu']])
+  assert.throws(() => parseAttendanceSheet('Winter kickoff,\nName,Computing ID\n'), /no rows/)
+  // Headings far down the sheet are data, not headings.
+  assert.throws(() => parseAttendanceSheet('Title\n'.repeat(12) + 'Email\ns1@virginia.edu'), /Computing ID or Email column/)
+})
+
+test('a sheet it cannot read says what its first line has', () => {
+  assert.throws(() => parseAttendanceSheet('Ada Lovelace,ab1c\nBo,ab2c'), /first line says “Ada Lovelace”, “ab1c”\. Name the column with their IDs “Computing ID”/)
+  assert.throws(() => parseAttendanceSheet(`${'x'.repeat(200)}\nab1c`), error => error.message.length < 220)
+})
+
+test('an ID under Email, or an email under Computing ID, is read as what it is', () => {
+  const rows = parseAttendanceSheet('Computing ID,Email\ns1@virginia.edu,\n,ab2c\nab3c,s3@virginia.edu\ns4@virginia.edu,s5@virginia.edu')
+  assert.deepEqual(rows.map(r => [r.computingId, r.email]), [['', 's1@virginia.edu'], ['ab2c', ''], ['ab3c', 's3@virginia.edu'], ['s4@virginia.edu', 's5@virginia.edu']])
+})
+
+test('a typed name that clearly is not the account asks the leader to check, and never blocks', () => {
+  const gia = { first: 'Gia', last: 'Lopez' }
+  for (const typed of ['Gia Lopez', 'Lopez, Gia', 'gia', 'Gia L.', 'G. Lopez', 'GG Lopez', 'Gía López', 'Lopez-Diaz', '', '  ', '李雷', '123'])
+    assert.equal(signInNameDiffers(typed, gia), typed === '李雷', typed)
+  for (const typed of ['Jack Moore', 'Gia Moore', 'Jack', 'J. M.']) assert.equal(signInNameDiffers(typed, gia), true, typed)
+  assert.equal(signInNameDiffers('Alexander', { first: 'Alex', last: 'Dean' }), false)
+  assert.equal(signInNameDiffers('Mike', { first: 'Michael', last: 'Stone' }), true, 'a nickname alone can set it off, so it only warns')
+  assert.equal(signInNameDiffers('Jack Moore', null), false, 'an account without a profile has nothing to compare')
+
+  const people = [person(1, { name: gia }), person(2, { name: gia, refusal: 'Members only.' }), person(3, { name: gia, attended: true })]
+  const rows = classifyAttendanceSheet(parseAttendanceSheet('Name,Computing ID,Email\nJack Moore,ab1c,\nJack Moore,ab2c,\nJack Moore,ab3c,\nJack Moore,zz9z,'), ctx(people))
+  assert.deepEqual(statuses(rows), ['READY', 'NOT_ALLOWED', 'ALREADY', 'NOT_FOUND'])
+  assert.deepEqual(rows.map(r => r.checkName), [true, false, false, false], 'only people the button would mark')
+  assert.match(rows[0].message, /name doesn’t match the account with this computing ID/)
+  assert.equal(rows[0].typedId, 'ab1c')
+  assert.equal(attendanceSheetSummary(rows).checkNames, 1)
+  assert.equal(attendanceSheetPlanKey(rows), JSON.stringify([[2, 'user-1']]), 'still marked if the leader goes ahead')
+  assert.doesNotMatch(JSON.stringify(attendanceSheetRows(rows)), /Gia|Lopez|user-1/, 'the account name never reaches the browser')
+})
+
 test('matches by computing ID or email, case-insensitively, never by name', () => {
   const people = [person(1), person(2), person(3)]
   const rows = classifyAttendanceSheet(parseAttendanceSheet('Name,Computing ID,Email\nStudent 1,AB1C,\n,,S2@Virginia.edu\nStudent 3,,\n'), ctx(people))
@@ -55,8 +103,8 @@ test('explains every row it will not mark, and marks each person once', () => {
   // The browser gets only what the sheet said: no account IDs, no profile names.
   const shown = attendanceSheetRows(rows)
   assert.ok(shown.every(r => !('userId' in r) && !('person' in r)))
-  assert.deepEqual(Object.keys(shown[0]).sort(), ['message', 'rowNumber', 'status', 'written'])
-  assert.deepEqual(attendanceSheetSummary(rows), { ready: 2, already: 1, skipped: 1, problems: 5 })
+  assert.deepEqual(Object.keys(shown[0]).sort(), ['checkName', 'message', 'rowNumber', 'status', 'typedId', 'written'])
+  assert.deepEqual(attendanceSheetSummary(rows), { ready: 2, already: 1, checkNames: 0, skipped: 1, problems: 5 })
   assert.equal(attendanceSheetPlanKey(rows), JSON.stringify([[2, 'user-1'], [9, 'user-4']]))
 })
 
@@ -74,7 +122,18 @@ test('the action checks permission, the CSV switch, the meeting and the plan bef
   assert.match(src, /assertUnderRateLimit\(user\.id\)[\s\S]*assertUnderRateLimit\(user\.id\)/, 'both preview and confirm are rate limited')
   assert.match(src, /attendanceSheetRows\(preview\)/)
   assert.match(src, /planKey: hash\(/)
-  assert.doesNotMatch(src, /firstName|lastName|anonymousReview/, 'no profile names or review status are read')
+  assert.doesNotMatch(src, /anonymousReview/, 'no review status is read')
+  // Profile names are read in one place, only for signInNameDiffers; the payload tests prove they are never sent.
+  assert.equal(src.match(/firstName|lastName/g).length, 4)
+  assert.match(src, /name: u\.studentProfile \? \{ first: u\.studentProfile\.firstName, last: u\.studentProfile\.lastName \} : null/)
   assert.match(src, /meeting\.attendance\.sheet-import/)
   assert.doesNotMatch(src, /deleteMany|\.delete\(/, 'the import only adds attendance')
+})
+
+test('the attendance buttons wrap below the heading on a phone, and the preview points at rows to check', () => {
+  const page = fs.readFileSync('components/meeting-workspace.tsx', 'utf8')
+  assert.match(page, /<div className="flex flex-wrap items-center gap-x-4 gap-y-1">\s*<h3 className="oc-card-heading ">Attendance history/)
+  const importer = fs.readFileSync('components/attendance-sheet-importer.tsx', 'utf8')
+  assert.match(importer, /preview\.summary\.checkNames > 0/)
+  assert.match(importer, /disabled=\{busy \|\| !preview\.summary\.ready\}/, 'the warning never blocks the button')
 })
