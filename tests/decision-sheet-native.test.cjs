@@ -7,14 +7,15 @@ const fs = require('node:fs'), path = require('node:path'), ts = require('typesc
 const { randomUUID } = require('node:crypto');
 const databaseUrl = process.env.OUTCLASS_RECRUITMENT_TEST_DATABASE_URL;
 
-function loader(prisma, userId) {
+// sessionCheck: false lets anyone past the first permission check, to reach the one inside the transaction.
+function loader(prisma, userId, { sessionCheck = true } = {}) {
   const cache = {};
   const mocks = {
     '@/utils/prisma': { prisma },
     // Synthetic session; the capability check reads the real membership row.
     '@/utils/auth': { requireClubPermission: async (clubId, permissions) => {
       const membership = await prisma.clubMember.findUnique({ where: { userId_clubId: { userId, clubId } } });
-      if (!membership || membership.status !== 'ACTIVE' || !permissions.every(p => membership.isOwner || membership.permissions.includes(p))) throw Error('Denied');
+      if (sessionCheck && (!membership || membership.status !== 'ACTIVE' || !permissions.every(p => membership.isOwner || membership.permissions.includes(p)))) throw Error('Denied');
       return { user: { id: userId }, membership };
     } },
     '@/utils/support-audit': { auditSupportAction: async () => {}, supportContext: async () => null },
@@ -181,5 +182,50 @@ test('native decision sheet: download, fill in, preview and stage; blind rounds,
     // 6. The other club's leader can't use club A's sheet.
     const outsiderActions = loader(prisma, otherLeader.id)('actions/decision-sheet.ts');
     await assert.rejects(outsiderActions.previewDecisionSheet(input), /Denied/);
+  } finally { await prisma.$disconnect(); }
+});
+
+test('native decision sheet: decisions.manage and applicants.identify without decisions.import is refused and writes nothing', { skip: !databaseUrl, timeout: 60000 }, async () => {
+  const url = new URL(databaseUrl);
+  assert.ok(['127.0.0.1', 'localhost'].includes(url.hostname) && url.pathname === '/outclass_recruitment_test', 'Requires disposable local outclass_recruitment_test');
+  const { PrismaClient } = require('@prisma/client');
+  const prisma = new PrismaClient({ datasourceUrl: databaseUrl });
+  try {
+    assert.equal((await prisma.$queryRaw`SELECT current_database() AS name`)[0].name, 'outclass_recruitment_test');
+    const tag = randomUUID().slice(0, 8);
+    const person = async first => prisma.user.create({ data: { email: `${first.toLowerCase()}-${tag}@virginia.edu`,
+      studentProfile: { create: { firstName: first, lastName: 'Test', computingId: `${first.toLowerCase()}${tag}`, major: 'Economics', gradYear: 2028 } } } });
+    const [owner, decider, ada] = [await person('Owner'), await person('Decider'), await person('Ada')];
+    const club = await prisma.club.create({ data: { name: `Sheet ${tag}`, slug: randomUUID(), tagline: '', description: '', color: '#fff', category: 'Other', features: { csvExport: true } } });
+    await prisma.clubMember.create({ data: { clubId: club.id, userId: owner.id, isOwner: true, accessRole: 'OWNER' } });
+    const membership = await prisma.clubMember.create({ data: { clubId: club.id, userId: decider.id, accessRole: 'MEMBER', permissions: ['decisions.manage', 'applicants.identify'] } });
+    const cycle = await prisma.recruitmentCycle.create({ data: { clubId: club.id, name: 'Spring 2027' } });
+    const round = await prisma.pipelineRound.create({ data: { clubId: club.id, name: 'Application', order: 0, type: 'APPLICATION_REVIEW' } });
+    const app = await prisma.application.create({ data: { clubId: club.id, studentId: ada.id, roundId: round.id, status: 'IN_REVIEW', submittedAt: new Date(), recruitmentCycleId: cycle.id } });
+    // No note: whether notes can be saved depends on a permission this member doesn't have, and would change the plan.
+    const sheet = { clubId: club.id, filename: 'vote.csv', csv: `OutClass ID,Computing ID,Round,Status,Outcome,Note\n${app.id},,,,Reject,` };
+    // A current plan from the owner, so only the missing permission can refuse the confirm.
+    const plan = await loader(prisma, owner.id)('actions/decision-sheet.ts').previewDecisionSheet(sheet);
+    assert.equal(plan.ok, true, plan.error);
+    assert.deepEqual(plan.data.rows.map(r => r.status), ['READY']);
+    const confirm = { ...sheet, planKey: plan.data.planKey };
+    const written = async () => ({ staged: await prisma.stagedDecision.count({ where: { clubId: club.id } }), notes: await prisma.applicantObservation.count({ where: { clubId: club.id } }), audits: await prisma.auditLog.count({ where: { clubId: club.id } }) });
+    const before = await written();
+    assert.equal(before.staged, 0);
+
+    const actions = loader(prisma, decider.id)('actions/decision-sheet.ts');
+    await assert.rejects(actions.previewDecisionSheet(sheet), /Denied/);
+    await assert.rejects(actions.confirmDecisionSheet(confirm), /Denied/);
+    // The transaction checks the membership row itself and refuses too.
+    const inside = loader(prisma, decider.id, { sessionCheck: false })('actions/decision-sheet.ts');
+    for (const refused of [await inside.previewDecisionSheet(sheet), await inside.confirmDecisionSheet(confirm)])
+      assert.deepEqual([refused.ok, refused.code], [false, 'FORBIDDEN']);
+    assert.deepEqual(await written(), before, 'nothing staged, noted or audited');
+
+    // The same upload goes through once decisions.import is added: that permission alone was missing.
+    await prisma.clubMember.update({ where: { id: membership.id }, data: { permissions: ['decisions.manage', 'applicants.identify', 'decisions.import'] } });
+    const allowed = await actions.confirmDecisionSheet(confirm);
+    assert.equal(allowed.ok, true, allowed.error);
+    assert.deepEqual(allowed.data, { staged: 1, notes: 0 });
   } finally { await prisma.$disconnect(); }
 });

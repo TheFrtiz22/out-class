@@ -7,7 +7,8 @@ const fs = require('node:fs'), path = require('node:path'), ts = require('typesc
 const { randomUUID } = require('node:crypto');
 const databaseUrl = process.env.OUTCLASS_RECRUITMENT_TEST_DATABASE_URL;
 
-function loader(prisma, userId) {
+// sessionCheck: false lets anyone past the first permission check, to reach the one inside the transaction.
+function loader(prisma, userId, { sessionCheck = true } = {}) {
   const cache = {};
   const mocks = {
     '@/utils/prisma': { prisma },
@@ -16,7 +17,7 @@ function loader(prisma, userId) {
       requireAuth: async () => ({ user: { id: userId } }),
       requireClubPermission: async (clubId, permissions) => {
         const membership = await prisma.clubMember.findUnique({ where: { userId_clubId: { userId, clubId } } });
-        if (!membership || membership.status !== 'ACTIVE' || !permissions.every(p => membership.isOwner || membership.permissions.includes(p))) throw Error('Denied');
+        if (sessionCheck && (!membership || membership.status !== 'ACTIVE' || !permissions.every(p => membership.isOwner || membership.permissions.includes(p)))) throw Error('Denied');
         return { user: { id: userId }, membership };
       },
     },
@@ -144,4 +145,46 @@ test('native sign-in sheet: preview, mark present once, refuse who check-in woul
   } finally {
     await prisma.$disconnect();
   }
+});
+
+test('native sign-in sheet: meetings.attendance without attendance.import is refused and writes nothing', { skip: !databaseUrl, timeout: 60000 }, async () => {
+  const url = new URL(databaseUrl);
+  assert.ok(['127.0.0.1', 'localhost'].includes(url.hostname) && url.pathname === '/outclass_recruitment_test', 'Requires disposable local outclass_recruitment_test');
+  const { PrismaClient } = require('@prisma/client');
+  const prisma = new PrismaClient({ datasourceUrl: databaseUrl });
+  try {
+    assert.equal((await prisma.$queryRaw`SELECT current_database() AS name`)[0].name, 'outclass_recruitment_test');
+    const tag = randomUUID().slice(0, 8);
+    const person = async first => prisma.user.create({ data: { email: `${first.toLowerCase()}-${tag}@virginia.edu`,
+      studentProfile: { create: { firstName: first, lastName: 'Test', computingId: `${first.toLowerCase()}${tag}`, major: 'Economics', gradYear: 2028 } } } });
+    const [owner, taker, mia] = [await person('Owner'), await person('Taker'), await person('Mia')];
+    const club = await prisma.club.create({ data: { name: `Sheet ${tag}`, slug: randomUUID(), tagline: '', description: '', color: '#fff', category: 'Other', features: { csvExport: true } } });
+    await prisma.clubMember.create({ data: { clubId: club.id, userId: owner.id, isOwner: true, accessRole: 'OWNER' } });
+    const membership = await prisma.clubMember.create({ data: { clubId: club.id, userId: taker.id, accessRole: 'MEMBER', permissions: ['meetings.attendance'] } });
+    const meeting = await prisma.meeting.create({ data: { clubId: club.id, title: 'Info session', date: new Date(Date.now() - 3600000), location: 'Newcomb', isPublic: true, audience: 'RECRUITMENT' } });
+    const sheet = { clubId: club.id, meetingId: meeting.id, filename: 'sign-in.csv', csv: `Email\n${mia.email}` };
+    // A current plan from the owner, so only the missing permission can refuse the confirm.
+    const plan = await loader(prisma, owner.id)('actions/attendance-sheet.ts').previewAttendanceSheet(sheet);
+    assert.equal(plan.ok, true, plan.error);
+    assert.equal(plan.data.summary.ready, 1);
+    const confirm = { ...sheet, planKey: plan.data.planKey };
+    const written = async () => ({ present: await prisma.eventAttendance.count({ where: { eventId: meeting.id } }), audits: await prisma.auditLog.count({ where: { clubId: club.id } }) });
+    const before = await written();
+    assert.equal(before.present, 0);
+
+    const actions = loader(prisma, taker.id)('actions/attendance-sheet.ts');
+    await assert.rejects(actions.previewAttendanceSheet(sheet), /Denied/);
+    await assert.rejects(actions.confirmAttendanceSheet(confirm), /Denied/);
+    // The transaction checks the membership row itself and refuses too.
+    const inside = loader(prisma, taker.id, { sessionCheck: false })('actions/attendance-sheet.ts');
+    for (const refused of [await inside.previewAttendanceSheet(sheet), await inside.confirmAttendanceSheet(confirm)])
+      assert.deepEqual([refused.ok, refused.code], [false, 'FORBIDDEN']);
+    assert.deepEqual(await written(), before, 'nothing marked or audited');
+
+    // The same upload goes through once attendance.import is added: that permission alone was missing.
+    await prisma.clubMember.update({ where: { id: membership.id }, data: { permissions: ['meetings.attendance', 'attendance.import'] } });
+    const allowed = await actions.confirmAttendanceSheet(confirm);
+    assert.equal(allowed.ok, true, allowed.error);
+    assert.deepEqual(allowed.data, { marked: 1 });
+  } finally { await prisma.$disconnect(); }
 });
