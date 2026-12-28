@@ -4,7 +4,27 @@
 
 The normal \`pnpm test\` suite intentionally does not boot Auth, Storage, Next.js, SMTP, or PostgreSQL. Environment-gated tests therefore report **skipped** unless their guarded configuration is provisioned. Migration fixtures and mocked-browser tests cannot replace the real service boundary.
 
-This branch introduces a separate GitHub Actions workflow: **Disposable integration verification** (\`.github/workflows/disposable-integrations.yml\`). It runs on every pull request, Mondays at 05:17 UTC, and through manual workflow dispatch. Every job runs on a fresh Ubuntu runner; no production secrets are supplied.
+This branch introduces a separate GitHub Actions workflow: **Disposable integration verification** (\`.github/workflows/disposable-integrations.yml\`). It runs on every pull request, in the merge queue, on pushes to main, nightly at 05:17 UTC, and through manual workflow dispatch. Every job runs on a fresh Ubuntu runner; no production secrets are supplied.
+
+### Which suites a pull request runs
+
+The `changes` job runs `.github/scripts/integration-scope.cjs` on the PR's changed files. Everywhere except pull requests, and with the `full-ci` label, every suite runs. If the job fails, every suite runs.
+
+| PR touches | Suites |
+| --- | --- |
+| Anything | security, transactions, application-writing, coverage inventory (required checks) |
+| Voting, decisions | + signed-in browser job, audiences, scheduler |
+| Recruiting rounds, `prisma/` | + browser job, audiences, scheduler, dashboards (`prisma/` also shell) |
+| Attendance, imports and exports | + browser job (their native tests are in security and transactions) |
+| Club access | + browser job, dashboards, shell |
+| A suite's own runner, tests or helpers | + the suites that use it |
+| This workflow or the scope script | everything |
+
+Events and Storage (event flyers) stay off other PRs. New files are matched by path pattern (`AREAS` in the script): when a feature's files don't contain the usual words, add them there. `tests/integration-scope.test.cjs` checks the rules, including the file list of #750.
+
+### When the nightly run fails
+
+The `report-nightly-failure` job opens the issue "Nightly browser and database tests are failing", assigned to the repository owner, or comments on the open one. It names the failed jobs and steps and links the run; it holds no log output because the repository is public. Close the issue once a nightly run passes.
 
 **A successful static coverage report does not imply all 46 tests were executed.** The coverage script lists unwired suites explicitly. Each integration job must pass independently.
 
