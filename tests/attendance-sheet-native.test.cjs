@@ -91,9 +91,14 @@ test('native sign-in sheet: preview, mark present once, refuse who check-in woul
     const sent = JSON.stringify(preview);
     for (const u of [mia, max, sam, ann, out, old]) assert.ok(!sent.includes(u.id), 'no account IDs');
     assert.ok(!/Anonymous|Test/.test(sent), 'no profile names or review status');
-    assert.deepEqual(preview.rows[3], { rowNumber: 5, status: 'READY', message: '', written: 'Ann' });
+    assert.deepEqual(preview.rows[3], { rowNumber: 5, status: 'READY', message: '', written: 'Ann', typedId: `ann${tag}`, checkName: false });
     assert.match(preview.planKey, /^[0-9a-f]{64}$/);
     assert.equal(await prisma.eventAttendance.count({ where: { eventId: info.id } }), 1, 'preview writes nothing');
+
+    // A name that isn't the account's is pointed out, without saying whose account it is, and can still be marked.
+    const typo = await call(leadActions.previewAttendanceSheet, args(info.id, { csv: `Winter sign-in,\nName,UVA Computing ID\nNobody Else,ann${tag}` }));
+    assert.deepEqual([typo.rows[0].rowNumber, typo.rows[0].status, typo.rows[0].checkName, typo.summary.checkNames], [3, 'READY', true, 1]);
+    assert.ok(!/"Ann|Test/.test(JSON.stringify(typo)), 'not whose account it is');
 
     // 2. A stale plan is refused without writing.
     await assert.rejects(call(leadActions.confirmAttendanceSheet, args(info.id, { planKey: '0'.repeat(64) })), /changed since the preview/);
