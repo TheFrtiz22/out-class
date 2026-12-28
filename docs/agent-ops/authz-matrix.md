@@ -342,7 +342,7 @@ Resources: `actions/attendance-sheet.ts` (previewAttendanceSheet reads only; con
 | Non-member at a members-only meeting | "Can't attend", not marked (reveals only that a same-school account exists; accepted) | native |
 | Alumni account | "Can't attend", as `assertNotAlumni` at check-in | native |
 | Meeting ended over 14 days ago | refused (check-in's own window is 1 h before to 6 h after) | native |
-| Any preview | shows only what the sheet said: no profile names, membership or review status (an anonymous-review applicant looks like any student); no account IDs sent; plan key is a SHA-256 | `attendance-sheet.test`, native |
+| Any preview | shows only what the sheet said: no profile names (since Dec 28 a ready row says when the typed name doesn't fit the account, a yes or no compared on the server; the account's name is never sent), membership or review status (an anonymous-review applicant looks like any student); no account IDs sent; plan key is a SHA-256 | `attendance-sheet.test`, native |
 | Many uploads | every preview and confirm audited; 30 an hour per account, counted from audit rows | native |
 | Two uploads at once listing each other's leader | attendee rows locked FOR SHARE (CI caught a deadlock with FOR UPDATE): no deadlock; one marks, the other is told the sheet changed | native |
 | Already checked in / listed twice | not marked again (`skipDuplicates`, unique eventId+studentId) | native |
@@ -405,3 +405,15 @@ Resources: `previewRosterImport`, `confirmRosterImport` (`actions/roster-import.
 | Member granted both by an owner | allowed | `roster-import.test` |
 | Permission removed, or switch turned off, between preview and confirm | confirm refused, no invitation created | `roster-import.test` |
 | Non-owner grants or removes `members.import`, or invites with it | refused | `authorization.test` |
+
+## 2026-12-28 · ATTENDANCE-REMOVE · Remove one attendance record (branch `meetings/remove-attendance`)
+Resources: `actions/meeting-attendance.ts` (`removeMeetingAttendance` deletes one EventAttendance row and writes one audit row, `meeting.attendance.remove`, in the same transaction). Needs `canRemoveAttendance`: `meetings.attendance` plus `meetings.manage` or `attendance.import`, checked under the club lock. No new table, grant or permission.
+
+| Case | Result | Test |
+| --- | --- | --- |
+| Owner; attendance + manage meetings; attendance + upload sign-in sheets | allowed | unit, native |
+| `meetings.attendance` only | sees the list, no Remove button; the action refuses | unit, native |
+| Any other single permission, former member, alumni | refused | unit |
+| Record of another meeting or another club | "no longer on the list", nothing deleted | native |
+| Two leaders at once, or a double press | one delete and one audit row; the other is told | unit, native |
+| Extra or malformed input | refused | unit |
