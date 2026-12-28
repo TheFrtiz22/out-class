@@ -342,7 +342,7 @@ Resources: `actions/attendance-sheet.ts` (previewAttendanceSheet reads only; con
 | Non-member at a members-only meeting | "Can't attend", not marked (reveals only that a same-school account exists; accepted) | native |
 | Alumni account | "Can't attend", as `assertNotAlumni` at check-in | native |
 | Meeting ended over 14 days ago | refused (check-in's own window is 1 h before to 6 h after) | native |
-| Any preview | shows only what the sheet said: no profile names, membership or review status (an anonymous-review applicant looks like any student); no account IDs sent; plan key is a SHA-256 | `attendance-sheet.test`, native |
+| Any preview | shows only what the sheet said: no profile names (since Dec 28 a ready row says when the typed name doesn't fit the account, a yes or no compared on the server; the account's name is never sent), membership or review status (an anonymous-review applicant looks like any student); no account IDs sent; plan key is a SHA-256 | `attendance-sheet.test`, native |
 | Many uploads | every preview and confirm audited; 30 an hour per account, counted from audit rows | native |
 | Two uploads at once listing each other's leader | attendee rows locked FOR SHARE (CI caught a deadlock with FOR UPDATE): no deadlock; one marks, the other is told the sheet changed | native |
 | Already checked in / listed twice | not marked again (`skipDuplicates`, unique eventId+studentId) | native |

@@ -44,24 +44,34 @@ test('reads other common headings, and prefers the exact ones when a sheet has b
   // Sheets that already worked keep reading the same column.
   const both = parseAttendanceSheet('Email,Student Email,ID,Computing ID\ns1@virginia.edu,other@gmail.com,17,ab1c')[0]
   assert.deepEqual([both.email, both.computingId], ['s1@virginia.edu', 'ab1c'])
+  const read = csv => { const row = parseAttendanceSheet(csv)[0]; return [row.computingId, row.email] }
+  assert.deepEqual(read('ID,Start time,Email,Name\n17,today,s1@virginia.edu,Ada'), ['', 's1@virginia.edu'], 'a response number is not an ID')
+  assert.deepEqual(read('ID,Start time,Email,Name,UVA Computing ID\n17,today,s1@virginia.edu,Ada,ab1c'), ['ab1c', 's1@virginia.edu'])
+  assert.deepEqual(read('Computing ID,Student Email,School Email\nab1c,s1@virginia.edu,s2@virginia.edu'), ['ab1c', 's1@virginia.edu'])
+  assert.deepEqual(read('Email,Email?\ns1@virginia.edu,yes'), ['', 's1@virginia.edu'])
+  assert.deepEqual(read('Email,Username\ns1@virginia.edu,ab2c'), ['', 's1@virginia.edu'])
+  assert.deepEqual(read('Computing ID (UVA ID (like ab1c) only)\nab1c'), ['ab1c', ''])
 })
 
 test('skips a title above the headings and keeps the spreadsheet row numbers', () => {
   const rows = parseAttendanceSheet('Winter kickoff sign-in,,\n"Dec 27, Newcomb",,\nName,Computing ID,Email\nAda,ab1c,\nBo,,s2@virginia.edu')
   assert.deepEqual(rows.map(r => [r.rowNumber, r.computingId || r.email]), [[4, 'ab1c'], [5, 's2@virginia.edu']])
   assert.throws(() => parseAttendanceSheet('Winter kickoff,\nName,Computing ID\n'), /no rows/)
+  // An exact heading wins over a looser word in a line above it.
+  assert.deepEqual(parseAttendanceSheet('Username,jk2ab\nName,Computing ID\nAda,ab1c').map(r => [r.rowNumber, r.computingId]), [[3, 'ab1c']])
   // Headings far down the sheet are data, not headings.
   assert.throws(() => parseAttendanceSheet('Title\n'.repeat(12) + 'Email\ns1@virginia.edu'), /Computing ID or Email column/)
 })
 
 test('a sheet it cannot read says what its first line has', () => {
-  assert.throws(() => parseAttendanceSheet('Ada Lovelace,ab1c\nBo,ab2c'), /first line says “Ada Lovelace”, “ab1c”\. Name the column with their IDs “Computing ID”/)
+  assert.throws(() => parseAttendanceSheet('Ada Lovelace,ab1c\nBo,ab2c'), /headings look like “Ada Lovelace”, “ab1c”\. Name the column with their IDs “Computing ID”/)
+  assert.throws(() => parseAttendanceSheet('Winter kickoff,\nName,Student contact\nAda,ab1c'), /headings look like “Name”, “Student contact”/, 'not the title')
   assert.throws(() => parseAttendanceSheet(`${'x'.repeat(200)}\nab1c`), error => error.message.length < 220)
 })
 
 test('an ID under Email, or an email under Computing ID, is read as what it is', () => {
-  const rows = parseAttendanceSheet('Computing ID,Email\ns1@virginia.edu,\n,ab2c\nab3c,s3@virginia.edu\ns4@virginia.edu,s5@virginia.edu')
-  assert.deepEqual(rows.map(r => [r.computingId, r.email]), [['', 's1@virginia.edu'], ['ab2c', ''], ['ab3c', 's3@virginia.edu'], ['s4@virginia.edu', 's5@virginia.edu']])
+  const rows = parseAttendanceSheet('Computing ID,Email\ns1@virginia.edu,\n,ab2c\nab3c,s3@virginia.edu\ns4@virginia.edu,s5@virginia.edu\ns6@virginia.edu,ab6c')
+  assert.deepEqual(rows.map(r => [r.computingId, r.email]), [['', 's1@virginia.edu'], ['ab2c', ''], ['ab3c', 's3@virginia.edu'], ['s4@virginia.edu', 's5@virginia.edu'], ['ab6c', 's6@virginia.edu']])
 })
 
 test('a typed name that clearly is not the account asks the leader to check, and never blocks', () => {
@@ -69,6 +79,9 @@ test('a typed name that clearly is not the account asks the leader to check, and
   for (const typed of ['Gia Lopez', 'Lopez, Gia', 'gia', 'Gia L.', 'G. Lopez', 'GG Lopez', 'Gía López', 'Lopez-Diaz', '', '  ', '李雷', '123'])
     assert.equal(signInNameDiffers(typed, gia), typed === '李雷', typed)
   for (const typed of ['Jack Moore', 'Gia Moore', 'Jack', 'J. M.']) assert.equal(signInNameDiffers(typed, gia), true, typed)
+  // Only something that could be one person's name is compared.
+  const long = Array.from({ length: 40 }, (_, i) => `name${String.fromCharCode(97 + i % 26)}x`).join(' ')
+  assert.equal(signInNameDiffers(long, gia), signInNameDiffers(`${long} Lopez`, gia))
   assert.equal(signInNameDiffers('Alexander', { first: 'Alex', last: 'Dean' }), false)
   assert.equal(signInNameDiffers('Mike', { first: 'Michael', last: 'Stone' }), true, 'a nickname alone can set it off, so it only warns')
   assert.equal(signInNameDiffers('Jack Moore', null), false, 'an account without a profile has nothing to compare')

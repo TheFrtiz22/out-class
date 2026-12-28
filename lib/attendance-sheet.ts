@@ -18,30 +18,44 @@ const aliases: Record<string, Column> = {
   email: "email", emailaddress: "email", uvaemail: "email",
   name: "name", fullname: "name", firstname: "name", lastname: "name",
 }
-/** Other headings clubs type. Used only when the sheet has none of the headings above for that kind, so a
- * sheet with both "Email" and "Student Email" still reads its Email column. */
+/** Other headings clubs type, by headingKey. They only fill in a kind the sheet has no exact heading for. */
 const looseAliases: Record<string, Column> = {
-  compid: "computingId", uvacomputingid: "computingId", uvacompid: "computingId", studentcomputingid: "computingId", id: "computingId", username: "computingId",
+  ...aliases,
+  compid: "computingId", uvacomputingid: "computingId", uvacompid: "computingId", studentcomputingid: "computingId",
   computingidoremail: "computingId", computingidemail: "computingId", emailorcomputingid: "computingId", emailcomputingid: "computingId",
   uvaemailaddress: "email", studentemail: "email", studentemailaddress: "email", schoolemail: "email", schoolemailaddress: "email",
   universityemail: "email", virginiaemail: "email", youremail: "email", youruvaemail: "email",
 }
+/** Often a response number or a handle on another site, so read only when nothing else identifies people. */
+const lastResort = new Set(["id", "username"])
 /** A title or date may sit above the headings; they must start within this many lines. */
 const HEADING_ROWS = 10
-const headingKey = (header: string) => header.toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z0-9]/g, "")
-
-function headingColumns(headers: readonly string[]): (Column | null)[] {
-  const keys = headers.map(headingKey), columns = keys.map(key => aliases[key] ?? null)
-  for (const kind of ["computingId", "email"] as const)
-    if (!columns.includes(kind)) keys.forEach((key, i) => { if (!columns[i] && looseAliases[key] === kind) columns[i] = kind })
-  return columns
-}
+const headingKey = (header: string) => header.toLowerCase().replace(/\(.*\)/g, "").replace(/[^a-z0-9]/g, "")
 const identifies = (column: Column | null) => column === "computingId" || column === "email"
 
-/** What the first line said, so the leader knows which heading to change. */
-function noColumnMessage(first: readonly string[]) {
-  const seen = first.map(h => h.trim()).filter(Boolean).slice(0, 5).map(h => `“${h.length > 30 ? `${h.slice(0, 30)}…` : h}”`)
-  return `The sheet needs a Computing ID or Email column to match people.${seen.length ? ` Its first line says ${seen.join(", ")}. Name the column with their IDs “Computing ID”.` : ""}`
+const exactColumns = (headers: readonly string[]): (Column | null)[] =>
+  headers.map(header => aliases[header.trim().toLowerCase().replace(/\(.*\)/g, "").replace(/[ _.-]/g, "")] ?? null)
+/** Exact headings as they are, plus at most one looser heading for each kind that has none. A looser
+ * heading never makes a sheet fail that its exact headings can read. */
+function headingColumns(headers: readonly string[]): (Column | null)[] {
+  const columns = exactColumns(headers), keys = headers.map(headingKey)
+  const fill = (kind: Column, i: number) => { if (i >= 0 && !columns.includes(kind)) columns[i] = kind }
+  for (const kind of ["computingId", "email", "name"] as const) fill(kind, keys.findIndex((key, i) => !columns[i] && looseAliases[key] === kind))
+  if (!columns.some(identifies)) fill("computingId", keys.findIndex(key => lastResort.has(key)))
+  return columns
+}
+/** The line with the headings: an exact heading wins over a looser one, and lines above it are a title. */
+function findHeadings(records: readonly string[][]) {
+  const top = records.slice(0, HEADING_ROWS), exact = top.findIndex(record => exactColumns(record).some(identifies))
+  return exact >= 0 ? exact : top.findIndex(record => headingColumns(record).some(identifies))
+}
+
+/** What the sheet has instead, from its fullest line near the top, so the leader knows what to rename. */
+function noColumnMessage(records: readonly string[][]) {
+  const cells = records.slice(0, HEADING_ROWS).map(record => record.map(cell => cell.trim()).filter(Boolean))
+  const line = cells.reduce((best, next) => next.length > best.length ? next : best, [] as string[])
+  const seen = line.slice(0, 5).map(cell => `“${cell.length > 30 ? `${cell.slice(0, 30)}…` : cell}”`)
+  return `The sheet needs a Computing ID or Email column to match people.${seen.length ? ` Its headings look like ${seen.join(", ")}. Name the column with their IDs “Computing ID”.` : ""}`
 }
 
 /** Reads a sign-in sheet. Name columns are shown back for checking, never used to match. */
@@ -49,9 +63,8 @@ export function parseAttendanceSheet(text: string): AttendanceInputRow[] {
   const records = parseCsvRecords(text, { maxBytes: ATTENDANCE_SHEET_MAX_BYTES, maxRows: ATTENDANCE_SHEET_MAX_ROWS, maxColumns: 30,
     tooManyColumns: "The sheet has too many columns. Keep a Computing ID or Email column, and names if you like." })
   if (!records.length) throw new ActionError("The sheet is empty.")
-  // The headings are the first line with a Computing ID or Email column; anything above it is a title.
-  const headingRow = records.slice(0, HEADING_ROWS).findIndex(record => headingColumns(record).some(identifies))
-  if (headingRow < 0) throw new ActionError(noColumnMessage(records[0]))
+  const headingRow = findHeadings(records)
+  if (headingRow < 0) throw new ActionError(noColumnMessage(records))
   const columns = headingColumns(records[headingRow])
   records.splice(0, headingRow + 1)
   const ids = columns.filter(identifies)
@@ -65,7 +78,7 @@ export function parseAttendanceSheet(text: string): AttendanceInputRow[] {
       else if (column) row[column] = value
     })
     // An email typed under Computing ID, or an ID typed under Email, is read as what it is.
-    if (row.computingId.includes("@") && !row.email) { row.email = row.computingId; row.computingId = "" }
+    if (row.computingId.includes("@") && !row.email.includes("@")) [row.computingId, row.email] = [row.email, row.computingId]
     else if (row.email && !row.email.includes("@") && !row.computingId) { row.computingId = row.email; row.email = "" }
     return row
   })
@@ -88,15 +101,17 @@ export type AttendanceContext = {
   byComputingId: ReadonlyMap<string, AttendancePerson>
   byEmail: ReadonlyMap<string, AttendancePerson>
 }
+const NAME_WORDS = 8
 const nameWords = (text: string) => text.normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().split(/[^\p{L}]+/u).filter(Boolean)
 /**
  * Whether the name typed on the sheet clearly isn't the matched account's: the sign of a mistyped computing
  * ID that belongs to someone else. Only a hint for the leader, never a reason to refuse. A shared last name
  * is enough to agree (people sign with nicknames); so is every typed word fitting, as in "Mia" or "Mia C."
+ * Text too long to be one name isn't compared.
  */
 export function signInNameDiffers(typed: string, account: { first: string; last: string } | null | undefined): boolean {
   const words = nameWords(typed), last = account ? nameWords(account.last) : [], known = account ? [...nameWords(account.first), ...last] : []
-  if (!words.length || !known.length) return false
+  if (!words.length || words.length > NAME_WORDS || !known.length) return false
   if (words.some(word => word.length > 1 && last.includes(word))) return false
   return !words.every(word => known.some(k => k.startsWith(word) || k.length > 2 && word.startsWith(k)))
 }
