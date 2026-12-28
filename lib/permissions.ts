@@ -59,6 +59,14 @@ export const INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS = ["interviews.import", "appl
 export const DECISION_SHEET_IMPORT_PERMISSIONS = ["decisions.import", "decisions.manage", "applicants.identify"] as const satisfies readonly ClubPermission[]
 /** Upload a sign-in sheet: the president-granted upload permission plus meeting attendance (actions/attendance-sheet.ts). */
 export const ATTENDANCE_SHEET_IMPORT_PERMISSIONS = ["attendance.import", "meetings.attendance"] as const satisfies readonly ClubPermission[]
+/**
+ * Take a mistaken record off a meeting's attendance (actions/meeting-attendance.ts): members with attendance
+ * access who also run the club's meetings or may upload its sign-in sheets, so whoever can add someone by
+ * mistake can undo it. "View meeting attendance" alone stays view-only here.
+ */
+export function canRemoveAttendance(member: ClubAccess | null | undefined) {
+  return hasPermission(member, "meetings.attendance") && (hasPermission(member, "meetings.manage") || hasPermission(member, "attendance.import"))
+}
 /** Upload a member roster: the president-granted upload permission plus member management (actions/roster-import.ts). */
 export const ROSTER_IMPORT_PERMISSIONS = ["members.import", "members.manage"] as const satisfies readonly ClubPermission[]
 /** On the roster (ACTIVE), current member or alumni. Clubs can still remove alumni. */

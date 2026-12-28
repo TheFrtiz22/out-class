@@ -33,6 +33,7 @@ import * as interviewKits from "@/actions/interview-kits"
 import * as collaboration from "@/actions/interview-collaboration"
 import * as interviewTimer from "@/actions/interview-timer"
 import * as meetingsApi from "@/actions/meetings"
+import * as meetingAttendanceApi from "@/actions/meeting-attendance"
 import * as apps from "@/actions/applications"
 import * as crm from "@/actions/crm"
 import * as reviewDecisions from "@/actions/review-decisions"
@@ -176,6 +177,7 @@ export const issueMeetingCheckIn = adapt(meetingsApi.issueMeetingCheckIn, "issue
 export const closeMeetingCheckIn = adapt(meetingsApi.closeMeetingCheckIn, "closeMeetingCheckIn")
 export const checkInMeeting = adapt(meetingsApi.checkInMeeting, "checkInMeeting")
 export const meetingAttendance = adapt(meetingsApi.meetingAttendance, "meetingAttendance")
+export const removeMeetingAttendance = adapt((input: { clubId: string; meetingId: string; attendanceId: string }) => meetingAttendanceApi.removeMeetingAttendance(input), "removeMeetingAttendance")
 export const recruitmentAttendanceSummary = adapt((...args: Parameters<typeof meetingsApi.recruitmentAttendanceSummary>) => readWorkspace<Awaited<ReturnType<typeof meetingsApi.recruitmentAttendanceSummary>>>("attendance", args), "recruitmentAttendanceSummary")
 
 // Semester work follows the same isolated demo boundary as recruitment.
