@@ -113,16 +113,29 @@ test('grading: any number of categories on their own scales, averaged out of 10;
   assert.equal(rubric.rubricScoresSchema.safeParse({ categories: [{ ...cat, score: 11 }], overall: 7, overridden: true }).success, false)
 })
 
-test('one toolbar: view · status dropdown · search · sort · filters · ⋯ (Export CSV and settings); one Review applicants button', () => {
+test('one toolbar: view · status dropdown · search · sort · filters · Export ▾ · ⋯ (uploads, imports, settings); one Review applicants button', () => {
   const src = read('components/views/leader-dashboard/live-leader-workspace.tsx')
-  const order = ['label="Applicant view"', '{statusSelect}', 'containerClassName="oc-toolbar-search"', 'oc-toolbar-sort', '<FilterPopover', 'aria-label="More applicant tools"']
+  const order = ['label="Applicant view"', '{statusSelect}', 'containerClassName="oc-toolbar-search"', 'oc-toolbar-sort', '<FilterPopover', 'aria-label="Export applicant data"', 'aria-label="More applicant tools"']
   const at = order.map(token => src.indexOf(token))
   assert.ok(at.every(i => i > 0), JSON.stringify(at))
   assert.deepEqual([...at].sort((a, b) => a - b), at)
-  // The whole ⋯ menu, up to its closing tag, so adding an item never pushes the others out of view.
-  const toolbar = src.slice(src.indexOf('oc-applicants-toolbar"'), src.indexOf('</DropdownMenu>', src.indexOf('aria-label="More applicant tools"')))
-  assert.match(toolbar, /Export CSV/); assert.match(toolbar, /Recruiting settings/); assert.match(toolbar, /Grading categories/)
-  assert.match(toolbar, /Export answers/); assert.match(toolbar, /setSheetDownloadOpen\(true\)[^\n]*Download decision sheet/, 'the menu item opens the round dialog instead of downloading the filtered round'); assert.match(toolbar, /Upload decision sheet/); assert.match(toolbar, /pickerKinds\.length > 1 && <DropdownMenuItem[\s\S]*?setPickerOpen\(true\)[\s\S]*?Export several…/)
+  // Each menu, up to its closing tag: every download in Export, nothing else; uploads, imports and settings in ⋯.
+  const exportStart = src.indexOf('aria-label="Export applicant data"'), moreStart = src.indexOf('aria-label="More applicant tools"')
+  const exportMenu = src.slice(exportStart, src.indexOf('</DropdownMenu>', exportStart))
+  const more = src.slice(moreStart, src.indexOf('</DropdownMenu>', moreStart))
+  for (const kind of ['applicants', 'answers', 'interview-results', 'reviewer-scores', 'decisions']) {
+    assert.match(exportMenu, new RegExp(`clubExportHref\\(membership\\.clubId, "${kind}", round \\|\\| null\\)`), kind)
+    assert.doesNotMatch(more, new RegExp(`"${kind}"`), `${kind} is not also in ⋯`)
+  }
+  assert.match(exportMenu, />Applicants<\/a>/); assert.match(exportMenu, />Answers<\/a>/)
+  assert.match(exportMenu, /setSheetDownloadOpen\(true\)[^\n]*Decision sheet…/, 'the menu item opens the round dialog instead of downloading the filtered round')
+  assert.match(exportMenu, /pickerKinds\.length > 1 && <DropdownMenuItem[\s\S]*?setPickerOpen\(true\)[\s\S]*?Several at once…/)
+  assert.doesNotMatch(exportMenu, /Upload|Import|settings/i)
+  assert.doesNotMatch(more, /clubExportHref|setPickerOpen|setSheetDownloadOpen/)
+  assert.match(more, /Upload decision sheet/); assert.match(more, /Recruiting settings/); assert.match(more, /Grading categories/); assert.match(more, /Import applicants…/)
+  // Export appears only when something is exportable; ⋯ only when it has something.
+  assert.match(src, /\{!decisionsOnly && \(exportable \|\| answersExportable \|\| interviewResultsExportable \|\| reviewerScoresExportable \|\| decisionsExportable \|\| sheetDownload \|\| pickerKinds\.length > 1\) && <DropdownMenu>/)
+  assert.match(src, /\{!decisionsOnly && \(sheetUpload \|\| applicantImport \|\| importedList \|\| settingsAllowed\) && <DropdownMenu>/)
   assert.match(src, /<PillSelect label="Decision" prefix="Status" size="compact" className="oc-status-select"/, 'status is one "Status: All ▾" dropdown with counts')
   assert.match(src, /label: `\$\{group\.label\} \(\$\{/)
   assert.match(src, /url\.searchParams\.set\("decision", value\)/, 'the status dropdown keeps ?decision=')

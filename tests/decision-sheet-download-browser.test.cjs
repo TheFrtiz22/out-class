@@ -1,4 +1,4 @@
-// Applicants › ⋯ › Download decision sheet asks for the round in a dialog instead of relying on the Filters popover.
+// Applicants › Export › Decision sheet… asks for the round in a dialog instead of relying on the Filters popover.
 // The real DecisionSheetDownload inside the real ActionWorkflow, in a browser: the round filter is preselected
 // (the first round when no filter is set), and Download requests that round's sheet and closes the dialog.
 // "All rounds" downloads one sheet for every round.

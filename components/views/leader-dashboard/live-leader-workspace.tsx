@@ -27,7 +27,7 @@ import Link from "next/link"
 import { canLeaveWorkspace } from "@/lib/product-navigation"
 import { WorkspaceLoading } from "@/components/workspace-loading"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Download, Inbox, Kanban, MoreHorizontal, Rows3, Settings as SettingsIcon, SlidersHorizontal, Trophy, Upload, UserPlus } from "@/components/icons"
+import { ChevronDown, Download, Inbox, Kanban, MoreHorizontal, Rows3, Settings as SettingsIcon, SlidersHorizontal, Trophy, Upload, UserPlus } from "@/components/icons"
 import { ActionWorkflow } from "@/components/product/action-workflow"
 import { DecisionSheetDownload } from "@/components/decision-sheet-download"
 import dynamic from "next/dynamic"
@@ -38,7 +38,7 @@ const ApplicantImporter = dynamic(() => import("@/components/applicant-import/ap
 const ImportedApplicants = dynamic(() => import("@/components/applicant-import/imported-applicants").then(m => m.ImportedApplicants), { ssr: false })
 import { canOpenRecruitingSettings, withRecruitingSettings, type RecruitingSettingsSection } from "@/lib/recruiting-settings"
 import { navigateWithinClub } from "@/lib/workspace-navigation"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { IconButton } from "@/components/ui/icon-button"
 import { createPortal } from "react-dom"
 import { useRevalidate } from "@/hooks/use-revalidate"
@@ -502,16 +502,24 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
         {(scholar || scholarPrograms.length > 0) && !round && data?.rounds.some(r => r.anonymousReview) && <p className="text-xs text-muted-foreground">Applicants in blind rounds aren’t included.</p>}
       </div>}
         </FilterPopover>}
-        {!decisionsOnly && (exportable || answersExportable || interviewResultsExportable || reviewerScoresExportable || decisionsExportable || sheetDownload || sheetUpload || applicantImport || importedList || pickerKinds.length > 1 || settingsAllowed) && <DropdownMenu>
+        {/* One Export menu for every download, so ⋯ keeps only uploads, imports and settings. Each item still checks its own
+            permission; the menu shows only when at least one is allowed. Downloads follow the round filter. */}
+        {!decisionsOnly && (exportable || answersExportable || interviewResultsExportable || reviewerScoresExportable || decisionsExportable || sheetDownload || pickerKinds.length > 1) && <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button variant="outline" size="sm" aria-label="Export applicant data"><Download aria-hidden="true" />Export<ChevronDown aria-hidden="true" className="size-3.5 opacity-70" /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-52">
+            {exportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "applicants", round || null)} download>Applicants</a></DropdownMenuItem>}
+            {answersExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "answers", round || null)} download>Answers</a></DropdownMenuItem>}
+            {interviewResultsExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "interview-results", round || null)} download>Interview results</a></DropdownMenuItem>}
+            {reviewerScoresExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "reviewer-scores", round || null)} download>Reviewer scores</a></DropdownMenuItem>}
+            {decisionsExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "decisions", round || null)} download>Decisions</a></DropdownMenuItem>}
+            {(sheetDownload || pickerKinds.length > 1) && (exportable || answersExportable || interviewResultsExportable || reviewerScoresExportable || decisionsExportable) && <DropdownMenuSeparator />}
+            {pickerKinds.length > 1 && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setPickerOpen(true))}>Several at once…</DropdownMenuItem>}
+            {sheetDownload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetDownloadOpen(true))}>Decision sheet…</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>}
+        {!decisionsOnly && (sheetUpload || applicantImport || importedList || settingsAllowed) && <DropdownMenu>
           <DropdownMenuTrigger asChild><IconButton ref={moreTools} variant="outline" aria-label="More applicant tools" title="More"><MoreHorizontal aria-hidden="true" /></IconButton></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-52">
-            {exportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "applicants", round || null)} download><Download aria-hidden="true" />Export CSV</a></DropdownMenuItem>}
-            {answersExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "answers", round || null)} download><Download aria-hidden="true" />Export answers</a></DropdownMenuItem>}
-            {interviewResultsExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "interview-results", round || null)} download><Download aria-hidden="true" />Export interview results</a></DropdownMenuItem>}
-            {reviewerScoresExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "reviewer-scores", round || null)} download><Download aria-hidden="true" />Export reviewer scores</a></DropdownMenuItem>}
-            {decisionsExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "decisions", round || null)} download><Download aria-hidden="true" />Export decisions</a></DropdownMenuItem>}
-            {sheetDownload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetDownloadOpen(true))}><Download aria-hidden="true" />Download decision sheet</DropdownMenuItem>}
-            {pickerKinds.length > 1 && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setPickerOpen(true))}><Download aria-hidden="true" />Export several…</DropdownMenuItem>}
             {sheetUpload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetOpen(true))}><Upload aria-hidden="true" />Upload decision sheet</DropdownMenuItem>}
             {applicantImport && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setImportOpen(true))}><UserPlus aria-hidden="true" />Import applicants…</DropdownMenuItem>}
             {importedList && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setImportedOpen(true))}><Inbox aria-hidden="true" />Imported applicants</DropdownMenuItem>}
