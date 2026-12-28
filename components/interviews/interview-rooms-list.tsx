@@ -47,7 +47,7 @@ function InterviewRow({ row, withDay, primary }: { row: InterviewRoomEntry; with
 /** `tabbed`: shown under a "My interviews" tab, so the heading is kept for screen readers but not drawn twice. */
 export function InterviewRoomsList({ clubId, onSchedule, tabbed = false }: { clubId: string; onSchedule?: () => void; tabbed?: boolean }) {
   const demo = useDemoMode();
-  const assignedRooms = useAssignedInterviewRooms(clubId);
+  const assignedRooms = useAssignedInterviewRooms(clubId, "list");
   // Every time on this list reads on the viewer's own clock; the room's zone records where it was scheduled.
   const timeZone = useTimeZone();
   const [loaded, setRows] = useState<InterviewRoomEntry[]>([]), [error, setError] = useState(""), [loading, setLoading] = useState(true), [retry, setRetry] = useState(0), [unbooked, setUnbooked] = useState<{ applicationId: string; roundId: string } | null>(null);
