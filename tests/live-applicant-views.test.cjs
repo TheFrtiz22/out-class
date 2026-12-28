@@ -113,7 +113,7 @@ test('grading: any number of categories on their own scales, averaged out of 10;
   assert.equal(rubric.rubricScoresSchema.safeParse({ categories: [{ ...cat, score: 11 }], overall: 7, overridden: true }).success, false)
 })
 
-test('one toolbar: view · status dropdown · search · sort · filters · ⋯ (Export ▸, Import ▸, settings); one Review applicants button', () => {
+test('one toolbar: view · status dropdown · search · sort · filters · ⋯ (Export and Import open in place, then settings); one Review applicants button', () => {
   const src = read('components/views/leader-dashboard/live-leader-workspace.tsx')
   const order = ['label="Applicant view"', '{statusSelect}', 'containerClassName="oc-toolbar-search"', 'oc-toolbar-sort', '<FilterPopover', 'aria-label="More applicant tools"']
   const at = order.map(token => src.indexOf(token))
@@ -123,7 +123,8 @@ test('one toolbar: view · status dropdown · search · sort · filters · ⋯ (
   // The whole ⋯ menu, up to its closing tag, so adding an item never pushes the others out of view.
   const start = src.indexOf('aria-label="More applicant tools"')
   const more = src.slice(start, src.indexOf('</DropdownMenu>', start))
-  const sub = name => { const k = more.indexOf(`aria-hidden="true" />${name}</DropdownMenuSubTrigger>`); assert.ok(k > 0, name); return more.slice(k, more.indexOf('</DropdownMenuSub>', k)) }
+  // Each section is a row that toggles in place (no flyout to be clipped) and a group shown only while it's open.
+  const sub = name => { const k = more.indexOf(`<DropdownMenuGroup aria-label="${name}">`); assert.ok(k > 0, name); return more.slice(k, more.indexOf('</DropdownMenuGroup>', k)) }
   const exp = sub('Export'), imp = sub('Import')
   for (const kind of ['applicants', 'answers', 'interview-results', 'reviewer-scores', 'decisions'])
     assert.match(exp, new RegExp(`clubExportHref\\(membership\\.clubId, "${kind}", round \\|\\| null\\)`), kind)
@@ -139,7 +140,15 @@ test('one toolbar: view · status dropdown · search · sort · filters · ⋯ (
   assert.doesNotMatch(top, /clubExportHref|setSheetOpen|setImportOpen/)
   assert.match(src, /const anyExport = anyFileExport \|\| sheetDownload \|\| pickerKinds\.length > 1/)
   assert.match(src, /const anyImport = sheetUpload \|\| applicantImport \|\| importedList/)
-  assert.match(more, /\{anyExport && <DropdownMenuSub>/); assert.match(more, /\{anyImport && <DropdownMenuSub>/)
+  for (const [flag, key] of [['anyExport', 'export'], ['anyImport', 'import']]) {
+    assert.match(more, new RegExp(`\\{${flag} && <DropdownMenuItem aria-expanded=\\{menuSection === "${key}"\\} onSelect=\\{e => \\{ e\\.preventDefault\\(\\); setMenuSection\\(`), `${key} row toggles and keeps the menu open`)
+    assert.match(more, new RegExp(`\\{${flag} && menuSection === "${key}" && <DropdownMenuGroup`), `${key} items show only while open`)
+  }
+  assert.doesNotMatch(more, /DropdownMenuSub/, 'no flyout submenus')
+  assert.match(src, /<DropdownMenu onOpenChange=\{open => \{ if \(!open\) setMenuSection\(null\) \}\}>/, 'closing the menu collapses the open section')
+  // A submenu, wherever one is used, is portaled so a scrolling menu can't clip it.
+  const ui = read('components/ui/dropdown-menu.tsx'); const subFn = ui.slice(ui.indexOf('function DropdownMenuSubContent('))
+  assert.match(subFn.slice(0, subFn.indexOf('\n}\n')), /<DropdownMenuPrimitive\.Portal>[\s\S]*<DropdownMenuPrimitive\.SubContent/)
   assert.match(src, /<PillSelect label="Decision" prefix="Status" size="compact" className="oc-status-select"/, 'status is one "Status: All ▾" dropdown with counts')
   assert.match(src, /label: `\$\{group\.label\} \(\$\{/)
   assert.match(src, /url\.searchParams\.set\("decision", value\)/, 'the status dropdown keeps ?decision=')

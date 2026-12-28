@@ -247,7 +247,7 @@ test('every export link in the interface is hidden while the club\'s csvExport s
   // "Export several…" lists only what this leader may export, and nothing while the switch is off.
   // The decision sheet menu item and its round dialog both hang off sheetDownload (csvOn and export access).
   assert.match(workspace, /const sheetDownload = csvOn && canExport\(membership, "decision-sheet"\)/)
-  assert.match(workspace, /\{sheetDownload && <DropdownMenuItem onSelect=[^\n]*setSheetDownloadOpen\(true\)[^\n]*Decision sheet…<\/DropdownMenuItem>\}/)
+  assert.match(workspace, /\{sheetDownload && <DropdownMenuItem [^\n]*onSelect=[^\n]*setSheetDownloadOpen\(true\)[^\n]*Decision sheet…<\/DropdownMenuItem>\}/)
   assert.match(workspace, /\{sheetDownload && <ActionWorkflow title="Download decision sheet"[^\n]*\n\s*\{done => <DecisionSheetDownload clubId=\{membership\.clubId\} rounds=\{data\.rounds\} filterRoundId=\{round\} onDone=\{done\} \/>\}\n\s*<\/ActionWorkflow>\}/)
   // `round` is the Applicants round filter itself: the state the Filters popover reads and writes.
   assert.match(workspace, /const \[round, setRound\] = useState\(/)
