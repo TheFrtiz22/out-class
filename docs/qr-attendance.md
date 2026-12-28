@@ -34,6 +34,11 @@ use the same path.
 5. **Report.** `meetingAttendance` and `recruitmentAttendanceSummary` read
    `EventAttendance` from the database for leaders with the attendance
    permission and redact anonymous applicants.
+6. **Remove a mistake.** `removeMeetingAttendance` takes one record off a
+   meeting, chosen and confirmed by a leader who has the attendance permission
+   and also manages meetings or uploads sign-in sheets (`canRemoveAttendance`).
+   The audit log keeps who removed whom and the original time. Scanning a code
+   or uploading a sheet never removes anyone.
 
 **Known limits.** A signed-out scanner is sent to sign in with only the meeting
 ID and must scan again afterwards (tokens are short-lived by design). There is no

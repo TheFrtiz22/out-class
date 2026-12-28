@@ -387,6 +387,10 @@ export const meetingAttendance: Demo<"meetingAttendance"> = (clubId,meetingId)=>
   demoMeetingManager(clubId);if(demoMeetingAccess(meetingId).clubId!==clubId)throw new Error("Meeting unavailable.")
   const s=demoStore.get();return s.meetingAttendances.filter(a=>a.eventId===meetingId).map(a=>{const student=s.students.find(p=>p.id===a.studentId)!;const anonymous=s.applications.some(app=>app.studentId===student.id&&app.clubId===clubId&&s.clubs.find(c=>c.id===clubId)?.rounds.find(r=>r.id===app.roundId)?.anonymousReview);return{id:a.id,checkedInAt:a.checkedInAt.toISOString(),name:anonymous?"Anonymous applicant":`${student.profile.firstName} ${student.profile.lastName}`,email:anonymous?null:student.email}})
 }
+export const removeMeetingAttendance: Demo<"removeMeetingAttendance"> = ({clubId,meetingId,attendanceId})=>{
+  demoMeetingManager(clubId);if(demoMeetingAccess(meetingId).clubId!==clubId)throw new Error("Meeting unavailable.")
+  return demoStore.mutate(s=>{const kept=s.meetingAttendances.filter(a=>a.id!==attendanceId||a.eventId!==meetingId);if(kept.length===s.meetingAttendances.length)throw new Error("This person is no longer on the list.");s.meetingAttendances=kept;return{removed:true as const}})
+}
 export const recruitmentAttendanceSummary: Demo<"recruitmentAttendanceSummary"> = (clubId,applicationId)=>{
   const app=scopedApplication(clubId,applicationId),s=demoStore.get(),held=s.meetings.filter(m=>m.clubId===clubId&&m.audience==="RECRUITMENT"&&m.date<=new Date())
   return{held:held.length,attended:s.meetingAttendances.filter(a=>a.studentId===app.studentId&&held.some(m=>m.id===a.eventId)).length}

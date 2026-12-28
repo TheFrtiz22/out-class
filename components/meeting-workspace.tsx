@@ -24,7 +24,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useRevalidate } from "@/hooks/use-revalidate";
 import { useDemoMode } from "@/contexts/demo-context";
 import { useAuth } from "@/contexts/auth-context";
-import { ATTENDANCE_SHEET_IMPORT_PERMISSIONS, hasPermission } from "@/lib/permissions";
+import { useConfirmOnce } from "@/components/ui/confirm-dialog";
+import { ATTENDANCE_SHEET_IMPORT_PERMISSIONS, canRemoveAttendance, hasPermission } from "@/lib/permissions";
 import {
   listMeetings,
   saveMeeting,
@@ -32,6 +33,7 @@ import {
   issueMeetingCheckIn,
   closeMeetingCheckIn,
   meetingAttendance,
+  removeMeetingAttendance,
 } from "@/lib/workspace-api";
 import { meetingInputSchema, resourceSchema } from "@/lib/meetings";
 import { OutClassQRCode } from "@/components/qr/outclass-qr-code";
@@ -470,6 +472,9 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
     && clubFeatureOn(account?.memberships.find(m => m.clubId === meeting.clubId)?.club, "csvExport")
     && new Date(meeting.date).getTime() <= Date.now();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const confirm = useConfirmOnce(), canRemove = canRemoveAttendance(member);
+  const [removingId, setRemovingId] = useState<string | null>(null), [removal, setRemoval] = useState<{ text: string; failedId?: string } | null>(null);
+  const historyList = useRef<HTMLUListElement>(null);
   const [attendanceLoading, setAttendanceLoading] = useState(true);
   const [open, setOpen] = useState(false),
     [code, setCode] = useState<{ token: string; expiresAt: string; shortUrl?: string; shortCode?: string } | null>(
@@ -489,6 +494,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
     setRows([]);
     setAttendanceLoading(true);
     setError("");
+    setRemoval(null);
     meetingAttendance(meeting.clubId, meeting.id)
       .then((value) => {
         if (current) setRows(value);
@@ -500,6 +506,22 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
       current = false;
     };
   }, [meeting.clubId, meeting.id, refresh]);
+  async function remove(row: (typeof rows)[number]) {
+    if (removingId || !(await confirm({ title: `Remove ${row.name} from attendance?`, confirmLabel: "Remove", tone: "danger", key: `attendance-${row.id}`,
+      description: `${row.email} will no longer count as present at ${meeting.title}. You can add them back only while check-in or sign-in sheet uploads are open for this meeting.` }))) return;
+    setRemovingId(row.id); setRemoval(null);
+    try {
+      await removeMeetingAttendance({ clubId: meeting.clubId, meetingId: meeting.id, attendanceId: row.id });
+      setRows(current => current.filter(r => r.id !== row.id));
+      setRemoval({ text: `${row.name} was removed from attendance.` });
+    } catch (e) {
+      setRemoval({ text: userMessage(e, "Couldn’t remove them. Try again."), failedId: row.id });
+    } finally {
+      setRemovingId(null);
+      // The pressed button is gone or was disabled, so keep keyboard focus at the list.
+      historyList.current?.focus({ preventScroll: true });
+    }
+  }
   useEffect(() => {
     if (!open) return;
     let current = true;
@@ -614,7 +636,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
       {/* On a phone the buttons take their own line; they fit beside the heading on a wider screen. */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <h3 className="oc-card-heading ">Attendance history{!attendanceLoading && !error ? ` · ${rows.length}` : ""}</h3>
-        <Button variant="ghost" onClick={() => setRefresh((v) => v + 1)}>
+        <Button variant="ghost" disabled={removingId !== null} onClick={() => setRefresh((v) => v + 1)}>
           Refresh
         </Button>
         <ClubExportLink clubId={meeting.clubId} kind="attendance" membership={member} filter={meeting.id} label="Export CSV" />
@@ -623,14 +645,20 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
       {sheetUpload && <ActionWorkflow title="Upload sign-in sheet" description={`Mark people present at ${meeting.title} from a sign-in sheet.`} open={sheetOpen} onOpenChange={setSheetOpen} presentation="sheet">
         <AttendanceSheetImporter clubId={meeting.clubId} meetingId={meeting.id} onMarked={() => setRefresh((v) => v + 1)} />
       </ActionWorkflow>}
-      <ul className="divide-y">
+      {removal && !removal.failedId && <p role="status" className="text-sm">{removal.text}</p>}
+      <ul ref={historyList} tabIndex={-1} aria-label="Attendance history" className="divide-y outline-none">
         {rows.map((row) => (
-          <li key={row.id} className="py-3 text-sm">
-            <p className="font-medium">{row.name}</p>
-            {row.email && <p>{row.email}</p>}
-            <p className="text-muted-foreground">
-              {formatDateTime(row.checkedInAt, timeZone, { zone: "short" })}
-            </p>
+          <li key={row.id} className="flex items-start justify-between gap-4 py-3 text-sm">
+            <div className="min-w-0">
+              <p className="break-words font-medium">{row.name}</p>
+              {row.email && <p className="break-words">{row.email}</p>}
+              <p className="text-muted-foreground">
+                {formatDateTime(row.checkedInAt, timeZone, { zone: "short" })}
+              </p>
+              {removal?.failedId === row.id && <p role="alert" className="text-destructive">{removal.text}</p>}
+            </div>
+            {/* Without an email a row doesn't say who it is, so a leader couldn't tell it's the mistake. */}
+            {canRemove && row.email && <Button variant="ghost" size="sm" className="shrink-0" disabled={removingId !== null} onClick={() => void remove(row)}>{removingId === row.id ? "Removing…" : "Remove"}<span className="sr-only"> {row.name}</span></Button>}
           </li>
         ))}
       </ul>
