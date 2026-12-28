@@ -117,7 +117,7 @@ export function DecidePage({ clubId, member }: { clubId: string; member: DecideM
     <section aria-label={steps[index]?.label} className="space-y-6">
       {tab === "overview" && <DecideOverview clubId={clubId} member={member} access={access} rows={rows} failed={roomsFailed} onRetry={() => setRetry(n => n + 1)} roundId={roundId} cycleId={cycleId} stepHref={step => decisionsHref(clubId, step, search)} />}
       {tab === "review" && access.canDecide && <ReviewStep clubId={clubId} roundId={roundId} rounds={managedRounds} />}
-      {tab === "review" && access.canDecide && <DecisionSheetPanel clubId={clubId} member={member} roundId={roundId} roundName={rounds.find(r => r.id === roundId)?.name} onImported={staged.reload} />}
+      {tab === "review" && access.canDecide && <DecisionSheetPanel clubId={clubId} member={member} roundId={roundId} roundName={rounds.find(r => r.id === roundId)?.name} sendHref={decisionsHref(clubId, "letters", search)} onImported={staged.reload} />}
       {tab === "voting" && access.canVote && <VotingRoomLanding clubId={clubId} />}
       {tab === "letters" && access.canSend && <>{access.canDecide && <StagedDecisionsPanel clubId={clubId} roundId={roundId || undefined} />}<SendStep clubId={clubId} member={member} rows={rows} failed={roomsFailed} onRetry={() => setRetry(n => n + 1)} canVote={access.canVote} canScheduled={access.canScheduled} roundId={roundId} /></>}
     </section>
@@ -142,9 +142,10 @@ function ReviewStep({ clubId, roundId, rounds }: { clubId: string; roundId: stri
 
 /**
  * The decision sheet, also in Applicants' Export and Import menus. It downloads the round picked above. Each button
- * keeps the same permission, club switch and Demo checks as there, and the server checks them again.
+ * keeps the same permission, club switch and Demo checks as there, and the server checks them again. "Go to Send" keeps
+ * the round, so Send opens on the same applicants and not on every round's saved decisions.
  */
-function DecisionSheetPanel({ clubId, member, roundId, roundName, onImported }: { clubId: string; member: DecideMember; roundId: string; roundName?: string; onImported: () => Promise<void> }) {
+function DecisionSheetPanel({ clubId, member, roundId, roundName, sendHref, onImported }: { clubId: string; member: DecideMember; roundId: string; roundName?: string; sendHref: string; onImported: () => Promise<void> }) {
   const demo = useDemoMode();
   const [uploading, setUploading] = useState(false);
   const csvOn = !demo.isDemoEnabled && clubFeatureOn(member.club, "csvExport");
@@ -159,7 +160,7 @@ function DecisionSheetPanel({ clubId, member, roundId, roundName, onImported }: 
       {sheetUpload && <Button variant="outline" size="sm" onClick={() => setUploading(true)}><Upload aria-hidden="true" className="size-4" />Upload decision sheet</Button>}
     </div>
     {sheetUpload && <ActionWorkflow title="Upload decision sheet" description="Stage decisions made outside OutClass. Nothing is sent until you send from Decide." open={uploading} onOpenChange={setUploading} presentation="sheet">
-      <DecisionSheetImporter clubId={clubId} decideHref={decisionsHref(clubId, "letters")} decideLabel="Go to Send" onImported={onImported} />
+      <DecisionSheetImporter clubId={clubId} decideHref={sendHref} decideLabel="Go to Send" onImported={onImported} />
     </ActionWorkflow>}
   </Panel>;
 }

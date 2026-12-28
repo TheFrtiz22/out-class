@@ -446,6 +446,8 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   // Everything the interview results and reviewer scores exports need except the interview office: the menu says why
   // they are missing instead of leaving them out silently.
   const interviewOfficeNote = csvOn && missesOnlyInterviewOffice(membership)
+  // Someone with nothing else in the ⋯ menu has no menu to read it in: it goes beside the applicant count instead.
+  const interviewOfficeNoteInline = interviewOfficeNote && !decisionsOnly && !rejectedOnly && !(anyExport || anyImport || settingsAllowed)
   const reviewButton = (canReview || canDecide) && !rejectedOnly && <Button disabled={busy} onClick={() => void startReview()}>{opening ? "Loading…" : decisionsOnly ? "Review applicants needing a decision" : "Review applicants"}</Button>
   const statusSelect = view !== "ranked" && !decisionsOnly && !rejectedOnly && <PillSelect label="Decision" prefix="Status" size="compact" className="oc-status-select" active={decisionGroup !== "all"} value={decisionGroup} onChange={value => setDecisionGroup(value as DecisionFilter)} options={decisionFilters.map(group => ({ value: group.id, label: `${group.label} (${group.id === "all" ? listData?.page.baseTotal ?? 0 : listData?.facets.decisions[group.id] ?? 0})` }))} />
   return (
@@ -568,6 +570,7 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
           {decisionsOnly ? `${pluralize(displayed.items.length, "applicant")} on this page need a decision` : `${total} of ${pluralize(baseTotal, "applicant")} · scores out of 10`}
         </p>
         {anyFilter && <Button variant="ghost" size="sm" onClick={clearApplicantFilters}>Clear filters</Button>}
+        {interviewOfficeNoteInline && <p className="w-full text-xs text-muted-foreground">{interviewOfficeExportNote(membership)}</p>}
         {revalidateFailures >= 2 && <p role="status" className="flex w-full flex-wrap items-center gap-2 text-xs text-muted-foreground">Couldn’t update applicants. Showing the last loaded list.<Button variant="ghost" size="sm" disabled={busy} onClick={() => void revalidate()}>Try again</Button></p>}
       </div>
       {decisionGroup === "rejected" && <p className="text-sm text-muted-foreground">Reconsidering returns an application to review; its history is kept.</p>}
