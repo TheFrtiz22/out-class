@@ -405,3 +405,15 @@ Resources: `previewRosterImport`, `confirmRosterImport` (`actions/roster-import.
 | Member granted both by an owner | allowed | `roster-import.test` |
 | Permission removed, or switch turned off, between preview and confirm | confirm refused, no invitation created | `roster-import.test` |
 | Non-owner grants or removes `members.import`, or invites with it | refused | `authorization.test` |
+
+## 2026-12-28 · ATTENDANCE-REMOVE · Remove one attendance record (branch `meetings/remove-attendance`)
+Resources: `actions/meeting-attendance.ts` (`removeMeetingAttendance` deletes one EventAttendance row and writes one audit row, `meeting.attendance.remove`, in the same transaction). Needs `canRemoveAttendance`: `meetings.attendance` plus `meetings.manage` or `attendance.import`, checked under the club lock. No new table, grant or permission.
+
+| Case | Result | Test |
+| --- | --- | --- |
+| Owner; attendance + manage meetings; attendance + upload sign-in sheets | allowed | unit, native |
+| `meetings.attendance` only | sees the list, no Remove button; the action refuses | unit, native |
+| Any other single permission, former member, alumni | refused | unit |
+| Record of another meeting or another club | "no longer on the list", nothing deleted | native |
+| Two leaders at once, or a double press | one delete and one audit row; the other is told | unit, native |
+| Extra or malformed input | refused | unit |

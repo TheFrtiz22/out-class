@@ -24,7 +24,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useRevalidate } from "@/hooks/use-revalidate";
 import { useDemoMode } from "@/contexts/demo-context";
 import { useAuth } from "@/contexts/auth-context";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useConfirmOnce } from "@/components/ui/confirm-dialog";
 import { ATTENDANCE_SHEET_IMPORT_PERMISSIONS, canRemoveAttendance, hasPermission } from "@/lib/permissions";
 import {
   listMeetings,
@@ -472,8 +472,8 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
     && clubFeatureOn(account?.memberships.find(m => m.clubId === meeting.clubId)?.club, "csvExport")
     && new Date(meeting.date).getTime() <= Date.now();
   const [sheetOpen, setSheetOpen] = useState(false);
-  const confirm = useConfirm(), canRemove = canRemoveAttendance(member);
-  const [removingId, setRemovingId] = useState<string | null>(null), [removal, setRemoval] = useState<{ text: string; failed: boolean } | null>(null);
+  const confirm = useConfirmOnce(), canRemove = canRemoveAttendance(member);
+  const [removingId, setRemovingId] = useState<string | null>(null), [removal, setRemoval] = useState<{ text: string; failedId?: string } | null>(null);
   const historyList = useRef<HTMLUListElement>(null);
   const [attendanceLoading, setAttendanceLoading] = useState(true);
   const [open, setOpen] = useState(false),
@@ -494,6 +494,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
     setRows([]);
     setAttendanceLoading(true);
     setError("");
+    setRemoval(null);
     meetingAttendance(meeting.clubId, meeting.id)
       .then((value) => {
         if (current) setRows(value);
@@ -506,16 +507,20 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
     };
   }, [meeting.clubId, meeting.id, refresh]);
   async function remove(row: (typeof rows)[number]) {
-    if (removingId || !(await confirm({ title: `Remove ${row.name} from attendance?`, confirmLabel: "Remove", tone: "danger", key: `attendance-${row.id}`, returnFocus: historyList,
-      description: `They will no longer count as present at ${meeting.title}. They can check in or be marked present again.` }))) return;
+    if (removingId || !(await confirm({ title: `Remove ${row.name} from attendance?`, confirmLabel: "Remove", tone: "danger", key: `attendance-${row.id}`,
+      description: `${row.email} will no longer count as present at ${meeting.title}. You can add them back only while check-in or sign-in sheet uploads are open for this meeting.` }))) return;
     setRemovingId(row.id); setRemoval(null);
     try {
       await removeMeetingAttendance({ clubId: meeting.clubId, meetingId: meeting.id, attendanceId: row.id });
       setRows(current => current.filter(r => r.id !== row.id));
-      setRemoval({ text: `${row.name} was removed from attendance.`, failed: false });
+      setRemoval({ text: `${row.name} was removed from attendance.` });
     } catch (e) {
-      setRemoval({ text: userMessage(e, "Couldn’t remove them. Try again."), failed: true });
-    } finally { setRemovingId(null) }
+      setRemoval({ text: userMessage(e, "Couldn’t remove them. Try again."), failedId: row.id });
+    } finally {
+      setRemovingId(null);
+      // The pressed button is gone or was disabled, so keep keyboard focus at the list.
+      historyList.current?.focus({ preventScroll: true });
+    }
   }
   useEffect(() => {
     if (!open) return;
@@ -630,7 +635,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
       {error && <p role="alert">{error}</p>}
       <div className="flex items-center gap-4">
         <h3 className="oc-card-heading ">Attendance history{!attendanceLoading && !error ? ` · ${rows.length}` : ""}</h3>
-        <Button variant="ghost" onClick={() => setRefresh((v) => v + 1)}>
+        <Button variant="ghost" disabled={removingId !== null} onClick={() => setRefresh((v) => v + 1)}>
           Refresh
         </Button>
         <ClubExportLink clubId={meeting.clubId} kind="attendance" membership={member} filter={meeting.id} label="Export CSV" />
@@ -639,7 +644,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
       {sheetUpload && <ActionWorkflow title="Upload sign-in sheet" description={`Mark people present at ${meeting.title} from a sign-in sheet.`} open={sheetOpen} onOpenChange={setSheetOpen} presentation="sheet">
         <AttendanceSheetImporter clubId={meeting.clubId} meetingId={meeting.id} onMarked={() => setRefresh((v) => v + 1)} />
       </ActionWorkflow>}
-      {removal && <p role={removal.failed ? "alert" : "status"} className={removal.failed ? "text-sm text-destructive" : "text-sm"}>{removal.text}</p>}
+      {removal && !removal.failedId && <p role="status" className="text-sm">{removal.text}</p>}
       <ul ref={historyList} tabIndex={-1} aria-label="Attendance history" className="divide-y outline-none">
         {rows.map((row) => (
           <li key={row.id} className="flex items-start justify-between gap-4 py-3 text-sm">
@@ -649,8 +654,10 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
               <p className="text-muted-foreground">
                 {formatDateTime(row.checkedInAt, timeZone, { zone: "short" })}
               </p>
+              {removal?.failedId === row.id && <p role="alert" className="text-destructive">{removal.text}</p>}
             </div>
-            {canRemove && <Button variant="ghost" size="sm" className="shrink-0" disabled={removingId !== null} onClick={() => void remove(row)}>{removingId === row.id ? "Removing…" : "Remove"}<span className="sr-only"> {row.name}</span></Button>}
+            {/* Without an email a row doesn't say who it is, so a leader couldn't tell it's the mistake. */}
+            {canRemove && row.email && <Button variant="ghost" size="sm" className="shrink-0" disabled={removingId !== null} onClick={() => void remove(row)}>{removingId === row.id ? "Removing…" : "Remove"}<span className="sr-only"> {row.name}</span></Button>}
           </li>
         ))}
       </ul>
