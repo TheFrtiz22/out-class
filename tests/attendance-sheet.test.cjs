@@ -57,7 +57,11 @@ test('skips a title above the headings and keeps the spreadsheet row numbers', (
   const rows = parseAttendanceSheet('Winter kickoff sign-in,,\n"Dec 27, Newcomb",,\nName,Computing ID,Email\nAda,ab1c,\nBo,,s2@virginia.edu')
   assert.deepEqual(rows.map(r => [r.rowNumber, r.computingId || r.email]), [[4, 'ab1c'], [5, 's2@virginia.edu']])
   assert.throws(() => parseAttendanceSheet('Winter kickoff,\nName,Computing ID\n'), /no rows/)
-  // An exact heading wins over a looser word in a line above it.
+  // Someone's answer of "Email" further down never replaces the headings, whichever wording those use.
+  for (const id of ['Comp ID', 'Computing ID']) assert.deepEqual(
+    parseAttendanceSheet(`Name,${id},Preferred contact\nAda,ab1c,Email\nBo,ab2c,Email\nCy,ab3c,Text`).map(r => [r.rowNumber, r.computingId, r.email]),
+    [[2, 'ab1c', ''], [3, 'ab2c', ''], [4, 'ab3c', '']])
+  // "Username" or "ID" alone in a line above doesn't hide the real headings.
   assert.deepEqual(parseAttendanceSheet('Username,jk2ab\nName,Computing ID\nAda,ab1c').map(r => [r.rowNumber, r.computingId]), [[3, 'ab1c']])
   // Headings far down the sheet are data, not headings.
   assert.throws(() => parseAttendanceSheet('Title\n'.repeat(12) + 'Email\ns1@virginia.edu'), /Computing ID or Email column/)

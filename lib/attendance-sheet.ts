@@ -44,10 +44,13 @@ function headingColumns(headers: readonly string[]): (Column | null)[] {
   if (!columns.some(identifies)) fill("computingId", keys.findIndex(key => lastResort.has(key)))
   return columns
 }
-/** The line with the headings: an exact heading wins over a looser one, and lines above it are a title. */
+/** The first line with a heading that identifies people; lines above it are a title. A line with only
+ * "ID" or "Username" counts when no line has a clearer one. A later line never replaces a clear heading, so
+ * someone's answer of "Email" in the rows isn't taken for the headings. */
 function findHeadings(records: readonly string[][]) {
-  const top = records.slice(0, HEADING_ROWS), exact = top.findIndex(record => exactColumns(record).some(identifies))
-  return exact >= 0 ? exact : top.findIndex(record => headingColumns(record).some(identifies))
+  const top = records.slice(0, HEADING_ROWS)
+  const clear = top.findIndex(record => record.some((cell, i) => identifies(looseAliases[headingKey(cell)] ?? null) || identifies(exactColumns(record)[i])))
+  return clear >= 0 ? clear : top.findIndex(record => headingColumns(record).some(identifies))
 }
 
 /** What the sheet has instead, from its fullest line near the top, so the leader knows what to rename. */
