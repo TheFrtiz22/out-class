@@ -14,6 +14,14 @@ Next candidate is resolved by the existing freshly authorized queue on the serve
 
 Demo Mode uses the same adapter surface, fictional local state and explicitly labeled simulated Alex controls. It makes no live collaboration calls and is not evidence of real multi-user behavior.
 
+## Interviewer chat
+
+Panelists in the same room can message each other. The applicant never can: reads travel inside `getInterviewCollaboration` and sends go through `sendInterviewChatMessage`, both behind `collaborationSession` (current panel assignment, approved booked room, not the applicant, not recused, not a blind round). Support sessions get no chat. There is no browser database or realtime access; messages arrive with the three-second room poll.
+
+Chat is temporary. `InterviewChatMessage` rows are deleted when the last person leaves, or when everyone on the current panel who opened the interview has submitted. Tabs closed without leaving are covered by the minute cron (`/api/internal/scheduled-communications`), which deletes chats in rooms nobody has been seen in for 10 minutes; a viewer who returns after that never sees leftovers. Nothing is copied to reviews, exports, audit logs or browser storage. Rows that existed when a database backup ran remain in that backup until it expires. Limits: 1,000 characters per message, 10 messages per 10 seconds per person, newest 200 per room. Demo chat lives in the tab's memory only.
+
+Migration `20261229160000_interview_room_chat` (one new table, nothing existing changed) must be applied before this code is deployed, because the room poll reads the table.
+
 ## Database change
 
 `20261009010000_interview_collaboration` creates InterviewCollaboration, InterviewPresence, InterviewMove and InterviewInvitation. SQL-only foreign keys, scope checks, immutable snapshot/receipt identities and revisions enforce integrity. RLS is enabled and PUBLIC/anon/authenticated CRUD is revoked. Trusted bounded server roles own the new tables, matching the existing interview tables. It does not rewrite reviews, evaluations, assignments or existing columns; existing application writers remain compatible.

@@ -330,6 +330,7 @@ export const dismissInterviewInvitation: Demo<"dismissInterviewInvitation"> = de
 export const prepareInterviewAdvance: Demo<"prepareInterviewAdvance"> = demoCollaboration.prepareInterviewAdvance
 export const confirmInterviewAdvance: Demo<"confirmInterviewAdvance"> = demoCollaboration.confirmInterviewAdvance
 export const controlInterviewTimer: Demo<"controlInterviewTimer"> = demoCollaboration.controlInterviewTimer
+export const sendInterviewChatMessage: Demo<"sendInterviewChatMessage"> = demoCollaboration.sendInterviewChatMessage
 export const saveInterviewKit: Demo<"saveInterviewKit"> = demoInterviews.saveInterviewKit
 export const openInterviewSession: Demo<"openInterviewSession"> = demoInterviews.openInterviewSession
 export const saveInterviewSession: Demo<"saveInterviewSession"> = demoInterviews.saveInterviewSession

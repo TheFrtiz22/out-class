@@ -14,6 +14,8 @@ import { getInterviewWorkspace } from "@/actions/interview-kits";
 import { nextInterviewApplicant } from "@/lib/interview-queue";
 import { interviewTiming } from "@/lib/interview-session-timing";
 import { presentTimer } from "@/lib/interview-shared-timer";
+import { CHAT_IDLE_MS } from "@/lib/interview-chat";
+import { clearInterviewChatIfEmpty, readInterviewChat } from "@/utils/interview-chat";
 
 const inputSchema = interviewScopeSchema.extend({ clientId: z.string().uuid() });
 // Current-access checks for each peer span several pooler round trips. Keep the
@@ -38,11 +40,15 @@ async function validInvite(tx: AppTransactionClient, id: string, sourceId: strin
 /** Authorized polling replaces the old unauthenticated shared-notes broadcast.
  * No browser SQL/realtime subscription exists; every refresh checks current access. */
 async function getInterviewCollaborationCommand(input: z.infer<typeof inputSchema>): Promise<CollaborationView> {
-  const data = inputSchema.parse(input); const { user } = await requireAuth();
+  const data = inputSchema.parse(input); const { user, impersonation } = await requireAuth();
   const read = (readOnly: boolean) => prisma.$transaction(async tx => {
-    const { member, session, roomKey, app, round, booking, panelIds } = await collaborationSession(tx, data, user.id, readOnly);
+    const { member, session, record, roomKey, app, round, booking, panelIds } = await collaborationSession(tx, data, user.id, readOnly);
     const now = new Date();
-    await tx.interviewPresence.deleteMany({ where: { sessionId: session.id, seenAt: { lt: new Date(Date.now() - PRESENCE_TTL_MS) } } });
+    // Before this viewer's presence is refreshed, so a chat left behind by an emptied room is cleared, not shown.
+    // A support session never sees the interviewers' chat.
+    const chat = impersonation ? null : await readInterviewChat(tx, data, session.id, record.completedAt);
+    // Rows outlive the 45-second presence display so a slowed background tab still counts as in the room for chat.
+    await tx.interviewPresence.deleteMany({ where: { sessionId: session.id, seenAt: { lt: new Date(Date.now() - CHAT_IDLE_MS) } } });
     const old = await tx.interviewPresence.findUnique({ where: { memberId_clientId: { memberId: member.id, clientId: data.clientId } } });
     if (!old || old.sessionId !== session.id || now.getTime() - old.seenAt.getTime() > 12000) await tx.interviewPresence.upsert({ where: { memberId_clientId: { memberId: member.id, clientId: data.clientId } }, create: { sessionId: session.id, memberId: member.id, clientId: data.clientId }, update: { sessionId: session.id, seenAt: now } });
     const presences = await tx.interviewPresence.findMany({ where: { sessionId: session.id, seenAt: { gt: new Date(Date.now() - PRESENCE_TTL_MS) } }, orderBy: [{ memberId: "asc" }] });
@@ -50,7 +56,7 @@ async function getInterviewCollaborationCommand(input: z.infer<typeof inputSchem
     // The actor already holds the club/application/round locks. Check current
     // peer grants together rather than rerunning the whole room authorization
     // for every name (which blocked private saves on hosted pooler connections).
-    const ids = [...new Set([...presentIds, ...(session.selectedBy ? [session.selectedBy] : [])])];
+    const ids = [...new Set([...presentIds, ...(session.selectedBy ? [session.selectedBy] : []), ...(chat?.rows.map(row => row.memberId) || [])])];
     await tx.$queryRaw`SELECT u.id FROM "User" u JOIN "ClubMember" m ON m."userId" = u.id WHERE m.id = ANY(${ids}::text[]) ORDER BY u.id FOR SHARE OF u, m`;
     const peers = await tx.clubMember.findMany({ where: { id: { in: ids }, clubId: data.clubId, ...activeMemberWhere, user: { disabledAt: null }, interviewAssignments: { some: { applicationId: data.applicationId, roundId: data.roundId, revokedAt: null } } }, include: { user: { select: { studentProfile: { select: { firstName: true, lastName: true } } } } } });
     const authorized = peers.filter(peer => peer.userId !== app.studentId && interviewCapabilities(peer).participate && (!booking || (roomKey === `booking:${booking.id}:${booking.slot.roomId}` && panelIds?.includes(peer.id))));
@@ -80,7 +86,7 @@ async function getInterviewCollaborationCommand(input: z.infer<typeof inputSchem
     }
     const timing = interviewTiming(data, round.configuration, booking);
     const timer = presentTimer(await tx.interviewTimer.findUnique({ where: { sessionId: session.id } }), timing, Date.now());
-    return { sessionId: session.id, revision: session.revision, participants, selection, invitation, timing, timer };
+    return { sessionId: session.id, revision: session.revision, participants, selection, invitation, timing, timer, chat: chat && { open: chat.open, messages: chat.rows.map(row => { const author = authorized.find(peer => peer.id === row.memberId); return { id: row.id, name: author ? peerName(author) : "Interviewer", mine: row.memberId === member.id, body: row.body }; }) } };
   }, transactionOptions);
   // Bootstrap alone needs an exclusive lock. End the shared transaction before
   // retrying, so simultaneous first joins cannot deadlock on a lock upgrade.
@@ -116,7 +122,7 @@ async function selectSharedInterviewQuestionCommand(input: z.infer<typeof inputS
 
 async function leaveInterviewCollaborationCommand(input: z.infer<typeof inputSchema>) {
   const data = inputSchema.parse(input); const { user } = await requireAuth();
-  return prisma.$transaction(async tx => { const { member, session } = await collaborationSession(tx, data, user.id); await tx.interviewPresence.deleteMany({ where: { memberId: member.id, clientId: data.clientId, sessionId: session.id } }); }, transactionOptions);
+  return prisma.$transaction(async tx => { const { member, session } = await collaborationSession(tx, data, user.id); await tx.interviewPresence.deleteMany({ where: { memberId: member.id, clientId: data.clientId, sessionId: session.id } }); await clearInterviewChatIfEmpty(tx, session.id); }, transactionOptions);
 }
 
 async function dismissInterviewInvitationCommand(input: z.infer<typeof inputSchema> & { invitationId: string }) {
