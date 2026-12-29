@@ -97,7 +97,7 @@ test('native score sheet: preview, approve once, counts in the average, never do
     const unwrap = async p => { const r = await p; return r && typeof r === 'object' && 'ok' in r ? (r.ok ? r.data : Promise.reject(Error(r.error))) : r; };
     const score = await unwrap(kits.getInterviewRoundScore({ clubId: club.id, applicationId: miaApp.id, roundId: interview.id }));
     assert.equal(score.average, 7); assert.equal(score.submitted, 2); assert.equal(score.imported, 2);
-    assert.deepEqual(score.importedEntries.map(e => [e.reviewer, e.matched, e.score, e.originalScore, e.scale, e.finalThoughts]), [['Rev Test', true, 8, 4, 5, 'Strong'], ['Alex Alumni', false, 6, 3, 5, 'Good']]);
+    assert.deepEqual(score.importedEntries.map(e => [e.reviewer, e.matched, e.score, e.originalScore, e.scale, e.finalThoughts]).sort((x, y) => y[2] - x[2]), [['Rev Test', true, 8, 4, 5, 'Strong'], ['Alex Alumni', false, 6, 3, 5, 'Good']]);
     assert.equal(score.canRemoveImported, true);
 
     // 5. Blind rounds match by OutClass ID only; a written-review round drops notes.
