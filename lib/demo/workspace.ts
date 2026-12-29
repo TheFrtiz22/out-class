@@ -577,7 +577,8 @@ export const getCampusEventAttendees: Demo<"getCampusEventAttendees"> = () => []
 export const getMyCampusEventRsvps: Demo<"getMyCampusEventRsvps"> = demoCampusEvents.getMyCampusEventRsvps
 export const respondToOffer: Demo<"respondToOffer"> = demoOffers.respondToOffer
 export const revokeRecruitmentOffer: Demo<"revokeRecruitmentOffer"> = demoOffers.revokeRecruitmentOffer
-export const getCampusEventRsvpDashboard: Demo<"getCampusEventRsvpDashboard"> = () => ({ eventId: "", count: 0, capacity: null, attendees: [] })
+// Demo has no imported RSVPs, and never offers removing one.
+export const getCampusEventRsvpDashboard: Demo<"getCampusEventRsvpDashboard"> = () => ({ eventId: "", count: 0, capacity: null, imported: 0, canRemoveImported: false, attendees: [] })
 export const getDecisionLetter: Demo<"getDecisionLetter"> = demoDecisionCommunications.getDecisionLetter
 export const getDecisionTemplates: Demo<"getDecisionTemplates"> = demoDecisionCommunications.getDecisionTemplates
 export const saveDecisionTemplates: Demo<"saveDecisionTemplates"> = demoDecisionCommunications.saveDecisionTemplates

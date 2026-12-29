@@ -22,6 +22,11 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import "./events.css";
 import { EventShareButton } from "@/components/share/event-share-button";
 import type { ClubAccess } from "@/lib/permissions";
+import { unwrapped } from "@/lib/action-result";
+import { removeImportedRsvp } from "@/actions/rsvp-sheet";
+import { RsvpSheetUpload } from "@/components/rsvp-sheet-upload";
+
+const removeImportedRsvpAction = unwrapped(removeImportedRsvp);
 import { NativeSelect } from "@/components/ui/native-select"
 import { StatusMark, type StatusTone } from "@/components/ui/status-pill"
 import { REQUEST_UPLOAD_MAX_BYTES, REQUEST_UPLOAD_MAX_LABEL } from "@/lib/upload-limits"
@@ -98,9 +103,24 @@ export function ClubEvents({ clubId, clubName, canSeeAttendees, membership }: { 
 function RsvpDashboard({ event, membership }: { event: ManagedCampusEvent; membership?: ClubAccess | null }) {
   const timeZone = useTimeZone();
   const [data, setData] = useState<Awaited<ReturnType<typeof getCampusEventRsvpDashboard>> | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(false), [open, setOpen] = useState(false), [revision, setRevision] = useState(0);
+  const [removing, setRemoving] = useState<string | null>(null), [removeError, setRemoveError] = useState("");
   useEffect(() => { if (!open) return; let active = true; setLoading(true); setError(""); getCampusEventRsvpDashboard(event.clubId, event.id).then(value => { if (active) setData(value) }).catch(() => { if (active) { setData(null); setError("RSVPs could not be loaded.") } }).finally(() => { if (active) setLoading(false) }); return () => { active = false } }, [open, event.clubId, event.id, revision]);
   useRevalidate(() => setRevision(n => n + 1), { enabled: open, scopes: ["events"] });
-  return <section className="min-w-0 space-y-3 rounded-lg border p-4" aria-label="Event RSVPs"><h3 className="font-semibold">RSVPs</h3><p role="status">{eventRsvpSummary(data?.count ?? event.rsvpCount, data ? data.capacity : event.capacity)}</p><div className="flex flex-wrap items-center gap-2">{!open && <Button variant="outline" onClick={() => setOpen(true)}>View RSVPs</Button>}<ClubExportLink clubId={event.clubId} kind="rsvps" membership={membership} filter={event.id} label="Export CSV" /></div>{open && loading && !data && <LoadingState label="Loading RSVPs…" layout="rows" rows={2} />}{error && <p role="alert">{error} <Button variant="outline" size="sm" disabled={loading} onClick={() => setRevision(n => n + 1)}>Try again</Button></p>}{open && data && (!data.attendees.length ? <p>No RSVPs yet.</p> : <ul className="divide-y">{data.attendees.map((a, i) => <li key={i} className="min-w-0 break-words py-3"><p className="font-medium">{a.name}</p><p className="text-sm">{a.email || "Identity withheld during anonymous review"}</p><p className="text-xs text-muted-foreground">RSVP · {eventDateLabel(a.createdAt, timeZone)}</p></li>)}</ul>)}</section>;
+  async function remove(key: string) {
+    if (removing) return;
+    setRemoving(key); setRemoveError("");
+    try { await removeImportedRsvpAction({ clubId: event.clubId, eventId: event.id, rsvpKey: key }); setRevision(n => n + 1) }
+    catch (e) { setRemoveError(userMessage(e, "Couldn't remove that RSVP. Try again.")) }
+    finally { setRemoving(null) }
+  }
+  return <section className="min-w-0 space-y-3 rounded-lg border p-4" aria-label="Event RSVPs"><h3 className="font-semibold">RSVPs</h3>
+    <p role="status">{eventRsvpSummary(data?.count ?? event.rsvpCount, data ? data.capacity : event.capacity)}{data?.imported ? ` · ${data.imported} imported` : ""}</p>
+    <div className="flex flex-wrap items-center gap-2">{!open && <Button variant="outline" onClick={() => setOpen(true)}>View RSVPs</Button>}<ClubExportLink clubId={event.clubId} kind="rsvps" membership={membership} filter={event.id} label="Export CSV" /><RsvpSheetUpload event={event} membership={membership} onAdded={() => { setOpen(true); setRevision(n => n + 1) }} /></div>
+    {open && loading && !data && <LoadingState label="Loading RSVPs…" layout="rows" rows={2} />}{error && <p role="alert">{error} <Button variant="outline" size="sm" disabled={loading} onClick={() => setRevision(n => n + 1)}>Try again</Button></p>}
+    {removeError && <p role="alert" className="text-sm text-destructive">{removeError}</p>}
+    {open && data && (!data.attendees.length ? <p>No RSVPs yet.</p> : <ul className="divide-y">{data.attendees.map((a, i) => <li key={a.importKey ?? i} className="flex min-w-0 items-start justify-between gap-3 py-3"><div className="min-w-0 break-words"><p className="font-medium">{a.name}{a.imported && <span className="ml-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">Imported</span>}</p><p className="text-sm">{a.email || "Identity withheld during anonymous review"}</p><p className="text-xs text-muted-foreground">{a.imported ? "Imported" : "RSVP"} · {eventDateLabel(a.createdAt, timeZone)}</p></div>
+      {a.imported && a.importKey && data.canRemoveImported && <Button variant="ghost" size="sm" disabled={!!removing} onClick={() => void remove(a.importKey!)}>{removing === a.importKey ? "Removing…" : "Remove"}<span className="sr-only"> imported RSVP for {a.name}</span></Button>}</li>)}</ul>)}
+  </section>;
 }
 function EventEditor({
   clubId,
