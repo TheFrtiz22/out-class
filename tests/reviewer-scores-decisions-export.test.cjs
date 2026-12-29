@@ -42,6 +42,7 @@ function scoresTx({ reviews = [], rubric = { categories: [{ id: CAT_A, label: 'F
   const calls = {}
   let evaluationCall = 0
   return { calls,
+    importedScore: { findMany: async () => [] },
     evaluation: { findMany: async query => { evaluationCall++; if (evaluationCall === 1) { calls.reviews = query; return reviews } calls.own = query; return own } },
     club: { findUniqueOrThrow: async () => ({ reviewRubric: rubric }) },
     applicantRecusal: { findMany: async () => recused.map(applicationId => ({ applicationId })) },

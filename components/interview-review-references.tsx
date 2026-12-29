@@ -52,7 +52,7 @@ export function RoundScore({ scope, onAccessRevoked, review = false }: Reference
   const canRemove = !!value && "canRemoveImported" in value && !!value.canRemoveImported;
   // Imported scores (actions/score-import.ts), each labelled with where it came from; notes only when sent.
   const importedList = imported.length > 0 && <div className="mt-3 space-y-2" aria-label="Imported scores"><p className="text-xs font-medium">Imported from a spreadsheet</p>
-    {removeError && <p role="alert" className="text-xs text-destructive">{removeError}</p>}
+    {removeError && <p role="alert" className="text-control text-destructive">{removeError}</p>}
     <ul className="divide-y">{imported.map(r => <li key={r.id} className="flex min-w-0 items-start justify-between gap-3 py-2"><div className="min-w-0 break-words text-sm">
       <p><span className="font-medium">{formatScore(r.score)} / 10</span> · {r.reviewer}{!r.matched && <span className="text-xs text-muted-foreground"> (as written)</span>}</p>
       <p className="text-xs text-muted-foreground">Imported{r.scale !== 10 ? ` · ${formatScore(r.originalScore)} of ${r.scale} on the sheet` : ""}</p>
