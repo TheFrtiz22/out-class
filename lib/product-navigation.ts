@@ -6,6 +6,7 @@ import { decisionsHref } from "@/lib/voting-navigation"
 import { applicantInterviewHref } from "@/lib/applicant-interview-navigation"
 import { TERMS } from "@/lib/copy/terms"
 import { recruitmentTools } from "@/lib/club-workspace"
+import { interviewScheduleSheetAccess } from "@/lib/interview-schedule-access"
 export type PersonalSection = "explore" | "categories" | "corkboard" | "calendar" | "applications" | "status" | "clubs" | "meetings" | "tasks"
 export type PersonalMode = "explore" | "apply" | "clubs"
 export type ProductNavItem = { id: string; label: string; href?: string; preview?: boolean; mode?: "recruiting" | "club"
@@ -56,7 +57,7 @@ export function managerNavigation(member: ClubAccess, clubId: string, mode: stri
       ...(interviewCapabilities(member).moderateResume ? [item("resumes", "Resumé moderation", "recruitment", { hidden: true, href: applicantInterviewHref(clubId, "resumes", search) })] : []),
       ...(interviewCapabilities(member).readClosing ? [item("reviews", "Submitted reviews", "recruitment", { hidden: true, href: applicantInterviewHref(clubId, "reviews", search) })] : []),
       // Interview participants reach kits here (Settings no longer repeats the Interviews tool).
-      ...(hasPermission(member, "applications.review") || hasPermission(member, "interviews.manage") || hasPermission(member, "recruitment.manage") || interviewCapabilities(member).editKit || interviewCapabilities(member).participate ? [item("interviews", "Interviews", "recruitment")] : []),
+      ...(hasPermission(member, "applications.review") || hasPermission(member, "interviews.manage") || hasPermission(member, "recruitment.manage") || interviewCapabilities(member).editKit || interviewCapabilities(member).participate || interviewScheduleSheetAccess(member).open ? [item("interviews", "Interviews", "recruitment")] : []),
       // Decide keeps the internal `tool=decisions` value; it opens on Overview, then Voting room (decisionTab=voting) and Send (decisionTab=letters).
       ...(canVote || canSend ? [item("decisions", "Decide", "recruitment", { href: decisionsHref(clubId, "overview", search) })] : []),
       // The application form and deadline (moved from Settings › Recruitment & applications, which redirects here).

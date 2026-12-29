@@ -403,3 +403,5 @@ p.vr-aud-title{display:flex;align-items:baseline;gap:.8em;margin:0}
 .vr-qr-card-placeholder{min-height:232px;border:1px solid var(--border);border-radius:var(--oc-radius-2xl)}
 .vr-aud-person .vr-outcome{font-size:1em}
 .vr-aud-paras{margin:0;padding:0;list-style:none}
+.vr-setup-voters{margin:.5rem 0;padding-left:1.1rem;list-style:disc}.vr-setup-voters li{margin:.15rem 0}
+.vr-setup-leaders{display:grid;gap:.5rem;justify-items:start;margin:.5rem 0}

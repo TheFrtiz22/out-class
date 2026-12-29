@@ -21,6 +21,8 @@ export function useWorkspaceOptions(access: WorkspaceAccess, clubId: string): Wo
   return workspaceOptions({ personal: access.personal, admin: access.admin, club: club ? { clubId: club.clubId, name: club.club.name, shortName: club.club.shortName } : null, inSettings, settingsSection: section?.id })
 }
 
+export const isClubWorkspacePath = (pathname: string) => /^\/club\/[^/]+\/workspace$/.test(pathname)
+
 /** True when leaving now could open the unsaved-changes prompt (or is blocked by a save in flight). */
 function leaveMayPrompt() {
   return !!document.querySelector('[data-unsaved="true"],[data-saving="true"]')
@@ -83,7 +85,9 @@ export function WorkspaceSelector({ access, current, clubId, onSwitch, clubSwitc
           // Modified clicks keep the browser's own behaviour (new tab, new window).
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
           event.preventDefault()
-          if (current === option.id) { setTarget(null); return }
+          // A club page that is closed to this account (suspended, or no longer theirs) sits in the Personal shell, so
+          // Personal must still lead Home from there.
+          if (current === option.id && !(option.id === "personal" && isClubWorkspacePath(pathname))) { setTarget(null); return }
           setTarget(option.id)
           if (!leaveMayPrompt()) { go(option); return }
           // Let the slide start painting before the leave prompt blocks the page; a cancel slides it back.

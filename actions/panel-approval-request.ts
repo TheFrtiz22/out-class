@@ -5,8 +5,8 @@ import { requireAuth } from "@/utils/auth"
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization"
 import { activeMemberWhere } from "@/lib/permissions"
 import { ActionError, actionResult } from "@/lib/action-result"
+import { panelApprovalRequestPrefix } from "@/lib/notification-actions"
 
-const panelApprovalRequestPrefix = "interview-panel-approval:"
 
 /**
  * A scheduler without owner rights asks the club's owners to confirm the interviewers they assigned.

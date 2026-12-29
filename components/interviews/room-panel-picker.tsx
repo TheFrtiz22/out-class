@@ -14,17 +14,18 @@ const byName = (_value: string, search: string, keywords?: string[]) => (keyword
  * One room's proposed interviewers: the people on its panel as checkboxes, and "Add someone" with search
  * for everyone else. It only edits the draft; saving and approving stay with Interviewer access.
  */
-export function RoomPanelPicker({ roomName, members, saved, chosen, disabled = false, onChange }: {
+export function RoomPanelPicker({ roomName, members, saved, former: inactive, chosen, disabled = false, onChange }: {
   roomName: string; members: RoomPanelMember[]
   /** The room's saved panel; these people stay listed while unticked, until the change is saved. */
   saved: string[]
+  /** People on the saved panel who are no longer active; listed so an owner can take them off. */
+  former: { id: string; name: string }[]
   chosen: string[]; disabled?: boolean; onChange: (next: string[]) => void
 }) {
   const [open, setOpen] = useState(false)
   // People added here stay listed if unticked again, so the checkbox (and keyboard focus) does not vanish.
   const [added, setAdded] = useState<string[]>([])
-  // Someone on the saved panel who has since left the club can still be seen and taken off.
-  const former = saved.filter(id => !members.some(m => m.id === id)).map(id => ({ id, name: "Former member", participate: true }))
+  const former = inactive.map(member => ({ ...member, name: `${member.name} (no longer active)`, participate: true }))
   const listed = [...members.filter(m => saved.includes(m.id) || chosen.includes(m.id) || added.includes(m.id)), ...former]
   const others = members.filter(m => !listed.includes(m))
   return <div className="space-y-2">

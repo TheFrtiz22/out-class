@@ -1,14 +1,14 @@
 import { managerNavigation } from "@/lib/product-navigation"
 import { clubSearchLinks } from "@/lib/product-navigation"
 import { adminNavigation } from "@/lib/admin-navigation"
-import { hasWorkspace, isActiveMembership, type ClubAccess } from "@/lib/permissions"
+import { hasWorkspace, isActiveMembership, isClubSuspended, type ClubAccess } from "@/lib/permissions"
 import { INBOX_HREF, TERMS } from "@/lib/copy/terms"
 import { notificationSettingsHref } from "@/lib/settings-navigation"
 
 /** A page anywhere in OutClass that Cmd-K can open, with the workspace it belongs to. */
 /** `workspace` is a stable id ("personal", "club:<id>", "platform"); `scope` is its display name, which two clubs can share. */
 export type SearchDestination = { id: string; title: string; href: string; scope: string; workspace?: string; keywords?: string }
-export type SearchMembership = ClubAccess & { clubId: string; club?: { name?: string | null } | null }
+export type SearchMembership = ClubAccess & { clubId: string; club?: { name?: string | null; suspendedAt?: Date | string | null } | null }
 
 /**
  * Every page the account can open, across every workspace, built from the same navigation lists the rail uses so
@@ -33,7 +33,7 @@ export function searchDestinations({ memberships = [], admin = false, settings =
     ] : []),
   ]
   for (const member of memberships) {
-    if (!member.clubId || !isActiveMembership(member)) continue
+    if (!member.clubId || !isActiveMembership(member) || isClubSuspended(member)) continue
     const scope = member.club?.name?.trim() || "Club"
     const root = `/club/${encodeURIComponent(member.clubId)}/workspace`
     const add = (id: string, title: string, href: string, keywords?: string) => pages.push({ id: `club-${member.clubId}-${id}`, title, href, scope, workspace: `club:${member.clubId}`, keywords: [scope, keywords].filter(Boolean).join(" ") })

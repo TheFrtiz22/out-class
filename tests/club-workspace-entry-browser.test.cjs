@@ -30,7 +30,7 @@ test('browser: workspace entry, explicit choices, club changes and history stay 
     'next/dynamic': `const React=require('react');module.exports=load=>{const Lazy=React.lazy(()=>load().then(component=>({default:component})));return props=>React.createElement(React.Suspense,{fallback:null},React.createElement(Lazy,props));};`,
     'next/link': `const React=require('react');module.exports=({href,onClick,children,prefetch,...props})=>React.createElement('a',{...props,href,onClick:e=>{onClick?.(e);if(!e.defaultPrevented&&!e.ctrlKey&&!e.metaKey){e.preventDefault();history.pushState(null,'',href)}}},children);`,
     'next/navigation': `const React=require('react');const subscribe=fn=>{addEventListener('popstate',fn);return()=>removeEventListener('popstate',fn)};const router={push:href=>history.pushState(null,'',href),replace:href=>history.replaceState(null,'',href)};exports.useRouter=()=>router;exports.usePathname=()=>React.useSyncExternalStore(subscribe,()=>location.pathname);exports.useSearchParams=()=>new URLSearchParams(React.useSyncExternalStore(subscribe,()=>location.search));`,
-    '@/contexts/auth-context': `const React=require('react');const member=id=>({id:'member-'+id,clubId:id,status:'ACTIVE',isOwner:false,permissions:id==='limited'?['tasks.manage']:['applications.review','interviews.manage'],club:{id,name:id,color:'#142d45'}});const user={id:'fixture-user',email:'fixture@example.test',memberships:['one','two','limited'].map(member)};let selected='one';const listeners=new Set(),subscribe=fn=>{listeners.add(fn);return()=>listeners.delete(fn)},selectClub=id=>{selected=id;listeners.forEach(fn=>fn())};exports.useAuth=()=>({user,loading:false,refreshUser:async()=>{},activeClubId:React.useSyncExternalStore(subscribe,()=>selected),selectClub});`,
+    '@/contexts/auth-context': `const React=require('react');const member=id=>({id:'member-'+id,clubId:id,status:'ACTIVE',isOwner:false,permissions:window.__sheetClubs?.[id]??(id==='limited'?['tasks.manage']:['applications.review','interviews.manage']),club:{id,name:id,color:'#142d45',...(window.__sheetClubs?{features:{csvExport:true}}:{})}});const user={id:'fixture-user',email:'fixture@example.test',memberships:['one','two','limited',...Object.keys(window.__sheetClubs??{})].map(member)};let selected='one';const listeners=new Set(),subscribe=fn=>{listeners.add(fn);return()=>listeners.delete(fn)},selectClub=id=>{selected=id;listeners.forEach(fn=>fn())};exports.useAuth=()=>({user,loading:false,refreshUser:async()=>{},activeClubId:React.useSyncExternalStore(subscribe,()=>selected),selectClub});`,
     '@/contexts/demo-context': 'exports.useDemoMode=()=>({ready:true,isDemoEnabled:false});',
     '@/contexts/organization-invitations-context': 'exports.useOrganizationInvitations=()=>({invitations:[]});',
     '@/lib/application-state': `exports.ApplicationStateProvider=({children})=>children;const state={notifications:[],durableUnread:0,syncTaskNotifications(){},syncDurableNotifications(){},focusLeader(){}};exports.useApplicationState=()=>state;`,
@@ -54,6 +54,20 @@ window.EventSource=class{addEventListener(){}close(){}};for(const method of ['pu
   try {
     browser = await chromium.launch({ headless: true, ...(fs.existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' }) });
     const base = `http://127.0.0.1:${server.address().port}`;
+    // "Upload and approve interview schedules" without "Manage interview slots" opens Interviews in the real
+    // workspace; without identified applicants, which the server also requires, it doesn't.
+    {
+      const page = await browser.newPage(), errors = []; page.setDefaultTimeout(7000); page.on('pageerror', error => errors.push(error.message));
+      await page.addInitScript(() => { window.__sheetClubs = { sheet: ['interviews.import', 'applicants.identify'], importonly: ['interviews.import'] }; });
+      await page.goto(`${base}/club/sheet/workspace?section=recruitment&tool=interviews&interviewTab=schedule`);
+      await page.getByLabel('Scheduling state probe').waitFor();
+      assert.ok(await page.getByRole('link', { name: 'Interviews', exact: true }).count() > 0, 'Interviews is in the navigation');
+      await page.goto(`${base}/club/importonly/workspace?section=recruitment&tool=interviews&interviewTab=schedule`);
+      await page.getByRole('heading', { level: 1 }).first().waitFor();
+      assert.equal(await page.getByLabel('Scheduling state probe').count(), 0);
+      assert.equal(await page.getByRole('link', { name: 'Interviews', exact: true }).count(), 0);
+      assert.deepEqual(errors, []); await page.close();
+    }
     for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
       const context = await browser.newContext({ viewport }), page = await context.newPage(), errors = [];
       page.setDefaultTimeout(7000);

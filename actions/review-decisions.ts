@@ -15,6 +15,7 @@ import { normalizeReviewRubric, reviewRubricSchema } from "@/lib/review-rubric";
 import { resolveStagedTarget, stagedIsStale, stagedOutcomes, type StagedDecisionView } from "@/lib/staged-decisions";
 import { anonymousApplicantLabel } from "@/lib/anonymous-review";
 import { ActionError, actionResult } from "@/lib/action-result";
+import { assertDecisionReleaseEnabled } from "@/lib/decision-release";
 import { validPhone } from "@/lib/phone";
 
 /**
@@ -137,6 +138,7 @@ async function sendStagedDecisionsCommand(input: z.input<typeof sendInput>): Pro
   const data = boundedParse(sendInput, input);
   const ids = [...new Set(data.applicationIds)].sort();
   const { user } = await requireClubPermission(data.clubId, [...decideCaps]);
+  assertDecisionReleaseEnabled();
   if (await supportContext()) throw new ActionError("Exit temporary support impersonation before sending decisions.", "FORBIDDEN");
   const result = await clubWriteTransaction(async tx => {
     const member = await authorizeClubTransaction(tx, data.clubId, user.id, decideCaps);

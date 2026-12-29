@@ -33,6 +33,8 @@ export const joinLiveVotingRoom=async(input:unknown,member?:string)=>{
   if(member)throw Error("Demo identity is unavailable in production.");return setup.joinLiveVotingRoom(input);
 };
 
+/** Owner only: turn on recruitment voting for current Recruiting Leads and Interviewers. */
+export const letLeadersVote=async(input:{clubId:string})=>(await demoGate())?(await demo()).letLeadersVote(input):setup.letLeadersVote(input);
 export const resolveLiveVotingSelection=async(input:unknown)=>(await demoGate())?(await demo()).resolveSelection(input):setup.resolveLiveVotingSelection(input);
 
 /** Entire-round target and decision counts (counts only), Demo or live. */

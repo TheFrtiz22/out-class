@@ -1,7 +1,9 @@
 # Member roster CSV imports
 
-The existing club workspace **Members** page exposes the importer to users with
-`members.manage` (including owners). Server authorization runs on both preview and
+The existing club workspace **Members** page exposes the importer to owners and
+to members an owner granted `members.import` ("Upload member rosters") who also hold
+`members.manage` (`ROSTER_IMPORT_PERMISSIONS`), while the club's `csvExport` switch is
+on. Only an owner can grant or remove `members.import`; Admin does not include it. Server authorization runs on both preview and
 confirmation and is rechecked under the organization transaction lock. Demo mode
 does not invoke live imports. CSV imports grant only the organization-local MEMBER
 role; they cannot assign management permissions or ownership.

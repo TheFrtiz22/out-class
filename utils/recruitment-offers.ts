@@ -7,6 +7,7 @@ import type { AppStatus } from "@prisma/client";
 import type { AppTransactionClient } from "@/utils/prisma";
 import { lockOperationalClub } from "@/lib/club-suspension";
 import { assertRecruitmentTransition } from "@/lib/recruitment-lifecycle";
+import { assertDecisionReleaseEnabled, FINAL_DECISION_STATUSES } from "@/lib/decision-release";
 
 async function event(tx: AppTransactionClient, actorId: string, clubId: string, id: string, action: string, applicationId: string) {
   await tx.auditLog.create({ data: { actorId, clubId, targetId: id, action, details: { applicationId } } });
@@ -20,6 +21,8 @@ export async function publishRecruitmentDecision(tx: AppTransactionClient, input
   if (!app || input.roundId && input.roundId !== app.roundId || input.expectedStatus && input.expectedStatus !== app.status && input.status !== app.status)
     throw new ActionError("Application changed. Reload the page and try again.");
   assertRecruitmentTransition(app.status, input.status, app.round.type);
+  // Entering or leaving an outcome (and any offer) is a release; it waits for the switch (lib/decision-release.ts).
+  if (FINAL_DECISION_STATUSES.includes(input.status) || FINAL_DECISION_STATUSES.includes(app.status) && app.status !== input.status) assertDecisionReleaseEnabled();
   if (app.status !== input.status) await tx.application.update({ where: { id: app.id }, data: { status: input.status, ...( ["ACCEPTED","WAITLISTED","REJECTED"].includes(input.status) ? { decisionVersion: { increment: 1 } } : {} ) } });
   const existing = await tx.clubInvitation.findUnique({ where: { applicationId: app.id } });
   const reissue=!!existing&&app.status==="IN_REVIEW"&&input.expectedStatus==="IN_REVIEW"&&["REVOKED","EXPIRED","DECLINED"].includes(existing.status)&&!!await tx.auditLog.findFirst({where:{clubId:app.clubId,targetId:app.id,action:"recruitment.reconsidered",details:{path:["previousVersion"],equals:app.decisionVersion-1}}});

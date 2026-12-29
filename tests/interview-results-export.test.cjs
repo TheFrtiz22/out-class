@@ -81,3 +81,12 @@ test('privacy: no office, recused, independent scoring on the reader’s own pan
   assert.deepEqual([t.calls.recusals.where.memberId, t.calls.panels.where.memberId, t.calls.own.where.interviewerId], ['m-lead', 'm-lead', 'm-lead'], 'the reader’s own recusals, panels and reviews')
   assert.deepEqual([t.calls.panels.where.revokedAt, t.calls.own.where.submittedAt, t.calls.recusals.where.liftedAt], [null, { not: null }, null])
 })
+
+test('owing a review in the applicant’s current round hides peers’ reviews from earlier rounds too', async () => {
+  // Assigned to the applicant's current round (r2), not yet submitted there: a peer's r1 interview is hidden.
+  const earlier = record(9, { roundId: 'r1', round: { name: 'First interview', order: 0, anonymousReview: false } })
+  const hidden = await interviewResultsExport(tx({ records: [earlier], panels: [{ applicationId: id(9), roundId: 'r2' }] }), 'club', leader)
+  assert.deepEqual(hidden.rows, [])
+  const shown = await interviewResultsExport(tx({ records: [earlier], panels: [{ applicationId: id(9), roundId: 'r2' }], own: [{ applicationId: id(9), roundId: 'r2' }] }), 'club', leader)
+  assert.equal(shown.rows.length, 1, 'after submitting their own, the earlier review shows')
+})

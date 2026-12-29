@@ -82,7 +82,7 @@ test('room panel picker: the current panel first, everyone else behind a searcha
   await card.getByRole('button',{name:`Add someone to ${ROOM}`,exact:true}).click();await page.getByRole('combobox',{name:`Search members to add to ${ROOM}`}).waitFor();assert.equal(await page.locator('[data-slot="command-list"]').getByRole('option').count(),23)
   // Someone on the panel who has left the club still shows, and can be taken off.
   f.mutate(s=>{s.memberships.find(m=>m.id===pick.id).status='INACTIVE'});card=await open(page,f,390)
-  await card.getByLabel('Former member',{exact:true}).uncheck();await page.getByRole('button',{name:'Save changes',exact:true}).click();await card.getByLabel('Former member',{exact:true}).waitFor({state:'detached'})
+  await card.getByLabel(`${pick.name} (no longer active)`,{exact:true}).uncheck();await page.getByRole('button',{name:'Save changes',exact:true}).click();await card.getByLabel(`${pick.name} (no longer active)`,{exact:true}).waitFor({state:'detached'})
   assert.deepEqual(f.writes.at(-1).args[0].panelMemberIds,[current.id])
   assert.equal(f.liveCalls(),0)
  }finally{await browser?.close();await f.close()}

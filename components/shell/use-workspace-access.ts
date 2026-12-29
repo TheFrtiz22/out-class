@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useAuth } from "@/contexts/auth-context"
 import { useDemoMode } from "@/contexts/demo-context"
-import { hasWorkspace } from "@/lib/permissions"
+import { hasOpenWorkspace } from "@/lib/permissions"
 
 /** Per-tab, per-account layout hint: this account's last answer from the eligibility endpoint. */
 const adminHintKey = (identity: string) => `outclass:admin-segment:${identity}`
@@ -66,7 +66,7 @@ export function useWorkspaceAccess() {
   const isAdmin = !!identity && admin.identity === identity && admin.eligible
   return {
     personal: !!user && !loading,
-    clubs: user && !loading ? user.memberships.filter(hasWorkspace) : [],
+    clubs: user && !loading ? user.memberships.filter(hasOpenWorkspace) : [],
     activeClubId,
     admin: isAdmin,
     pending,

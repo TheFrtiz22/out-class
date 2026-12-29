@@ -5,13 +5,12 @@ import { PLATFORM_VIEW_COOKIE } from "@/lib/platform-view-as";
 import { getSessionUser } from "@/utils/auth";
 import { getCurrentUser } from "@/utils/current-user";
 import { isActiveMembership } from "@/lib/permissions";
-import Link from "next/link";
 import { ClubWorkspace } from "@/components/club-workspace";
 import { AuthSessionBoundary } from "@/components/auth-session-boundary";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { legacyApplicantInterviewHref } from "@/lib/applicant-interview-navigation";
 import { legacyInterviewRoomHref } from "@/lib/interview-entry";
-import { PageHeader } from "@/components/ui/page-header";
+import { ClubSuspendedNotice } from "@/components/club-suspended-notice";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { WorkspaceRouteLoading } from "@/components/shell/workspace-route-loading";
@@ -55,7 +54,7 @@ async function Workspace({ clubId, section, taskView, tool }: { clubId: string; 
   const initialOverview = user && membership && isActiveMembership(membership) && !membership.club.suspendedAt && overviewView && !jar.has(PLATFORM_VIEW_COOKIE) && jar.get(DEMO_COOKIE)?.value !== "1"
     ? await import("@/actions/club-overview").then(({ getClubWorkspaceOverview }) => getClubWorkspaceOverview(clubId, overviewView)).then(value => ({ view: overviewView as "club" | "recruiting", userId: user.id, value }), overviewReadFailed)
     : null;
-  if (membership?.club.suspendedAt) return <AuthenticatedPageLayout><div className="max-w-[var(--oc-reading-width)] space-y-4"><PageHeader title="This club is suspended" /><p>{membership.club.name} operations are unavailable until an administrator restores the club. Your membership and existing records are preserved.</p><Link className="underline" href="/home">Return to Personal workspace</Link></div></AuthenticatedPageLayout>;
+  if (membership?.club.suspendedAt) return <AuthenticatedPageLayout><ClubSuspendedNotice clubId={clubId} clubName={membership.club.name} /></AuthenticatedPageLayout>;
   return (
     <AuthSessionBoundary>
       <ClubWorkspace

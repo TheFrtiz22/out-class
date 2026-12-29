@@ -98,3 +98,43 @@ test('a room-sized burst of QR check-ins records each member exactly once', { sk
     assert.equal(failed.length, 0, `every member in a ${size}-person room checks in`);
   }
 });
+
+// Removing a mistaken record (actions/meeting-attendance.ts), through the production database role.
+test('a leader removes one mistaken record: once, only in their club, and the person can check in again', { skip: !databaseUrl, timeout: 120000 }, async t => {
+  const f = await checkInFixture(t);
+  const remove = unwrapActions(f.load('actions/meeting-attendance.ts')).removeMeetingAttendance;
+  const { operator, meeting } = f, clubId = meeting.clubId;
+  const jack = await f.member('jack'), gia = await f.member('gia');
+  const lead = await f.member('lead'), viewer = await f.member('viewer'), uploader = await f.member('uploader'), outsider = await f.user('outsider');
+  const grant = (user, permissions) => operator.clubMember.update({ where: { userId_clubId: { userId: user.id, clubId } }, data: { permissions } });
+  await grant(lead, ['meetings.attendance', 'meetings.manage']); await grant(viewer, ['meetings.attendance']); await grant(uploader, ['meetings.attendance', 'attendance.import']);
+  const record = async user => (await operator.eventAttendance.findFirstOrThrow({ where: { eventId: meeting.id, studentId: user.id } })).id;
+  for (const user of [jack, gia]) await f.as(user, () => f.meetings.checkInMeeting(meeting.id, f.token));
+  const target = { clubId, meetingId: meeting.id, attendanceId: await record(jack) };
+  const present = () => operator.eventAttendance.count({ where: { eventId: meeting.id } });
+
+  // Viewing attendance is not enough; neither is being the person or a leader of another club.
+  await assert.rejects(f.as(viewer, () => remove(target)), /can see attendance but not change it/);
+  await assert.rejects(f.as(jack, () => remove(target)), /Permission denied/);
+  await assert.rejects(f.as(outsider, () => remove(target)), /Permission denied/);
+  const other = await f.club(); await operator.clubMember.create({ data: { clubId: other.id, userId: outsider.id, isOwner: true } });
+  const otherMeeting = await operator.meeting.create({ data: { clubId: other.id, title: 'Theirs', date: new Date(), location: 'Clark', audience: 'MEMBERS', isPublic: false } });
+  await assert.rejects(f.as(outsider, () => remove({ ...target, clubId: other.id })), /no longer on the list/);
+  await assert.rejects(f.as(outsider, () => remove({ ...target, clubId: other.id, meetingId: otherMeeting.id })), /no longer on the list/);
+  await operator.club.update({ where: { id: clubId }, data: { suspendedAt: new Date() } });
+  await assert.rejects(f.as(lead, () => remove(target)), /suspended/i);
+  await operator.club.update({ where: { id: clubId }, data: { suspendedAt: null } });
+  assert.equal(await present(), 2);
+
+  // Two leaders press Remove together: one removal, one audit row, and the other is told.
+  const results = await f.race([lead, () => remove(target)], [uploader, () => remove(target)]);
+  assert.deepEqual(results.map(r => r.ok).sort(), [false, true], JSON.stringify(results));
+  assert.match(results.find(r => !r.ok).error, /no longer on the list/);
+  assert.equal(await present(), 1);
+  assert.ok(await record(gia), 'nobody else is touched');
+  const audits = await operator.auditLog.findMany({ where: { clubId, action: 'meeting.attendance.remove' } });
+  assert.equal(audits.length, 1); assert.equal(audits[0].targetId, meeting.id); assert.equal(audits[0].details.studentId, jack.id);
+
+  assert.equal((await f.as(jack, () => f.meetings.checkInMeeting(meeting.id, f.token))).status, 'checked-in');
+  assert.equal(await present(), 2);
+});

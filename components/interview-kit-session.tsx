@@ -91,6 +91,8 @@ export function InterviewKitSession({
     [saving, setSaving] = useState(false),
     [connection, setConnection] = useState<ConnectionProblem | null>(null),
     [completing, setCompleting] = useState(false),
+    // The score the interviewer pressed Submit review for: submitting is final, so it is confirmed first.
+    [confirmScore, setConfirmScore] = useState<number | null>(null),
     [error, setError] = useState(""),
     [newQuestion, setNewQuestion] = useState(""),
     [retry, setRetry] = useState(0);
@@ -512,7 +514,9 @@ export function InterviewKitSession({
   }
   function scoreKey(event: KeyboardEvent<HTMLInputElement>) {
     if (disabled || event.altKey || event.ctrlKey || event.metaKey) return;
-    const steps: Record<string, number> = { ArrowLeft: -0.5, ArrowDown: -0.5, ArrowRight: 0.5, ArrowUp: 0.5, PageDown: -1, PageUp: 1 };
+    // Arrow keys move a whole point; Shift + arrows keep half points within reach.
+    const arrow = event.shiftKey ? 0.5 : 1;
+    const steps: Record<string, number> = { ArrowLeft: -arrow, ArrowDown: -arrow, ArrowRight: arrow, ArrowUp: arrow, PageDown: -1, PageUp: 1 };
     if (event.key !== "Home" && event.key !== "End" && !(event.key in steps)) return;
     // Own the keyboard step rather than reading a potentially stale native value
     // on keyup. Prevent the browser from applying the same step a second time.
@@ -674,9 +678,9 @@ export function InterviewKitSession({
             {!session.completedAt && (historyError || history === null || history.length > 0) && <div className="oc-score-history"><h3>Your last {history?.length && history.length > 1 ? `${history.length} scores` : "score"} in this room</h3>{historyError ? <p role="alert">{historyError} <Button type="button" variant="ghost" onClick={() => setHistoryRetry(v => v + 1)}>Retry history</Button></p> : history === null ? <LoadingState label="Loading your scores…" layout="rows" rows={2} /> : <ul>{history.map(h => <li key={h.id}><span>{h.name}</span><span>{h.score} / 10</span></li>)}</ul>}</div>}
             <label htmlFor="interview-score" className="block">Your score · <span aria-live="polite">{draft.score === null ? "Not scored" : `${draft.score} / 10`}</span></label>
             {session.completedAt ? null : <input id="interview-score" type="range" min={1} max={10} step={0.5} value={draft.score ?? 1} disabled={disabled} aria-valuetext={draft.score === null ? "Not scored; interact to select a score" : `${draft.score} out of 10`} className="min-h-11 w-full accent-foreground cursor-pointer disabled:opacity-50" onChange={e => { const score = Number(e.currentTarget.value); setDraft(d => ({ ...d, score })); }} onPointerUp={e => { const score = Number(e.currentTarget.value); setDraft(d => ({ ...d, score })); }} onKeyDown={scoreKey} />}
-            {!session.completedAt && <p className="text-xs text-muted-foreground">{draft.score === null ? "Drag to choose a score from 1 to 10, or use the arrow keys." : "1 to 10, in half points."}</p>}
+            {!session.completedAt && <p className="text-xs text-muted-foreground">{draft.score === null ? "Drag to choose a score from 1 to 10, or use the arrow keys." : "1 to 10. Arrow keys move a whole point; hold Shift for half points."}</p>}
           </fieldset>
-          {!session.completedAt ? <div className="flex flex-wrap gap-2"><Button type="button" disabled={completing || ending || draft.score === null || interviewThoughtWordCount(draft.finalInterviewThoughts) > FINAL_INTERVIEW_THOUGHTS_WORD_LIMIT} onClick={() => void persist(true)}>{completing ? "Submitting…" : "Submit review"}</Button><Button type="button" variant="ghost" disabled={ending || completing} onClick={() => { setExpandedQuestions([]); setClosing(false); }}>Keep interviewing</Button>{draft.score === null && !completing && <p className="basis-full text-xs text-muted-foreground">Choose a score to submit your review.</p>}</div> : <div className="space-y-3">
+          {!session.completedAt ? <div className="flex flex-wrap gap-2"><Button type="button" disabled={completing || ending || draft.score === null || interviewThoughtWordCount(draft.finalInterviewThoughts) > FINAL_INTERVIEW_THOUGHTS_WORD_LIMIT} onClick={() => setConfirmScore(draft.score)}>{completing ? "Submitting…" : "Submit review"}</Button><Button type="button" variant="ghost" disabled={ending || completing} onClick={() => { setExpandedQuestions([]); setClosing(false); }}>Keep interviewing</Button>{draft.score === null && !completing && <p className="basis-full text-xs text-muted-foreground">Choose a score to submit your review.</p>}{draft.score !== null && confirmScore === draft.score && <div role="group" aria-label="Confirm your score" className="basis-full space-y-2 rounded-xl border p-3 text-sm"><p>Submit a score of {draft.score} / 10? You can&apos;t change your score or final thoughts after you submit.</p><div className="flex flex-wrap gap-2"><Button type="button" disabled={completing || ending || interviewThoughtWordCount(draft.finalInterviewThoughts) > FINAL_INTERVIEW_THOUGHTS_WORD_LIMIT} onClick={() => void persist(true)}>{completing ? "Submitting…" : `Submit ${draft.score} / 10`}</Button><Button type="button" variant="ghost" disabled={completing} onClick={() => setConfirmScore(null)}>Change score</Button></div></div>}</div> : <div className="space-y-3">
             {nextError && <p role="alert" className="text-sm text-destructive">{nextError}</p>}
             {noMoreApplicants && <p role="status" className="font-medium">No more applicants</p>}
             {onNextApplicant && <Button type="button" disabled={nextBusy} onClick={() => void nextApplicant()}>{nextBusy ? "Loading next candidate…" : noMoreApplicants ? "Check for new assignments" : <>Next candidate<ArrowRight size={16} aria-hidden="true" /></>}</Button>}

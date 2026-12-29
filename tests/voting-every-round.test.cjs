@@ -1,7 +1,9 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {harness,load,uuid,clubId,cycleId,roundId,leaderId,voterId,apps}=require('./helpers/voting-room-harness.cjs');
 const ok=r=>assert.equal(r.ok,true,JSON.stringify(r));
-const finalApi=h=>load('actions/voting-room-finalization.ts',h.mocks);
+// The letter and notice step runs for real in tests/decision-release-native.test.cjs; here it records what Send released.
+const communications=h=>({publishDecisionCommunication:async(_tx,applicationId)=>{h.state().notifications.push({applicationId,eventKey:`decision:${applicationId}`})},offerResponseNotification:async()=>{},declinedOfferLeaderNotification:async()=>{}});
+const finalApi=h=>load('actions/voting-room-finalization.ts',{...h.mocks,'@/utils/decision-communications':communications(h)});
 const interview={id:uuid(60),clubId,name:'First interview',type:'INTERVIEW',order:1,archivedAt:null,anonymousReview:false};
 function applicationReview(){
  const h=harness();Object.assign(h.round,{type:'APPLICATION_REVIEW',name:'Application review'});h.rounds.push(structuredClone(interview));
@@ -26,14 +28,20 @@ test('application review before interviews: voting, repeated Hold passes, explic
  assert.deepEqual(plan.stale,[]);assert.equal(plan.targetRoundName,'First interview');
  assert.deepEqual(plan.changes.map(c=>[c.outcome,c.fromStatus,c.toStatus,c.toRoundId===interview.id]),[['ACCEPT','SUBMITTED','INTERVIEWING',true],['HOLD','SUBMITTED','SUBMITTED',false],['REJECT','SUBMITTED','REJECTED',false]]);
  const body={...h.scope,mapping,requestId:uuid(70),revision:plan.revision,guard:plan.guard,confirmed:true};
- ok(await f.finalizeLiveVotingRoom(body));const moves=h.state().audit.filter(a=>a.action==='club.round.move').length;
- ok(await f.finalizeLiveVotingRoom(body));assert.equal(h.state().audit.filter(a=>a.action==='club.round.move').length,moves,'retry does not move twice');
+ ok(await f.finalizeLiveVotingRoom(body));ok(await f.finalizeLiveVotingRoom(body));
+ // Finalizing stages the outcomes; applicants keep their round and status until Send.
+ assert.deepEqual(h.state().apps.map(a=>[a.status,a.roundId]),[['SUBMITTED',roundId],['SUBMITTED',roundId],['SUBMITTED',roundId]]);
+ assert.deepEqual(h.state().staged.map(r=>[r.applicationId,r.targetStatus,r.targetRoundId]),[[h.state().apps[0].id,'INTERVIEWING',interview.id],[h.state().apps[2].id,'REJECTED',null]]);
+ assert.deepEqual(h.state().notifications,[],'finalization sends no applicant messages');
+ const send=async n=>{const r=await f.sendLiveVotingNotifications({...h.scope,requestId:uuid(n),confirmed:true});assert.equal(r.ok,true,JSON.stringify(r));return r.data};
+ assert.equal((await send(72)).sent,2);const moves=h.state().audit.filter(a=>a.action==='club.round.move').length;
+ assert.equal((await send(73)).sent,0);assert.equal(h.state().audit.filter(a=>a.action==='club.round.move').length,moves,'a repeated Send does not move twice');
+ assert.deepEqual(h.state().staged,[]);
  const [passed,held,rejected]=h.state().apps;
  assert.equal(passed.roundId,interview.id);assert.equal(passed.status,'INTERVIEWING','advancing into an interview round invites to interview; it is not admission');
  assert.equal(held.roundId,roundId);assert.equal(held.status,'SUBMITTED','Hold is preserved');assert.equal(rejected.status,'REJECTED');
  // Prior votes and outcomes stay with the original session and round.
  const s=h.state().sessions[0];assert.equal(s.roundId,roundId);assert.equal(s.passes.length,3);assert.equal(s.passes[0].candidates[0].ballots.length,2);
- assert.deepEqual(h.state().notifications,[],'finalization sends no applicant messages');
 });
 
 test('interview round after application review keeps its own session; earlier session history is unchanged',async()=>{
@@ -41,6 +49,8 @@ test('interview round after application review keeps its own session; earlier se
  await h.create();ok(await h.command('START'));await decide(h,'ACCEPT','ACCEPT');await decide(h,'ACCEPT','ACCEPT');await decide(h,'ACCEPT','ACCEPT');ok(await h.command('END'));
  const plan=await f.previewLiveVotingFinalization({...h.scope,mapping:{kind:'ADVANCE',roundId:interview.id}});
  ok(await f.finalizeLiveVotingRoom({...h.scope,mapping:{kind:'ADVANCE',roundId:interview.id},requestId:uuid(71),revision:plan.revision,guard:plan.guard,confirmed:true}));
+ // Send releases the round moves; the next session starts from the applicants' new round.
+ const sent=await f.sendLiveVotingNotifications({...h.scope,requestId:uuid(74),confirmed:true});assert.equal(sent.ok,true,JSON.stringify(sent));
  const first=structuredClone(h.state().sessions[0]);
  // A second session in the interview round uses the applicants' new current round.
  h.round.id=interview.id;Object.assign(h.round,{type:'INTERVIEW',name:'First interview',order:1});h.rounds.splice(0,2,h.round);

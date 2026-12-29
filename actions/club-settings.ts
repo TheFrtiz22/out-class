@@ -269,6 +269,8 @@ async function savePipelineSettingsCommand(input: unknown) {
               interviewRecords: true,
               votingSessions: true,
               scheduledBookings: true,
+              // Imported applications wait in their round: a round holding any is archived, never deleted.
+              importedApplications: true,
             },
           },
         },

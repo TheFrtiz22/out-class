@@ -17,17 +17,20 @@ import { addClubMember as addClubMemberAction } from "@/actions/club-access";
 import {InvitationScheduleComposer} from "@/components/invitation-schedules";
 import { InvitationEmailControls } from "@/components/invitation-email-controls";
 import {
+  canDelegatePermission,
   clubPermissions,
-  permissionLabels,
   hasPermission,
+  permissionLabels,
+  ROSTER_IMPORT_PERMISSIONS,
 } from "@/lib/permissions";
+import { clubFeatureOn } from "@/lib/club-features";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
-import { MoreHorizontal, Copy, Plus, ChevronDown } from "@/components/icons";
+import { MoreHorizontal, Copy, Plus, ChevronDown, Upload } from "@/components/icons";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRevalidate } from "@/hooks/use-revalidate";
@@ -104,7 +107,7 @@ const memberStatusLabel = (member: { status: string; alumniSince?: Date | string
 
 /** Extends the existing club Members route; all authorization comes from the shared layer. */
 export function OrganizationMemberManagement({ clubId, initialData = null, onData, validatedInitialData = false }: { clubId: string; validatedInitialData?: boolean; initialData?: Directory | null; onData?: (data: Directory | null) => void }) {
-  const { refreshUser } = useAuth();
+  const { user: account, refreshUser } = useAuth();
   const [data, setData] = useState<Directory | null>(initialData);
   // One confirm at a time here: a second click while one is open does nothing.
   const confirm = useConfirmOnce();
@@ -483,6 +486,10 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                               </DropdownMenu>
                             </div>
                           ));
+  // Roster upload: the president-granted "Upload member rosters" permission with member management
+  // (ROSTER_IMPORT_PERMISSIONS), behind the club's CSV switch, as actions/roster-import.ts checks.
+  const canImportRoster = caps.canManageMembers && ROSTER_IMPORT_PERMISSIONS.every(permission => hasPermission(data?.actor, permission))
+    && clubFeatureOn(account?.memberships.find(m => m.clubId === clubId)?.club, "csvExport");
   const directory = data && <div className="space-y-5">
             {/* One line of pill filters; it scrolls sideways on narrow screens instead of wrapping. */}
             <div className="oc-list-toolbar">
@@ -516,7 +523,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
             </div>
             <SortControl className="oc-dt-cards-sort oc-dt-sort-until-md" label="Sort members" options={memberSortOptions} value={sort} descending={descending} descendingByDefault={memberSortsDescending} onChange={setSort} />
             </div>
-            {!invitesOpen && caps.canManageMembers && <div className="flex flex-wrap items-center gap-3 empty:hidden"><ClubExportLink clubId={clubId} kind="roster" membership={data.actor} label="Export roster" /><ClubExportLink clubId={clubId} kind="attendance" membership={data.actor} label="Export attendance" /></div>}
+            {!invitesOpen && caps.canManageMembers && <div className="flex flex-wrap items-center gap-3 empty:hidden"><ClubExportLink clubId={clubId} kind="roster" membership={data.actor} label="Export roster" /><ClubExportLink clubId={clubId} kind="attendance" membership={data.actor} label="Export attendance" />{/* Opens the same sheet as "Import CSV" in the Add member menu, behind the same check. */}{canImportRoster && <Button variant="ghost" size="sm" onClick={() => setImportOpen(true)}><Upload aria-hidden="true" className="size-4" />Import roster</Button>}</div>}
             {selection.length > 0 && (
               <div
                 role="toolbar"
@@ -728,7 +735,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
             )}
 </div>;
   // The primary action sits in the page header (as on Applicants); inline only when the header slot is absent.
-  const addMembers = <div role="group" aria-label="Add members" className="inline-flex"><Button className="rounded-r-none" onClick={() => setAddOpen(true)}><Plus size={16} aria-hidden="true" />Add member</Button><DropdownMenu><DropdownMenuTrigger asChild><Button className="rounded-l-none border-l border-primary-foreground/30 px-2" aria-label="More ways to add members"><ChevronDown size={16} aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem className="min-h-11" onSelect={() => setInvitesOpen(true)}>Invite members</DropdownMenuItem><DropdownMenuItem className="min-h-11" onSelect={() => setImportOpen(true)}>Import CSV</DropdownMenuItem><DropdownMenuItem className="min-h-11" onSelect={() => setGroupsOpen(true)}>Create groups</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
+  const addMembers = <div role="group" aria-label="Add members" className="inline-flex"><Button className="rounded-r-none" onClick={() => setAddOpen(true)}><Plus size={16} aria-hidden="true" />Add member</Button><DropdownMenu><DropdownMenuTrigger asChild><Button className="rounded-l-none border-l border-primary-foreground/30 px-2" aria-label="More ways to add members"><ChevronDown size={16} aria-hidden="true" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem className="min-h-11" onSelect={() => setInvitesOpen(true)}>Invite members</DropdownMenuItem>{canImportRoster && <DropdownMenuItem className="min-h-11" onSelect={() => setImportOpen(true)}>Import CSV</DropdownMenuItem>}<DropdownMenuItem className="min-h-11" onSelect={() => setGroupsOpen(true)}>Create groups</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
 
   return (
     <div
@@ -879,7 +886,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                   {inviteTab === "delivery" && <InvitationEmailControls clubId={clubId} onSent={reload} />}
                 </div>}
               </ActionWorkflow>
-              {caps.canManageMembers && <ActionWorkflow title="Import CSV" description="Upload, validate, and confirm a roster. Emails are sent only when explicitly requested." open={importOpen} onOpenChange={setImportOpen} presentation="sheet"><RosterCsvImporter clubId={clubId} onImported={reload} framed={false} /></ActionWorkflow>}
+              {canImportRoster && <ActionWorkflow title="Import CSV" description="Upload, validate, and confirm a roster. Emails are sent only when explicitly requested." open={importOpen} onOpenChange={setImportOpen} presentation="sheet"><RosterCsvImporter clubId={clubId} onImported={reload} framed={false} /></ActionWorkflow>}
               {caps.canManageMembers && <MemberGroupBuilder clubId={clubId} members={data.members} onSaved={reload} open={groupsOpen} onOpenChange={setGroupsOpen} />}
             </div>
             {!invitesOpen && directory}
@@ -900,7 +907,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
           </SheetDescription>
           <fieldset disabled={busy} className="mt-6 space-y-3">
             {clubPermissions
-              .filter((p) => hasPermission(data?.actor, p))
+              .filter((p) => canDelegatePermission(data?.actor, p))
               .map((p) => (
                 <label
                   className="flex min-h-11 items-center gap-3 text-sm"

@@ -39,7 +39,7 @@ function setup() {
     $queryRaw: async () => [],
     user: { findUnique: async ({where}) => ({ id: where.id, email: where.id+'@virginia.edu', disabledAt: where.id==='inviter' && state.disabledInviter ? new Date() : null }), create: () => { throw Error('Fake User creation forbidden'); } },
     // findUnique: markClubClaimed checks whether this is the club's first claim (an imported club on NULL defaults).
-    club: { findUniqueOrThrow: async () => ({ id: clubId, schoolId: 'school-uva', claimedAt: null }), findUnique: async () => ({ claimedAt: null, profileFieldVisibility: {} }), update: async args => { state.writes.push(['club',args]); } },
+    club: { findUniqueOrThrow: async () => ({ id: clubId, schoolId: 'school-uva', claimedAt: null, features: state.features }), findUnique: async () => ({ claimedAt: null, profileFieldVisibility: {} }), update: async args => { state.writes.push(['club',args]); } },
     schoolIdentifierType: { findMany: async () => [{id:'computing',schoolId:'school-uva',normalization:'TRIM_LOWERCASE',validationRegex:'^[a-z0-9]+$'}], findUniqueOrThrow: async () => ({ id: 'computing', schoolId: 'school-uva', normalization: 'TRIM_LOWERCASE', validationRegex: '^[a-z0-9]+$', verification: 'EMAIL_LOCAL_PART', emailDomain: 'virginia.edu', school: { active: true } }) },
     schoolIdentity: { findUniqueOrThrow: async () => ({id:'identity',userId:state.actorId}), findMany: async ({where}) => {
       // Read-only preview: derived identities by school/type/identifier, bound or not yet bound.
@@ -71,7 +71,7 @@ function setup() {
     '@/utils/verified-email-policy': { ...loader({})('utils/verified-email-policy.ts'), requireVerifiedEmailPolicy: async () => {} },
     '@/utils/prisma': { prisma },
     '@/utils/graduation':{alumniRefusal:async()=>null,assertNotAlumni:async()=>{}},'@/utils/auth': { requireAuth: async () => account(), requireClubPermission: async (_id,permissions) => {
-      assert.deepEqual(permissions,['members.manage']);
+      assert.deepEqual(permissions, ['members.import','members.manage']);
       if (!state.recipient?.isOwner && !state.recipient?.permissions.includes('members.manage')) throw Error('Roster access denied');
       return account();
     } },
@@ -178,7 +178,11 @@ test('roster audit guards uploads and records every raw input row idempotently',
   const h=setup(),input={clubId,filename:'roster.csv',idempotencyKey:'upload-1',rows:[{name:'Name',year:'2028',computing_id:'abc'},{computing_id:'bad input'}]};
   await assert.rejects(h.api.recordRosterImport(input),/denied/);
   h.state.recipient={isOwner:false,status:'ACTIVE',permissions:['members.manage']};
-  await h.api.recordRosterImport(input);
+  await assert.rejects(h.api.recordRosterImport(input),/denied/,'member management alone is not enough');
+  h.state.recipient={isOwner:false,status:'ACTIVE',permissions:['members.manage','members.import']};
+  h.state.features={csvExport:false};await assert.rejects(h.api.recordRosterImport(input),/turned on/);
+  assert.equal(h.state.writes.some(([kind])=>kind==='import'),false);
+  h.state.features=null;await h.api.recordRosterImport(input);
   const record=h.state.writes.find(([kind])=>kind==='import')[1].data;
   assert.equal(record.uploadedById,'recipient');assert.equal(record.rowCount,2);
   assert.deepEqual(record.rows.create.map(row=>row.input),input.rows);

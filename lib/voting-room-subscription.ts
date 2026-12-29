@@ -7,9 +7,15 @@
 /** Browser events that fire together (focus + visibilitychange on tab switch, online) trigger one refresh. */
 export function coalescedRefresh(refresh:()=>unknown,windowMs=1000){let last=-Infinity;return ()=>{const now=Date.now();if(now-last<windowMs)return;last=now;void refresh();};}
 export const votingRoomUnavailable="Voting room unavailable. Reconnect or retry; your last command may already be saved.";
-export function votingRoomSubscription<T>(read:()=>Promise<T>,deliver:(value:T|null,error:string|null)=>void,interval=5000,stallAfter=Math.max(15000,interval*3),maxInterval=Math.max(30000,interval)) {
+/** How often a live room polls: faster while a meeting is under way, so phones and the projector see a vote open
+ * within about two seconds; the slower base rate once the session has ended. */
+export const LIVE_ROOM_POLL_MS=2000,IDLE_ROOM_POLL_MS=5000;
+export function liveRoomPollInterval(room:{status?:string}|null|undefined){return room&&room.status!=="COMPLETED"?LIVE_ROOM_POLL_MS:IDLE_ROOM_POLL_MS;}
+/** `interval` may be a function, read before each wait, so the rate can follow the room's state. */
+export function votingRoomSubscription<T>(read:()=>Promise<T>,deliver:(value:T|null,error:string|null)=>void,intervalOption:number|(()=>number)=5000,stallAfter=Math.max(15000,(typeof intervalOption==="number"?intervalOption:IDLE_ROOM_POLL_MS)*3),maxInterval=Math.max(30000,typeof intervalOption==="number"?intervalOption:IDLE_ROOM_POLL_MS)) {
+  const intervalNow=()=>typeof intervalOption==="number"?intervalOption:intervalOption();
   let stopped=false,busy=false,again=false,generation=0,startedAt=0,failures=0,timer:ReturnType<typeof setTimeout>|undefined,watchdog:ReturnType<typeof setTimeout>|undefined;
-  const delay=()=>failures?Math.min(maxInterval,interval*2**failures):interval;
+  const delay=()=>{const interval=intervalNow();return failures?Math.min(maxInterval,interval*2**failures):interval;};
   function schedule(){if(stopped)return;if(again){again=false;void refresh();}else timer=setTimeout(()=>void refresh(),delay());}
   function fail(){failures++;deliver(null,votingRoomUnavailable);}
   function abandon(){generation++;busy=false;clearTimeout(watchdog);fail();}

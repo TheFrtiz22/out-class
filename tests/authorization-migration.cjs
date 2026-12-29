@@ -165,6 +165,10 @@ const assert = require("node:assert/strict")
   // The booking trigger keeps its round-specific booking link and only the round-less branch changed.
   const booking = (await db.query(`SELECT prosrc FROM pg_proc WHERE proname='outclass_booking_notification'`)).rows[0].prosrc
   assert.match(booking, /IS NULL THEN '\/applications' ELSE '\/interviews\/book\?clubId='/)
+  // A booking moved to another slot tells the applicant once that the time changed (20261221120000);
+  // booking and cancelling keep their notices.
+  assert.match(booking, /WHEN TG_OP='DELETE' THEN 'Interview booking cancelled' WHEN TG_OP='INSERT' THEN 'Interview confirmed' ELSE 'Interview time changed' END/)
+  assert.ok(!booking.includes('Interview booking updated'))
   // Fire the application trigger for real and read the stored href.
   const before = (await db.query(`SELECT status, "submittedAt" FROM "Application" WHERE id='app'`)).rows[0]
   await db.exec(`UPDATE "Application" SET status='INTERVIEWING', "submittedAt"=COALESCE("submittedAt", NOW()) WHERE id='app'`)

@@ -5,6 +5,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { ClubCalendar } from "@/components/events/club-meetings-workspace";
 import dynamic from "next/dynamic";
 import { PageHeader } from "@/components/ui/page-header"
+import { ClubSuspendedNotice } from "@/components/club-suspended-notice"
 import { ClubOverviewHeader } from "@/components/product/welcome-header"
 import { Card } from "@/components/ui/card"
 import { DashboardHero } from "@/components/product/dashboard/dashboard"
@@ -27,6 +28,7 @@ import { useDemoMode } from "@/contexts/demo-context";
 import { clubInterviewHref, legacyInterviewRoomHref } from "@/lib/interview-entry";
 import { applicantInterviewHref, legacyApplicantInterviewHref } from "@/lib/applicant-interview-navigation";
 import { interviewCapabilities } from "@/lib/interview-access";
+import { interviewScheduleSheetAccess } from "@/lib/interview-schedule-access";
 import { hasPermission, hasWorkspace } from "@/lib/permissions";
 import { isAlumniProfile } from "@/lib/graduation";
 import {
@@ -151,6 +153,7 @@ export function ClubWorkspace({
   // Legacy recruitment components share a selected club. Synchronize before mounting them.
   const needsSelection =
     !!membership &&
+    !suspended &&
     hasWorkspace(membership) &&
     (activeClubId !== clubId ||
       (demo.isDemoEnabled && demo.state?.perspective.role !== "leader"));
@@ -223,7 +226,7 @@ export function ClubWorkspace({
     if (document.querySelector('[data-rule-dirty="true"]') && !(await confirm({ title: "Discard rule changes?", description: "Your unsaved rule changes will be lost.", confirmLabel: "Discard changes", cancelLabel: "Keep editing", tone: "danger" }))) return;
     router.replace(`/club/${encodeURIComponent(clubId)}/workspace?${withRecruitingSettings(params.toString(), null)}`, { scroll: false });
   }
-  if (suspended) return <div className="max-w-[var(--oc-reading-width)] space-y-4"><PageHeader title="This club is suspended" /><p className="mt-3">Club operations are unavailable until an administrator restores it. Your membership and existing records are preserved.</p><Link href="/" className="mt-6 inline-block underline">Return to Personal</Link></div>;
+  if (suspended) return <ClubSuspendedNotice clubId={clubId} clubName={membership?.club.name} />;
   if (resolvingEntry || moved || legacyRoom) return <WorkspaceLoading label="Opening club workspace…" />;
   const unknownPage = !(workspacePageIds[mode === "recruiting" ? "recruiting" : "club"] as readonly string[]).includes(active);
   // Send a stale link to a page this member can open: their first recruiting page, or club home.
@@ -265,7 +268,7 @@ export function ClubWorkspace({
             {section === "members" && (demo.isDemoEnabled ? <ClubMembers key={clubId} clubId={clubId} /> : <SelectedClubWorkspace kind="members" clubId={clubId} privacyScope={scope} />)}
             {section === "alumni" && (demo.isDemoEnabled ? <p className="text-sm text-muted-foreground">Club alumni are available outside Demo Mode.</p> : <ClubAlumni key={clubId} clubId={clubId} />)}
             {section === "settings" && <ClubSettingsWorkspace key={clubId} clubId={clubId} onSaved={() => { setRetry(n => n + 1); setPrivacyRevision(n => n + 1) }} />}
-            {section === "recruitment" && (active === "decisions" ? <DecidePage clubId={clubId} member={membership} /> : active === "application" ? <RecruitingApplication clubId={clubId} member={membership} /> : active === "resumes" || active === "reviews" ? <ApplicantInterviewReviews clubId={clubId} tool={active} /> : active === "overview" && current ? <RecruitingOverview data={current} refreshing={overviewPending} onChanged={() => setRetry(n => n + 1)} /> : active === "interviews" ? <div className="space-y-3">{(hasPermission(membership, "interviews.manage") || interviewCapabilities(membership).editKit || interviewCapabilities(membership).participate || interviewCapabilities(membership).readClosing) && <RecruitmentWorkspace clubId={clubId} member={membership} onInterview={openInterviewRoom} initialTool="kits" />}</div> : <>{(demo.isDemoEnabled ? <LiveLeaderWorkspace key={privacyRevision} scoped initialDecision={decisionFilter(params.get("decision"))} /> : <SelectedClubWorkspace kind="pipeline" clubId={clubId} privacyScope={scope} decision={decisionFilter(params.get("decision"))} />)}</>)}
+            {section === "recruitment" && (active === "decisions" ? <DecidePage clubId={clubId} member={membership} /> : active === "application" ? <RecruitingApplication clubId={clubId} member={membership} /> : active === "resumes" || active === "reviews" ? <ApplicantInterviewReviews clubId={clubId} tool={active} /> : active === "overview" && current ? <RecruitingOverview data={current} refreshing={overviewPending} onChanged={() => setRetry(n => n + 1)} /> : active === "interviews" ? <div className="space-y-3">{(hasPermission(membership, "interviews.manage") || interviewCapabilities(membership).editKit || interviewCapabilities(membership).participate || interviewCapabilities(membership).readClosing || interviewScheduleSheetAccess(membership).open) && <RecruitmentWorkspace clubId={clubId} member={membership} onInterview={openInterviewRoom} initialTool="kits" />}</div> : <>{(demo.isDemoEnabled ? <LiveLeaderWorkspace key={privacyRevision} scoped initialDecision={decisionFilter(params.get("decision"))} /> : <SelectedClubWorkspace kind="pipeline" clubId={clubId} privacyScope={scope} decision={decisionFilter(params.get("decision"))} />)}</>)}
           </section>}
         </>}
         {membership && <RecruitingSettingsDrawer open={settingsOpen} section={settingsSection ?? "anonymous"} clubId={clubId} canIdentify={hasPermission(membership, "applicants.identify")}

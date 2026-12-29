@@ -1,12 +1,11 @@
 import { cookies } from "next/headers";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canAccessDemo, DEMO_COOKIE } from "@/lib/demo/access";
 import { PLATFORM_VIEW_COOKIE } from "@/lib/platform-view-as";
 import { getSessionUser } from "@/utils/auth";
 import { getCurrentUser } from "@/utils/current-user";
 import { AuthSessionBoundary } from "@/components/auth-session-boundary";
-import { PageHeader } from "@/components/ui/page-header";
+import { ClubSuspendedNotice } from "@/components/club-suspended-notice";
 import { ClubInterviewRoom } from "@/components/interviews/club-interview-room";
 import { clubInterviewHref } from "@/lib/interview-entry";
 export const maxDuration = 60;
@@ -42,6 +41,6 @@ export default async function Page({
   }
   const user = demoEnabled ? null : await getCurrentUser();
   const membership = user?.memberships.find(member => member.clubId === clubId);
-  if (membership?.club.suspendedAt) return <div className="space-y-4"><PageHeader title="This club is suspended" description={`${membership.club.name} operations are unavailable until an administrator restores the club. Your membership and existing records are preserved.`} /><Link className="underline" href="/home">Return to Personal workspace</Link></div>;
+  if (membership?.club.suspendedAt) return <ClubSuspendedNotice clubId={clubId} clubName={membership.club.name} />;
   return <AuthSessionBoundary><ClubInterviewRoom clubId={clubId} /></AuthSessionBoundary>;
 }

@@ -48,7 +48,7 @@ test('export is a granted permission: viewing the data on screen is not enough',
 
 // The real server switch reader, with the server-only marker stubbed.
 const clubFeatures = () => load('utils/club-features.ts', { 'server-only': {} })
-const on = { csvExport: true }
+const on = { csvExport: true }, off = { csvExport: false }
 function route({ deny = false, denyInTx = false, features = on, member = { id: 'm1', userId: 'u1', isOwner: true, status: 'ACTIVE' } } = {}) {
   const state = { audits: [], checks: [], featureReads: [] }
   const tx = {
@@ -147,10 +147,12 @@ function harness(memberships, data = {}, { support = null, profileFieldVisibilit
     club: { findUniqueOrThrow: async () => ({ name: 'Test Club', profileFieldVisibility, suspendedAt }), findUnique: async ({ where }) => where.id === clubId ? { features } : null },
     applicantRecusal: { findMany: async q => { state.queries.applicantRecusal = q; return (data.recusals || []).filter(id => q.where.applicationId.in.includes(id)).map(applicationId => ({ applicationId })) } },
     application: { findMany: record('application', data.applications || []) },
+    stagedDecision: { findMany: async q => { state.queries.stagedDecision = q; return (data.staged || []).filter(row => q.where.applicationId.in.includes(row.applicationId)) } },
     pipelineRound: { findMany: record('pipelineRound', data.rounds || []) },
     clubMember: { findMany: record('clubMember', data.members || []) },
     eventAttendance: { findMany: record('eventAttendance', data.attendance || []) },
     eventRsvp: { findMany: record('eventRsvp', data.rsvps || []) },
+    importedEventRsvp: { findMany: record('importedEventRsvp', data.importedRsvps || []) },
     auditLog: { create: async q => { state.audits.push(q.data) } },
   }
   // The real support-audit module, with the view-as session and cookie stubbed.
@@ -204,6 +206,9 @@ test('RSVP export: club-scoped, event filter, anonymous applicants masked, audit
   const s = harness({ [clubId]: { permissions: ['data.export', 'meetings.attendance'] } }, { rsvps: [
     { createdAt: new Date('2026-11-01T15:00:00Z'), event: { title: '=Info session', date: new Date('2026-11-05T22:00:00Z') }, user: person('Ada', 'Lee', 'ada@virginia.edu') },
     { createdAt: new Date('2026-11-02T15:00:00Z'), event: { title: '=Info session', date: new Date('2026-11-05T22:00:00Z') }, user: person('Hidden', 'Person', 'hidden@virginia.edu', 1) },
+  ], importedRsvps: [
+    // Imported from another list (actions/rsvp-sheet.ts): listed with Source "Imported", in time order.
+    { importedAt: new Date('2026-11-01T18:00:00Z'), event: { title: '=Info session', date: new Date('2026-11-05T22:00:00Z') }, user: person('Bo', 'Ng', 'bo@virginia.edu') },
   ] })
   const res = await s.get(`clubId=${clubId}&kind=rsvps&eventId=${eventA}`)
   assert.equal(res.status, 200)
@@ -212,14 +217,16 @@ test('RSVP export: club-scoped, event filter, anonymous applicants masked, audit
   assert.match(res.headers.get('content-disposition'), /attachment; filename="test-club-rsvps-\d{4}-\d{2}-\d{2}\.csv"/)
   const body = await res.text()
   const lines = body.replace(/^\uFEFF/, '').trim().split('\r\n')
-  assert.equal(lines[0], 'Event,Event date,First name,Last name,Email,RSVP at')
-  assert.equal(lines[1], "'=Info session,2026-11-05,Ada,Lee,ada@virginia.edu,2026-11-01T15:00:00.000Z")
-  assert.equal(lines[2], "'=Info session,2026-11-05,Anonymous applicant,,,2026-11-02T15:00:00.000Z")
+  assert.equal(lines[0], 'Event,Event date,First name,Last name,Email,RSVP at,Source')
+  assert.equal(lines[1], "'=Info session,2026-11-05,Ada,Lee,ada@virginia.edu,2026-11-01T15:00:00.000Z,OutClass")
+  assert.equal(lines[2], "'=Info session,2026-11-05,Bo,Ng,bo@virginia.edu,2026-11-01T18:00:00.000Z,Imported")
+  assert.equal(lines[3], "'=Info session,2026-11-05,Anonymous applicant,,,2026-11-02T15:00:00.000Z,OutClass")
   assert.doesNotMatch(body, /Hidden|hidden@/)
-  const q = s.queries.eventRsvp
-  assert.deepEqual(q.where, { event: { clubId, publication: { isNot: null } }, eventId: eventA })
-  assert.deepEqual(q.select.user.select.applications.where, { clubId, status: { not: 'DRAFTING' }, round: { anonymousReview: true } })
-  assert.deepEqual(s.audits, [{ actorId: 'u1', action: 'club.export.rsvps', targetId: clubId, clubId, details: { rows: 2, eventId: eventA } }])
+  for (const q of [s.queries.eventRsvp, s.queries.importedEventRsvp]) {
+    assert.deepEqual(q.where, { event: { clubId, publication: { isNot: null } }, eventId: eventA })
+    assert.deepEqual(q.select.user.select.applications.where, { clubId, status: { not: 'DRAFTING' }, round: { anonymousReview: true } })
+  }
+  assert.deepEqual(s.audits, [{ actorId: 'u1', action: 'club.export.rsvps', targetId: clubId, clubId, details: { rows: 3, eventId: eventA } }])
 })
 
 test('attendance export masks applicants in anonymous review, like the attendance screen', async () => {
@@ -249,7 +256,7 @@ test('applicant export: per round, anonymous round hides names, no notes/votes/r
   assert.equal(res.status, 200)
   const body = await res.text()
   const [header, identified, anonymous] = body.replace(/^\uFEFF/, '').trim().split('\r\n')
-  assert.equal(header, 'First name,Last name,Grad year,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Submitted,Average score,Reviews submitted')
+  assert.equal(header, 'First name,Last name,Grad year,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Decision not sent,Submitted,Average score,Reviews submitted')
   assert.doesNotMatch(header, /note|vote|ballot|resume|resumé|gpa|sat|act\b|linkedin/i)
   assert.match(identified, /^Realx1,Name,2028,Admin,true,Fall 2026,x1@virginia\.edu,cidx1,Submitted,/)
   assert.match(anonymous, /^Applicant,[^,]+,,,,Fall 2026,,,Submitted,/)
@@ -258,7 +265,7 @@ test('applicant export: per round, anonymous round hides names, no notes/votes/r
   assert.deepEqual(s.queries.clubMember.where, { clubId, userId: { in: ['s-x1'] } })
   assert.doesNotMatch(body, /Realx2|x2@virginia\.edu/)
   // This recruiter has no interview read capability, so no score columns are filled.
-  assert.match(identified, /,First round,2026-10-01,,$/)
+  assert.match(identified, /,First round,,2026-10-01,,$/)
   assert.doesNotMatch(body, /3\.9|1500/)
   assert.deepEqual(s.queries.application.where, { clubId, status: { not: 'DRAFTING' }, roundId: roundA })
   assert.deepEqual(s.audits, [{ actorId: 'u1', action: 'club.export.applicants', targetId: clubId, clubId, details: { rows: 2, roundId: roundA } }])
@@ -298,8 +305,8 @@ test('recusal blanks score cells for that applicant only; the row and name stay'
   const s = harness({ [clubId]: closingReader }, { rounds: [{ id: roundA, name: 'R1' }], recusals: ['x1'],
     applications: [application('x1', { evaluations: scored }), application('x2', { evaluations: scored })] })
   const [, x1, x2] = await csvLines(await s.get(`clubId=${clubId}&kind=applicants`))
-  assert.match(x1, /^Realx1,Name,.*,R1,2026-10-01,,$/)
-  assert.match(x2, /^Realx2,Name,.*,R1,2026-10-01,3,2$/)
+  assert.match(x1, /^Realx1,Name,.*,R1,,2026-10-01,,$/)
+  assert.match(x2, /^Realx2,Name,.*,R1,,2026-10-01,3,2$/)
   assert.deepEqual(s.queries.applicantRecusal.where, { clubId, memberId: 'm1', liftedAt: null, applicationId: { in: ['x1', 'x2'] } })
 })
 
@@ -325,7 +332,7 @@ test('clubs that hide class year get no Grad year column in roster or applicants
   assert.deepEqual(await csvLines(await roster.get(`clubId=${clubId}&kind=roster`)), ['First name,Last name,Role within org,Exec,Recruitment cycle,Email,Computing ID', 'F,L,Member,false,,f@virginia.edu,fl1'])
   const apps = harness({ [clubId]: closingReader }, { rounds: [{ id: roundA, name: 'R1' }], applications: [application('x1')] }, hidden)
   const [header, row] = await csvLines(await apps.get(`clubId=${clubId}&kind=applicants`))
-  assert.equal(header, 'First name,Last name,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Submitted,Average score,Reviews submitted')
+  assert.equal(header, 'First name,Last name,Role within org,Exec,Recruitment cycle,Email,Computing ID,Status,Round,Decision not sent,Submitted,Average score,Reviews submitted')
   assert.doesNotMatch(row, /2028/)
 })
 
@@ -354,15 +361,15 @@ test('support view-as export writes a support audit with admin actor, target use
   assert.deepEqual(plain.supportAudits, [])
 })
 
-// ---- csvExport pilot switch (PR #273 registry; default off) ----
+// ---- csvExport switch (PR #273 registry; on for every club unless an admin stores false) ----
 const kinds = [['applicants', { permissions: ['data.export', 'recruitment.manage', 'applicants.identify'] }], ['roster', { permissions: ['data.export', 'members.manage'] }], ['attendance', { permissions: ['data.export', 'meetings.attendance'] }], ['rsvps', { permissions: ['data.export', 'meetings.attendance'] }]]
 const sample = { rounds: [{ id: roundA, name: 'R1' }], applications: [application('x1')],
   members: [{ title: null, cohort: null, isOwner: false, accessRole: 'MEMBER', role: 'GENERAL_MEMBER', interviewOffices: [], user: { email: 'f@virginia.edu', studentProfile: { firstName: 'F', lastName: 'L', gradYear: 2027, computingId: 'fl1' }, applications: [] } }],
   attendance: [{ checkedInAt: new Date(), event: { title: 'GBM', date: new Date() }, student: person('Ada', 'Lee', 'ada@virginia.edu') }],
   rsvps: [{ createdAt: new Date(), event: { title: 'E', date: new Date() }, user: person('Ada', 'Lee', 'ada@virginia.edu') }] }
 
-test('csvExport off (NULL, {}, false, malformed): every kind refused with a plain 403, no rows read, no audit', async () => {
-  for (const [kind, access] of kinds) for (const features of [null, {}, { csvExport: false }, '{"csvExport":true}', { csvExport: 'true' }]) {
+test('csvExport turned off for a club: every kind refused with a plain 403, no rows read, no audit', async () => {
+  for (const [kind, access] of kinds) for (const features of [off]) {
     const s = harness({ [clubId]: access }, sample, { features })
     const res = await s.get(`clubId=${clubId}&kind=${kind}`)
     assert.equal(res.status, 403, `${kind} ${JSON.stringify(features)}`)
@@ -375,9 +382,9 @@ test('csvExport off (NULL, {}, false, malformed): every kind refused with a plai
   }
 })
 
-test('csvExport on: every kind exports, with exactly one audit row', async () => {
-  for (const [kind, access] of kinds) {
-    const s = harness({ [clubId]: access }, sample)
+test('csvExport on (stored true, never set, or malformed): every kind exports, with exactly one audit row', async () => {
+  for (const [kind, access] of kinds) for (const features of [on, null, {}, '{"csvExport":false}', { csvExport: 'false' }]) {
+    const s = harness({ [clubId]: access }, sample, { features })
     const res = await s.get(`clubId=${clubId}&kind=${kind}`)
     assert.equal(res.status, 200, kind)
     assert.match(res.headers.get('content-type'), /^text\/csv/)
@@ -386,17 +393,17 @@ test('csvExport on: every kind exports, with exactly one audit row', async () =>
 })
 
 test('the switch is checked after both capability checks: outsiders get the generic refusal either way', async () => {
-  for (const features of [null, on]) {
+  for (const features of [off, on]) {
     const outsider = harness({ [otherClub]: { isOwner: true } }, sample, { features })
     const res = await outsider.get(`clubId=${clubId}&kind=roster`)
     assert.equal(res.status, 403)
     assert.equal(await res.text(), 'Export unavailable')
   }
-  const r = route({ features: null })
+  const r = route({ features: off })
   assert.equal((await r.get(`clubId=${clubId}&kind=roster`)).status, 403)
   assert.deepEqual(r.checks.map(c => c[0]), ['request', 'tx'], 'auth ran first')
   assert.deepEqual(r.featureReads, [{ where: { id: clubId }, select: { features: true } }], 'read on the server via clubHasFeature')
-  const denied = route({ deny: true, features: null })
+  const denied = route({ deny: true, features: off })
   assert.equal(await (await denied.get(`clubId=${clubId}&kind=roster`)).text(), 'Export unavailable')
   assert.deepEqual(denied.featureReads, [], 'switch never read for a denied caller')
 })
@@ -407,7 +414,7 @@ test('support view-as: may export when on (both audits written); refused when of
   assert.equal((await onRun.get(`clubId=${clubId}&kind=roster`)).status, 200)
   assert.deepEqual(onRun.audits.map(a => a.action), ['club.export.roster'])
   assert.deepEqual(onRun.supportAudits.map(a => [a.action, a.actorId, a.supportSessionId]), [['platform.impersonation.club-export.roster', 'admin-1', 'support-session-2']])
-  const offRun = harness({ [clubId]: { isOwner: true } }, sample, { support, features: null })
+  const offRun = harness({ [clubId]: { isOwner: true } }, sample, { support, features: off })
   assert.equal((await offRun.get(`clubId=${clubId}&kind=roster`)).status, 403)
   assert.equal(offRun.audits.length + offRun.supportAudits.length, 0)
 })
@@ -444,12 +451,10 @@ test('UI: in a list of rows the export link is a button that names its row and n
   assert.equal(renderLink({ features: { csvExport: false }, kind: 'voting-results', filter: 'session-1', variant: 'outline' }), '')
 })
 
-test('UI: export link shown only when the club switch is on; off hides the control without a note', () => {
+test('UI: export link shown unless the club switch is turned off; off hides the control without a note', () => {
   assert.match(renderLink({ features: on }), /<a href="\/api\/club-exports\?clubId=[^"]+&amp;kind=roster" download=""[^>]*>Export CSV<\/a>/)
-  for (const features of [undefined, null, {}, { csvExport: false }]) {
-    const html = renderLink({ features })
-    assert.equal(html, '', JSON.stringify(features))
-  }
+  for (const features of [undefined, null, {}]) assert.match(renderLink({ features }), /Export CSV<\/a>$/, `never set is on: ${JSON.stringify(features)}`)
+  assert.equal(renderLink({ features: off }), '', 'turned off for this club')
   assert.equal(renderLink({ features: on, membership: { permissions: [] } }), '', 'no capability: nothing, not even the note')
   assert.equal(renderLink({ features: null, membership: { permissions: [] } }), '')
   assert.equal(renderLink({ features: on, demo: true }), '', 'demo stays hidden')
@@ -462,6 +467,25 @@ test('switch state reaches the UI only through the account\'s own memberships, n
   assert.doesNotMatch(src.slice(src.indexOf('export const accountClubSelect'), src.indexOf('} as const')), /features/)
   assert.match(src, /memberships: \{\n    where: \{ status: "ACTIVE" \},\n    include: \{ club: \{ select: accountMembershipClubSelect \} \}/)
   assert.match(src, /applications: \{\n    omit: \{ anonymousReviewText: true \},\n    include: \{ club: \{ select: accountClubSelect \} \}/)
+})
+
+test('applicant export marks a staged decision as not sent; the outcome needs decision access', async () => {
+  const rounds = [{ id: roundA, name: 'First round' }]
+  const data = { rounds, members: [], applications: [application('x1'), application('x2')], staged: [{ applicationId: 'x1', outcome: 'ACCEPT', targetStatus: 'ACCEPTED', targetRoundId: null }] }
+  const rows = async perms => {
+    const s = harness({ [clubId]: { permissions: perms } }, data)
+    const res = await s.get(`clubId=${clubId}&kind=applicants`)
+    assert.equal(res.status, 200)
+    assert.deepEqual(s.queries.stagedDecision.where, { clubId, applicationId: { in: ['x1', 'x2'] } })
+    return (await res.text()).replace(/^\uFEFF/, '').trim().split('\r\n').slice(1)
+  }
+  const [decider1, decider2] = await rows(['data.export', 'recruitment.manage', 'applicants.identify', 'decisions.manage'])
+  // Status and Round stay what the applicant sees; the staged outcome is labelled as not sent.
+  assert.match(decider1, /,Submitted,First round,"Accept \(staged, not sent\)",2026-10-01,/)
+  assert.match(decider2, /,Submitted,First round,,2026-10-01,/)
+  const [recruiter1] = await rows(['data.export', 'recruitment.manage', 'applicants.identify'])
+  assert.match(recruiter1, /,Submitted,First round,"Staged, not sent",2026-10-01,/)
+  assert.doesNotMatch(recruiter1, /Accept/)
 })
 
 test('route: viewing the data without the granted data.export permission is refused before any read or audit', async () => {
@@ -517,7 +541,7 @@ test('a workbook with even one tab the leader cannot export is refused whole', a
     const bad = await t.get(`clubId=${clubId}&${q.startsWith('format') ? q : 'format=xlsx&' + q}`)
     assert.equal(bad.status, 400, q); assert.deepEqual(t.audits, [])
   }
-  for (const opts of [{ deny: true }, { denyInTx: true }, { features: {} }]) {
+  for (const opts of [{ deny: true }, { denyInTx: true }, { features: off }]) {
     const t = route(opts)
     const res2 = await t.get(`clubId=${clubId}&format=xlsx&kinds=roster`)
     assert.equal(res2.status, 403); assert.deepEqual(t.audits, [])
