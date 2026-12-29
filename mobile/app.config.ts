@@ -71,7 +71,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   scheme: "outclass",
   userInterfaceStyle: "automatic",
   ios: {
-    // Icon Composer document (iOS 26 Liquid Glass): the ivory OC monogram on navy. icon.png stays the fallback.
+    // Icon Composer document (iOS 26 Liquid Glass): the ivory OC monogram on navy; white on dark navy in
+    // dark mode, set explicitly because iOS otherwise recolors the monogram navy on black. icon.png stays the fallback.
     icon: "./assets/icon/OutClass.icon",
     bundleIdentifier: "net.outclass.app",
     // iPad runs OutClass natively (regular width shows two panes; src/lib/layout.ts) in every orientation and in
