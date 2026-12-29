@@ -1,0 +1,99 @@
+"use client"
+import { useRef, useState } from "react"
+import { UserFacingError, browserRefusal, unwrapped } from "@/lib/action-result"
+import { userMessage } from "@/lib/user-message"
+import { previewScoreSheet as previewAction, confirmScoreSheet as confirmAction } from "@/actions/score-import"
+import { SCORE_SCALES, SCORE_SHEET_MAX_BYTES, parseScoreSheet, scoreKindForRound, scoreStatusLabels, type ScoreScale } from "@/lib/score-sheet"
+import { formatScore } from "@/lib/interview-review-summary"
+import { onboardingTable } from "@/lib/onboarding-presentation"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { NativeSelect } from "@/components/ui/native-select"
+
+const previewScoreSheet = unwrapped(previewAction), confirmScoreSheet = unwrapped(confirmAction)
+type Preview = Awaited<ReturnType<typeof previewScoreSheet>>
+type Round = { id: string; name: string; type: string; anonymousReview: boolean; archivedAt?: string | Date | null }
+const PAGE = 50
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+
+/** Pick the round and the sheet's scale → upload → check → add, in one place. Only adds imported scores: they
+ * count in the round average, labelled imported, and never stand in for a member's own review. Nothing here is
+ * ever unsaved (the sheet stays on the leader's computer). */
+export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: { clubId: string; rounds: readonly Round[]; filterRoundId?: string | null; onAdded?: () => void }) {
+  const open = rounds.filter(r => !r.archivedAt)
+  const [roundId, setRoundId] = useState(open.some(r => r.id === filterRoundId) ? filterRoundId! : open[0]?.id ?? "")
+  const [scale, setScale] = useState<ScoreScale>(10)
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [added, setAdded] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [page, setPage] = useState(0)
+  const working = useRef(false), upload = useRef<{ file: File; csv: string } | null>(null)
+  const round = open.find(r => r.id === roundId), interview = round ? scoreKindForRound(round.type) === "INTERVIEW" : false
+
+  async function load(file?: File, next: { roundId: string; scale: ScoreScale } = { roundId, scale }) {
+    if (working.current || !file || !next.roundId) return
+    working.current = true; setBusy(true); setError(""); setPreview(null); setAdded(null); setPage(0)
+    try {
+      if (!/\.csv$/i.test(file.name)) throw new UserFacingError("Choose a CSV file. In Google Sheets: File › Download › Comma-separated values.")
+      if (file.size > SCORE_SHEET_MAX_BYTES) throw new UserFacingError("The sheet must be 1 MB or smaller.")
+      const csv = await file.text()
+      try { parseScoreSheet(csv) } catch (e) { throw browserRefusal(e) }
+      upload.current = { file, csv }
+      setPreview(await previewScoreSheet({ clubId, roundId: next.roundId, scale: next.scale, filename: file.name, csv }))
+    } catch (e) { setError(userMessage(e, "Couldn't read the sheet. Try again.")) }
+    finally { working.current = false; setBusy(false) }
+  }
+  // Changing the round or scale checks the same file again, so the preview always matches what will be added.
+  const change = (next: { roundId: string; scale: ScoreScale }) => { setRoundId(next.roundId); setScale(next.scale); if (upload.current) void load(upload.current.file, next) }
+  async function confirm() {
+    if (working.current || !preview || !upload.current || added !== null) return
+    working.current = true; setBusy(true); setError("")
+    try {
+      setAdded((await confirmScoreSheet({ clubId, roundId, scale, filename: upload.current.file.name, csv: upload.current.csv, planKey: preview.planKey })).added)
+      onAdded?.()
+    } catch (e) {
+      const message = userMessage(e, "Couldn't add the scores. Try again.")
+      working.current = false
+      if (upload.current) await load(upload.current.file)
+      setError(message)
+    } finally { working.current = false; setBusy(false) }
+  }
+
+  const rows = preview?.rows ?? [], pages = Math.ceil(rows.length / PAGE)
+  if (!open.length) return <p className="text-sm">There are no rounds to add scores to yet.</p>
+  return <section className="space-y-4" aria-label="Upload scores" aria-busy={busy} data-saving={busy} data-unsaved="false">
+    {added === null && <>
+      <p className="text-sm text-muted-foreground">Upload reviewer scores or interview results kept in another spreadsheet, one row per applicant and reviewer. The Reviewer scores and Interview results exports have the right columns. Imported scores count in the round’s average and are marked imported; members who review in OutClass still review as usual.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1 text-sm"><span>Round</span>
+          <NativeSelect value={roundId} disabled={busy} onChange={e => change({ roundId: e.target.value, scale })}>{open.map(r => <option key={r.id} value={r.id}>{r.name}{r.anonymousReview ? " (blind)" : ""}</option>)}</NativeSelect></label>
+        <label className="space-y-1 text-sm"><span>The sheet scores out of</span>
+          <NativeSelect value={String(scale)} disabled={busy} onChange={e => change({ roundId, scale: Number(e.target.value) as ScoreScale })}>{SCORE_SCALES.map(s => <option key={s} value={s}>{s}</option>)}</NativeSelect></label>
+      </div>
+      {round && <p className="text-xs text-muted-foreground">{interview ? "An interview round: Final thoughts, Applicant’s questions and Additional notes columns come in too, seen only by those who see other interviewers’ notes." : "A written-review round: only the score comes in; notes columns are ignored."}{round.anonymousReview ? " This round is blind, so applicants are matched by OutClass ID only." : ""}{scale !== 10 ? ` Scores are converted to /10 (for example, ${scale === 5 ? "4 of 5 becomes 8" : "80 of 100 becomes 8"}).` : ""}</p>}
+      <label className="block space-y-2"><span className="text-sm">Choose the sheet (CSV)</span>
+        <Input type="file" accept=".csv,text/csv" disabled={busy || !roundId} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void load(file) }} /></label>
+    </>}
+    {busy && <p role="status" className="text-sm">{preview ? "Adding scores…" : "Checking the sheet…"}</p>}
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {preview && added === null && <>
+      <p role="status" className="text-sm">{preview.summary.ready} to add{preview.summary.unmatched ? ` (${preview.summary.unmatched} with a reviewer not matched to a member)` : ""} · {preview.summary.already} already in OutClass · {preview.summary.problems} need attention</p>
+      <div className="min-w-0 overflow-hidden rounded-xl border"><table className={onboardingTable.table}>
+        <caption className="sr-only">Score sheet preview</caption>
+        <thead className={onboardingTable.head}><tr>{["Row", "Applicant", "Reviewer", "Score", "Status"].map(label => <th key={label} scope="col" className={label === "Row" ? "w-14 whitespace-nowrap p-2" : "p-2"}>{label}</th>)}</tr></thead>
+        <tbody className={onboardingTable.body}>{rows.slice(page * PAGE, (page + 1) * PAGE).map(row => <tr key={row.rowNumber} className={onboardingTable.row}>
+          <td data-label="Row" className={onboardingTable.cell}>{row.rowNumber}</td>
+          <td data-label="Applicant" className={`${onboardingTable.cell} break-words`}>{row.applicant}</td>
+          <td data-label="Reviewer" className={`${onboardingTable.cell} break-words`}>{row.reviewer || "—"}{row.reviewer && <span className="block text-xs text-muted-foreground">{row.reviewerMatched ? "Club member" : "As written"}</span>}</td>
+          <td data-label="Score" className={onboardingTable.cell}>{row.score === null ? "—" : `${formatScore(row.score)} / 10`}{row.original !== null && preview.scale !== 10 && <span className="block text-xs text-muted-foreground">{formatScore(row.original)} of {preview.scale}</span>}{row.hasNotes && <span className="block text-xs text-muted-foreground">With notes</span>}</td>
+          <td data-label="Status" className={onboardingTable.cell}><span className="font-medium">{scoreStatusLabels[row.status]}</span>{row.message && <span className="block text-xs text-muted-foreground">{row.message}</span>}</td>
+        </tr>)}</tbody>
+      </table></div>
+      {pages > 1 && <div className="flex flex-wrap items-center justify-between gap-3"><Button variant="outline" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</Button><span className="text-sm">Page {page + 1} of {pages}</span><Button variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)}>Next</Button></div>}
+      <Button disabled={busy || !preview.summary.ready} onClick={() => void confirm()}>Approve and add {plural(preview.summary.ready, "score")}</Button>
+    </>}
+    {added !== null && <div role="status" className="space-y-1 rounded-xl border bg-muted/30 p-4">
+      <p className="font-medium">{plural(added, "score")} added to {preview?.round ?? "the round"}</p>
+      <p className="text-sm text-muted-foreground">They count in each applicant’s round average, marked imported. You can remove one from the applicant’s round score.</p>
+    </div>}
+  </section>
+}

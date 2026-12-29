@@ -10,7 +10,7 @@ import { restrictApplicationProfile, withoutHiddenProfileFilters, type ProfileFi
 // filter or sort observes them. Keep canonical JS collation/privacy semantics.
 const { round: _round, ...reviewMetadataSelect } = pipelineSummarySelect
 export const pipelinePageReviewMetadataSelect = reviewMetadataSelect
-const { evaluations: _evaluations, interviewAssignments: _assignments, ...metadataSelect } = reviewMetadataSelect
+const { evaluations: _evaluations, interviewAssignments: _assignments, importedScores: _importedScores, ...metadataSelect } = reviewMetadataSelect
 export const pipelinePageMetadataSelect = metadataSelect
 export function requiresCompleteReviewMetadata(query: PipelinePageQuery) {
   return query.review !== undefined || query.rating !== undefined || query.sort === "score"

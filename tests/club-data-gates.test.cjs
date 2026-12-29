@@ -14,6 +14,9 @@ const GATED = [
   // Sign-in sheet
   'actions/attendance-sheet.ts#previewAttendanceSheet',
   'actions/attendance-sheet.ts#confirmAttendanceSheet',
+  // Reviewer scores and interview results
+  'actions/score-import.ts#previewScoreSheet',
+  'actions/score-import.ts#confirmScoreSheet',
   // Decision sheet
   'actions/decision-sheet.ts#previewDecisionSheet',
   'actions/decision-sheet.ts#confirmDecisionSheet',

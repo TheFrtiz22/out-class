@@ -20,6 +20,8 @@ export const rankedReviewSelect = {
   interviewAssignments: { where: { revokedAt: null }, select: {
     memberId: true, roundId: true, member: { select: { status: true, alumniSince: true, isOwner: true, permissions: true } },
   } },
+  // Imported scores count in the round average (lib/application-review-visibility.ts). Only id, round and score.
+  importedScores: { select: { id: true, roundId: true, score: true } },
 } satisfies Prisma.ApplicationSelect;
 
 export type RankedReviewCandidate = {

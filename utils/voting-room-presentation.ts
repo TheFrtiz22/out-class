@@ -74,7 +74,13 @@ const authorName=(p:{firstName:string;lastName:string}|null|undefined)=>p?`${p.f
 export async function votingInterviewEvidence(tx:AppTransactionClient,clubId:string,applicationId:string,userId:string,selected:{score:boolean;thoughts:boolean;currentRoundId?:string;feedback?:boolean;leaderScoresOnly?:boolean;strict?:boolean}) {
   const viewer={readClosing:false},allowed=await authorizedInterviewRounds(tx,clubId,applicationId,userId,selected.currentRoundId,viewer);
   const ids=allowed.map(r=>r.id),feedback=!!selected.feedback&&selected.thoughts,strict=!!selected.strict&&!!selected.currentRoundId;
-  const reviews=(selected.score||feedback||strict&&selected.thoughts)&&ids.length?await tx.evaluation.findMany({where:{applicationId,roundId:{in:ids},submittedAt:{not:null},interviewer:{clubId},interviewRecords:{none:{anonymousReview:true}}},select:{id:true,interviewerId:true,roundId:true,score:true,submittedAt:true,interviewer:{select:{user:{select:{studentProfile:{select:{firstName:true,lastName:true}}}}}}},orderBy:[{submittedAt:"desc"},{id:"desc"}]}):[];
+  const memberReviews=(selected.score||feedback||strict&&selected.thoughts)&&ids.length?await tx.evaluation.findMany({where:{applicationId,roundId:{in:ids},submittedAt:{not:null},interviewer:{clubId},interviewRecords:{none:{anonymousReview:true}}},select:{id:true,interviewerId:true,roundId:true,score:true,submittedAt:true,interviewer:{select:{user:{select:{studentProfile:{select:{firstName:true,lastName:true}}}}}}},orderBy:[{submittedAt:"desc"},{id:"desc"}]}):[];
+  // Imported interview results (actions/score-import.ts) for the same allowed rounds (identified interview rounds this
+  // viewer may read): their scores join the rows above, and their final thoughts join the thoughts below, under the
+  // same switches. Labelled imported; never a member's own review, so pending counts are unchanged.
+  const importedRows=(selected.score||feedback||strict||selected.thoughts)&&ids.length?await tx.importedScore.findMany({where:{clubId,applicationId,roundId:{in:ids},kind:"INTERVIEW",application:{clubId}},select:{id:true,roundId:true,score:true,importedAt:true,reviewerName:true,finalThoughts:true,reviewerMember:{select:{clubId:true,user:{select:{studentProfile:{select:{firstName:true,lastName:true}}}}}}},orderBy:[{importedAt:"asc"},{id:"asc"}]}):[];
+  const importedName=(r:(typeof importedRows)[number])=>`${r.reviewerMember?.clubId===clubId&&r.reviewerMember.user.studentProfile?authorName(r.reviewerMember.user.studentProfile):r.reviewerName} (imported)`;
+  const reviews=[...memberReviews,...(selected.score||feedback||strict&&selected.thoughts?importedRows.map(r=>({id:r.id,interviewerId:`imported:${r.id}`,roundId:r.roundId,score:r.score,submittedAt:r.importedAt,interviewer:null,importedName:importedName(r)})):[])];
   const thoughts:VotingInterviewThought[]=[],summaries:{roundId:string;interviewerId:string;text:string}[]=[],kitRecords:{roundId:string;interviewerId:string}[]=[];
   // Strict reads also need each earlier record's source (kit record or evaluation only); drafts stay server-side.
   if((selected.thoughts||strict&&selected.score)&&ids.length){
@@ -90,7 +96,14 @@ export async function votingInterviewEvidence(tx:AppTransactionClient,clubId:str
       summaries.push({roundId:round.id,interviewerId:record.interviewerId,text:content.data.finalInterviewThoughts});
     }
   }
-  const named=reviews.map(r=>({...r,interviewer:authorName(r.interviewer?.user?.studentProfile)}));
+  // Imported interview notes, final thoughts included, only for interview leadership (owner decision, Dec 29).
+  if(selected.thoughts&&viewer.readClosing)for(const r of importedRows){
+    const round=allowed.find(a=>a.id===r.roundId);
+    if(!round||!r.finalThoughts?.trim())continue;
+    thoughts.push({id:r.id,roundId:round.id,roundName:round.name,interviewer:importedName(r),text:r.finalThoughts});
+    summaries.push({roundId:round.id,interviewerId:`imported:${r.id}`,text:r.finalThoughts});
+  }
+  const named=reviews.map(r=>({...r,interviewer:"importedName" in r?r.importedName:authorName(r.interviewer?.user?.studentProfile)}));
   // Pending is a count of current, interview-capable assignees only; never names or scores.
   const pendingFor=async(roundId:string|undefined)=>{
     if(!roundId)return [];

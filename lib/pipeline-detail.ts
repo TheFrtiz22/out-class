@@ -15,6 +15,8 @@ export const pipelineDetailInclude = {
   round: true,
   evaluations: { omit: { notes: true, applicantQuestions: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
   interviewAssignments: { where: { revokedAt: null }, include: { member: true } },
+  // Imported scores count in the round average (lib/application-review-visibility.ts). Only id, round and score.
+  importedScores: { select: { id: true, roundId: true, score: true } },
   student: { include: { studentProfile: { include: { experiences: { orderBy: { id: "asc" } } } } } },
   answers: { include: { question: true }, orderBy: [{ question: { order: "asc" } }, { id: "asc" }] },
   bookings: { include: { slot: true }, orderBy: [{ slot: { startTime: "asc" } }, { id: "asc" }] },
@@ -22,6 +24,8 @@ export const pipelineDetailInclude = {
 export function pipelineDetailProjection(raw: Prisma.ApplicationGetPayload<{ include: typeof pipelineDetailInclude }>, membership: ClubAccess & { id: string; userId: string }, priorApplications: readonly PriorApplication[] = []) {
         const { caps, ownSubmitted, assigned, roundScore, evaluations } = applicationReviewVisibility(raw, membership);
         const safe = { ...raw }; delete (safe as Partial<typeof raw>).interviewAssignments;
+        // Imported scores reach the browser only through roundScore, under its visibility check.
+        delete (safe as Partial<typeof raw>).importedScores;
         // Answers to follow-up questions the applicant can no longer see are not shown to reviewers.
         const visible = visibleQuestionIds(raw.answers.flatMap(a => a.question ? [a.question] : []), raw.answers);
         safe.answers = raw.answers.filter(a => !a.question || visible.has(a.questionId));
