@@ -89,16 +89,16 @@ export default function Profile() {
                 {studies ? <Text variant="small">{studies}</Text> : null}
               </View>
             </View>
-            {/* The three profile actions share one row under the name block, each an equal share of the width. */}
+            {/* The three profile actions share one row under the name block. Each is as wide as its label, plus a share of what is left, so "LinkedIn" stays on one line on a small phone. */}
             <View testID="profile-actions" style={{ flexDirection: "row", gap: 8 }}>
-              <Button size="compact" icon={Pencil} testID="profile-edit" label="Edit" accessibilityHint="Edit your profile" onPress={() => edit("identity")} style={{ flex: 1, paddingHorizontal: 10 }} />
-              {linkedin ? <Button size="compact" variant="secondary" icon={Linkedin} testID="profile-linkedin-open" label="LinkedIn" accessibilityHint="Opens in the browser" onPress={() => { openExternal(linkedin); }} style={{ flex: 1, paddingHorizontal: 10 }} /> : null}
+              <Button size="compact" icon={Pencil} testID="profile-edit" label="Edit" accessibilityHint="Edit your profile" onPress={() => edit("identity")} style={{ flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 }} />
+              {linkedin ? <Button size="compact" variant="secondary" icon={Linkedin} testID="profile-linkedin-open" label="LinkedIn" accessibilityHint="Opens in the browser" onPress={() => { openExternal(linkedin); }} style={{ flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 }} /> : null}
               {resume ? <Button size="compact" variant="secondary" icon={FileText} testID="profile-resume-view" label="Resumé" accessibilityHint="Opens your resumé in the browser" onPress={async () => {
                 setResumeNote("");
                 if (/^https?:\/\//i.test(resume)) { openExternal(resume); return; }
                 // An uploaded PDF: the owner's own file, through the media route.
                 if (isStoragePath(profile.resumeUrl) ? !(await openPrivateDocument("resumes", { path: profile.resumeUrl! })) : !(await openOnWeb(resume))) setResumeNote(errorMessage(null));
-              }} style={{ flex: 1, paddingHorizontal: 10 }} /> : null}
+              }} style={{ flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 }} /> : null}
             </View>
             {resumeNote ? <Text variant="small" accessibilityRole="alert" color={colors.destructive}>{resumeNote}</Text> : null}
             <AlumniBanner />
@@ -124,9 +124,9 @@ export default function Profile() {
             ) : null}
 
             <Card style={{ gap: 8 }} testID="profile-education">
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <View style={{ flexDirection: "row", alignItems: "center", marginTop: -10, marginBottom: -8 }}>
                 <Text variant="card" accessibilityRole="header" style={{ flex: 1 }}>Education</Text>
-                <Button variant="ghost" size="compact" testID="profile-edit-education" label="Edit" accessibilityHint="Edit education" onPress={() => edit("education")} />
+                <Button variant="ghost" size="compact" flush="right" testID="profile-edit-education" label="Edit" accessibilityHint="Edit education" onPress={() => edit("education")} />
               </View>
               <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
                 <Text variant="bodyStrong">University of Virginia</Text>
@@ -147,9 +147,9 @@ export default function Profile() {
             </Card>
 
             <Card style={{ gap: 8 }} testID="profile-experience">
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <View style={{ flexDirection: "row", alignItems: "center", marginTop: -10, marginBottom: -8 }}>
                 <Text variant="card" accessibilityRole="header" style={{ flex: 1 }}>Experience</Text>
-                <Button variant="ghost" size="compact" testID="profile-edit-experience" label={experiences.length ? "Edit" : "Add"} accessibilityHint="Edit experience" onPress={() => edit("experience")} />
+                <Button variant="ghost" size="compact" flush="right" testID="profile-edit-experience" label={experiences.length ? "Edit" : "Add"} accessibilityHint="Edit experience" onPress={() => edit("experience")} />
               </View>
               {experiences.length ? experiences.map((item, index) => (
                 <View key={index} style={{ gap: 2 }}>
@@ -160,9 +160,9 @@ export default function Profile() {
             </Card>
 
             <Card style={{ gap: 8 }} testID="profile-phone-card">
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <View style={{ flexDirection: "row", alignItems: "center", marginTop: -10, marginBottom: -8 }}>
                 <Text variant="card" accessibilityRole="header" style={{ flex: 1 }}>Phone</Text>
-                <Button variant="ghost" size="compact" testID="profile-edit-phone" label="Edit" accessibilityHint="Edit phone" onPress={() => edit("contact")} />
+                <Button variant="ghost" size="compact" flush="right" testID="profile-edit-phone" label="Edit" accessibilityHint="Edit phone" onPress={() => edit("contact")} />
               </View>
               <Text variant="small">Clubs call applicants they accept. Only a club that accepts you sees your number.</Text>
               {formatPhone(profile.phone) ? <Text testID="profile-phone-value" variant="body" style={{ fontVariant: ["tabular-nums"] }}>{formatPhone(profile.phone)}</Text> : <Text variant="small">Not added. Required before you submit an application.</Text>}

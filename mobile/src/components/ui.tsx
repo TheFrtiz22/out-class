@@ -67,8 +67,8 @@ export function useSinglePress<A extends unknown[]>(onPress?: (...args: A) => vo
   };
 }
 
-type ButtonProps = { label: string; onPress?: () => void; variant?: "primary" | "secondary" | "ghost" | "destructive" | "accent"; size?: "default" | "compact" | "large"; icon?: IconComponent; loading?: boolean; disabled?: boolean; full?: boolean; accessibilityHint?: string; testID?: string; style?: ViewStyle };
-export function Button({ label, onPress, variant = "primary", size = "default", icon: Icon, loading, disabled, full, accessibilityHint, testID, style }: ButtonProps) {
+type ButtonProps = { label: string; onPress?: () => void; variant?: "primary" | "secondary" | "ghost" | "destructive" | "accent"; size?: "default" | "compact" | "large"; icon?: IconComponent; loading?: boolean; disabled?: boolean; full?: boolean; /** Ghost only: lines the label up with the content edge on that side, past the button's own padding. */ flush?: "left" | "right"; accessibilityHint?: string; testID?: string; style?: ViewStyle };
+export function Button({ label, onPress, variant = "primary", size = "default", icon: Icon, loading, disabled, full, flush, accessibilityHint, testID, style }: ButtonProps) {
   const { colors, radius, controlHeight } = useTheme();
   const palette = {
     primary: { background: colors.primary, text: colors.primaryForeground, border: colors.primary },
@@ -77,6 +77,7 @@ export function Button({ label, onPress, variant = "primary", size = "default", 
     destructive: { background: colors.destructive, text: colors.destructiveForeground, border: colors.destructive },
     accent: { background: colors.brandSubtle, text: colors.brandInk, border: colors.brandSubtle },
   }[variant];
+  const padding = size === "compact" ? 14 : 18;
   const height = Math.max(TARGET, size === "large" ? controlHeight.large + 4 : size === "compact" ? controlHeight.compact : controlHeight.large);
   return (
     <Press
@@ -87,7 +88,7 @@ export function Button({ label, onPress, variant = "primary", size = "default", 
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
       hitSlop={size === "compact" ? 6 : undefined}
-      style={[{ minHeight: height, paddingHorizontal: size === "compact" ? 14 : 18, paddingVertical: 6, borderRadius: radius.full, backgroundColor: palette.background, borderColor: palette.border, borderWidth: StyleSheet.hairlineWidth * 2, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, alignSelf: full ? "stretch" : "flex-start", maxWidth: "100%" }, ...(style ? [style] : [])]}
+      style={[{ minHeight: height, paddingHorizontal: padding, paddingVertical: 6, borderRadius: radius.full, backgroundColor: palette.background, borderColor: palette.border, borderWidth: StyleSheet.hairlineWidth * 2, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, alignSelf: full ? "stretch" : "flex-start", maxWidth: "100%" }, ...(flush ? [flush === "left" ? { marginLeft: -padding } : { marginRight: -padding }] : []), ...(style ? [style] : [])]}
     >
       {loading ? <ActivityIndicator size="small" color={palette.text} /> : Icon ? <Icon size={18} color={palette.text} /> : null}
       {/* Two lines before cutting off, so a label still reads at the largest text sizes. */}
@@ -281,7 +282,10 @@ export function Divider() {
 }
 
 export function Segmented<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string }[]; value: T; onChange: (value: T) => void; label: string }) {
-  const { colors, radius } = useTheme();
+  const { colors, radius, dark } = useTheme();
+  // The chosen segment sits above its track: a card on grey in light mode, and a lighter pill in dark mode,
+  // where the card colour is darker than the track and read as a hole.
+  const raised = dark ? colors.border : colors.card;
   return (
     <View accessibilityRole="tablist" accessibilityLabel={label} style={{ flexDirection: "row", backgroundColor: colors.muted, borderRadius: radius.full, padding: 3 }}>
       {options.map(option => {
@@ -289,7 +293,7 @@ export function Segmented<T extends string>({ options, value, onChange, label }:
         return (
           <Pressable key={option.value} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={option.label} hitSlop={{ top: 3, bottom: 3 }}
             onPress={() => { if (!selected) { haptics.tick(); onChange(option.value); } }}
-            style={{ flex: 1, minHeight: TARGET - 6, alignItems: "center", justifyContent: "center", borderRadius: radius.full, backgroundColor: selected ? colors.card : "transparent", paddingHorizontal: 10 }}>
+            style={{ flex: 1, minHeight: TARGET - 6, alignItems: "center", justifyContent: "center", borderRadius: radius.full, backgroundColor: selected ? raised : "transparent", paddingHorizontal: 10 }}>
             <Text variant="smallStrong" color={selected ? colors.foreground : colors.mutedForeground} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} style={{ textAlign: "center" }}>{option.label}</Text>
           </Pressable>
         );

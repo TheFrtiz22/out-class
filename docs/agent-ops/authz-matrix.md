@@ -417,3 +417,19 @@ Resources: `actions/meeting-attendance.ts` (`removeMeetingAttendance` deletes on
 | Record of another meeting or another club | "no longer on the list", nothing deleted | native |
 | Two leaders at once, or a double press | one delete and one audit row; the other is told | unit, native |
 | Extra or malformed input | refused | unit |
+
+## 2026-12-29 · APP-REVIEW-1 · Store reviewer account (branch `auth/app-review-account`)
+
+Resource: every signed-in operation, through `requireAuth` (`utils/auth.ts`). One fixed non-school address is admitted on the native app's verified bearer requests while `OUTCLASS_APP_REVIEW=true`. No other gate changed. Test file: `tests/app-review-account.test.cjs`, unless named.
+
+| Actor | App (bearer) | Website (cookie) | Sign-up, code, recovery | Test |
+|---|---|---|---|---|
+| Reviewer, switch on | allow, as a student of its own school | deny | deny | "the reviewer signs in to the app…"; "sign-up, email codes…" |
+| Reviewer, switch off | deny | deny | deny | same |
+| Reviewer: unconfirmed, revoked session or disabled | deny | deny | deny | same |
+| Any other out-class.net or lookalike address | deny | deny | deny; the Auth trigger refuses it | "the switch admits no other address…"; "the Auth trigger…" |
+| Student (virginia.edu) | allow, unchanged | allow, unchanged | unchanged | same |
+| Reviewer listing another school's clubs and events | deny | deny | n/a | **inherited**: `tests/school-directory-scope.test.cjs` (scope comes from the account) |
+| Student listing the demo clubs | deny | deny | n/a | **inherited**, same |
+
+Untested cells: 0 new; 2 rows inherited.

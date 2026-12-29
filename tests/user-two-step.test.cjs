@@ -135,7 +135,7 @@ function prismaOver(q,log){
 function routeHarness({pending=false,user=enrolled,cookies={},verifyOk=true,aal='aal2',factors=enrolled.factors,passwordOk=true,amr=[{method:'password',timestamp:Math.floor(Date.now()/1000)}],mailFails=false,successWriteFails=false,verifyDelay=0}={}){
  const calls=[],transactions=[];
  const mfa={listFactors:async()=>({data:{totp:factors.filter(f=>f.status==='verified'),all:factors},error:null}),
-  enroll:async()=>{calls.push('enroll');return{data:{id:'new',totp:{qr_code:'data:image/svg+xml;utf-8,<svg/>',secret:'SECRET'}},error:null};},
+  enroll:async()=>{calls.push('enroll');return{data:{id:'new',totp:{qr_code:'data:image/svg+xml;utf-8,<svg/>',secret:'SECRET',uri:'otpauth://totp/OutClass?secret=SECRET'}},error:null};},
   unenroll:async({factorId})=>{calls.push(['unenroll',factorId]);return{error:null};},
   challengeAndVerify:async({code})=>{calls.push(['verify',code]);if(verifyDelay)await new Promise(r=>setTimeout(r,verifyDelay));return verifyOk?{data:{},error:null}:{data:null,error:Object.assign(Error('bad'),{status:422,code:'mfa_verification_failed'})};},
   getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:aal},error:null})};
@@ -171,6 +171,7 @@ test('route: enrollment returns the provider QR and secret, then a verified code
  let h=routeHarness({user:plain,factors:[{id:'stale',status:'unverified',factor_type:'totp'}]});
  const res=await h.post({action:'enroll'});assert.equal(res.status,200,'university sign-in account with a recent sign-in');
  const body=await res.json();assert.equal(body.secret,'SECRET');assert.match(body.qr,/^data:image\/svg/);
+ assert.equal('uri' in body,false,'the website answer is unchanged: the otpauth link is for the app only');
  assert.deepEqual(h.calls,[['unenroll','stale'],'enroll']);
  h=routeHarness({user:plain,factors:[{id:'new',status:'unverified',factor_type:'totp'}]});
  assert.equal((await h.post({action:'confirm',factorId:'new',code:'123456'})).status,200);
@@ -221,7 +222,8 @@ test('route: the sixth wrong code in 15 minutes is refused before the provider i
  assert.deepEqual(off.calls,[]);
  await ageAudit(16);
  assert.equal((await routeHarness({pending:true}).post({action:'challenge',code:'123456'})).status,200,'window expires');
- const source=fs.readFileSync('app/api/auth/two-step/route.ts','utf8');
+ // The rules live in lib/two-step-core.ts, shared by the website route and the app.
+ const source=fs.readFileSync('lib/two-step-core.ts','utf8');
  assert.ok(source.indexOf('recordAttempt(userId, CODE_ATTEMPT)')<source.lastIndexOf('challengeAndVerify'),'attempt recorded first');
  assert.match(source,/pg_advisory_xact_lock/);
 });

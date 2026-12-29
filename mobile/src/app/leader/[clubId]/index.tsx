@@ -121,10 +121,7 @@ export default function LeaderHub() {
   return (
     <View style={{ flex: 1 }}>
       <ScreenScroll top={top} testID="leader-hub" onRefresh={() => Promise.all([me.refetch(), meetings.refetch()])}>
-        <View style={{ gap: 4 }}>
-          <Text variant="eyebrow">Leader tools</Text>
-          <Text variant="title" accessibilityRole="header" numberOfLines={3}>{membership?.club.name ?? (me.isPending ? " " : "Club")}</Text>
-        </View>
+        <Text variant="title" accessibilityRole="header" numberOfLines={3}>{membership?.club.name ?? (me.isPending ? " " : "Club")}</Text>
         {me.isPending ? <SkeletonRows count={3} avatar={false} /> : me.isError && !me.data ? (
           <Card><ErrorState message={errorMessage(me.error)} offline={me.error instanceof ApiError && me.error.offline} onRetry={() => me.refetch()} /></Card>
         ) : !membership || !tools || !Object.values(tools).some(Boolean) ? (

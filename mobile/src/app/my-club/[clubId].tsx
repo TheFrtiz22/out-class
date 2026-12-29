@@ -71,7 +71,7 @@ export default function MyClub() {
             <ShareSheet open={sharing} onClose={() => setSharing(false)} target={clubShareTarget({ id: member.clubId, name: member.club.name })} />
 
             <View style={{ gap: 10 }}>
-              <SectionHeader title="Tasks" action={allTasks ? <Button variant="ghost" size="compact" testID="my-club-all-tasks" label="All tasks" onPress={() => router.push({ pathname: "/tasks", params: { clubId: member.clubId } })} /> : undefined} />
+              <SectionHeader title="Tasks" action={allTasks ? <Button variant="ghost" size="compact" flush="right" testID="my-club-all-tasks" label="All tasks" onPress={() => router.push({ pathname: "/tasks", params: { clubId: member.clubId } })} /> : undefined} />
               {member.alumniSince ? <Card><Text variant="small">New tasks will appear here.</Text></Card> : tasks.isPending ? <SkeletonRows count={2} avatar={false} /> : tasks.isError && !tasks.data ? (
                 <Card style={{ gap: 8 }} accessibilityRole="alert"><Text variant="small">{errorMessage(tasks.error, "Could not load tasks.")}</Text><Button variant="secondary" size="compact" label="Try again" onPress={() => tasks.refetch()} /></Card>
               ) : active.length ? (
