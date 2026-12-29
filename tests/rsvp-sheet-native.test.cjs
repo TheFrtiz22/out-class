@@ -59,7 +59,8 @@ test('native RSVP list: preview, approve once, capacity, removal, own RSVP takes
     const day = 24 * 3600000;
     const publish = async (title, at, capacity = null) => {
       const e = await prisma.meeting.create({ data: { clubId: club.id, title, date: new Date(Date.now() + at), endDate: new Date(Date.now() + at + 2 * 3600000), location: 'Newcomb', isPublic: true, audience: 'RECRUITMENT' } });
-      await prisma.eventPublication.create({ data: { eventId: e.id, status: 'PUBLISHED', approvedRevision: e.revision, publishedAt: new Date(), capacity } });
+      // A published event is approved: the database requires a reviewer, review time and publish time.
+      await prisma.eventPublication.create({ data: { eventId: e.id, status: 'PUBLISHED', approvedRevision: e.revision, reviewedAt: new Date(), reviewedBy: owner.id, publishedAt: new Date(), capacity } });
       return e;
     };
     const fair = await publish('Club fair', 7 * day, 3), ended = await publish('Last week', -7 * day);
