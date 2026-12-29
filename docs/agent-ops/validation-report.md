@@ -886,3 +886,8 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - Branch from main 6fb80a43. `pnpm run typecheck`, `pnpm run build` and lint on changed files pass. `tests/voting-room-meeting.test.cjs` 8/8; native on the disposable PostgreSQL runner (production app role): decision-release-native, decision-release-switch-native, voting-room-native, mock-recruiting-cycle-native, voting-leaders-native 46/46. The new native test fails on main with Prisma's "Failed to deserialize column of type 'void'".
 - Walk-through on a local Supabase CLI stack, fake club, no real email: a room finalized on 732bffef (2 advanced, 1 held, 1 rejected) failed every Send on 6fb80a43 ("Sending could not be confirmed"); with this change one Send sent 3 (two "Application update" notices and emails, one letter, notice and email), the held applicant got nothing, and a second Send sent 0.
 - Not verified: production or staging; the full suite runs in CI only.
+
+## 2026-12-27 — #839 (ee4de232) after merge
+
+- Both main push runs passed, including the browser job. Deploy dpl_3wXbUqtBgJp2h61ZJ3AqXycWGjsu READY; no new runtime errors at the time of the check. Rollback target dpl_DskgS6jwAwX3FmH9n3qwfWxQTR5T.
+- Not checked: Supabase advisors (no schema change).
