@@ -12,12 +12,12 @@ import { PushNudge } from "./push-nudge";
 import { StatusProgress } from "./status-progress";
 
 /** Club mark, eyebrow, name and a line of detail: the heading of an application screen. */
-export function ApplicationHeading({ application: app, eyebrow, children }: { application: StudentApplication; eyebrow: string; children?: React.ReactNode }) {
+export function ApplicationHeading({ application: app, eyebrow, children }: { application: StudentApplication; eyebrow?: string; children?: React.ReactNode }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
       <ClubMark name={app.club.name} color={app.club.color} logoUrl={app.club.logoUrl} size={48} />
       <View style={{ flex: 1, gap: 4 }}>
-        <Text variant="eyebrow">{eyebrow}</Text>
+        {eyebrow ? <Text variant="eyebrow">{eyebrow}</Text> : null}
         <Text variant="title" accessibilityRole="header">{app.club.name}</Text>
         {children}
       </View>
@@ -52,7 +52,7 @@ export function StatusDetail({ application: app, notice, alumniRespond, onSwitch
 
   if (responses) return (
     <>
-      <ApplicationHeading application={app} eyebrow="Your application">
+      <ApplicationHeading application={app}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
           <StatusChip label={app.statusLabel} code={app.statusCode} />
           <Text variant="caption" style={{ flexShrink: 1 }}>{app.submittedLabel ? `Submitted ${app.submittedLabel}` : "Submitted application"}</Text>
@@ -94,7 +94,7 @@ export function StatusDetail({ application: app, notice, alumniRespond, onSwitch
 
   return (
     <>
-      <ApplicationHeading application={app} eyebrow={app.decision ? "Decision received" : "Application progress"}>
+      <ApplicationHeading application={app} eyebrow={app.decision ? "Decision received" : undefined}>
         {app.submittedLabel ? <Text variant="caption">Submitted {app.submittedLabel}</Text> : null}
       </ApplicationHeading>
       {notice ? <Text variant="small" accessibilityRole="alert" testID="application-notice">{notice}</Text> : null}
@@ -102,10 +102,7 @@ export function StatusDetail({ application: app, notice, alumniRespond, onSwitch
       {notice && !nudgeDismissed ? <PushNudge onDismiss={() => setNudgeDismissed(true)} /> : null}
 
       <Card accessibilityLabel="Current application status" testID="application-status" style={{ gap: 10 }}>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-          <Text variant="section" accessibilityRole="header">{app.statusLabel}</Text>
-          <StatusChip label={app.statusLabel} code={app.statusCode} />
-        </View>
+        <Text variant="section" accessibilityRole="header">{app.statusLabel}</Text>
         {!app.decision && app.round?.name ? <Text variant="small">Current club round · {app.round.name}</Text> : null}
         <Text variant="small" style={{ lineHeight: 22 }}>{app.nextStep}</Text>
         {letter ? <Button testID="application-view-decision" label="View Decision" onPress={() => router.push({ pathname: "/decision/[applicationId]", params: { applicationId: app.id } })} /> : null}
@@ -158,7 +155,7 @@ export function StatusDetail({ application: app, notice, alumniRespond, onSwitch
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 14 }}>
         <Button testID="application-view-responses" variant="secondary" label="View submitted responses" onPress={() => { setResponses(true); onSwitch?.(); }} />
         {/* Back to the tabs underneath: navigate or push would stack a second tab bar on this screen. */}
-        <Button variant="ghost" icon={CalendarDays} testID="application-open-calendar" label="Open calendar" onPress={() => router.dismissTo("/calendar")} />
+        <Button variant="secondary" icon={CalendarDays} testID="application-open-calendar" label="Open calendar" onPress={() => router.dismissTo("/calendar")} />
       </View>
     </>
   );

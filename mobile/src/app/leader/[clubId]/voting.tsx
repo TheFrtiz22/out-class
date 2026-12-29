@@ -22,6 +22,11 @@ function dateTime(value: string, timeZone?: string) {
   // A zone this phone's Intl doesn't know falls back to the phone's own instead of throwing.
   try { return new Date(value).toLocaleString("en-US", { ...options, ...(timeZone ? { timeZone } : {}) }); } catch { return new Date(value).toLocaleString("en-US", options); }
 }
+/** "Eastern Time" for "America/New_York": a zone's plain name, never its database id (unless the phone knows no name). */
+function zoneName(timeZone: string) {
+  if (timeZone === "America/New_York") return "Eastern Time";
+  try { return new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "short" }).formatToParts(new Date()).find(part => part.type === "timeZoneName")?.value ?? timeZone; } catch { return timeZone; }
+}
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /** The club's voting sessions, grouped and labelled as the web's Voting room lists them. Setup stays on the web. */
@@ -64,7 +69,7 @@ export default function VotingRooms() {
                       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
                         <View style={{ flex: 1, gap: 2 }}>
                           <Text variant="card" numberOfLines={2}>{name}</Text>
-                          {room.meeting?.plannedAt ? <Text variant="small" color={colors.foreground}>{dateTime(room.meeting.plannedAt, room.meeting.timeZone)}{room.meeting.timeZone ? ` · ${room.meeting.timeZone}` : ""}</Text> : null}
+                          {room.meeting?.plannedAt ? <Text variant="small" color={colors.foreground}>{dateTime(room.meeting.plannedAt, room.meeting.timeZone)}{room.meeting.timeZone ? ` · ${zoneName(room.meeting.timeZone)}` : ""}</Text> : null}
                           <Text variant="small" numberOfLines={2}>{room.cycleName} · {room.roundName} · {plural(room.applicantCount, "applicant")}</Text>
                         </View>
                         <Chip label={status} tone={tones[status] ?? "neutral"} />

@@ -58,12 +58,12 @@ appId: net.outclass.app
 - tapOn:
     id: "tab-home"
 - scrollUntilVisible:
-    element: "My clubs"
+    element: "My Clubs"
     direction: DOWN
     optional: true
 - tapOn:
     text: "Blue Ridge Consulting Collective"
-    below: "My clubs"
+    below: "My Clubs"
     optional: true
 - extendedWaitUntil:
     visible:

@@ -23,7 +23,7 @@ const roomPlace = (panel: Pick<PanelAssignment, "roomName" | "location">) => {
 };
 
 const longDate = eastern({ weekday: "long", month: "long", day: "numeric", year: "numeric" });
-const caption = (panel: PanelAssignment) => ["Eastern Time", panel.buffer ? `${panel.buffer} minute buffer` : "", "Official assignment", panel.availabilityOverridden ? "Availability overridden" : "", panel.version ? `Published version ${panel.version}` : ""].filter(Boolean).join(" · ");
+const caption = (panel: PanelAssignment) => ["Eastern Time", panel.buffer ? `${panel.buffer} minute buffer` : "", panel.availabilityOverridden ? "Availability overridden" : ""].filter(Boolean).join(" · ");
 
 function PanelCard({ panel }: { panel: PanelAssignment }) {
   const { colors } = useTheme();
@@ -33,7 +33,10 @@ function PanelCard({ panel }: { panel: PanelAssignment }) {
   return (
     <Card style={{ gap: 10, opacity: past ? 0.75 : 1 }} testID={`interview-panel-${panel.id}`}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
-        <Text variant="section" accessibilityRole="header" style={{ flex: 1 }}>{panel.clubName} · {panel.roundName}</Text>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text variant="section" accessibilityRole="header">{panel.clubName}</Text>
+          <Text variant="small">{panel.roundName}</Text>
+        </View>
         <Chip label={past ? "Past" : "Published"} tone={past ? "neutral" : "success"} />
       </View>
       <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>

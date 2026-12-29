@@ -25,10 +25,11 @@ describe("interview schedule", () => {
     await renderRoute(Screen());
     const cards = screen.getAllByTestId(/^interview-panel-[^-]+-[^-]+-[^-]+-[^-]+-[^-]+$/);
     expect(cards.map(card => card.props.testID)).toEqual([panel(1501), panel(1500)]);
-    expect(screen.getByText("Virginia Motorsports · First round interviews")).toBeTruthy();
+    expect(screen.getByText("Virginia Motorsports")).toBeTruthy();
+    expect(screen.getAllByText("First round interviews").length).toBeGreaterThan(0);
     expect(screen.getByText("Panel A · Thornton Hall E316")).toBeTruthy();
-    expect(screen.getByText("Eastern Time · 10 minute buffer · Official assignment · Published version 3")).toBeTruthy();
-    expect(screen.getByText("Eastern Time · Official assignment · Availability overridden · Published version 1")).toBeTruthy();
+    expect(screen.getByText("Eastern Time · 10 minute buffer")).toBeTruthy();
+    expect(screen.getByText("Eastern Time · Availability overridden")).toBeTruthy();
     expect(screen.getAllByText("Published")).toHaveLength(2);
     expect(screen.queryByText("Panel C · Clark Hall 107")).toBeNull();
     expect(loggedCrashes()).toEqual([]);
