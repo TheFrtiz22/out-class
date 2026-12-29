@@ -54,6 +54,8 @@ model User {
   applications    Application[]
   attendances     EventAttendance[]
   eventRsvps      EventRsvp[]
+  importedEventRsvps ImportedEventRsvp[] @relation("ImportedEventRsvpPerson")
+  importedEventRsvpsMade ImportedEventRsvp[] @relation("ImportedEventRsvpImporter")
   savedEvents     SavedCampusEvent[]
   platformAdmin   PlatformAdmin?
   clubInvitations ClubInvitation[]
@@ -446,6 +448,7 @@ model Meeting {
   revision      Int                   @default(0)
   publication   EventPublication?
   rsvps         EventRsvp[]
+  importedRsvps ImportedEventRsvp[]
   saves         SavedCampusEvent[]
   flyers        EventFlyer[]
   checkInTokens MeetingCheckInToken[]
@@ -1661,6 +1664,24 @@ model EventFlyer {
   publication EventPublication? @relation("SelectedFlyer")
 
   @@index([eventId])
+}
+
+/// An RSVP a leader imported from another sign-up list (actions/rsvp-sheet.ts). Counts only on the club's
+/// side: RSVP list, headcount, capacity and export. Never in the student's calendar or RSVP email audiences.
+/// A person has this or an EventRsvp for an event, never both: their own RSVP replaces it.
+model ImportedEventRsvp {
+  eventId      String
+  event        Meeting  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User     @relation("ImportedEventRsvpPerson", fields: [userId], references: [id], onDelete: Cascade)
+  importedById String?
+  importedBy   User?    @relation("ImportedEventRsvpImporter", fields: [importedById], references: [id], onDelete: SetNull)
+  importedAt   DateTime @default(now())
+  fileHash     String
+
+  @@id([eventId, userId])
+  @@index([userId])
+  @@index([importedById])
 }
 
 model EventRsvp {
