@@ -4,7 +4,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDemoMode } from "@/contexts/demo-context";
-import { hasPermission, type ClubAccess } from "@/lib/permissions";
+import { DECISION_SHEET_IMPORT_PERMISSIONS, hasPermission, type ClubAccess } from "@/lib/permissions";
+import { canExport } from "@/lib/club-exports-access";
+import { clubFeatureOn } from "@/lib/club-features";
 import { canLeaveWorkspace, decideAccess } from "@/lib/product-navigation";
 import { decisionsHref, legacyVotingHistoryHref } from "@/lib/voting-navigation";
 import { useStagedDecisions } from "@/hooks/use-staged-decisions";
@@ -22,11 +24,16 @@ import { Panel } from "@/components/ui/panel";
 import { LoadingState } from "@/components/ui/loading-state";
 import { WorkspaceLoading } from "@/components/workspace-loading";
 import { DecisionSchedules } from "@/components/decision-schedules";
+import { ActionWorkflow } from "@/components/product/action-workflow";
+import { ClubExportLink } from "@/components/club-export-link";
+import { Upload } from "@/components/icons";
 import { DecideOverview } from "./decide-overview";
 const VotingRoomLanding = dynamic(() => import("./room-landing").then(m => m.VotingRoomLanding), { loading: () => <WorkspaceLoading label="Loading voting sessions…" layout="rows" rows={3} /> });
 const StagedDecisionsPanel = dynamic(() => import("@/components/applicant-review/staged-decisions-panel").then(m => m.StagedDecisionsPanel), { loading: () => <LoadingState label="Loading saved decisions…" layout="rows" rows={2} /> });
+const DecisionSheetImporter = dynamic(() => import("@/components/decision-sheet-importer").then(m => m.DecisionSheetImporter), { loading: () => <LoadingState label="Loading the upload form…" layout="form" rows={1} /> });
 const DecisionTemplateEditor = dynamic(() => import("@/components/communications/template-editor").then(m => m.DecisionTemplateEditor), { loading: () => <WorkspaceLoading label="Loading decision letters…" layout="form" rows={3} /> });
 
+type DecideMember = ClubAccess & { club?: { name?: string; features?: unknown } };
 type Rooms = Awaited<ReturnType<typeof listLiveVotingRooms>>;
 
 const noRounds: never[] = [];
@@ -36,7 +43,7 @@ const noRounds: never[] = [];
  * applicant review (decisions are saved, not sent), the Voting room, and Send (saved decisions, letters, scheduled
  * sends). Board sessions are read-only history (FE-27).
  */
-export function DecidePage({ clubId, member }: { clubId: string; member: ClubAccess & { club?: { name?: string } } }) {
+export function DecidePage({ clubId, member }: { clubId: string; member: DecideMember }) {
   const params = useSearchParams(), router = useRouter(), demo = useDemoMode();
   const access = decideAccess(member);
   const tab = decideTab(params.get("decisionTab"), access);
@@ -110,6 +117,7 @@ export function DecidePage({ clubId, member }: { clubId: string; member: ClubAcc
     <section aria-label={steps[index]?.label} className="space-y-6">
       {tab === "overview" && <DecideOverview clubId={clubId} member={member} access={access} rows={rows} failed={roomsFailed} onRetry={() => setRetry(n => n + 1)} roundId={roundId} cycleId={cycleId} stepHref={step => decisionsHref(clubId, step, search)} />}
       {tab === "review" && access.canDecide && <ReviewStep clubId={clubId} roundId={roundId} rounds={managedRounds} />}
+      {tab === "review" && access.canDecide && <DecisionSheetPanel clubId={clubId} member={member} roundId={roundId} roundName={rounds.find(r => r.id === roundId)?.name} sendHref={decisionsHref(clubId, "letters", search)} onImported={staged.reload} />}
       {tab === "voting" && access.canVote && <VotingRoomLanding clubId={clubId} />}
       {tab === "letters" && access.canSend && <>{access.canDecide && <StagedDecisionsPanel clubId={clubId} roundId={roundId || undefined} />}<SendStep clubId={clubId} member={member} rows={rows} failed={roomsFailed} onRetry={() => setRetry(n => n + 1)} canVote={access.canVote} canScheduled={access.canScheduled} roundId={roundId} /></>}
     </section>
@@ -132,17 +140,43 @@ function ReviewStep({ clubId, roundId, rounds }: { clubId: string; roundId: stri
   </Panel>;
 }
 
+/**
+ * The decision sheet, also in Applicants' Export and Import menus. It downloads the round picked above. Each button
+ * keeps the same permission, club switch and Demo checks as there, and the server checks them again. "Go to Send" keeps
+ * the round, so Send opens on the same applicants and not on every round's saved decisions.
+ */
+function DecisionSheetPanel({ clubId, member, roundId, roundName, sendHref, onImported }: { clubId: string; member: DecideMember; roundId: string; roundName?: string; sendHref: string; onImported: () => Promise<void> }) {
+  const demo = useDemoMode();
+  const [uploading, setUploading] = useState(false);
+  const csvOn = !demo.isDemoEnabled && clubFeatureOn(member.club, "csvExport");
+  const sheetDownload = csvOn && canExport(member, "decision-sheet");
+  const sheetUpload = csvOn && DECISION_SHEET_IMPORT_PERMISSIONS.every(permission => hasPermission(member, permission));
+  if (!sheetDownload && !sheetUpload) return null;
+  return <Panel as="section" aria-labelledby="decide-sheet-heading" className="oc-workspace-stack">
+    <h2 id="decide-sheet-heading" className="oc-section-heading">Decide in a spreadsheet</h2>
+    <p className="text-sm text-muted-foreground">{sheetDownload && `The decision sheet lists applicants still waiting for a decision in ${roundId ? roundName ?? "this round" : "every round"}. `}{sheetUpload && "Uploaded decisions wait for Send."}</p>
+    <div className="flex flex-wrap items-center gap-3">
+      <ClubExportLink clubId={clubId} kind="decision-sheet" membership={member} label="Download decision sheet" filter={roundId} variant="outline" />
+      {sheetUpload && <Button variant="outline" size="sm" onClick={() => setUploading(true)}><Upload aria-hidden="true" className="size-4" />Upload decision sheet</Button>}
+    </div>
+    {sheetUpload && <ActionWorkflow title="Upload decision sheet" description="Stage decisions made outside OutClass. Nothing is sent until you send from Decide." open={uploading} onOpenChange={setUploading} presentation="sheet">
+      <DecisionSheetImporter clubId={clubId} decideHref={sendHref} decideLabel="Go to Send" onImported={onImported} />
+    </ActionWorkflow>}
+  </Panel>;
+}
+
 /** Step 2: what is ready to send in this round, letters by outcome, individual decisions, and scheduled sends. */
 function SendStep({ clubId, member, rows, failed, onRetry, canVote, canScheduled, roundId }: {
-  clubId: string; member: ClubAccess & { club?: { name?: string } }; rows: Rooms | null; failed: boolean; onRetry: () => void
+  clubId: string; member: DecideMember; rows: Rooms | null; failed: boolean; onRetry: () => void
   canVote: boolean; canScheduled: boolean; roundId: string
 }) {
   const demo = useDemoMode();
   const ready = rows?.filter(readyToSend) ?? [];
   const canLetters = hasPermission(member, "recruitment.manage");
   return <>
-    {/* Applicants still pending a decision: a step-level link, not part of the letters card. */}
-    <div className="flex justify-end"><Button asChild variant="outline" size="sm"><Link scroll={false} href={pendingApplicantsHref(clubId, roundId)}>Open applicants</Link></Button></div>
+    {/* Applicants still pending a decision: a step-level link, not part of the letters card. The decisions already
+        sent download here too, under ClubExportLink's own permission, club switch and Demo checks. */}
+    <div className="flex flex-wrap justify-end gap-3"><ClubExportLink clubId={clubId} kind="decisions" membership={member} label="Export decisions" filter={roundId} variant="outline" /><Button asChild variant="outline" size="sm"><Link scroll={false} href={pendingApplicantsHref(clubId, roundId)}>Open applicants</Link></Button></div>
     {canVote && <Panel as="section" aria-labelledby="decide-ready-heading" className="oc-workspace-stack">
       <h2 id="decide-ready-heading" className="oc-section-heading">Ready to send</h2>
       <p className="text-sm text-muted-foreground">Closed voting sessions whose outcomes haven’t been sent. Each one shows Accepted, Waitlisted and Not accepted counts before you send or schedule it.</p>
