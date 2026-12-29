@@ -1,0 +1,147 @@
+// Reviewer scores and interview results from a sheet against real PostgreSQL and Prisma: preview, approve once, the
+// average, double-count protection, blind rounds, removal, and every refusal. Runs in the disposable `transactions`
+// CI job (scripts/test-decision-transactions-local.cjs). This never inherits DATABASE_URL or connects to staging/production.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), ts = require('typescript');
+const { randomUUID } = require('node:crypto');
+const { AsyncLocalStorage } = require('node:async_hooks');
+const databaseUrl = process.env.OUTCLASS_RECRUITMENT_TEST_DATABASE_URL;
+
+function loader(prisma, userId) {
+  const cache = {};
+  const mocks = {
+    '@/utils/prisma': { prisma },
+    '@/utils/auth': {
+      requireAuth: async () => ({ user: { id: userId } }),
+      requireClubPermission: async (clubId, permissions) => {
+        const membership = await prisma.clubMember.findUnique({ where: { userId_clubId: { userId, clubId } } });
+        if (!membership || membership.status !== 'ACTIVE' || !permissions.every(p => membership.isOwner || membership.permissions.includes(p))) throw Error('Denied');
+        return { user: { id: userId }, membership };
+      },
+    },
+    '@/utils/support-audit': { auditSupportAction: async () => {}, supportContext: async () => null, supportRequested: async () => false, supportTransactionScope: new AsyncLocalStorage() },
+    'next/cache': { revalidatePath() {}, revalidateTag() {} },
+    'server-only': {},
+  };
+  function load(file) {
+    file = path.resolve(file); if (cache[file]) return cache[file].exports;
+    const mod = { exports: {} }; cache[file] = mod;
+    const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+    new Function('require', 'module', 'exports', code)(n => n in mocks ? mocks[n] : n.startsWith('@/') ? load(n.slice(2) + (fs.existsSync(n.slice(2) + '.ts') ? '.ts' : '.tsx')) : require(n), mod, mod.exports);
+    return mod.exports;
+  }
+  // Interview reads return their denial as-is (not the uniform "no longer have access"), so a failure says which check refused.
+  const access = load('utils/interview-access.ts');
+  mocks['@/utils/interview-access'] = { ...access, interviewActionResult: async work => ({ ok: true, data: await work() }) };
+  return load;
+}
+
+test('native score sheet: preview, approve once, counts in the average, never double counts; blind, permission and switch gated', { skip: !databaseUrl, timeout: 180000 }, async () => {
+  const url = new URL(databaseUrl);
+  assert.ok(['127.0.0.1', 'localhost'].includes(url.hostname) && url.pathname === '/outclass_recruitment_test', 'Requires disposable local outclass_recruitment_test');
+  const { PrismaClient } = require('@prisma/client');
+  const prisma = new PrismaClient({ datasourceUrl: databaseUrl });
+  try {
+    assert.equal((await prisma.$queryRaw`SELECT current_database() AS name`)[0].name, 'outclass_recruitment_test');
+    const tag = randomUUID().slice(0, 8);
+    const person = async first => prisma.user.create({ data: { email: `${first.toLowerCase()}-${tag}@virginia.edu`, timezone: 'America/New_York',
+      studentProfile: { create: { firstName: first, lastName: 'Test', computingId: `${first.toLowerCase()}${tag}`, major: 'Economics', gradYear: 2028 } } } });
+    const [lead, plain, rev, mia, ben, cal] = await Promise.all(['Lead', 'Plain', 'Rev', 'Mia', 'Ben', 'Cal'].map(person));
+    const club = await prisma.club.create({ data: { name: `Scores ${tag}`, slug: randomUUID(), tagline: '', description: '', color: '#fff', category: 'Other', features: { csvExport: true } } });
+    // Lead: the president-granted permission and interview leadership. Plain: the permission without an interview office.
+    const leadM = await prisma.clubMember.create({ data: { clubId: club.id, userId: lead.id, accessRole: 'MEMBER', permissions: ['scores.import', 'applicants.identify', 'applications.review'], interviewOffices: ['VICE_PRESIDENT'] } });
+    await prisma.clubMember.create({ data: { clubId: club.id, userId: plain.id, accessRole: 'MEMBER', permissions: ['scores.import', 'applicants.identify'] } });
+    const revM = await prisma.clubMember.create({ data: { clubId: club.id, userId: rev.id, accessRole: 'MEMBER', permissions: ['applications.review', 'applicants.identify'] } });
+    const review = await prisma.pipelineRound.create({ data: { clubId: club.id, name: 'Written review', order: 0, type: 'APPLICATION_REVIEW' } });
+    const interview = await prisma.pipelineRound.create({ data: { clubId: club.id, name: 'First interview', order: 1, type: 'INTERVIEW' } });
+    const blind = await prisma.pipelineRound.create({ data: { clubId: club.id, name: 'Blind review', order: 2, type: 'APPLICATION_REVIEW', anonymousReview: true } });
+    const apply = (student, roundId) => prisma.application.create({ data: { clubId: club.id, studentId: student.id, roundId, status: 'IN_REVIEW', submittedAt: new Date() } });
+    const [miaApp, benApp, calApp] = [await apply(mia, interview.id), await apply(ben, interview.id), await apply(cal, review.id)];
+    // Rev already reviewed Ben in OutClass in the interview round: a sheet row from Rev for Ben must not count twice.
+    await prisma.evaluation.create({ data: { applicationId: benApp.id, interviewerId: revM.id, roundId: interview.id, round: interview.name, score: 6, submittedAt: new Date() } });
+
+    const leadActions = loader(prisma, lead.id)('actions/score-import.ts');
+    const call = async (fn, args) => { const r = await fn(args); return r.ok ? r.data : Promise.reject(Object.assign(Error(r.error), r)); };
+    const csv = ['Email,Reviewer,Reviewer email,Score,Final thoughts', `mia-${tag}@virginia.edu,Rev,rev-${tag}@virginia.edu,4,Strong`, `mia-${tag}@virginia.edu,Alex Alumni,,3,Good`,
+      `ben-${tag}@virginia.edu,Rev,rev-${tag}@virginia.edu,5,Again`, `cal-${tag}@virginia.edu,Rev,rev-${tag}@virginia.edu,4,`, `nobody-${tag}@virginia.edu,Rev,,4,`].join('\n');
+    const args = (extra = {}) => ({ clubId: club.id, roundId: interview.id, scale: 5, filename: 'scores.csv', csv, ...extra });
+
+    // 1. Preview, out of 5: reads only, converts, explains every row.
+    const preview = await call(leadActions.previewScoreSheet, args());
+    assert.deepEqual(preview.rows.map(r => r.status), ['READY', 'READY', 'ALREADY_REVIEWED', 'NOT_IN_ROUND', 'NOT_FOUND']);
+    assert.deepEqual(preview.rows.slice(0, 2).map(r => [r.original, r.score, r.reviewerMatched, r.hasNotes]), [[4, 8, true, true], [3, 6, false, true]]);
+    assert.equal(preview.kind, 'INTERVIEW');
+    const sent = JSON.stringify(preview);
+    for (const id of [miaApp.id, benApp.id, revM.id, 'Strong']) assert.ok(!sent.includes(id), 'no IDs or note text reach the browser');
+    assert.equal(await prisma.importedScore.count({ where: { clubId: club.id } }), 0, 'preview writes nothing');
+
+    // 2. Without interview leadership, or with the switch off, nothing is read or written.
+    await assert.rejects(call(loader(prisma, plain.id)('actions/score-import.ts').previewScoreSheet, args()), /interview leadership/);
+    await prisma.club.update({ where: { id: club.id }, data: { features: { csvExport: false } } });
+    await assert.rejects(call(leadActions.previewScoreSheet, args()), /aren't turned on/);
+    await prisma.club.update({ where: { id: club.id }, data: { features: { csvExport: true } } });
+
+    // 3. Approve adds exactly the ready rows, converted, with notes; never an Evaluation; a stale plan is refused.
+    await assert.rejects(call(leadActions.confirmScoreSheet, args({ planKey: 'f'.repeat(64) })), /changed since the preview/);
+    assert.deepEqual(await call(leadActions.confirmScoreSheet, args({ planKey: preview.planKey })), { added: 2 });
+    const rows = await prisma.importedScore.findMany({ where: { clubId: club.id }, orderBy: { score: 'desc' } });
+    assert.deepEqual(rows.map(r => [r.applicationId, r.reviewerMemberId, r.reviewerName, r.reviewerKey, r.score, r.originalScore, r.scale, r.kind, r.finalThoughts]),
+      [[miaApp.id, revM.id, 'Rev', `member:${revM.id}`, 8, 4, 5, 'INTERVIEW', 'Strong'], [miaApp.id, null, 'Alex Alumni', 'name:alex alumni', 6, 3, 5, 'INTERVIEW', 'Good']]);
+    assert.equal(await prisma.evaluation.count({ where: { applicationId: miaApp.id } }), 0, 'never a member’s own review');
+    await assert.rejects(call(leadActions.confirmScoreSheet, args({ planKey: preview.planKey })), /changed since the preview|No row/, 'the same sheet again adds nothing');
+    assert.equal(await prisma.auditLog.count({ where: { clubId: club.id, action: 'recruitment.scores.sheet-import' } }), 1);
+
+    // 4. The applicant's round score counts them and says so: (8 + 6) / 2, two imported.
+    const kits = loader(prisma, lead.id)('actions/interview-kits.ts');
+    const unwrap = async p => { const r = await p; return r && typeof r === 'object' && 'ok' in r ? (r.ok ? r.data : Promise.reject(Error(r.error))) : r; };
+    const score = await unwrap(kits.getInterviewRoundScore({ clubId: club.id, applicationId: miaApp.id, roundId: interview.id }));
+    assert.equal(score.average, 7); assert.equal(score.submitted, 2); assert.equal(score.imported, 2);
+    assert.deepEqual(score.importedEntries.map(e => [e.reviewer, e.matched, e.score, e.originalScore, e.scale, e.finalThoughts]).sort((x, y) => y[2] - x[2]), [['Rev Test', true, 8, 4, 5, 'Strong'], ['Alex Alumni', false, 6, 3, 5, 'Good']]);
+    assert.equal(score.canRemoveImported, true);
+
+    // 5. Blind rounds match by OutClass ID only; a written-review round drops notes.
+    const blindCsv = ['OutClass ID,Email,Reviewer,Score,Final thoughts', `${calApp.id},,Rev,8,Ignored`, `,cal-${tag}@virginia.edu,Rev,8,`].join('\n');
+    await prisma.application.update({ where: { id: calApp.id }, data: { roundId: blind.id } });
+    const blindPreview = await call(leadActions.previewScoreSheet, { clubId: club.id, roundId: blind.id, scale: 10, filename: 'blind.csv', csv: blindCsv });
+    assert.deepEqual(blindPreview.rows.map(r => r.status), ['READY', 'NOT_FOUND']);
+    assert.deepEqual([blindPreview.blind, blindPreview.kind, blindPreview.rows[0].hasNotes], [true, 'REVIEW', false]);
+
+    // 6. Removal: only by the same people, only this club's rows; it changes the average.
+    const alex = rows.find(r => r.reviewerKey === 'name:alex alumni');
+    await assert.rejects(call(loader(prisma, plain.id)('actions/score-import.ts').removeImportedScore, { clubId: club.id, importedScoreId: alex.id }));
+    assert.deepEqual(await call(leadActions.removeImportedScore, { clubId: club.id, importedScoreId: alex.id }), { removed: true });
+    assert.deepEqual(await call(leadActions.removeImportedScore, { clubId: club.id, importedScoreId: alex.id }), { removed: false });
+    const after = await unwrap(kits.getInterviewRoundScore({ clubId: club.id, applicationId: miaApp.id, roundId: interview.id }));
+    assert.deepEqual([after.average, after.imported], [8, 1]);
+    assert.equal(await prisma.auditLog.count({ where: { clubId: club.id, action: 'recruitment.scores.import-remove' } }), 1);
+
+    // 7. A participating panelist who isn't interview leadership sees the average, never each imported score or its notes.
+    await prisma.evaluation.create({ data: { applicationId: miaApp.id, interviewerId: revM.id, roundId: interview.id, round: interview.name, score: 6, submittedAt: new Date() } });
+    const revSeat = await prisma.interviewPanelAssignment.create({ data: { applicationId: miaApp.id, roundId: interview.id, memberId: revM.id, grantedBy: lead.id } });
+    const asRev = await unwrap(loader(prisma, rev.id)('actions/interview-kits.ts').getInterviewRoundScore({ clubId: club.id, applicationId: miaApp.id, roundId: interview.id }));
+    assert.equal(asRev.imported, 1);
+    assert.ok(!('importedEntries' in asRev) && !JSON.stringify(asRev).includes('Strong'), 'no individual imported scores or notes');
+    await prisma.interviewPanelAssignment.delete({ where: { id: revSeat.id } });
+
+    // 8. As for members' own reviews: never the uploader's own application, nor one they're recused from.
+    const leadApp = await apply(lead, interview.id);
+    await prisma.applicantRecusal.create({ data: { clubId: club.id, applicationId: benApp.id, memberId: leadM.id, createdById: lead.id } });
+    const guarded = await call(leadActions.previewScoreSheet, args({ csv: ['Email,Reviewer,Score', `lead-${tag}@virginia.edu,Alex,4`, `ben-${tag}@virginia.edu,Alex,4`].join('\n') }));
+    assert.deepEqual(guarded.rows.map(r => r.status), ['NOT_FOUND', 'NOT_FOUND']);
+    const ownRow = await prisma.importedScore.create({ data: { clubId: club.id, applicationId: leadApp.id, roundId: interview.id, kind: 'INTERVIEW', reviewerName: 'Sam', reviewerKey: 'name:sam',
+      score: 8, originalScore: 8, scale: 10, fileHash: 'a'.repeat(64), importedById: plain.id } });
+    assert.deepEqual(await call(leadActions.removeImportedScore, { clubId: club.id, importedScoreId: ownRow.id }), { removed: false }, 'can’t take a score off their own application');
+    await prisma.importedScore.delete({ where: { id: ownRow.id } });
+
+    // 9. A round holding imported scores can't be deleted, and the application takes its scores with it.
+    await assert.rejects(prisma.pipelineRound.delete({ where: { id: interview.id } }));
+    // (Mia's and Ben's applications hold submitted member reviews, which are immutable; the uploader's own holds none.)
+    const onLead = await prisma.importedScore.create({ data: { clubId: club.id, applicationId: leadApp.id, roundId: interview.id, kind: 'INTERVIEW', reviewerName: 'Sam', reviewerKey: 'name:sam',
+      score: 8, originalScore: 8, scale: 10, fileHash: 'a'.repeat(64), importedById: plain.id } });
+    await prisma.application.delete({ where: { id: leadApp.id } });
+    assert.equal(await prisma.importedScore.count({ where: { id: onLead.id } }), 0);
+  } finally {
+    await prisma.$disconnect();
+  }
+});

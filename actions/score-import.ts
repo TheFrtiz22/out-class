@@ -1,0 +1,182 @@
+"use server";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { revalidatePath } from "next/cache";
+import { prisma, type AppTransactionClient } from "@/utils/prisma";
+import { requireClubPermission } from "@/utils/auth";
+import { authorizeClubTransaction } from "@/lib/club-transaction-authorization";
+import { assertClubOperational } from "@/lib/club-suspension";
+import { auditSupportAction } from "@/utils/support-audit";
+import { clubHasFeature } from "@/utils/club-features";
+import { ActionError, actionResult } from "@/lib/action-result";
+import { SCORE_IMPORT_PERMISSIONS } from "@/lib/permissions";
+import { interviewCapabilities } from "@/lib/interview-access";
+import {
+  SCORE_SHEET_MAX_BYTES, classifyScoreSheet, parseScoreSheet, scoreKindForRound, scoreSheetPlanKey, scoreSheetRows, scoreSheetSummary,
+  type ScoreApplicant, type ScoreInputRow, type ScoreReviewer, type ScoreScale, type ScoreSheetRow, writtenReviewerName,
+} from "@/lib/score-sheet";
+
+/**
+ * Reviewer scores and interview results from a spreadsheet (lib/score-sheet.ts) for one round. For members the
+ * president gave "Upload reviewer scores and interview results" who can identify applicants and already read
+ * other reviewers' scores (interview leadership, the same people as the Reviewer scores export), in clubs with
+ * the csvExport switch on. Preview reads only. Approve classifies the same file again with the round and each
+ * matched application locked shared, refuses if anything changed since the preview, and adds one ImportedScore
+ * per ready row. It only adds; it never writes or changes an Evaluation. Each applicant must have an application
+ * in this club that has reached the round; blind rounds match by OutClass ID only. The preview shows back what
+ * the sheet said, whether the reviewer matched a member (yes or no), and the converted score; never account IDs.
+ * Every preview, approve and removal is audited, and each account may run RATE_LIMIT uploads an hour.
+ */
+const RATE_LIMIT = 30, HOUR = 3_600_000;
+const AUDIT = "recruitment.scores.sheet-import", PREVIEW_AUDIT = "recruitment.scores.sheet-preview", REMOVE_AUDIT = "recruitment.scores.import-remove";
+const caps = SCORE_IMPORT_PERMISSIONS;
+const input = z.object({
+  clubId: z.string().uuid(), roundId: z.string().uuid(),
+  scale: z.union([z.literal(5), z.literal(10), z.literal(100)]),
+  filename: z.string().trim().min(1).max(255).regex(/\.csv$/i, "Choose a CSV file."),
+  csv: z.string().max(SCORE_SHEET_MAX_BYTES),
+}).strict();
+const confirmInput = input.extend({ planKey: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
+const removeInput = z.object({ clubId: z.string().uuid(), importedScoreId: z.string().uuid() }).strict();
+
+export type ScoreSheetPreview = { round: string; kind: "REVIEW" | "INTERVIEW"; scale: ScoreScale; blind: boolean; rows: ScoreSheetRow[]; summary: ReturnType<typeof scoreSheetSummary>; planKey: string };
+export type ScoreSheetResult = { added: number };
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+
+async function assertUnderRateLimit(userId: string) {
+  const recent = await prisma.auditLog.count({ where: { actorId: userId, action: { in: [AUDIT, PREVIEW_AUDIT] }, createdAt: { gte: new Date(Date.now() - HOUR) } } });
+  if (recent >= RATE_LIMIT) throw new ActionError("Too many score uploads in the last hour. Try again later.", "RATE_LIMITED");
+}
+
+/** The upload's own permissions, plus reading other reviewers' scores (interview leadership). */
+async function authorize(tx: AppTransactionClient, clubId: string, userId: string, lock: boolean) {
+  const member = await authorizeClubTransaction(tx, clubId, userId, caps, lock ? { sharedClubLock: true } : { readOnly: true });
+  if (!interviewCapabilities(member).readClosing) throw new ActionError("Only interview leadership, who can read other reviewers' scores, can upload them.", "FORBIDDEN");
+  if (!(await clubHasFeature(tx, clubId, "csvExport"))) throw new ActionError("Score uploads aren't turned on for this club yet.", "FORBIDDEN");
+  if (lock) await assertClubOperational(tx, clubId);
+  return member;
+}
+
+// As for members' own reviews: never the uploader's own application, nor one they are recused from. Such rows read as not found.
+const notOwnOrRecused = (userId: string, memberId: string) => ({ studentId: { not: userId }, recusals: { none: { memberId, liftedAt: null } } });
+
+async function classify(tx: AppTransactionClient, clubId: string, roundId: string, scale: ScoreScale, userId: string, rows: ScoreInputRow[], lock: boolean) {
+  const member = await authorize(tx, clubId, userId, lock);
+  if (lock) await tx.$queryRaw`SELECT id FROM "PipelineRound" WHERE id=${roundId} AND "clubId"=${clubId} FOR SHARE`;
+  const round = await tx.pipelineRound.findFirst({ where: { id: roundId, clubId, archivedAt: null }, select: { id: true, name: true, order: true, type: true, anonymousReview: true } });
+  if (!round) throw new ActionError("Round unavailable. Reload the applicants list.", "NOT_FOUND");
+  const kind = scoreKindForRound(round.type), blind = round.anonymousReview;
+  const lower = (values: string[]) => [...new Set(values.map(v => v.trim().toLowerCase()).filter(Boolean))];
+  const appIds = lower(rows.map(r => r.outclassId)).filter(id => z.string().uuid().safeParse(id).success);
+  const computingIds = blind ? [] : lower(rows.map(r => r.computingId)), emails = blind ? [] : lower(rows.map(r => r.email));
+  const or = [
+    ...(appIds.length ? [{ id: { in: appIds } }] : []),
+    ...(computingIds.length ? [{ student: { studentProfile: { is: { computingId: { in: computingIds, mode: "insensitive" as const } } } } }] : []),
+    ...(emails.length ? [{ student: { email: { in: emails, mode: "insensitive" as const } } }] : []),
+  ];
+  const apps = or.length ? await tx.application.findMany({ where: { clubId, status: { not: "DRAFTING" }, OR: or, ...notOwnOrRecused(userId, member.id) },
+    select: { id: true, round: { select: { order: true, clubId: true } }, student: { select: { email: true, studentProfile: { select: { computingId: true } } } } } }) : [];
+  // Approve holds each matched application shared, so none is deleted or moved mid-upload.
+  const lockIds = apps.map(a => a.id).sort();
+  if (lock && lockIds.length) await tx.$queryRaw`SELECT id FROM "Application" WHERE id=ANY(${lockIds}::text[]) ORDER BY id FOR SHARE`;
+  const byOutclassId = new Map<string, ScoreApplicant>(), byComputingId = new Map<string, ScoreApplicant>(), byEmail = new Map<string, ScoreApplicant>();
+  for (const a of apps) {
+    // Reached the round: its current round is this one or later. Same club by the query.
+    const person: ScoreApplicant = { applicationId: a.id, inRound: a.round.clubId === clubId && a.round.order >= round.order };
+    byOutclassId.set(a.id.toLowerCase(), person);
+    if (!blind) {
+      byEmail.set(a.student.email.toLowerCase(), person);
+      if (a.student.studentProfile?.computingId) byComputingId.set(a.student.studentProfile.computingId.toLowerCase(), person);
+    }
+  }
+  // Reviewers: this club's members, by sign-in email or computing ID.
+  const reviewerEmails = lower(rows.flatMap(r => [r.reviewerEmail, r.reviewer.includes("@") ? r.reviewer : ""])), reviewerIds = lower(rows.map(r => r.reviewerComputingId));
+  const memberOr = [...(reviewerEmails.length ? [{ user: { email: { in: reviewerEmails, mode: "insensitive" as const } } }] : []),
+    ...(reviewerIds.length ? [{ user: { studentProfile: { is: { computingId: { in: reviewerIds, mode: "insensitive" as const } } } } }] : [])];
+  const members = memberOr.length ? await tx.clubMember.findMany({ where: { clubId, OR: memberOr }, select: { id: true, user: { select: { email: true, studentProfile: { select: { computingId: true } } } } } }) : [];
+  const reviewerByEmail = new Map<string, ScoreReviewer>(), reviewerByComputingId = new Map<string, ScoreReviewer>();
+  for (const m of members) {
+    reviewerByEmail.set(m.user.email.toLowerCase(), { memberId: m.id });
+    if (m.user.studentProfile?.computingId) reviewerByComputingId.set(m.user.studentProfile.computingId.toLowerCase(), { memberId: m.id });
+  }
+  const ids = apps.map(a => a.id);
+  const [imported, reviewed] = ids.length ? await Promise.all([
+    tx.importedScore.findMany({ where: { clubId, roundId, applicationId: { in: ids } }, select: { applicationId: true, reviewerKey: true } }),
+    tx.evaluation.findMany({ where: { roundId, applicationId: { in: ids }, submittedAt: { not: null }, interviewer: { clubId } }, select: { applicationId: true, interviewerId: true } }),
+  ]) : [[], []];
+  const preview = classifyScoreSheet(rows, { roundName: round.name, scale, kind, blind, byOutclassId, byComputingId, byEmail, reviewerByEmail, reviewerByComputingId,
+    imported: new Set(imported.map(r => `${r.applicationId}:${r.reviewerKey}`)), reviewed: new Set(reviewed.map(r => `${r.applicationId}:${r.interviewerId}`)) });
+  return { round, kind, blind, preview };
+}
+
+async function previewScoreSheetCommand(raw: unknown): Promise<ScoreSheetPreview> {
+  const data = input.parse(raw);
+  const { user } = await requireClubPermission(data.clubId, [...caps]);
+  const rows = parseScoreSheet(data.csv);
+  await assertUnderRateLimit(user.id);
+  await auditSupportAction("platform.impersonation.score-sheet.preview", data.clubId);
+  const result = await prisma.$transaction(async tx => {
+    const { round, kind, blind, preview } = await classify(tx, data.clubId, data.roundId, data.scale, user.id, rows, false);
+    return { roundId: round.id, preview: { round: round.name, kind, scale: data.scale, blind, rows: scoreSheetRows(preview), summary: scoreSheetSummary(preview), planKey: hash(scoreSheetPlanKey(preview)) } };
+  }, { timeout: 20000 });
+  await prisma.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: result.roundId, action: PREVIEW_AUDIT,
+    details: { fileHash: hash(data.csv), filename: data.filename, scale: data.scale, rows: result.preview.rows.length, ...result.preview.summary } } });
+  return result.preview;
+}
+
+async function confirmScoreSheetCommand(raw: unknown): Promise<ScoreSheetResult> {
+  const data = confirmInput.parse(raw);
+  const { user } = await requireClubPermission(data.clubId, [...caps]);
+  const rows = parseScoreSheet(data.csv);
+  await assertUnderRateLimit(user.id);
+  await auditSupportAction("platform.impersonation.score-sheet.confirm", data.clubId);
+  const fileHash = hash(data.csv);
+  const result = await prisma.$transaction(async tx => {
+    const { round, kind, preview } = await classify(tx, data.clubId, data.roundId, data.scale, user.id, rows, true);
+    if (hash(scoreSheetPlanKey(preview)) !== data.planKey) throw new ActionError("Some scores, reviews or applicants changed since the preview. Nothing was added; check the sheet again.", "STALE");
+    const ready = preview.filter(r => r.status === "READY");
+    if (!ready.length) throw new ActionError("No row on the sheet is ready to add.", "INVALID");
+    const byRow = new Map(rows.map(r => [r.rowNumber, r]));
+    const added = await tx.importedScore.createMany({ skipDuplicates: true, data: ready.map(r => ({
+      clubId: data.clubId, applicationId: r.applicationId!, roundId: round.id, kind,
+      reviewerMemberId: r.reviewerMemberId, reviewerName: writtenReviewerName(byRow.get(r.rowNumber)?.reviewer ?? ""), reviewerKey: r.reviewerKey!,
+      score: r.score!, originalScore: r.original!, scale: data.scale,
+      finalThoughts: r.finalThoughts, applicantQuestions: r.applicantQuestions, notes: r.notes,
+      fileHash, importedById: user.id,
+    })) });
+    const summary = scoreSheetSummary(preview);
+    await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: round.id, action: AUDIT,
+      details: { fileHash, filename: data.filename, scale: data.scale, kind, rows: preview.length, added: added.count, unmatched: summary.unmatched, already: summary.already, problems: summary.problems } } });
+    return { added: added.count };
+  }, { maxWait: 5_000, timeout: 30_000 });
+  revalidatePath("/", "layout");
+  return result;
+}
+
+/** Takes one imported score off (a mistake on the sheet). Same people as the upload. */
+async function removeImportedScoreCommand(raw: unknown): Promise<{ removed: boolean }> {
+  const data = removeInput.parse(raw);
+  const { user } = await requireClubPermission(data.clubId, [...caps]);
+  await auditSupportAction("platform.impersonation.score-sheet.remove", data.clubId);
+  const removed = await prisma.$transaction(async tx => {
+    // The upload's own check, switch included: whoever may upload may take a mistake off.
+    const member = await authorize(tx, data.clubId, user.id, true);
+    const row = await tx.importedScore.findFirst({ where: { id: data.importedScoreId, clubId: data.clubId, application: { clubId: data.clubId, ...notOwnOrRecused(user.id, member.id) } }, select: { id: true, applicationId: true, roundId: true } });
+    if (!row) return false;
+    await tx.importedScore.delete({ where: { id: row.id } });
+    await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: row.applicationId, action: REMOVE_AUDIT, details: { importedScoreId: row.id, roundId: row.roundId } } });
+    return true;
+  }, { maxWait: 5_000, timeout: 15_000 });
+  if (removed) revalidatePath("/", "layout");
+  return { removed };
+}
+
+export async function previewScoreSheet(raw: unknown) {
+  return actionResult(() => previewScoreSheetCommand(raw), "previewScoreSheet");
+}
+export async function confirmScoreSheet(raw: unknown) {
+  return actionResult(() => confirmScoreSheetCommand(raw), "confirmScoreSheet");
+}
+export async function removeImportedScore(raw: unknown) {
+  return actionResult(() => removeImportedScoreCommand(raw), "removeImportedScore");
+}

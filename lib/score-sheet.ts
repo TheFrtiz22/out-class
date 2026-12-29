@@ -1,0 +1,176 @@
+import { ActionError } from "@/lib/action-result"
+import { parseCsvRecords } from "@/lib/csv"
+
+/**
+ * Reviewer scores and interview results from a spreadsheet (actions/score-import.ts). A leader picks the round
+ * and the sheet's scale; each row names an applicant and a reviewer and gives a score. The columns are the ones
+ * the Reviewer scores and Interview results exports write (lib/club-exports.ts), so an exported sheet filled in
+ * elsewhere comes back as is. Owner decisions (Dec 29): imported scores count in the round average, labelled
+ * imported; the reviewer is matched to a club member by email or computing ID, otherwise kept as written; an
+ * interview result keeps its notes; scores are converted to /10 from the picked scale.
+ * Pure rules for the action and the tests.
+ */
+export const SCORE_SHEET_MAX_BYTES = 1024 * 1024
+export const SCORE_SHEET_MAX_ROWS = 2000
+export const SCORE_SHEET_NOTE_MAX = 10000
+/** The name kept with an imported score: as written on the sheet, never an email address. */
+export function writtenReviewerName(written: string): string {
+  const name = written.trim()
+  return (name && !name.includes("@") ? name : "Club member").slice(0, 200)
+}
+export const SCORE_SCALES = [5, 10, 100] as const
+export type ScoreScale = typeof SCORE_SCALES[number]
+export type ScoreKind = "REVIEW" | "INTERVIEW"
+export const scoreKindForRound = (type: string): ScoreKind => type === "INTERVIEW" || type === "GROUP_INTERVIEW" ? "INTERVIEW" : "REVIEW"
+
+export type ScoreInputRow = {
+  rowNumber: number
+  outclassId: string; computingId: string; email: string; applicant: string
+  reviewer: string; reviewerEmail: string; reviewerComputingId: string
+  round: string; score: string
+  finalThoughts: string; applicantQuestions: string; notes: string
+}
+type Column = Exclude<keyof ScoreInputRow, "rowNumber"> | "firstName" | "lastName"
+const key = (header: string) => header.toLowerCase().replace(/[’']/g, "").replace(/\(.*\)/g, "").replace(/[^a-z0-9]/g, "")
+/** Headings by key. The exports' own headings come first; common variants follow. */
+const columns: Record<string, Column> = {
+  outclassid: "outclassId", applicationid: "outclassId",
+  computingid: "computingId", applicantcomputingid: "computingId", uvaid: "computingId", netid: "computingId",
+  email: "email", applicantemail: "email", emailaddress: "email",
+  firstname: "firstName", lastname: "lastName", name: "applicant", applicant: "applicant", applicantname: "applicant", fullname: "applicant",
+  reviewer: "reviewer", interviewer: "reviewer", reviewername: "reviewer", interviewername: "reviewer", scoredby: "reviewer",
+  revieweremail: "reviewerEmail", intervieweremail: "reviewerEmail",
+  reviewercomputingid: "reviewerComputingId", interviewercomputingid: "reviewerComputingId",
+  round: "round",
+  score: "score", overallscore: "score", rating: "score", overall: "score", totalscore: "score",
+  finalthoughts: "finalThoughts", applicantsquestions: "applicantQuestions", applicantquestions: "applicantQuestions",
+  additionalnotes: "notes", notes: "notes", comments: "notes",
+}
+
+/** Reads the sheet. Names are shown back for checking, never used to match an applicant. */
+export function parseScoreSheet(text: string): ScoreInputRow[] {
+  const records = parseCsvRecords(text, { maxBytes: SCORE_SHEET_MAX_BYTES, maxRows: SCORE_SHEET_MAX_ROWS, maxColumns: 40,
+    tooManyColumns: "The sheet has too many columns. Keep the applicant, reviewer, score and notes columns.",
+    longCells: { max: SCORE_SHEET_NOTE_MAX, message: row => `Row ${row} has a cell longer than ${SCORE_SHEET_NOTE_MAX.toLocaleString("en-US")} characters. Shorten it and upload again.` } })
+  if (!records.length) throw new ActionError("The sheet is empty.")
+  const header = records[0].map(h => columns[key(h)] ?? null)
+  const named = header.filter((c): c is Column => !!c)
+  if (new Set(named).size !== named.length) throw new ActionError("The sheet has the same column twice. Keep one of each.")
+  if (!header.some(c => c === "outclassId" || c === "computingId" || c === "email")) throw new ActionError("The sheet needs an OutClass ID, Computing ID or Email column for the applicant.")
+  if (!header.includes("reviewer") && !header.includes("reviewerEmail") && !header.includes("reviewerComputingId")) throw new ActionError("The sheet needs a Reviewer (or Interviewer) column saying who gave each score.")
+  if (!header.includes("score")) throw new ActionError("The sheet needs a Score column.")
+  if (records.length < 2) throw new ActionError("The sheet has no rows.")
+  return records.slice(1).map((values, index) => {
+    const row: ScoreInputRow = { rowNumber: index + 2, outclassId: "", computingId: "", email: "", applicant: "", reviewer: "", reviewerEmail: "", reviewerComputingId: "", round: "", score: "", finalThoughts: "", applicantQuestions: "", notes: "" }
+    let first = "", last = ""
+    header.forEach((column, i) => {
+      const value = (values[i] ?? "").trim().replace(/^'(?=[=+\-@])/, "")
+      if (column === "firstName") first = value
+      else if (column === "lastName") last = value
+      else if (column) row[column] = value
+    })
+    if (!row.applicant) row.applicant = [first, last].filter(Boolean).join(" ")
+    // An email typed under Computing ID is read as what it is.
+    if (row.computingId.includes("@") && !row.email) [row.computingId, row.email] = ["", row.computingId]
+    if (row.reviewerComputingId.includes("@") && !row.reviewerEmail) [row.reviewerComputingId, row.reviewerEmail] = ["", row.reviewerComputingId]
+    return row
+  })
+}
+
+/** A number on the sheet's scale, converted to /10. Null when it isn't a plain number 0..scale or lands outside 1–10. */
+export function convertScore(text: string, scale: ScoreScale): { original: number; score: number } | null {
+  const cleaned = text.replace(/\s*\/\s*(5|10|100)\s*$/, "").replace(/%$/, "").trim()
+  if (!/^\d+(\.\d+)?$/.test(cleaned)) return null
+  const original = Number(cleaned)
+  if (!Number.isFinite(original) || original < 0 || original > scale) return null
+  const score = Math.round(original * 10 / scale * 10000) / 10000
+  return score >= 1 && score <= 10 ? { original, score } : null
+}
+
+export type ScoreRowStatus = "READY" | "SKIPPED" | "NOT_FOUND" | "NOT_IN_ROUND" | "WRONG_ROUND" | "BAD_SCORE" | "DUPLICATE" | "ALREADY_IMPORTED" | "ALREADY_REVIEWED" | "NO_REVIEWER"
+export const scoreStatusLabels: Record<ScoreRowStatus, string> = {
+  READY: "Will be added", SKIPPED: "Blank row", NOT_FOUND: "Applicant not found", NOT_IN_ROUND: "Not in this round", WRONG_ROUND: "Another round",
+  BAD_SCORE: "Score can’t be read", DUPLICATE: "Listed twice", ALREADY_IMPORTED: "Already imported", ALREADY_REVIEWED: "Reviewed in OutClass", NO_REVIEWER: "No reviewer",
+}
+export type ScoreApplicant = { applicationId: string; inRound: boolean }
+export type ScoreReviewer = { memberId: string }
+export type ScoreContext = {
+  roundName: string
+  scale: ScoreScale
+  kind: ScoreKind
+  /** Blind rounds match by OutClass ID only, so an upload never ties an anonymous applicant to a name. */
+  blind: boolean
+  byOutclassId: ReadonlyMap<string, ScoreApplicant>
+  byComputingId: ReadonlyMap<string, ScoreApplicant>
+  byEmail: ReadonlyMap<string, ScoreApplicant>
+  reviewerByEmail: ReadonlyMap<string, ScoreReviewer>
+  reviewerByComputingId: ReadonlyMap<string, ScoreReviewer>
+  /** `${applicationId}:${reviewerKey}` already imported for this round. */
+  imported: ReadonlySet<string>
+  /** `${applicationId}:${memberId}` with a submitted OutClass review in this round. */
+  reviewed: ReadonlySet<string>
+}
+/** A row as the server classifies it. Only `ScoreSheetRow` (no IDs or note text) goes to the browser. */
+export type ScorePreviewRow = {
+  rowNumber: number; status: ScoreRowStatus; message: string
+  applicant: string; reviewer: string; reviewerMatched: boolean
+  original: number | null; score: number | null; hasNotes: boolean
+  applicationId: string | null; reviewerMemberId: string | null; reviewerKey: string | null
+  finalThoughts: string | null; applicantQuestions: string | null; notes: string | null
+}
+export type ScoreSheetRow = Omit<ScorePreviewRow, "applicationId" | "reviewerMemberId" | "reviewerKey" | "finalThoughts" | "applicantQuestions" | "notes">
+export const scoreSheetRows = (rows: readonly ScorePreviewRow[]): ScoreSheetRow[] =>
+  rows.map(({ applicationId: _a, reviewerMemberId: _m, reviewerKey: _k, finalThoughts: _f, applicantQuestions: _q, notes: _n, ...row }) => row)
+
+const clean = (text: string) => text.trim() || null
+export function classifyScoreSheet(rows: readonly ScoreInputRow[], ctx: ScoreContext): ScorePreviewRow[] {
+  const seen = new Map<string, number>()
+  return rows.map(row => {
+    const applicant = row.applicant || row.outclassId || row.computingId || row.email || `Row ${row.rowNumber}`
+    const reviewer = row.reviewer || row.reviewerEmail || row.reviewerComputingId
+    const interview = ctx.kind === "INTERVIEW"
+    const notes = interview ? { finalThoughts: clean(row.finalThoughts), applicantQuestions: clean(row.applicantQuestions), notes: clean(row.notes) } : { finalThoughts: null, applicantQuestions: null, notes: null }
+    const base = { rowNumber: row.rowNumber, applicant, reviewer, reviewerMatched: false, original: null as number | null, score: null as number | null,
+      hasNotes: !!(notes.finalThoughts || notes.applicantQuestions || notes.notes), applicationId: null as string | null, reviewerMemberId: null as string | null, reviewerKey: null as string | null, ...notes }
+    const out = (status: ScoreRowStatus, message: string, extra: Partial<ScorePreviewRow> = {}): ScorePreviewRow => ({ ...base, status, message, ...extra })
+    const ids = [row.outclassId, row.computingId, row.email].filter(Boolean)
+    if (!ids.length && !row.score && !reviewer) return out("SKIPPED", "")
+    if (row.round && row.round.trim().toLowerCase() !== ctx.roundName.trim().toLowerCase()) return out("WRONG_ROUND", `This row is for “${row.round}”. Upload it for that round.`)
+    // Applicant: OutClass ID, then computing ID, then email; never by name. Blind rounds: OutClass ID only.
+    const byId = row.outclassId ? ctx.byOutclassId.get(row.outclassId.trim().toLowerCase()) : undefined
+    const byComputing = !ctx.blind && row.computingId ? ctx.byComputingId.get(row.computingId.toLowerCase()) : undefined
+    const byEmail = !ctx.blind && row.email ? ctx.byEmail.get(row.email.toLowerCase()) : undefined
+    const found = [byId, byComputing, byEmail].filter(Boolean) as ScoreApplicant[]
+    if (new Set(found.map(f => f.applicationId)).size > 1) return out("NOT_FOUND", "The IDs on this row belong to different applicants. Check this row.")
+    const app = found[0]
+    if (!app) return out("NOT_FOUND", ctx.blind && !row.outclassId ? "This round is blind: use the OutClass ID from the Reviewer scores export." : "No application in this club has this OutClass ID, computing ID or email.")
+    if (!app.inRound) return out("NOT_IN_ROUND", "This applicant hasn’t reached this round.", { applicationId: app.applicationId })
+    // Reviewer: a club member by email or computing ID, otherwise the name as written.
+    const member = (row.reviewerEmail ? ctx.reviewerByEmail.get(row.reviewerEmail.toLowerCase()) : undefined) ?? (row.reviewerComputingId ? ctx.reviewerByComputingId.get(row.reviewerComputingId.toLowerCase()) : undefined)
+      ?? (row.reviewer.includes("@") ? ctx.reviewerByEmail.get(row.reviewer.toLowerCase()) : undefined)
+    if (!member && !row.reviewer.trim()) return out("NO_REVIEWER", "Add who gave this score.", { applicationId: app.applicationId })
+    // An email that isn't a member's is not kept: the score keeps a name only (a member's account can be deleted later).
+    if (!member && row.reviewer.includes("@")) return out("NO_REVIEWER", "That email isn’t a club member’s. Write the reviewer’s name instead.", { applicationId: app.applicationId })
+    const reviewerKey = member ? `member:${member.memberId}` : `name:${row.reviewer.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 190)}`
+    const who = { applicationId: app.applicationId, reviewerMemberId: member?.memberId ?? null, reviewerKey, reviewerMatched: !!member }
+    const converted = convertScore(row.score, ctx.scale)
+    if (!converted) return out("BAD_SCORE", row.score ? `“${row.score}” isn’t a score out of ${ctx.scale} that comes to 1–10 out of 10.` : "Add a score.", who)
+    const scored = { ...who, original: converted.original, score: converted.score }
+    const pair = `${app.applicationId}:${reviewerKey}`
+    const first = seen.get(pair)
+    if (first) return out("DUPLICATE", `Same applicant and reviewer as row ${first}.`, scored)
+    seen.set(pair, row.rowNumber)
+    if (member && ctx.reviewed.has(`${app.applicationId}:${member.memberId}`)) return out("ALREADY_REVIEWED", "This member already reviewed this applicant in OutClass; their own review counts.", scored)
+    if (ctx.imported.has(pair)) return out("ALREADY_IMPORTED", "A score from this reviewer was already imported for this applicant.", scored)
+    return out("READY", member ? "" : "Not matched to a member: the name is kept as written.", scored)
+  })
+}
+
+export function scoreSheetSummary(rows: readonly ScorePreviewRow[]) {
+  const count = (...statuses: ScoreRowStatus[]) => rows.filter(r => statuses.includes(r.status)).length
+  return { ready: count("READY"), unmatched: rows.filter(r => r.status === "READY" && !r.reviewerMatched).length, already: count("ALREADY_IMPORTED", "ALREADY_REVIEWED"),
+    skipped: count("SKIPPED"), problems: count("NOT_FOUND", "NOT_IN_ROUND", "WRONG_ROUND", "BAD_SCORE", "DUPLICATE", "NO_REVIEWER") }
+}
+/** What approve must find unchanged: exactly what it will add, notes included (hashed by the action before it reaches the browser). */
+export const scoreSheetPlanKey = (rows: readonly ScorePreviewRow[]) =>
+  JSON.stringify(rows.filter(r => r.status === "READY").map(r => [r.rowNumber, r.applicationId, r.reviewerKey, r.reviewerMemberId, r.score, r.finalThoughts, r.applicantQuestions, r.notes]))

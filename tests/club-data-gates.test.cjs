@@ -17,6 +17,9 @@ const GATED = [
   // RSVP list
   'actions/rsvp-sheet.ts#previewRsvpSheet',
   'actions/rsvp-sheet.ts#confirmRsvpSheet',
+  // Reviewer scores and interview results
+  'actions/score-import.ts#previewScoreSheet',
+  'actions/score-import.ts#confirmScoreSheet',
   // Decision sheet
   'actions/decision-sheet.ts#previewDecisionSheet',
   'actions/decision-sheet.ts#confirmDecisionSheet',

@@ -121,6 +121,7 @@ export const userRelationDeletionPlan: Record<string, { model: string; onDelete:
   interviewScheduleImportsUploaded: { model: "InterviewScheduleImport", onDelete: "Restrict", treatment: "retain", note: "Interview schedules this person uploaded for a club; the file is cleared once decided." },
   interviewScheduleImportsDecided: { model: "InterviewScheduleImport", onDelete: "Restrict", treatment: "retain", note: "Interview schedules this person approved or discarded for a club." },
   importedApplicationsImported: { model: "ImportedApplication", onDelete: "Restrict", treatment: "retain", note: "Applicants this person imported from another form for a club." },
+  importedScoresMade: { model: "ImportedScore", onDelete: "SetNull", treatment: "retain", note: "Scores this person imported for a club (actions/score-import.ts); the club keeps them, labelled with the reviewer as written." },
   importedApplicationsScored: { model: "ImportedApplication", onDelete: "Restrict", treatment: "retain", note: "The club's score and note on an imported application; the club's own record." },
   importedApplicationsEmailed: { model: "ImportedApplication", onDelete: "Restrict", treatment: "retain", note: "Claim emails this person asked OutClass to send." },
   importedApplicationsClaimed: { model: "ImportedApplication", onDelete: "Restrict", treatment: "unlink", note: "Imports claimed by this person, and any matching their email, are unlinked and ERASED: email, name and answers replaced; the club’s score and note stay." },

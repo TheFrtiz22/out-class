@@ -152,7 +152,7 @@ export async function performAccountDeletion(
       where: { studentId: userId },
       select: { id: true, status: true, recruitmentOffer: { select: { id: true } }, _count: { select: {
         evaluations: true, interviewRecords: true, votingCandidates: true, interviewAssignments: true,
-        resumeDocuments: true, decisionLetters: true, observations: true,
+        resumeDocuments: true, decisionLetters: true, observations: true, importedScores: true,
       } } },
     })
     const removable = applications.filter(app => (pendingApplicationStatuses as readonly string[]).includes(app.status)
@@ -168,7 +168,7 @@ export async function performAccountDeletion(
     // Memberships: evaluations, interview records and ballots are immutable club records.
     const memberships = await tx.clubMember.findMany({ where: { userId }, select: { id: true, _count: { select: {
       evaluations: true, interviewRecords: true, interviewAssignments: true, resumeAnnotations: true,
-      votingParticipants: true, availabilityOverrides: true,
+      votingParticipants: true, availabilityOverrides: true, importedScoresAsReviewer: true,
     } } } })
     const freeMemberships = memberships.filter(m => Object.values(m._count).every(count => count === 0)).map(m => m.id)
     const keptMemberships = memberships.map(m => m.id).filter(id => !freeMemberships.includes(id))

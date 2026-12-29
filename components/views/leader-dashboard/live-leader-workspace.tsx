@@ -17,7 +17,9 @@ import { ApplicantReviewFlow } from "@/components/applicant-review/applicant-rev
 import { useListSort } from "@/hooks/use-list-sort"
 import { SortControl } from "@/components/ui/sort-control"
 import { useDemoMode } from "@/contexts/demo-context"
-import { DECISION_SHEET_IMPORT_PERMISSIONS, hasPermission, isClubSuspended } from "@/lib/permissions"
+import { DECISION_SHEET_IMPORT_PERMISSIONS, SCORE_IMPORT_PERMISSIONS, hasPermission, isClubSuspended } from "@/lib/permissions"
+import { interviewCapabilities } from "@/lib/interview-access"
+import { ScoreSheetImporter } from "@/components/score-sheet-importer"
 import { canExport, clubExportHref, interviewOfficeExportNote, missesOnlyInterviewOffice, type ClubExportKind } from "@/lib/club-exports-access"
 import { clubFeatureOn } from "@/lib/club-features"
 import { useRouter } from "next/navigation"
@@ -207,7 +209,7 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   const [reviewing, setReviewing] = useState<Review | null>(null)
   const [opening, setOpening] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [importOpen, setImportOpen] = useState(false), [importedOpen, setImportedOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false), [importedOpen, setImportedOpen] = useState(false), [scoresOpen, setScoresOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [sheetDownloadOpen, setSheetDownloadOpen] = useState(false)
   const [message, setMessage] = useState("")
@@ -442,10 +444,13 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
   // switch; the waiting list is for reviewers and importers who see names. The server re-checks both.
   const applicantImport = csvOn && hasPermission(membership, "applicants.import") && hasPermission(membership, "applicants.identify")
   const importedList = !demo.isDemoEnabled && hasPermission(membership, "applicants.identify") && (hasPermission(membership, "applications.review") || hasPermission(membership, "applicants.import"))
+  // Reviewer scores and interview results from a sheet (actions/score-import.ts): president-granted, for interview
+  // leadership who already read other reviewers' scores, behind the CSV switch. The server re-checks each.
+  const scoreImport = csvOn && SCORE_IMPORT_PERMISSIONS.every(permission => hasPermission(membership, permission)) && interviewCapabilities(membership).readClosing
   // The ⋯ menu's Export and Import submenus show only when they have an item.
   const anyFileExport = exportable || answersExportable || interviewResultsExportable || reviewerScoresExportable || decisionsExportable
   const anyExport = anyFileExport || sheetDownload || pickerKinds.length > 1
-  const anyImport = sheetUpload || applicantImport || importedList
+  const anyImport = sheetUpload || applicantImport || importedList || scoreImport
   // Everything the interview results and reviewer scores exports need except the interview office: the menu says why
   // they are missing instead of leaving them out silently.
   const interviewOfficeNote = csvOn && missesOnlyInterviewOffice(membership)
@@ -536,6 +541,7 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
             {anyImport && menuSection === "import" && <DropdownMenuGroup aria-label="Import">
               {sheetUpload && <DropdownMenuItem className="pl-8" onSelect={() => requestAnimationFrame(() => setSheetOpen(true))}>Decision sheet…</DropdownMenuItem>}
               {applicantImport && <DropdownMenuItem className="pl-8" onSelect={() => requestAnimationFrame(() => setImportOpen(true))}>Applicants from another form…</DropdownMenuItem>}
+              {scoreImport && <DropdownMenuItem className="pl-8" onSelect={() => requestAnimationFrame(() => setScoresOpen(true))}>Scores or interview results…</DropdownMenuItem>}
               {importedList && <DropdownMenuItem className="pl-8" onSelect={() => requestAnimationFrame(() => setImportedOpen(true))}>Imported applicants</DropdownMenuItem>}
             </DropdownMenuGroup>}
             {(anyExport || anyImport) && settingsAllowed && <DropdownMenuSeparator />}
@@ -555,6 +561,9 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
         </ActionWorkflow>}
         {sheetUpload && <ActionWorkflow title="Upload decision sheet" description="Stage decisions made outside OutClass. Nothing is sent until you send from Decide." open={sheetOpen} onOpenChange={setSheetOpen} presentation="sheet">
           <DecisionSheetImporter clubId={membership.clubId} decideHref={decisionsHref(membership.clubId, "letters")} onImported={() => staged.reload()} />
+        </ActionWorkflow>}
+        {scoreImport && <ActionWorkflow title="Upload scores" description="Reviewer scores or interview results kept in another spreadsheet. They count in each applicant’s round average, marked imported." open={scoresOpen} onOpenChange={setScoresOpen} presentation="sheet">
+          <ScoreSheetImporter clubId={membership.clubId} rounds={data.rounds} filterRoundId={round} />
         </ActionWorkflow>}
         {applicantImport && <ActionWorkflow title="Import applicants" description="Bring in applications from another form. Students claim them with their school email." open={importOpen} onOpenChange={setImportOpen} presentation="sheet">
           <ApplicantImporter clubId={membership.clubId} onOpenList={importedList ? () => { setImportOpen(false); requestAnimationFrame(() => setImportedOpen(true)) } : undefined} />

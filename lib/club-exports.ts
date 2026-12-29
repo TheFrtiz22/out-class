@@ -169,6 +169,39 @@ export async function decisionSheetExport(tx: AppTransactionClient, clubId: stri
   return { header: [...DECISION_SHEET_HEADER], hint: [...DECISION_SHEET_HINT], rows, applicants, shared: [1, 2, 3, 4, 5, 6] }
 }
 
+/**
+ * Imported reviewer scores or interview results (actions/score-import.ts) as export rows, under the same rules as the
+ * reviews beside them: never the reader's own application, nothing for an applicant they're recused from, and while the
+ * reader owes their own review in an applicant's current round, none of that applicant's. Blind rounds give the
+ * anonymous label and score only. The reviewer is marked "(imported)" and the time is when it was imported.
+ */
+async function importedScoreRows(tx: AppTransactionClient, clubId: string, member: Member, kind: "REVIEW" | "INTERVIEW", roundId?: string | null) {
+  const imported = await tx.importedScore.findMany({
+    where: { clubId, kind, ...(roundId ? { roundId } : {}), round: { clubId }, application: { clubId, studentId: { not: member.userId }, status: { not: "DRAFTING" } } },
+    select: { applicationId: true, score: true, reviewerName: true, importedAt: true, finalThoughts: true, applicantQuestions: true, notes: true,
+      round: { select: { name: true, order: true, anonymousReview: true } },
+      reviewerMember: { select: { clubId: true, user: { select: { studentProfile: { select: { firstName: true, lastName: true } } } } } },
+      application: { select: { roundId: true, round: { select: { anonymousReview: true } }, student: { select: { studentProfile: { select: { firstName: true, lastName: true, computingId: true } } } } } } },
+    orderBy: [{ round: { order: "asc" } }, { applicationId: "asc" }, { importedAt: "asc" }, { id: "asc" }],
+  })
+  if (!imported.length) return []
+  const applicationIds = [...new Set(imported.map(r => r.applicationId))]
+  const [recusals, panels, own] = await Promise.all([
+    tx.applicantRecusal.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, liftedAt: null }, select: { applicationId: true } }),
+    tx.interviewPanelAssignment.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, revokedAt: null }, select: { applicationId: true, roundId: true } }),
+    tx.evaluation.findMany({ where: { applicationId: { in: applicationIds }, interviewerId: member.id, submittedAt: { not: null } }, select: { applicationId: true, roundId: true } }),
+  ])
+  const recused = new Set(recusals.map(r => r.applicationId)), key = (a: string, r: string | null) => `${a}:${r}`
+  const assigned = new Set(panels.map(a => key(a.applicationId, a.roundId))), submitted = new Set(own.map(e => key(e.applicationId, e.roundId)))
+  return imported.filter(r => !recused.has(r.applicationId) && !(assigned.has(key(r.applicationId, r.application.roundId)) && !submitted.has(key(r.applicationId, r.application.roundId)))).map(r => {
+    const hidden = r.round.anonymousReview || r.application.round.anonymousReview
+    const profile = r.application.student.studentProfile, p = r.reviewerMember?.clubId === clubId ? r.reviewerMember.user.studentProfile : null
+    return { hidden, cells: [r.applicationId, hidden ? "" : profile?.computingId ?? "", hidden ? anonymousApplicantLabel(r.applicationId) : profile?.firstName ?? "", hidden ? "" : profile?.lastName ?? "",
+      hidden && kind === "INTERVIEW" ? "Interview review" : r.round.name, `${p ? `${p.firstName} ${p.lastName}`.trim() : r.reviewerName} (imported)`, hidden ? "" : r.importedAt.toISOString(), formatScore(r.score)] as CsvCell[],
+      notes: [hidden ? "" : r.finalThoughts ?? "", hidden ? "" : r.applicantQuestions ?? "", hidden ? "" : r.notes ?? ""] as CsvCell[] }
+  })
+}
+
 export const INTERVIEW_RESULTS_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Interviewer", "Submitted", "Score", "Final thoughts", "Applicant’s questions", "Additional notes"] as const
 
 /**
@@ -202,7 +235,7 @@ export async function interviewResultsExport(tx: AppTransactionClient, clubId: s
   const recused = new Set(recusals.map(r => r.applicationId))
   const key = (applicationId: string, round: string | null) => `${applicationId}:${round}`
   const assigned = new Set(panels.map(a => key(a.applicationId, a.roundId))), submitted = new Set(own.map(e => key(e.applicationId, e.roundId)))
-  const rows = records.flatMap(r => {
+  const rows: CsvCell[][] = records.flatMap(r => {
     if (recused.has(r.applicationId)) return []
     // As on screen: owing their own review in the applicant's current round hides every peer's, from every round.
     const k = key(r.applicationId, r.application.roundId)
@@ -217,6 +250,7 @@ export async function interviewResultsExport(tx: AppTransactionClient, clubId: s
       anonymous ? "" : draft?.finalInterviewThoughts ?? "", anonymous ? "" : r.evaluation?.applicantQuestions ?? draft?.applicantQuestions ?? "",
       anonymous ? "" : r.evaluation?.notes ?? draft?.additionalNotes ?? draft?.overallReview ?? ""]]
   })
+  for (const r of await importedScoreRows(tx, clubId, member, "INTERVIEW", roundId)) rows.push([...r.cells, ...r.notes])
   return { header: [...INTERVIEW_RESULTS_HEADER], rows }
 }
 
@@ -504,13 +538,14 @@ export async function reviewerScoresExport(tx: AppTransactionClient, clubId: str
   // As on screen (lib/application-review-visibility.ts): a reader assigned to the applicant's current round who
   // hasn't submitted their own review there sees only their own reviews, from every round.
   const owesReview = (r: (typeof reviews)[number]) => assigned.has(key(r.applicationId, r.application.roundId)) && !submitted.has(key(r.applicationId, r.application.roundId))
-  const rows = reviews.filter(r => !recused.has(r.applicationId) && !(r.interviewerId !== member.id && owesReview(r))).map(r => {
+  const rows: CsvCell[][] = reviews.filter(r => !recused.has(r.applicationId) && !(r.interviewerId !== member.id && owesReview(r))).map(r => {
     const hidden = !!r.stableRound?.anonymousReview || r.application.round.anonymousReview
     const profile = r.application.student.studentProfile, reviewer = r.interviewer.user.studentProfile
     return [r.applicationId, hidden ? "" : profile?.computingId ?? "", hidden ? anonymousApplicantLabel(r.applicationId) : profile?.firstName ?? "", hidden ? "" : profile?.lastName ?? "",
       r.stableRound?.name ?? "", reviewer ? `${reviewer.firstName} ${reviewer.lastName}` : r.interviewer.user.email,
       hidden || !r.submittedAt ? "" : r.submittedAt.toISOString(), formatScore(r.score)]
   })
+  for (const r of await importedScoreRows(tx, clubId, member, "REVIEW", roundId)) rows.push(r.cells)
   return { header: [...REVIEWER_SCORES_HEADER], rows }
 }
 
