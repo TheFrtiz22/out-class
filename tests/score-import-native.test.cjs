@@ -31,6 +31,9 @@ function loader(prisma, userId) {
     new Function('require', 'module', 'exports', code)(n => n in mocks ? mocks[n] : n.startsWith('@/') ? load(n.slice(2) + (fs.existsSync(n.slice(2) + '.ts') ? '.ts' : '.tsx')) : require(n), mod, mod.exports);
     return mod.exports;
   }
+  // Interview reads return their denial as-is (not the uniform "no longer have access"), so a failure says which check refused.
+  const access = load('utils/interview-access.ts');
+  mocks['@/utils/interview-access'] = { ...access, interviewActionResult: async work => ({ ok: true, data: await work() }) };
   return load;
 }
 

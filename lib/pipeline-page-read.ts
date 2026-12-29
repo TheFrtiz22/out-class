@@ -25,7 +25,7 @@ export async function readPipelineMetadata(tx: AppTransactionClient, where: Pris
   const metadata = completeReviews
     ? await tx.application.findMany({ where, select: pipelinePageReviewMetadataSelect })
     : (await tx.application.findMany({ where, select: pipelinePageMetadataSelect }))
-      .map(app => ({ ...app, evaluations: [], interviewAssignments: [] }))
+      .map(app => ({ ...app, evaluations: [], interviewAssignments: [], importedScores: [] }))
   return metadata.map(app => {
     // Reuse the club's round read from this same snapshot, including archived
     // rounds. An absent round must never make anonymous applicants identified.
