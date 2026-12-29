@@ -5,6 +5,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), ts = require('typescript');
 const { randomUUID } = require('node:crypto');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const databaseUrl = process.env.OUTCLASS_RECRUITMENT_TEST_DATABASE_URL;
 
 function loader(prisma, userId) {
@@ -24,7 +25,7 @@ function loader(prisma, userId) {
       },
     },
     '@/utils/school-scope': { resolveAccountSchool: school, resolveViewerSchool: async () => school(userId) },
-    '@/utils/support-audit': { auditSupportAction: async () => {}, supportContext: async () => null },
+    '@/utils/support-audit': { auditSupportAction: async () => {}, supportContext: async () => null, supportRequested: async () => false, supportTransactionScope: new AsyncLocalStorage() },
     '@/utils/platform-admin': { requirePlatformAdmin: async () => { throw Error('not used') } },
     'next/cache': { revalidatePath() {}, revalidateTag() {}, unstable_cache: fn => fn },
     'server-only': {},
