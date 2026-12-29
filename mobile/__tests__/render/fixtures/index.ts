@@ -279,6 +279,7 @@ const availabilitySchedule = { timezone: "America/New_York", weekly: [[[540, 720
 const rich: FixtureSet = {
   // Public sign-up options (lib/mobile-api/auth.ts mobileSignupOptions). No Turnstile key: checks stay off in tests.
   "auth.signupOptions": { termsRequired: true, turnstileSiteKey: null, graduationYears: ["2027", "2028", "2029", "2030"] },
+  "auth.twoStep.status": { available: true, pending: false, enabled: true, required: false, passwordAccount: true },
   // Account
   "me": me,
   "account.deletion": { pending: { requestedAt: at(-1), scheduledFor: at(29), emailSent: true }, warnings: ["You own a club. Transfer ownership first."] },
@@ -400,6 +401,7 @@ const rich: FixtureSet = {
 const empty: FixtureSet = {
   "me": emptyMe,
   "account.deletion": { pending: null, warnings: [] },
+  "auth.twoStep.status": { available: true, pending: false, enabled: false, required: false, passwordAccount: true },
   "calendarFeed": { active: false, createdAt: null, lastUsedAt: null },
   "interests": { interests: [], goals: [], weeklyHours: null, selectivity: null, revision: 0, completed: false, dismissed: false },
   "home.view": emptyHome,

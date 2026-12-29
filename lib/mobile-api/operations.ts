@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { operation, type AnyMobileOperation } from "@/utils/mobile-api";
 import { mobileConfirmInput, mobileRegisterInput, mobileResetPasswordInput } from "@/lib/mobile-api/auth";
+import { twoStepInput } from "@/lib/two-step-input";
 
 /**
  * Every call the native app can make (docs/mobile/architecture.md). Each entry names an existing
@@ -24,6 +25,10 @@ export const mobileOperations = {
   "auth.register": operation("POST", mobileRegisterInput, async input => (await import("@/lib/mobile-api/auth")).mobileRegister(input), { public: true }),
   "auth.confirmEmail": operation("POST", mobileConfirmInput, async (input, request) => (await import("@/lib/mobile-api/auth")).mobileConfirmEmail(input, request), { public: true }),
   "auth.resetPassword": operation("POST", mobileResetPasswordInput, async (input, request) => (await import("@/lib/mobile-api/auth")).mobileResetPassword(input, request), { public: true }),
+  // Two-step sign-in (lib/mobile-api/two-step.ts): the website's rules with the app's bearer session.
+  // Both answer while the code is still pending; the shared rules allow only the code step then.
+  "auth.twoStep.status": operation("GET", none, async () => (await import("@/lib/mobile-api/two-step")).mobileTwoStepStatus(), { secondFactor: true }),
+  "auth.twoStep": operation("POST", twoStepInput, async (input, request) => (await import("@/lib/mobile-api/two-step")).mobileTwoStep(input, request), { secondFactor: true }),
   "terms.accept": operation("POST", none, async () => (await import("@/lib/mobile-api/auth")).mobileAcceptTerms()),
   // Account
   "me": operation("GET", none, async () => (await import("@/utils/current-user")).getCurrentUser()),

@@ -48,7 +48,8 @@ test('the session goes only to the caller that proved the code; the options are 
 
 test('the app holds a signed-in account without a profile on complete-profile', () => {
   const layout = read('mobile/src/app/_layout.tsx')
-  assert.match(layout, /const needsProfile = !!session && me\.data\?\.profile === null;/)
+  // An account still owing its two-step code goes to the code step first (two-step.test.tsx).
+  assert.match(layout, /const needsProfile = !!session && !needsTwoStep && me\.data\?\.profile === null;/)
   assert.match(layout, /else if \(needsProfile\) \{ if \(!onProfile\) router\.replace\("\/complete-profile"\); \}/)
   assert.match(layout, /segments\[0\] === "sign-in" \|\| segments\[0\] === "sign-up"/)
   const signup = read('mobile/src/lib/signup.ts')
