@@ -7,13 +7,13 @@ test('interviewer chat: closed shows only a count, sends with Enter, keeps notes
  try{
   await ready;const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>/^(http:\/\/127\.0\.0\.1:4391\/|blob:)/.test(r.request().url())?r.continue():r.abort());
-  await page.goto(`http://127.0.0.1:${port}/?mode=after&latency=50`);
+  await page.goto(`http://127.0.0.1:${port}/?mode=after&latency=50&room`);
   const trigger=page.getByRole('button',{name:/^Interviewer chat/});await trigger.waitFor();
-  await page.evaluate(()=>{window.interviewFixture.chat=[{id:'a',name:'Sam Lee',mine:false,body:'secret-text one'},{id:'b',name:'Sam Lee',mine:false,body:'Can you take the next question?'}]});
+  await page.evaluate(()=>{window.interviewFixture.chat=[{id:'a',name:'Sam Lee',mine:false,body:'Strong answer so far'},{id:'b',name:'Sam Lee',mine:false,body:'Can you take the next question?'}]});
   await page.getByRole('button',{name:'Interviewer chat, 2 unread',exact:true}).waitFor({timeout:6000});
-  assert.equal((await page.locator('body').innerText()).includes('secret-text'),false,'no message text while closed');
+  assert.equal((await page.locator('body').innerText()).includes('Strong answer'),false,'no message text while closed');
   await trigger.click();const panel=page.getByRole('region',{name:'Interviewer chat',exact:true}),field=panel.getByRole('textbox',{name:'Message interviewers',exact:true});
-  await panel.getByText('secret-text one').waitFor();assert.equal(await field.evaluate(e=>e===document.activeElement),true);
+  await panel.getByText('Strong answer so far').waitFor();assert.equal(await field.evaluate(e=>e===document.activeElement),true);
   const saves=await page.evaluate(()=>window.interviewFixture.saves.length);
   await field.fill('Yes, I’ll ask about the disagreement');await field.press('Enter');await panel.getByText('Yes, I’ll ask about the disagreement').waitFor();assert.equal(await field.inputValue(),'');
   await page.waitForFunction(()=>window.interviewFixture.chat.length===3);
