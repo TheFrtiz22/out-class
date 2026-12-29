@@ -1,5 +1,6 @@
 import { hasPermission, INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS, type ClubPermission } from "@/lib/permissions"
 import { interviewCapabilities, type InterviewAccess } from "@/lib/interview-access"
+import { INTERVIEWER_ACCESS_PATH } from "@/lib/interview-panel-approval"
 
 export const clubExportKinds = ["applicants", "roster", "attendance", "rsvps", "decision-sheet", "answers", "voting-results", "interview-schedule", "interview-results", "reviewer-scores", "decisions"] as const
 export type ClubExportKind = (typeof clubExportKinds)[number]
@@ -50,6 +51,17 @@ export const clubExportFilter: Record<ClubExportKind, "roundId" | "eventId" | "s
 export function canExport(member: InterviewAccess | null | undefined, kind: ClubExportKind) {
   return clubExportPermissions[kind].every(permission => hasPermission(member, permission))
     && (!(kind === "interview-results" || kind === "reviewer-scores") || interviewCapabilities(member).readClosing)
+}
+
+/** True for someone who holds every permission the interview results and reviewer scores exports list and lacks
+ * only the interview office (owners included: ownership does not stand in for it). Explains the missing items on
+ * screen; it opens nothing, since canExport and the export builders still decide. */
+export function missesOnlyInterviewOffice(member: InterviewAccess | null | undefined) {
+  return clubExportPermissions["interview-results"].every(permission => hasPermission(member, permission)) && !canExport(member, "interview-results")
+}
+/** Why those two exports are not listed, and where an owner changes it. */
+export function interviewOfficeExportNote(member: InterviewAccess | null | undefined) {
+  return `Interview results and reviewer scores need an interview office: President, Vice-president or Board member. ${member?.isOwner ? "Set yours" : "An owner can give you one"} under Interviews › ${INTERVIEWER_ACCESS_PATH}.`
 }
 
 export function clubExportHref(clubId: string, kind: ClubExportKind, filter?: string | null) {
