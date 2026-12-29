@@ -11,7 +11,7 @@ import { fonts, useTheme } from "~/lib/theme";
 import type { CampusEvent } from "~/lib/types";
 
 const month = new Intl.DateTimeFormat("en-US", { timeZone: EASTERN, month: "short" });
-const day = new Intl.DateTimeFormat("en-US", { timeZone: EASTERN, day: "2-digit" });
+const day = new Intl.DateTimeFormat("en-US", { timeZone: EASTERN, day: "numeric" });
 export const BookmarkFilled: IconComponent = props => <Bookmark {...props} weight="fill" />;
 
 type Props = { event: CampusEvent; saved: boolean; saveReady: boolean; onOpen: (event: CampusEvent) => void; onToggleSaved: (eventId: string, saved: boolean) => void; onAddToCalendar: (event: CampusEvent) => void; addedToCalendar?: boolean; testID?: string };

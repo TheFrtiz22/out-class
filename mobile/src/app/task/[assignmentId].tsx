@@ -221,9 +221,9 @@ export default function TaskScreen() {
             {outdated ? <Text variant="caption" accessibilityRole="alert" testID="task-refresh-failed">Couldn’t refresh this task. Showing what was last loaded.</Text> : null}
             <View style={{ gap: 8 }}>
               <Text variant="small">{clubName} · {task.kind === "PROJECT" ? "Project" : "Assignment"}</Text>
-              <Text variant="display" accessibilityRole="header">{task.title}</Text>
+              <Text variant="title" accessibilityRole="header">{task.title}</Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><CalendarClock size={16} color={colors.mutedForeground} /><Text variant="small">Due {relativeDue(task.dueAt, now)}</Text></View>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><CalendarClock size={16} color={colors.mutedForeground} /><Text variant="small">Due {relativeDue(task.dueAt, now).replace(/^To/, "to")}</Text></View>
                 <Chip label={taskState(task, own, now)} tone={isSubmitted(own) ? "success" : isMissing(task, own, now) ? "error" : "neutral"} />
               </View>
               {task.project ? <Text variant="small">Project · {task.project.title}</Text> : null}

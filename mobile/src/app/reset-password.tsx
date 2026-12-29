@@ -97,7 +97,7 @@ export default function ResetPassword() {
             {usesAuthenticator ? (
               <Field ref={codeRef} label="Authenticator code" testID="reset-password-code" value={code} onChangeText={value => setCode(value.replace(/\D/g, "").slice(0, 6))} error={errors.code} hint="The 6-digit code from your authenticator app." keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" returnKeyType="go" onSubmitEditing={() => submit()} />
             ) : (
-              <Button variant="ghost" size="compact" label="My account uses an authenticator app" testID="reset-password-use-code" style={{ alignSelf: "flex-start" }} onPress={() => setUsesAuthenticator(true)} />
+              <Button variant="ghost" size="compact" label="My account uses an authenticator app" testID="reset-password-use-code" flush="left" onPress={() => setUsesAuthenticator(true)} />
             )}
             {failure ? <Text variant="small" color={colors.destructive} accessibilityRole="alert" accessibilityLiveRegion="polite" testID="reset-password-error">{failure.message}</Text> : null}
             {failure?.newLink ? (
