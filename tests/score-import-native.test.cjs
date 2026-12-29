@@ -136,8 +136,11 @@ test('native score sheet: preview, approve once, counts in the average, never do
 
     // 9. A round holding imported scores can't be deleted, and the application takes its scores with it.
     await assert.rejects(prisma.pipelineRound.delete({ where: { id: interview.id } }));
-    await prisma.application.delete({ where: { id: miaApp.id } });
-    assert.equal(await prisma.importedScore.count({ where: { clubId: club.id } }), 0);
+    // (Mia's and Ben's applications hold submitted member reviews, which are immutable; the uploader's own holds none.)
+    const onLead = await prisma.importedScore.create({ data: { clubId: club.id, applicationId: leadApp.id, roundId: interview.id, kind: 'INTERVIEW', reviewerName: 'Sam', reviewerKey: 'name:sam',
+      score: 8, originalScore: 8, scale: 10, fileHash: 'a'.repeat(64), importedById: plain.id } });
+    await prisma.application.delete({ where: { id: leadApp.id } });
+    assert.equal(await prisma.importedScore.count({ where: { id: onLead.id } }), 0);
   } finally {
     await prisma.$disconnect();
   }
