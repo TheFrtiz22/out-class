@@ -85,6 +85,8 @@ export const userRelationDeletionPlan: Record<string, { model: string; onDelete:
   memberships: { model: "ClubMember", onDelete: "Cascade", treatment: "anonymize", note: "Deleted when nothing depends on it; otherwise LEFT with roles, titles and groups cleared (evaluations, ballots, interview records are immutable)." },
   attendances: { model: "EventAttendance", onDelete: "Cascade", treatment: "retain", note: "Attendance counts stay; rows hold no personal fields beyond the tombstone link." },
   eventRsvps: { model: "EventRsvp", onDelete: "Cascade", treatment: "delete", note: "Personal RSVPs." },
+  importedEventRsvps: { model: "ImportedEventRsvp", onDelete: "Cascade", treatment: "delete", note: "RSVPs a club imported for this person (actions/rsvp-sheet.ts)." },
+  importedEventRsvpsMade: { model: "ImportedEventRsvp", onDelete: "SetNull", treatment: "retain", note: "RSVPs this person imported for a club; the club's list keeps them." },
   savedEvents: { model: "SavedCampusEvent", onDelete: "Cascade", treatment: "delete", note: "Personal bookmarks." },
   corkboardClubs: { model: "CorkboardClub", onDelete: "Cascade", treatment: "delete", note: "Saved clubs." },
   tutorials: { model: "UserTutorial", onDelete: "Cascade", treatment: "delete", note: "Tutorial dismissals." },

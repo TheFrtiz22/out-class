@@ -192,7 +192,7 @@ test("access editing cannot escalate or remove the last owner", async () => {
   assert.equal(h.logs(), 1)
 })
 test("imports and exports: only an owner gives them out or takes them away, even from a holder", async () => {
-  const presidentOnly = ["data.export", "applicants.import", "interviews.import", "decisions.import", "attendance.import", "members.import", "scores.import"]
+  const presidentOnly = ["data.export", "applicants.import", "interviews.import", "decisions.import", "attendance.import", "members.import", "rsvps.import", "scores.import"]
   // A vice president the owner trusted with exports and access management still can't pass exports on.
   const vp = { isOwner: false, status: "ACTIVE", permissions: ["leaders.manage", "members.manage", "tasks.manage", ...presidentOnly] }
   for (const permission of presidentOnly) {
@@ -233,7 +233,7 @@ test("only an owner names an Admin, including by ticking an Admin's exact permis
   assert.equal(h.writes(), 1)
 })
 test("no role but owner comes with imports or exports; the rule has one list", () => {
-  const presidentOnly = ["data.export", "applicants.import", "interviews.import", "decisions.import", "attendance.import", "members.import", "scores.import"]
+  const presidentOnly = ["data.export", "applicants.import", "interviews.import", "decisions.import", "attendance.import", "members.import", "rsvps.import", "scores.import"]
   assert.deepEqual([...permissions.OWNER_DELEGATED_PERMISSIONS], presidentOnly)
   for (const p of presidentOnly) assert.ok(permissions.clubPermissions.includes(p), p)
   const onboarding = load("lib/club-onboarding.ts", { "@/lib/permissions": permissions })

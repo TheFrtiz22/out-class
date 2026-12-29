@@ -14,6 +14,9 @@ const GATED = [
   // Sign-in sheet
   'actions/attendance-sheet.ts#previewAttendanceSheet',
   'actions/attendance-sheet.ts#confirmAttendanceSheet',
+  // RSVP list
+  'actions/rsvp-sheet.ts#previewRsvpSheet',
+  'actions/rsvp-sheet.ts#confirmRsvpSheet',
   // Reviewer scores and interview results
   'actions/score-import.ts#previewScoreSheet',
   'actions/score-import.ts#confirmScoreSheet',

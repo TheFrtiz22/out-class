@@ -152,6 +152,7 @@ function harness(memberships, data = {}, { support = null, profileFieldVisibilit
     clubMember: { findMany: record('clubMember', data.members || []) },
     eventAttendance: { findMany: record('eventAttendance', data.attendance || []) },
     eventRsvp: { findMany: record('eventRsvp', data.rsvps || []) },
+    importedEventRsvp: { findMany: record('importedEventRsvp', data.importedRsvps || []) },
     auditLog: { create: async q => { state.audits.push(q.data) } },
   }
   // The real support-audit module, with the view-as session and cookie stubbed.
@@ -205,6 +206,9 @@ test('RSVP export: club-scoped, event filter, anonymous applicants masked, audit
   const s = harness({ [clubId]: { permissions: ['data.export', 'meetings.attendance'] } }, { rsvps: [
     { createdAt: new Date('2026-11-01T15:00:00Z'), event: { title: '=Info session', date: new Date('2026-11-05T22:00:00Z') }, user: person('Ada', 'Lee', 'ada@virginia.edu') },
     { createdAt: new Date('2026-11-02T15:00:00Z'), event: { title: '=Info session', date: new Date('2026-11-05T22:00:00Z') }, user: person('Hidden', 'Person', 'hidden@virginia.edu', 1) },
+  ], importedRsvps: [
+    // Imported from another list (actions/rsvp-sheet.ts): listed with Source "Imported", in time order.
+    { importedAt: new Date('2026-11-01T18:00:00Z'), event: { title: '=Info session', date: new Date('2026-11-05T22:00:00Z') }, user: person('Bo', 'Ng', 'bo@virginia.edu') },
   ] })
   const res = await s.get(`clubId=${clubId}&kind=rsvps&eventId=${eventA}`)
   assert.equal(res.status, 200)
@@ -213,14 +217,16 @@ test('RSVP export: club-scoped, event filter, anonymous applicants masked, audit
   assert.match(res.headers.get('content-disposition'), /attachment; filename="test-club-rsvps-\d{4}-\d{2}-\d{2}\.csv"/)
   const body = await res.text()
   const lines = body.replace(/^\uFEFF/, '').trim().split('\r\n')
-  assert.equal(lines[0], 'Event,Event date,First name,Last name,Email,RSVP at')
-  assert.equal(lines[1], "'=Info session,2026-11-05,Ada,Lee,ada@virginia.edu,2026-11-01T15:00:00.000Z")
-  assert.equal(lines[2], "'=Info session,2026-11-05,Anonymous applicant,,,2026-11-02T15:00:00.000Z")
+  assert.equal(lines[0], 'Event,Event date,First name,Last name,Email,RSVP at,Source')
+  assert.equal(lines[1], "'=Info session,2026-11-05,Ada,Lee,ada@virginia.edu,2026-11-01T15:00:00.000Z,OutClass")
+  assert.equal(lines[2], "'=Info session,2026-11-05,Bo,Ng,bo@virginia.edu,2026-11-01T18:00:00.000Z,Imported")
+  assert.equal(lines[3], "'=Info session,2026-11-05,Anonymous applicant,,,2026-11-02T15:00:00.000Z,OutClass")
   assert.doesNotMatch(body, /Hidden|hidden@/)
-  const q = s.queries.eventRsvp
-  assert.deepEqual(q.where, { event: { clubId, publication: { isNot: null } }, eventId: eventA })
-  assert.deepEqual(q.select.user.select.applications.where, { clubId, status: { not: 'DRAFTING' }, round: { anonymousReview: true } })
-  assert.deepEqual(s.audits, [{ actorId: 'u1', action: 'club.export.rsvps', targetId: clubId, clubId, details: { rows: 2, eventId: eventA } }])
+  for (const q of [s.queries.eventRsvp, s.queries.importedEventRsvp]) {
+    assert.deepEqual(q.where, { event: { clubId, publication: { isNot: null } }, eventId: eventA })
+    assert.deepEqual(q.select.user.select.applications.where, { clubId, status: { not: 'DRAFTING' }, round: { anonymousReview: true } })
+  }
+  assert.deepEqual(s.audits, [{ actorId: 'u1', action: 'club.export.rsvps', targetId: clubId, clubId, details: { rows: 3, eventId: eventA } }])
 })
 
 test('attendance export masks applicants in anonymous review, like the attendance screen', async () => {

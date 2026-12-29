@@ -480,17 +480,22 @@ export async function attendanceExport(tx: AppTransactionClient, clubId: string,
   }
 }
 
-/** RSVPs to the club's published campus events. RSVP intent is separate from check-in attendance. */
+/** RSVPs to the club's published campus events. RSVP intent is separate from check-in attendance.
+ * Imported RSVPs (actions/rsvp-sheet.ts) are included, with Source "Imported" and their import time. */
 export async function rsvpExport(tx: AppTransactionClient, clubId: string, eventId?: string | null): Promise<ExportTable> {
-  const records = await tx.eventRsvp.findMany({
-    where: { event: { clubId, publication: { isNot: null } }, ...(eventId ? { eventId } : {}) },
-    select: { createdAt: true, event: { select: { title: true, date: true } },
-      user: { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } }, applications: anonymousApplicantWhere(clubId) } } },
-    orderBy: [{ event: { date: "asc" } }, { createdAt: "asc" }],
-  })
+  const where = { event: { clubId, publication: { isNot: null } }, ...(eventId ? { eventId } : {}) }
+  const person = { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } }, applications: anonymousApplicantWhere(clubId) } }
+  const [records, imported] = await Promise.all([
+    tx.eventRsvp.findMany({ where, select: { createdAt: true, event: { select: { title: true, date: true } }, user: person } }),
+    tx.importedEventRsvp.findMany({ where, select: { importedAt: true, event: { select: { title: true, date: true } }, user: person } }),
+  ])
+  const rows = [
+    ...records.map(r => ({ event: r.event, at: r.createdAt, user: r.user, source: "OutClass" })),
+    ...imported.map(r => ({ event: r.event, at: r.importedAt, user: r.user, source: "Imported" })),
+  ].sort((a, b) => +a.event.date - +b.event.date || a.event.title.localeCompare(b.event.title) || +a.at - +b.at)
   return {
-    header: ["Event", "Event date", "First name", "Last name", "Email", "RSVP at"],
-    rows: records.map(r => [r.event.title, r.event.date.toISOString().slice(0, 10), ...personCells(r.user), r.createdAt.toISOString()]),
+    header: ["Event", "Event date", "First name", "Last name", "Email", "RSVP at", "Source"],
+    rows: rows.map(r => [r.event.title, r.event.date.toISOString().slice(0, 10), ...personCells(r.user), r.at.toISOString(), r.source]),
   }
 }
 

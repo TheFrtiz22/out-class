@@ -15,6 +15,7 @@ export const clubPermissions = [
   "decisions.import",
   "attendance.import",
   "members.import",
+  "rsvps.import",
   "scores.import",
   "decisions.vote",
   "decisions.manage",
@@ -45,7 +46,7 @@ export const HAND_OVER_PERMISSIONS: readonly ClubPermission[] = ["leaders.manage
  * granted it, and only an owner can grant or remove one (canDelegatePermission). No role other than
  * OWNER includes them, so naming someone Admin never passes them on.
  */
-export const OWNER_DELEGATED_PERMISSIONS = ["data.export", "applicants.import", "interviews.import", "decisions.import", "attendance.import", "members.import", "scores.import"] as const satisfies readonly ClubPermission[]
+export const OWNER_DELEGATED_PERMISSIONS = ["data.export", "applicants.import", "interviews.import", "decisions.import", "attendance.import", "members.import", "rsvps.import", "scores.import"] as const satisfies readonly ClubPermission[]
 export function isOwnerDelegatedPermission(permission: string): boolean {
   return (OWNER_DELEGATED_PERMISSIONS as readonly string[]).includes(permission)
 }
@@ -60,6 +61,8 @@ export const INTERVIEW_SCHEDULE_IMPORT_PERMISSIONS = ["interviews.import", "appl
 export const DECISION_SHEET_IMPORT_PERMISSIONS = ["decisions.import", "decisions.manage", "applicants.identify"] as const satisfies readonly ClubPermission[]
 /** Upload a sign-in sheet: the president-granted upload permission plus meeting attendance (actions/attendance-sheet.ts). */
 export const ATTENDANCE_SHEET_IMPORT_PERMISSIONS = ["attendance.import", "meetings.attendance"] as const satisfies readonly ClubPermission[]
+/** Upload RSVPs from another sign-up list: the president-granted upload permission plus seeing the RSVP list (actions/rsvp-sheet.ts). */
+export const RSVP_SHEET_IMPORT_PERMISSIONS = ["rsvps.import", "meetings.attendance"] as const satisfies readonly ClubPermission[]
 /** Upload reviewer scores or interview results (actions/score-import.ts): the president-granted upload permission
  * plus identified applicants. The action also requires reading other reviewers' scores (interview leadership). */
 export const SCORE_IMPORT_PERMISSIONS = ["scores.import", "applicants.identify"] as const satisfies readonly ClubPermission[]
@@ -140,6 +143,7 @@ export const permissionLabels: Record<ClubPermission, string> = {
   "interviews.import": "Upload and approve interview schedules",
   "decisions.import": "Upload decision sheets",
   "attendance.import": "Upload sign-in sheets",
+  "rsvps.import": "Upload RSVP lists",
   "scores.import": "Upload reviewer scores and interview results",
   "members.import": "Upload member rosters",
   "decisions.vote": "Participate in recruitment voting",

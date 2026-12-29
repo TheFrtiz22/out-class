@@ -115,6 +115,7 @@ function harness({ member = { id: 'm1', userId: 'u1', isOwner: true, status: 'AC
     clubMember: { findMany: async q => q.where.userId ? [] : members },
     eventAttendance: { findMany: async () => attendance },
     eventRsvp: { findMany: async () => rsvps },
+    importedEventRsvp: { findMany: async () => [] },
     auditLog: { create: async q => { state.audits.push(q.data) } },
   }
   const mod = load('app/api/club-exports/route.ts', {
