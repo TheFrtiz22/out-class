@@ -118,9 +118,11 @@ test('native score sheet: preview, approve once, counts in the average, never do
 
     // 7. A participating panelist who isn't interview leadership sees the average, never each imported score or its notes.
     await prisma.evaluation.create({ data: { applicationId: miaApp.id, interviewerId: revM.id, roundId: interview.id, round: interview.name, score: 6, submittedAt: new Date() } });
+    const revSeat = await prisma.interviewPanelAssignment.create({ data: { applicationId: miaApp.id, roundId: interview.id, memberId: revM.id, grantedBy: lead.id } });
     const asRev = await unwrap(loader(prisma, rev.id)('actions/interview-kits.ts').getInterviewRoundScore({ clubId: club.id, applicationId: miaApp.id, roundId: interview.id }));
     assert.equal(asRev.imported, 1);
     assert.ok(!('importedEntries' in asRev) && !JSON.stringify(asRev).includes('Strong'), 'no individual imported scores or notes');
+    await prisma.interviewPanelAssignment.delete({ where: { id: revSeat.id } });
 
     // 8. As for members' own reviews: never the uploader's own application, nor one they're recused from.
     const leadApp = await apply(lead, interview.id);
