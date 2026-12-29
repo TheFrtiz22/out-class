@@ -27,7 +27,7 @@ import Link from "next/link"
 import { canLeaveWorkspace } from "@/lib/product-navigation"
 import { WorkspaceLoading } from "@/components/workspace-loading"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Download, Inbox, Kanban, MoreHorizontal, Rows3, Settings as SettingsIcon, SlidersHorizontal, Trophy, Upload, UserPlus } from "@/components/icons"
+import { ChevronDown, Download, Inbox, Kanban, MoreHorizontal, Rows3, Settings as SettingsIcon, SlidersHorizontal, Trophy, Upload, UserPlus } from "@/components/icons"
 import { ActionWorkflow } from "@/components/product/action-workflow"
 import { DecisionSheetDownload } from "@/components/decision-sheet-download"
 import dynamic from "next/dynamic"
@@ -38,7 +38,7 @@ const ApplicantImporter = dynamic(() => import("@/components/applicant-import/ap
 const ImportedApplicants = dynamic(() => import("@/components/applicant-import/imported-applicants").then(m => m.ImportedApplicants), { ssr: false })
 import { canOpenRecruitingSettings, withRecruitingSettings, type RecruitingSettingsSection } from "@/lib/recruiting-settings"
 import { navigateWithinClub } from "@/lib/workspace-navigation"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { IconButton } from "@/components/ui/icon-button"
 import { createPortal } from "react-dom"
 import { useRevalidate } from "@/hooks/use-revalidate"
@@ -50,6 +50,7 @@ import { DemoRoundTarget } from "@/components/demo-workspace"
 import { defaultProfileFieldVisibility, type ProfileFieldVisibility } from "@/lib/profile-field-visibility"
 import { applicationStatusLabels } from "@/lib/student-applications"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { SearchField } from "@/components/ui/search-field"
 import { readApplicantView, writeApplicantView, type ApplicantView } from "@/lib/applicant-view"
@@ -389,6 +390,8 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
 
   // The drawer returns focus to whatever had it when it opened: put it on ⋯ first, since the menu item is gone.
   const moreTools = useRef<HTMLButtonElement>(null)
+  // Which ⋯ section is expanded in place; closing the menu collapses it.
+  const [menuSection, setMenuSection] = useState<"export" | "import" | null>(null)
   const openSettings = (section: RecruitingSettingsSection) => {
     if (!canLeaveWorkspace() || typeof window === "undefined") return
     moreTools.current?.focus({ preventScroll: true })
@@ -513,30 +516,28 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
         </FilterPopover>}
         {/* One ⋯ menu: Export ▸ and Import ▸ submenus, then settings. Each item keeps its own permission and switch check;
             a submenu shows only when it has an item. Downloads follow the round filter. */}
-        {!decisionsOnly && (anyExport || anyImport || settingsAllowed) && <DropdownMenu>
+        {!decisionsOnly && (anyExport || anyImport || settingsAllowed) && <DropdownMenu onOpenChange={open => { if (!open) setMenuSection(null) }}>
           <DropdownMenuTrigger asChild><IconButton ref={moreTools} variant="outline" aria-label="More applicant tools" title="More"><MoreHorizontal aria-hidden="true" /></IconButton></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-52">
-            {anyExport && <DropdownMenuSub>
-              <DropdownMenuSubTrigger><Download aria-hidden="true" />Export</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="min-w-52">
-                {exportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "applicants", round || null)} download>Applicants</a></DropdownMenuItem>}
-                {answersExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "answers", round || null)} download>Answers</a></DropdownMenuItem>}
-                {interviewResultsExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "interview-results", round || null)} download>Interview results</a></DropdownMenuItem>}
-                {reviewerScoresExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "reviewer-scores", round || null)} download>Reviewer scores</a></DropdownMenuItem>}
-                {decisionsExportable && <DropdownMenuItem asChild><a href={clubExportHref(membership.clubId, "decisions", round || null)} download>Decisions</a></DropdownMenuItem>}
-                {anyFileExport && (sheetDownload || pickerKinds.length > 1) && <DropdownMenuSeparator />}
-                {pickerKinds.length > 1 && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setPickerOpen(true))}>Several at once…</DropdownMenuItem>}
-                {sheetDownload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetDownloadOpen(true))}>Decision sheet…</DropdownMenuItem>}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>}
-            {anyImport && <DropdownMenuSub>
-              <DropdownMenuSubTrigger><Upload aria-hidden="true" />Import</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="min-w-52">
-                {sheetUpload && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setSheetOpen(true))}>Decision sheet…</DropdownMenuItem>}
-                {applicantImport && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setImportOpen(true))}>Applicants from another form…</DropdownMenuItem>}
-                {importedList && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => setImportedOpen(true))}>Imported applicants</DropdownMenuItem>}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>}
+            {/* Export and Import open in place, under their row: a flyout would be clipped by the menu's scroll box
+                and is awkward on phones. Choosing the row toggles it and keeps the menu open. */}
+            {anyExport && <DropdownMenuItem aria-expanded={menuSection === "export"} onSelect={e => { e.preventDefault(); setMenuSection(s => s === "export" ? null : "export") }}><Download aria-hidden="true" />Export<ChevronDown aria-hidden="true" className={cn("ml-auto transition-transform motion-reduce:transition-none", menuSection !== "export" && "-rotate-90")} /></DropdownMenuItem>}
+            {anyExport && menuSection === "export" && <DropdownMenuGroup aria-label="Export">
+              {exportable && <DropdownMenuItem asChild className="pl-8"><a href={clubExportHref(membership.clubId, "applicants", round || null)} download>Applicants</a></DropdownMenuItem>}
+              {answersExportable && <DropdownMenuItem asChild className="pl-8"><a href={clubExportHref(membership.clubId, "answers", round || null)} download>Answers</a></DropdownMenuItem>}
+              {interviewResultsExportable && <DropdownMenuItem asChild className="pl-8"><a href={clubExportHref(membership.clubId, "interview-results", round || null)} download>Interview results</a></DropdownMenuItem>}
+              {reviewerScoresExportable && <DropdownMenuItem asChild className="pl-8"><a href={clubExportHref(membership.clubId, "reviewer-scores", round || null)} download>Reviewer scores</a></DropdownMenuItem>}
+              {decisionsExportable && <DropdownMenuItem asChild className="pl-8"><a href={clubExportHref(membership.clubId, "decisions", round || null)} download>Decisions</a></DropdownMenuItem>}
+              {anyFileExport && (sheetDownload || pickerKinds.length > 1) && <DropdownMenuSeparator className="ml-8" />}
+              {pickerKinds.length > 1 && <DropdownMenuItem className="pl-8" onSelect={() => requestAnimationFrame(() => setPickerOpen(true))}>Several at once…</DropdownMenuItem>}
+              {sheetDownload && <DropdownMenuItem className="pl-8" onSelect={() => requestAnimationFrame(() => setSheetDownloadOpen(true))}>Decision sheet…</DropdownMenuItem>}
+            </DropdownMenuGroup>}
+            {anyImport && <DropdownMenuItem aria-expanded={menuSection === "import"} onSelect={e => { e.preventDefault(); setMenuSection(s => s === "import" ? null : "import") }}><Upload aria-hidden="true" />Import<ChevronDown aria-hidden="true" className={cn("ml-auto transition-transform motion-reduce:transition-none", menuSection !== "import" && "-rotate-90")} /></DropdownMenuItem>}
+            {anyImport && menuSection === "import" && <DropdownMenuGroup aria-label="Import">
+              {sheetUpload && <DropdownMenuItem className="pl-8" onSelect={() => requestAnimationFrame(() => setSheetOpen(true))}>Decision sheet…</DropdownMenuItem>}
+              {applicantImport && <DropdownMenuItem className="pl-8" onSelect={() => requestAnimationFrame(() => setImportOpen(true))}>Applicants from another form…</DropdownMenuItem>}
+              {importedList && <DropdownMenuItem className="pl-8" onSelect={() => requestAnimationFrame(() => setImportedOpen(true))}>Imported applicants</DropdownMenuItem>}
+            </DropdownMenuGroup>}
             {(anyExport || anyImport) && settingsAllowed && <DropdownMenuSeparator />}
             {/* Recruiting settings open from the URL, so Back closes the drawer. Opening waits a frame for the menu to close. */}
             {settingsAllowed && <DropdownMenuItem onSelect={() => requestAnimationFrame(() => openSettings("grading"))}><SlidersHorizontal aria-hidden="true" />Grading categories</DropdownMenuItem>}

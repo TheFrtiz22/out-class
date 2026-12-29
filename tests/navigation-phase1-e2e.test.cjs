@@ -29,9 +29,18 @@ test('Phase 1 GET reads preserve live authority, no-store, Demo isolation and co
    const page=await context.newPage(),errors=[],reads=[];let active=0,max=0,record=false;
    page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(record&&r.url().includes('/api/workspace?')){const kind=new URL(r.url()).searchParams.get('kind');if(['assignedRooms','interviewWorkspace','interviewRounds'].includes(kind)){reads.push({r,kind,start:Date.now(),end:null});active++;max=Math.max(max,active)}}});
    const finish=r=>{const item=reads.find(x=>x.r===r);if(item&&!item.end){item.end=Date.now();active--}};page.on('requestfinished',finish);page.on('requestfailed',finish);
+   // A first visit saves the device's time zone through a server action, which replaces the signed-in user object.
+   // Hold it until the list is open: when it landed there by chance, the list read everything three times (9 reads).
+   await db.user.update({where:{id:fixture.userId},data:{timezone:null}});
+   let release;const held=new Promise(resolve=>{release=resolve});await page.route('**/*',async route=>{const request=route.request();if(request.method()==='POST'&&request.headers()['next-action'])await held;await route.continue().catch(()=>{})});
    await page.goto(config.appUrl+'/club/'+clubId+'/workspace?section=recruitment&tool=applicants');await page.locator('.oc-live-pipeline').getByText('Audit Student 000',{exact:false}).first().waitFor();
    record=true;await page.locator('[data-tour="nav-interviews"]').filter({visible:true}).first().click();await emptyRooms();
    assert.equal(reads.length,3);assert.equal(max,3);assert.ok(Math.max(...reads.map(r=>r.start))<Math.min(...reads.map(r=>r.end??Infinity)));assert.equal(await page.getByRole('heading',{name:'Interview schedule',exact:true}).count(),0);
+   const zone=await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone);
+   const saved=page.waitForResponse(response=>response.request().method()==='POST'&&!!response.request().headers()['next-action']&&(response.request().postData()||'').includes(zone));
+   release();await(await saved).finished();for(let i=0;i<50&&!(await db.user.findUniqueOrThrow({where:{id:fixture.userId}})).timezone;i++)await page.waitForTimeout(100);
+   assert.ok((await db.user.findUniqueOrThrow({where:{id:fixture.userId}})).timezone,'the first visit saved the time zone');
+   await page.waitForTimeout(1500);assert.equal(reads.length,3,'saving the time zone does not read the list again');
    record=false;
    for(let i=0;i<5;i++){let applicants=page.locator('[data-tour="nav-applicants"]').filter({visible:true}).first();if(!await applicants.count()){await page.getByRole('button',{name:'Applicants',exact:true}).filter({visible:true}).first().focus();await page.keyboard.press('ArrowRight');applicants=page.locator('[data-tour="nav-applicants"]').filter({visible:true}).first()}await applicants.focus();await page.keyboard.press('Enter');await page.locator('[data-tour="nav-interviews"]').filter({visible:true}).first().focus();await page.keyboard.press('Enter')}
    await emptyRooms();assert.deepEqual(errors,[]);await context.close();
