@@ -30,10 +30,14 @@ export function isPlaceholder(value: string | undefined): boolean {
   return !value || !value.trim() || /\.\.\.|[<>]|placeholder|your[-_ ]/i.test(value);
 }
 
+/** Production before the 2026-12-04 region move. It was deleted, but Expo's saved build variables were set in November. */
+const RETIRED_SUPABASE = "htlgjluegmdwfjkzzwic";
+
 /**
  * The Supabase address and key always come as a pair from one place: EXPO_PUBLIC_* first, then
  * config.local.json, then production. A place that sets only one of the two, or a placeholder, is
- * skipped, so a half-filled local file can never pair production's address with a key it refuses.
+ * skipped, so a half-filled local file can never pair production's address with a key it refuses. So is a
+ * pair that still names the deleted project: a store build made with it could sign nobody in.
  * `source` is shown under a refused sign-in in development, so a stale override is easy to find.
  */
 export function supabasePair(env: NodeJS.ProcessEnv, file: PublicConfig) {
@@ -41,7 +45,7 @@ export function supabasePair(env: NodeJS.ProcessEnv, file: PublicConfig) {
     { url: env.EXPO_PUBLIC_SUPABASE_URL, key: env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, source: "EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY" },
     { url: file.supabaseUrl, key: file.supabasePublishableKey, source: "mobile/config.local.json" },
   ];
-  const chosen = candidates.find(candidate => !isPlaceholder(candidate.url) && !isPlaceholder(candidate.key));
+  const chosen = candidates.find(candidate => !isPlaceholder(candidate.url) && !isPlaceholder(candidate.key) && !candidate.url!.includes(RETIRED_SUPABASE));
   return chosen
     ? { url: chosen.url!.trim().replace(/\/+$/, ""), key: chosen.key!.trim(), source: chosen.source }
     : { url: PRODUCTION_SUPABASE.url, key: PRODUCTION_SUPABASE.publishableKey, source: "the built-in production settings" };
@@ -127,7 +131,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     permissions: ["android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS", "android.permission.VIBRATE"],
     // The camera and image picker libraries declare the microphone for video; the app never records,
     // so the permission is removed from the merged manifest (no Play Store data-safety question for it).
-    blockedPermissions: ["android.permission.RECORD_AUDIO"],
+    // WRITE_SETTINGS (expo-brightness) is only for changing the system brightness, and the app changes its own
+    // window's; SYSTEM_ALERT_WINDOW is the development overlay. Neither belongs in a store build.
+    blockedPermissions: ["android.permission.RECORD_AUDIO", "android.permission.WRITE_SETTINGS", "android.permission.SYSTEM_ALERT_WINDOW"],
     intentFilters: [
       { action: "VIEW", autoVerify: true, data: [{ scheme: "https", host: "out-class.net" }, { scheme: "https", host: "www.out-class.net" }, { scheme: "https", pathPrefix: "/q/" }, { scheme: "https", path: "/reset-password" }], category: ["BROWSABLE", "DEFAULT"] },
     ],
@@ -136,10 +142,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-router",
     ["expo-splash-screen", { backgroundColor: "#0F2E56", image: "./assets/images/splash-icon.png", imageWidth: 96 }],
     ["expo-font", { fonts: ["./assets/fonts/LibreCaslonText-Regular.ttf", "./assets/fonts/LibreCaslonText-SemiBold.ttf"] }],
-    "expo-secure-store",
+    // The app never asks for Face ID or Reminders, so neither prompt text is declared.
+    ["expo-secure-store", { faceIDPermission: false }],
     ["expo-camera", { cameraPermission: "OutClass uses the camera to scan check-in codes and to take your profile photo.", microphonePermission: false, recordAudioAndroid: false }],
     ["expo-image-picker", { photosPermission: "OutClass uses your photo library so you can choose a profile photo.", cameraPermission: "OutClass uses the camera to take your profile photo.", microphonePermission: false }],
-    ["expo-calendar", { calendarPermission: "OutClass adds interviews and events to your calendar when you ask it to." }],
+    ["expo-calendar", { calendarPermission: "OutClass adds interviews and events to your calendar when you ask it to.", remindersPermission: false }],
     // Android draws the status-bar icon from its alpha alone: the monogram, not the square app icon.
     ["expo-notifications", { color: "#232D4B", icon: "./assets/images/android-icon-monochrome.png" }],
     "expo-sharing",

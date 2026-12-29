@@ -35,16 +35,29 @@ clubs, campus, student organizations, recruiting, applications, interviews, even
 Education (primary), Productivity (secondary)
 
 ## Age rating
-**Re-answer before submission (owner).** The earlier "4+ / Everyone" no longer fits: clubs post
+**Answer the questionnaires truthfully; do not pick a rating.** The earlier "4+ / Everyone" no longer fits: clubs post
 announcements, events, flyers and gallery images that students see (user-generated content, with
 in-app reporting), and the Terms set a minimum age of 13. No gambling, no purchases, no open web
 browsing. Expect a 13+ rating (Apple) / Teen (IARC); confirm with the questionnaires.
 
 ## Support and marketing URLs
 - Support: https://www.out-class.net/support
-- Privacy policy: required before submission. The site's Privacy Policy is not public yet
-  (`LEGAL_PAGES_PUBLIC = false`, decision log 2026-11-07). **The app cannot be submitted until it is.**
+- Marketing: https://www.out-class.net
+- Privacy policy: https://www.out-class.net/privacy (public since 2026-12-03)
+- Account deletion (Play asks for a web page): https://www.out-class.net/delete-account
 
 ## Screenshots
-Use `docs/mobile/screenshots/ios/light/` and `android/light/`. They show seeded fictional clubs and
-students only. No campus photography (no license record).
+They show seeded fictional clubs and students only. No campus photography (no license record).
+**Retake all of them from the release build:** the ones in `docs/mobile/screenshots/` date from November,
+before the icon, inbox and wide-layout changes.
+
+| Store | Size | State |
+| --- | --- | --- |
+| iPhone 6.3" (required) | 1206 x 2622 | Size already right in `ios/light/`; retake for content |
+| iPhone 6.5" (required unless 6.9" is given) | 1284 x 2778, or 6.9" at 1320 x 2868 | Missing: iPhone 18 Pro Max simulator |
+| iPad 13" (required, the app supports iPad) | 2064 x 2752 | Missing: iPad Pro 13-inch simulator |
+| iPhone Duo (optional; required from April 2027) | 1398 x 2034 outer, 2007 x 2853 inner | Missing |
+| Play phone | `android/light/` is 1080 x 2424 | Retake; Play also needs a 1024 x 500 feature graphic and a 512 x 512 icon |
+
+Suggested order: Home, Explore, club page, application draft, interview booking, calendar, check-in pass, live vote.
+Sizes: https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications (checked 2026-12-28)
