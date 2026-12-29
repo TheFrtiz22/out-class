@@ -45,7 +45,7 @@ export function DecisionSheetPreviewList({ rows: all, page, onPage }: { rows: re
 /** Upload → preview → stage. Staging changes nothing applicants see; the leader sends from Decide.
  * Nothing here is ever unsaved: the sheet stays on the leader's computer and staging is saved when it
  * succeeds, so closing never asks to confirm. Closing is held only while a check or staging is running. */
-export function DecisionSheetImporter({ clubId, decideHref, onImported }: { clubId: string; decideHref: string; onImported?: () => Promise<void> | void }) {
+export function DecisionSheetImporter({ clubId, decideHref, decideLabel = "Go to Decide", onImported }: { clubId: string; decideHref: string; decideLabel?: string; onImported?: () => Promise<void> | void }) {
   const [preview, setPreview] = useState<Preview | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [page, setPage] = useState(0)
@@ -102,7 +102,7 @@ export function DecisionSheetImporter({ clubId, decideHref, onImported }: { club
     {result && <div role="status" className="space-y-3 rounded-xl border bg-muted/30 p-4">
       <p className="font-medium">{result.staged} decision{result.staged === 1 ? "" : "s"} staged{result.notes ? ` · ${result.notes} note${result.notes === 1 ? "" : "s"} saved` : ""}</p>
       <p className="text-sm text-muted-foreground">Nothing has been sent. Review them in Decide, then send.</p>
-      <Button asChild><Link href={decideHref}>Go to Decide</Link></Button>
+      <Button asChild><Link href={decideHref}>{decideLabel}</Link></Button>
     </div>}
   </section>
 }

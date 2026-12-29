@@ -19,7 +19,10 @@ test('Members defaults to a filterable directory and exposes one Add members spl
 test('Import CSV shows only with the granted upload permission, member management and the club switch',async()=>{
  const restore=setupWindow();try{
   const shown=async(data,club={features:null})=>{harness.club=club;const h=harness({getOrganizationMemberManagement:async()=>data});h.render();await h.flush();const tree=h.render();
-   const item=!!button(tree,'Import CSV'),sheet=nodes(tree).some(n=>n.type==='ActionWorkflow'&&n.props.title==='Import CSV');assert.equal(item,sheet);assert.ok(button(tree,'Create groups'));return item;};
+   const item=!!button(tree,'Import CSV'),sheet=nodes(tree).some(n=>n.type==='ActionWorkflow'&&n.props.title==='Import CSV');assert.equal(item,sheet);
+   // The visible button beside Export roster follows the same check, and opens the same sheet.
+   const visible=button(tree,'Import roster');assert.equal(!!visible,item);if(visible){visible.props.onClick();assert.equal(nodes(h.render()).find(n=>n.type==='ActionWorkflow'&&n.props.title==='Import CSV').props.open,true);}
+   assert.ok(button(tree,'Create groups'));return item;};
   const admin=fixture('ADMIN'),grant=permission=>({...admin,actor:{...admin.actor,permissions:[...admin.actor.permissions,permission]}});
   assert.equal(await shown(fixture()),true);
   assert.equal(await shown(fixture(),{features:{csvExport:false}}),false);
