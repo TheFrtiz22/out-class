@@ -1,5 +1,6 @@
 "use server";
-import { ActionError, actionResult } from "@/lib/action-result";
+import { ActionError, actionResult, isActionError } from "@/lib/action-result";
+import { WRITE_TIMEOUT_MESSAGE } from "@/lib/write-contention";
 import { assertClubOperational, lockOperationalClub } from "@/lib/club-suspension";
 import { schoolPublicMeetingVisibility } from "@/lib/campus-events";
 import { resolveAccountSchool, resolveViewerSchool } from "@/utils/school-scope";
@@ -113,6 +114,21 @@ async function saveMeetingCommand(input: unknown) {
   revalidatePublicClub(data.clubId, { directory: true });
   return saved;
 }
+// A full room scans within seconds, and each server instance has two database connections (lib/prisma-pool.ts).
+// Prisma's default gives up after 2 s of waiting for one, which lost check-ins; wait as long as other club writes do.
+const checkInLimits = { maxWait: 5_000, timeout: 15_000 } as const;
+/** A busy database is returned as WRITE_TIMEOUT, which the check-in page and the app retry on their own
+ * (lib/busy-retry.ts). Repeating a check-in is safe: one row per person and meeting. */
+async function busyIsRetryable<T>(path: string, work: () => Promise<T>): Promise<T> {
+  try { return await work(); }
+  catch (error) {
+    if (isActionError(error)) throw error;
+    const { isWriteContention, isConnectionPressure, logContentionExhausted } = await import("@/utils/club-write-transaction");
+    if (!isWriteContention(error) && !isConnectionPressure(error)) throw error;
+    logContentionExhausted(path, error, "timeout");
+    throw new ActionError(WRITE_TIMEOUT_MESSAGE, "WRITE_TIMEOUT");
+  }
+}
 async function issueMeetingCheckInCommand(clubId: string, meetingId: string) {
   const { user } = await requireClubPermission(clubId, ["meetings.attendance"]);
   return prisma.$transaction(async (tx) => {
@@ -160,7 +176,7 @@ async function issueMeetingCheckInCommand(clubId: string, meetingId: string) {
       expiresAt,
     });
     return { token, expiresAt: expiresAt.toISOString(), shortCode, shortUrl };
-  });
+  }, checkInLimits);
 }
 async function closeMeetingCheckInCommand(clubId: string, meetingId: string) {
   await requireClubPermission(clubId, ["meetings.attendance"]);
@@ -172,7 +188,7 @@ async function closeMeetingCheckInCommand(clubId: string, meetingId: string) {
     await tx.meetingCheckInToken.deleteMany({ where: { meetingId } });
     await closeMeetingCheckInShortLinks(tx, meetingId);
     return { success: true };
-  });
+  }, checkInLimits);
 }
 async function checkInMeetingCommand(
   meetingId: string,
@@ -258,12 +274,13 @@ async function checkInMeetingCommand(
     const attendance = await tx.eventAttendance.create({
       data: { eventId: meetingId, studentId: user.id },
     });
-    revalidatePath("/", "layout");
+    // No revalidatePath: attendance is only read per request, and "/" + "layout" would expire every
+    // shared cache app-wide once per person in the room (as actions/applications.ts explains).
     return {
       status: "checked-in",
       checkedInAt: attendance.checkedInAt.toISOString(),
     };
-  });
+  }, checkInLimits);
 }
 async function meetingAttendanceCommand(clubId: string, meetingId: string) {
   await requireClubPermission(clubId, ["meetings.attendance"]);
@@ -349,15 +366,15 @@ export async function saveMeeting(...args: Parameters<typeof saveMeetingCommand>
 }
 
 export async function issueMeetingCheckIn(...args: Parameters<typeof issueMeetingCheckInCommand>) {
-  return actionResult(() => issueMeetingCheckInCommand(...args), "issueMeetingCheckIn")
+  return actionResult(() => busyIsRetryable("meetings.check-in.issue", () => issueMeetingCheckInCommand(...args)), "issueMeetingCheckIn")
 }
 
 export async function closeMeetingCheckIn(...args: Parameters<typeof closeMeetingCheckInCommand>) {
-  return actionResult(() => closeMeetingCheckInCommand(...args), "closeMeetingCheckIn")
+  return actionResult(() => busyIsRetryable("meetings.check-in.close", () => closeMeetingCheckInCommand(...args)), "closeMeetingCheckIn")
 }
 
 export async function checkInMeeting(...args: Parameters<typeof checkInMeetingCommand>) {
-  return actionResult(() => checkInMeetingCommand(...args), "checkInMeeting")
+  return actionResult(() => busyIsRetryable("meetings.check-in.save", () => checkInMeetingCommand(...args)), "checkInMeeting")
 }
 
 export async function meetingAttendance(...args: Parameters<typeof meetingAttendanceCommand>) {
