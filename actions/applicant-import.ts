@@ -186,7 +186,8 @@ async function listImportedApplicationsCommand(raw: unknown) {
     ]);
     const asked = new Map(questions.map(q => [q.id, q]));
     const waitingEmails = rows.filter(r => r.status === "PENDING").map(r => r.email);
-    const applied = await appliedEmails(tx, clubId, waitingEmails), rejected = await emailsBarredFromReapplying(tx, clubId, waitingEmails);
+    // Who was rejected is for those who send the emails.
+    const applied = await appliedEmails(tx, clubId, waitingEmails), rejected = await emailsBarredFromReapplying(tx, clubId, canImport ? waitingEmails : []);
     const own = account?.email.toLowerCase();
     return {
       canReview, canImport, applications: windowView(window),
@@ -196,7 +197,7 @@ async function listImportedApplicationsCommand(raw: unknown) {
         // Someone with this email applied in OutClass since (their submission closes this on its own).
         appliedSince: r.status === "PENDING" && applied.has(r.email),
         // The club rejected them, so they can't submit until its next cycle and aren't emailed.
-        rejected: r.status === "PENDING" && !applied.has(r.email) && rejected.has(r.email),
+        rejected: r.status === "PENDING" && r.email !== own && !applied.has(r.email) && rejected.has(r.email),
         own: r.email === own,
         answers: (r.answers as ImportedAnswer[]).map(a => ({ prompt: asked.get(a.questionId)?.prompt ?? "Removed question", response: readable(asked.get(a.questionId)?.type, a.response) })),
         extraAnswers: r.extraAnswers as ExtraAnswer[],

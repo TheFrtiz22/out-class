@@ -93,10 +93,10 @@ test('someone who sent the form twice: their newest response is used, by the for
   assert.equal(text, 'new')
   assert.equal(rows[0].message, 'The newest of 3 responses from this email.')
   assert.match(rows[1].message, /Same email as row 2, which is newer, so that one is used/)
-  // Noon and midnight, a year change, and Google Forms' own download, across the end of daylight saving time.
+  // Noon and midnight, a year change, and Google Forms' own download.
   assert.equal(used(['12/1/2026 1:05:00 PM', 'new'], ['12/1/2026 11:59:00 AM', 'old'])[0], 'new')
   assert.equal(used(['12/1/2026 12:05:00 PM', 'new'], ['12/1/2026 12:59:00 AM', 'old'])[0], 'new')
-  assert.equal(used(['2026/11/01 1:10:00 AM EST', 'new'], ['2026/11/01 1:40:00 AM EDT', 'old'])[0], 'new')
+  assert.equal(used(['2026/12/01 1:10:00 PM EST', 'new'], ['2026/12/01 11:40:00 AM EST', 'old'])[0], 'new')
   assert.equal(used(['12/1/26 14:00:00', 'new'], ['12/31/25 14:00:00', 'old'])[0], 'new')
   // The same minute, or a time missing or unreadable on any of them: the last on the sheet, and it says so.
   assert.equal(used(['12/1/2026 9:00', 'old'], ['12/1/2026 9:00', 'new'])[0], 'new')
@@ -106,10 +106,10 @@ test('someone who sent the form twice: their newest response is used, by the for
   assert.equal(used(['25/12/2026 9:00', 'first'], ['26/11/2026 9:00', 'last'])[1][0].submittedAt, null)
 })
 
-test('the forms’ times are read as written, with the zone when they give one', () => {
+test('the forms’ times are read as written, the same from either Google download', () => {
   const at = time => run([['Timestamp', 'Email'], [time, 'ada1@virginia.edu']]).rows[0].submittedAt
-  for (const [time, iso] of [['12/1/2026 14:03:22', '2026-12-01T14:03:22.000Z'], ['12/1/2026 2:03:22 PM', '2026-12-01T14:03:22.000Z'], ['2026/12/01 2:03:22 PM EST', '2026-12-01T19:03:22.000Z'],
-    ['2026/10/01 12:00:00 AM EDT', '2026-10-01T04:00:00.000Z'], ['12/1/26 14:03', '2026-12-01T14:03:00.000Z'], ['2026-12-01 14:03:22', at('2026-12-01 14:03:22')], ['2/30/2026 9:00', null], ['12/1/2026 25:00', null], ['soon', null], ['12/1/2099 9:00', null]]) assert.equal(at(time), iso, time)
+  for (const [time, iso] of [['12/1/2026 14:03:22', '2026-12-01T14:03:22.000Z'], ['12/1/2026 2:03:22 PM', '2026-12-01T14:03:22.000Z'], ['2026/12/01 2:03:22 PM EST', '2026-12-01T14:03:22.000Z'],
+    ['2026/10/01 12:00:00 AM EDT', '2026-10-01T00:00:00.000Z'], ['12/1/26 14:03', '2026-12-01T14:03:00.000Z'], ['2026-12-01 14:03:22', at('2026-12-01 14:03:22')], ['2/30/2026 9:00', null], ['12/1/2026 25:00', null], ['soon', null], ['12/1/2099 9:00', null]]) assert.equal(at(time), iso, time)
   assert.equal(run([['Completion time', 'Email'], ['12/1/26 14:03', 'ada1@virginia.edu']]).rows[0].submittedAt, '2026-12-01T14:03:00.000Z')
 })
 

@@ -251,11 +251,17 @@ test('native applicant import: preview, import, score, send, claim via the norma
     assert.deepEqual([early.id, ivyImport.id].map(id => waiting.find(r => r.id === id).rejected), [true, false]);
     assert.deepEqual(await ok(as(importer, () => actions.sendClaimEmails({ clubId: club.id, importIds: [early.id, ivyImport.id], sendWhileClosed: true }))), { queued: 1, skipped: 1, limited: 0 });
     assert.equal((await prisma.importedApplication.findUniqueOrThrow({ where: { id: early.id } })).emailStatus, 'NONE');
+    assert.equal((await ok(as(reviewer, () => actions.listImportedApplications({ clubId: club.id })))).rows.find(r => r.id === early.id).rejected, false, 'only people who send the emails are told');
+    // Rejected between Send and delivery: not emailed.
+    await rejected(ivy, next.id);
+    assert.deepEqual(await deliver.processApplicationClaimEmails(10, club.id), { sent: 0, failed: 0, cancelled: 1 });
+    assert.ok(!sent.some(m => m.recipient === ivy.email));
+    assert.equal((await prisma.importedApplication.findUniqueOrThrow({ where: { id: ivyImport.id } })).emailStatus, 'NONE');
     // The bulk check and the one a student meets agree.
     const { reapplicationUnavailable, emailsBarredFromReapplying } = load('lib/recruitment-cycle.ts');
     const barred = await emailsBarredFromReapplying(prisma, club.id, [gil, hal, ivy].map(s => s.email));
     for (const s of [gil, hal, ivy]) assert.equal(!!(await reapplicationUnavailable(prisma, s.id, club.id)), barred.has(s.email), s.email);
-    assert.deepEqual([...barred], [gil.email]);
+    assert.deepEqual([...barred].sort(), [gil.email, ivy.email].sort());
 
     // 10. The switch off stops imports and sends, not reading the list.
     await prisma.club.update({ where: { id: club.id }, data: { features: { csvExport: false } } });

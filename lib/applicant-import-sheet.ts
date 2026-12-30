@@ -202,24 +202,23 @@ export type ApplicantSheetContext = {
 }
 
 const MAX_ANSWER = APPLICANT_SHEET_MAX_ANSWER
-/** Hours from UTC for the zones forms write after a time; another zone is read as if it were UTC. */
-const ZONE_HOURS: Record<string, number> = { EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7 }
 /** Google Sheets writes "12/1/2026 14:03:22", Google Forms' own download "2026/12/01 2:03:22 PM EST" and Microsoft
  * Forms "12/1/26 14:03:22"; anything Date can read without guessing a zone is kept. */
 function readTimestamp(raw: string): string | null {
   const text = raw.trim()
   if (!text) return null
-  const slashed = /^(?:(\d{4})\/(\d{1,2})\/(\d{1,2})|(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2}))[ T](\d{1,2}):(\d{2})(?::(\d{2}))?(?: ?([AP])M)?(?: ([A-Z]{2,5}))?$/i.exec(text)
+  const slashed = /^(?:(\d{4})\/(\d{1,2})\/(\d{1,2})|(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2}))[ T](\d{1,2}):(\d{2})(?::(\d{2}))?(?: ?([AP])M)?(?: [A-Z]{2,5})?$/i.exec(text)
   const iso = /^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(text)
   let when = NaN
   if (slashed) {
-    const [, y1, m1, d1, m2, d2, y2, hour, minute, second, half, zone] = slashed
+    const [, y1, m1, d1, m2, d2, y2, hour, minute, second, half] = slashed
     const year = +(y1 ?? (y2.length === 2 ? `20${y2}` : y2)), month = +(m1 ?? m2), day = +(d1 ?? d2)
     const hours = half ? +hour % 12 + (half.toUpperCase() === "P" ? 12 : 0) : +hour
-    // A zone-less time is read as UTC and labelled "as written on the form"; the order of rows is what matters.
+    // Read as UTC and labelled "as written on the form", zone or not, so one response reads the same from either
+    // download; the order of rows is what matters.
     const read = Date.UTC(year, month - 1, day, hours, +minute, +(second ?? 0))
     // No 13th month or 31st of June: that's another way of writing dates, so the time is unknown.
-    if (new Date(read).getUTCMonth() === month - 1 && hours < 24) when = read - (ZONE_HOURS[zone?.toUpperCase() ?? ""] ?? 0) * 3_600_000
+    if (new Date(read).getUTCMonth() === month - 1 && hours < 24) when = read
   } else if (iso) when = Date.parse(text.length === 10 ? `${text}T00:00:00Z` : text)
   return Number.isFinite(when) && when > Date.UTC(2000, 0, 1) && when < Date.now() + 86_400_000 ? new Date(when).toISOString() : null
 }
