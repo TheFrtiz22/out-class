@@ -1,4 +1,4 @@
-import type { Session } from "@supabase/supabase-js";
+import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
@@ -37,17 +37,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Once Auth reports a change (a sign-in, a refresh, a sign-out), what was read at launch no longer counts.
     let superseded = false;
+    let opening = true;
     // The app opens on the session and screens saved on this phone, without waiting for the network.
     const opened = (async () => {
       const stored = await storedSession();
-      if (!stored || superseded) return false;
-      await restoreScreens(queryClient, stored.user.id, () => !superseded);
-      if (superseded) return false;
+      if (!stored) return false;
+      await restoreScreens(queryClient, stored.user.id);
       userId.current = stored.user.id;
       keepSavingScreens(queryClient, stored.user.id);
       setSession(stored);
       return true;
-    })();
+    })().finally(() => { opening = false; });
     const confirm = async (current: Session | null, unreachable: boolean) => {
       const provisional = await opened;
       // Offline, a session due for renewal can't be renewed. The person is still signed in; requests say they're offline.
@@ -59,10 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     // A session that can't be read (an unreadable key-store entry) reads as signed out, never as loading forever.
     supabase.auth.getSession().then(({ data, error }) => confirm(data.session, isUnreachable(error)), () => confirm(null, true));
-    const { data } = supabase.auth.onAuthStateChange((event, next) => {
-      // The session at launch, which `confirm` handles. Offline it is reported as none.
-      if (event === "INITIAL_SESSION") return;
-      superseded = true;
+    const apply = (event: AuthChangeEvent, next: Session | null) => {
       const nextId = next?.user.id ?? null;
       // A different account (or none) must never see the previous account's cached data.
       if (nextId !== userId.current) { queryClient.clear(); clearPrivateMemory(); void clearSavedScreens(); }
@@ -74,6 +71,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       userId.current = nextId;
       setSession(next);
+    };
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      // The session at launch, which `confirm` handles. Offline it is reported as none.
+      if (event === "INITIAL_SESSION") return;
+      superseded = true;
+      // Supabase announces the stored session as SIGNED_IN while this phone is still reading it. Applied before that
+      // read is done, it would look like another account and delete the very screens the app is about to open on.
+      if (opening) void opened.then(() => apply(event, next)); else apply(event, next);
     });
     return () => data.subscription.unsubscribe();
   }, [queryClient]);

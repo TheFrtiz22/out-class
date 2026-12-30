@@ -4,6 +4,7 @@
  * reaches another account.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createClient } from "@supabase/supabase-js";
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import * as Application from "expo-application";
@@ -56,6 +57,35 @@ describe("the session at launch", () => {
     const { result } = await renderHook(useAuth, { wrapper });
     await waitFor(() => expect(result.current.session?.user.id).toBe("user-1"));
     expect(client.getQueryData(["me", null])).toEqual(me);
+  });
+
+  test("Supabase's own client announcing the stored session at launch keeps the saved screens", async () => {
+    // The real client, because what it announces and when is the point: a SIGNED_IN for the session it finds here.
+    await secureStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    await keep("user-1", "me", me);
+    const real = createClient("https://placeholder.supabase.co", "key", { auth: { storage: secureStorage, storageKey: SESSION_KEY, persistSession: true, autoRefreshToken: false, detectSessionInUrl: false } });
+    const events: string[] = [];
+    auth.getSession.mockImplementation(() => real.auth.getSession());
+    auth.onAuthStateChange.mockImplementation((listener: typeof emit) => real.auth.onAuthStateChange((event, next) => { events.push(event); listener(event, next); }));
+    const { result } = await renderHook(useAuth, { wrapper });
+    await waitFor(() => expect(events).toContain("INITIAL_SESSION"));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(events).toContain("SIGNED_IN");
+    expect(result.current.session?.user.id).toBe("user-1");
+    expect(client.getQueryData(["me", null])).toEqual(me);
+    expect(await savedKeys()).toHaveLength(1);
+  });
+
+  test.each(["SIGNED_IN", "TOKEN_REFRESHED"])("%s for the same account while the saved screens are being read keeps them", async event => {
+    await secureStorage.setItem(SESSION_KEY, JSON.stringify(expired));
+    await keep("user-1", "me", me);
+    auth.getSession.mockImplementation(() => new Promise(() => {}));
+    const renewed = { ...session, access_token: "renewed" };
+    auth.onAuthStateChange.mockImplementation((listener: typeof emit) => { listener(event, renewed); return { data: { subscription: { unsubscribe: jest.fn() } } }; });
+    const { result } = await renderHook(useAuth, { wrapper });
+    await waitFor(() => expect(result.current.session?.access_token).toBe("renewed"));
+    expect(client.getQueryData(["me", null])).toEqual(me);
+    expect(await savedKeys()).toHaveLength(1);
   });
 
   test("offline with an expired session stays signed in", async () => {
