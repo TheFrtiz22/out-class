@@ -9,6 +9,7 @@ import { assertClubOperational } from "@/lib/club-suspension";
 import { auditSupportAction } from "@/utils/support-audit";
 import { clubHasFeature } from "@/utils/club-features";
 import { ActionError, actionResult } from "@/lib/action-result";
+import { boundedParse } from "@/lib/bounded-input";
 import { SCORE_IMPORT_PERMISSIONS } from "@/lib/permissions";
 import { interviewCapabilities } from "@/lib/interview-access";
 import {
@@ -152,7 +153,7 @@ async function classify(tx: AppTransactionClient, clubId: string, roundId: strin
 }
 
 async function previewScoreSheetCommand(raw: unknown): Promise<ScoreSheetPreview> {
-  const data = input.parse(raw);
+  const data = boundedParse(input, raw);
   const { user } = await requireClubPermission(data.clubId, [...caps]);
   const rows = parseScoreSheet(data.csv);
   await assertUnderRateLimit(user.id);
@@ -168,7 +169,7 @@ async function previewScoreSheetCommand(raw: unknown): Promise<ScoreSheetPreview
 }
 
 async function confirmScoreSheetCommand(raw: unknown): Promise<ScoreSheetResult> {
-  const data = confirmInput.parse(raw);
+  const data = boundedParse(confirmInput, raw);
   const { user } = await requireClubPermission(data.clubId, [...caps]);
   const rows = parseScoreSheet(data.csv);
   await assertUnderRateLimit(user.id);
