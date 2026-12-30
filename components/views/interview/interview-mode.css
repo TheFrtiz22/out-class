@@ -172,6 +172,24 @@
 .oc-room-avatar { width: 32px; height: 32px; border: 2px solid var(--card); font-size: var(--oc-text-caption); font-weight: var(--oc-weight-semibold); }
 .oc-room-avatar + .oc-room-avatar { margin-left: -8px; }
 .oc-interview-room.oc-interview-room .oc-focused-interview .oc-room-exit { min-height: 40px; }
+/* Interviewer chat: a floating panel over the notes column; it never moves the room's own layout. */
+.oc-interview-room.oc-interview-room .oc-focused-interview .oc-room-chat-trigger { min-height: 40px; }
+.oc-room-chat-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--oc-radius-full); background: var(--primary); color: var(--primary-foreground); font-size: var(--oc-text-caption); font-weight: var(--oc-weight-semibold); font-variant-numeric: tabular-nums; }
+.oc-room-chat { position: fixed; z-index: 39; right: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; width: min(21rem, calc(100vw - 2rem)); height: min(26rem, calc(100dvh - 9rem)); border: 1px solid var(--border); border-radius: var(--oc-radius-lg); background: var(--card); color: var(--foreground); box-shadow: var(--oc-glass-light-depth); overflow: hidden; }
+.oc-focused-interview:has(.oc-room-invitation) .oc-room-chat { bottom: 14rem; height: min(26rem, calc(100dvh - 22rem)); }
+.oc-room-chat-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 12px 8px 10px 16px; border-bottom: 1px solid var(--border); }
+.oc-interview-room.oc-interview-room .oc-room-chat-head h2 { font-family: var(--oc-font-sans); font-size: var(--oc-text-small); font-weight: var(--oc-weight-semibold); line-height: 1.4; }
+.oc-room-chat-head p, .oc-room-chat-author, .oc-room-chat-empty { font-size: var(--oc-text-caption); color: var(--muted-foreground); }
+.oc-room-chat-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px; }
+.oc-room-chat-log ul { display: flex; flex-direction: column; gap: 6px; }
+.oc-room-chat-log li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; max-width: 85%; }
+.oc-room-chat-log li[data-mine="true"] { align-self: flex-end; align-items: flex-end; }
+.oc-room-chat-log li > p { padding: 7px 12px; border-radius: var(--oc-radius-lg); background: var(--muted); font-size: var(--oc-text-small); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.oc-room-chat-log li[data-mine="true"] > p { background: var(--primary); color: var(--primary-foreground); }
+.oc-room-chat-log li[data-pending="true"] > p { opacity: .65; }
+.oc-room-chat-failed { font-size: var(--oc-text-caption); color: var(--destructive); }
+.oc-room-chat-compose { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.oc-interview-room.oc-interview-room .oc-room-chat-compose textarea { min-height: 40px; max-height: 7rem; padding: 8px 12px; resize: none; }
 .oc-room-toolbar-start { display: flex; min-width: 0; align-items: center; gap: 14px; }
 .oc-room-divider { width: 1px; height: 24px; flex-shrink: 0; background: var(--border); }
 .oc-room-candidate:empty { display: none; }
