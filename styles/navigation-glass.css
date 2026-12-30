@@ -61,6 +61,16 @@
   --oc-glass-chip-radius: .75rem;
   --oc-glass-row-radius: .875rem;
 }
+/* The dark projector: controls take its own card colour, not the light page's. */
+[data-theme="present"], .oc-focus-frame:has(.oc-present-surface) .oc-focus-bar {
+  --oc-control-fill: var(--card);
+  --oc-control-edge: color-mix(in srgb, var(--foreground) 28%, transparent);
+  --oc-control-depth: none;
+}
+[data-theme="present-light"], .oc-focus-frame:has([data-theme="present-light"]) .oc-focus-bar {
+  --oc-control-fill: var(--oc-content-solid);
+  --oc-control-edge: color-mix(in srgb, var(--school-primary) 18%, transparent);
+}
 
 /* Content surfaces: the same optics as navigation, for page cards and controls.
    glass = light card WITHOUT blur; glass-raised = light, blur allowed; glass-navy = the rail's
@@ -194,6 +204,10 @@
   :is(.oc-header-club-menu, .oc-floating-account-menu, .oc-notification-item-menu, .oc-navigation-search) { animation: none !important; transition: none !important; }
 }
 @media (forced-colors: active) {
+  [data-theme="present"], .oc-focus-frame:has(.oc-present-surface) .oc-focus-bar, [data-theme="present-light"], .oc-focus-frame:has([data-theme="present-light"]) .oc-focus-bar {
+    --oc-control-fill: Canvas;
+    --oc-control-edge: CanvasText;
+  }
   :root {
     --oc-glass-light-solid: Canvas;
     --oc-glass-navy-solid: Canvas;

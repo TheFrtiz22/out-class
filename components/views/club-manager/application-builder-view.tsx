@@ -189,9 +189,10 @@ export function ApplicationBuilderView({
     );
   if (demo.isDemoEnabled)
     return (
-      <p className="text-sm text-muted-foreground">
-        Exit Demo Mode to edit the application.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">Exit Demo Mode to edit the application.</p>
+        {tools}
+      </div>
     );
   const locked = busy || !draftSave.ready || draftSave.recovery != null;
   function changeType(q: QuestionDraft, type: QuestionDraft["type"]) {

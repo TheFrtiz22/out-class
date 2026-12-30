@@ -46,7 +46,7 @@ export function AvailabilityRequirementScreen({ initial }: { initial: Availabili
 
   if (done) return <main id="availability-requirement" className="mx-auto w-full max-w-[var(--oc-content-width)] px-4 py-10 sm:px-6"><LoadingState label="Opening OutClass…" /></main>
   return <main id="availability-requirement" className="mx-auto w-full max-w-[var(--oc-content-width)] space-y-5 px-4 py-10 sm:px-6" aria-labelledby="availability-requirement-title">
-    <PageHeader title="When are you usually free?" titleId="availability-requirement-title" description="Mark when you’re usually free so your clubs can pick meeting times. Change it anytime in Settings." />
+    <PageHeader title="When are you usually free?" titleId="availability-requirement-title" description="Mark when you’re usually free, or tick the box below if you have no regular free time. Your clubs use this to pick meeting times." />
     <AvailabilityEditor initial={initial} title="Your usual week" onSaved={value => { setSaved(value); if (scheduleHasAvailability(value.schedule)) setNone(false) }} />
     <div className="space-y-3">
       {!hasTimes && <label className="flex min-h-11 items-center gap-3 text-sm"><input ref={noneBox} type="checkbox" className="oc-checkbox" checked={none} disabled={busy} onChange={event => { setNone(event.target.checked); if (event.target.checked) setError("") }} />I don’t have regular free time right now</label>}

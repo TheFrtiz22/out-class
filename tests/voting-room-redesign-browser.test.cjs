@@ -55,7 +55,7 @@ test('audience slide: long notes fit one screen at 1920×1080 and 1280×720; ope
   const bg=()=>page.locator('.vr-aud').evaluate(e=>getComputedStyle(e).backgroundColor);
   assert.equal(await page.locator('.vr-aud').getAttribute('data-theme'),'present');assert.equal(await bg(),'rgb(15, 28, 43)');
   await page.locator('.vr-aud').hover();await page.getByRole('group',{name:'Slide theme'}).getByRole('button',{name:'Light'}).click();
-  assert.equal(await page.locator('.vr-aud').getAttribute('data-theme'),'present-light');assert.equal(await bg(),'rgb(246, 245, 241)');
+  assert.equal(await page.locator('.vr-aud').getAttribute('data-theme'),'present-light');assert.equal(await bg(),'rgb(239, 237, 230)');
   await page.reload();await page.getByRole('heading',{name:'QA Applicant One',exact:true}).waitFor();assert.equal(await page.locator('.vr-aud').getAttribute('data-theme'),'present-light');
   // The theme switch stays out of sight on the projector until hovered or focused.
   await page.mouse.move(0,0);await page.locator('.vr-aud-footer').hover({position:{x:1,y:1}});

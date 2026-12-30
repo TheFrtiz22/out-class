@@ -26,7 +26,7 @@ test('uploading scores: a corrected score is offered, never assumed; Excel’s p
       const calls = () => page.evaluate(() => window.calls.map(c => c.slice(0, 3))), button = name => page.getByRole('button', { name, exact: true })
       const pick = buffer => page.locator('input[type=file]').setInputFiles({ name: 'scores.csv', mimeType: 'text/csv', buffer })
       // No round is picked for the leader, and the sheet waits for one.
-      await page.getByText('Choose the round these scores are from first, then the sheet.').waitFor()
+      await page.getByText('Choose the round first.').waitFor()
       assert.equal(await page.getByLabel('Round').inputValue(), ''); assert.ok(await page.locator('input[type=file]').isDisabled())
       await page.getByLabel('Round').selectOption('r1')
       // Saved by Excel as plain CSV: é and ’ in Windows' encoding.

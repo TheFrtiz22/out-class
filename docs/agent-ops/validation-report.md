@@ -932,3 +932,11 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - `voting-room-scale-native` has a new part: the viewer read projects exactly what the full read does, for every member, with voting open, closed, decided, in a second pass and with nobody on screen; a slide touches no ballot. It and six other voting, decision and interview native suites pass. The "Decide › Send: fixed statements" part is off by one statement now and then on a busy machine; the same failure was reproduced on main without this change.
 - 1,112 related unit tests pass, 16 skipped (need a database). 48 voting browser tests pass. Typecheck, lint, test:migrations and build pass. The complete suite runs in CI only.
 - Not verified: production or staging.
+
+## 2026-12-30 — Website simplified (`ui/simplify-web`)
+
+- 549 support texts rewritten: 8,010 to 4,728 words in them, 16,360 to 12,737 across the signed-in website. Same actions, permissions and data; no schema change.
+- 40 screens photographed before and after on a disposable stack at 1440 px, and the main ones at 390 px, and looked at.
+- All 718 non-browser and 138 browser test files ran on this branch in parts, not as one run. Failures were expectations of old text, sizes or structure, updated and rerun, except two real ones that were fixed: a light button on the dark voting projector (text could not be read) and the Review settings menu missing in Demo Mode. Tests that need a database are skipped here (46 in the browser part) and run in CI.
+- Typecheck, lint, ui-controls, token check and production build pass.
+- Not verified: production, staging, Safari or a real phone.
