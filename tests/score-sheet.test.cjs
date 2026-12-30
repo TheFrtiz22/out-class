@@ -64,7 +64,7 @@ test('explains every row it won’t add, matches applicants never by name, and r
   assert.deepEqual([rows[0].reviewerMatched, rows[0].reviewerMemberId, rows[0].reviewerKey], [true, 'm1', 'member:m1'])
   assert.deepEqual([rows[1].reviewerMatched, rows[1].reviewerMemberId, rows[1].reviewerKey], [false, null, 'name:alex from sheet'])
   assert.match(rows[1].message, /kept as written/)
-  assert.deepEqual(sheet.scoreSheetSummary(rows), { ready: 2, unmatched: 1, already: 0, skipped: 1, problems: 7 })
+  assert.deepEqual(sheet.scoreSheetSummary(rows), { ready: 2, unmatched: 1, already: 0, skipped: 1, problems: 7, checkNames: 0, checkReviewers: 0, highest: 9 })
 })
 
 test('an email that isn’t a member’s is never kept as the reviewer: name only', () => {
@@ -102,6 +102,78 @@ test('notes come only with interview results; the browser gets no IDs or note te
   assert.equal(sheet.scoreKindForRound('GROUP_INTERVIEW'), 'INTERVIEW'); assert.equal(sheet.scoreKindForRound('APPLICATION_REVIEW'), 'REVIEW')
 })
 
+test('a score that says what it is out of must match the picked scale; a sheet with nothing above 5 is questioned at 10', () => {
+  for (const [text, scale] of [['4/5', 10], ['4 / 5', 100], ['8/10', 5], ['80/100', 10], ['17/20', 10], ['4/x', 5]]) assert.equal(sheet.convertScore(text, scale), null, `${text} of ${scale}`)
+  assert.deepEqual([sheet.convertScore('8/10', 10), sheet.convertScore('80/100', 100), sheet.convertScore('3.5/5', 5)], [{ original: 8, score: 8 }, { original: 80, score: 8 }, { original: 3.5, score: 7 }])
+  const lines = ['Email,Reviewer,Score', 's1@virginia.edu,Alex,4/5', 's2@virginia.edu,Alex,5']
+  const wrong = sheet.classifyScoreSheet(parse(lines), ctx())
+  assert.deepEqual(statuses(wrong), ['BAD_SCORE', 'READY'])
+  assert.match(wrong[0].message, /“4\/5” is out of 5, but the sheet is set to out of 10/)
+  assert.deepEqual(statuses(sheet.classifyScoreSheet(parse(lines), ctx({ scale: 5 }))), ['READY', 'READY'])
+  assert.equal(sheet.scoreSheetSummary(wrong).highest, 5)
+  assert.deepEqual([sheet.looksOutOfFive(10, 5), sheet.looksOutOfFive(10, 5.5), sheet.looksOutOfFive(5, 5), sheet.looksOutOfFive(10, null)], [true, false, false, false])
+  assert.match(read('components/score-sheet-importer.tsx'), /looksOutOfFive\(preview\.scale, preview\.summary\.highest\) && <p role="status"/)
+})
+
+test('an exported sheet comes back without counting anyone twice: reviewer emails, “(imported)” rows and members written by name', () => {
+  const exports = load('lib/club-exports.ts')
+  for (const header of [exports.REVIEWER_SCORES_HEADER, exports.INTERVIEW_RESULTS_HEADER]) assert.match(header.at(-1), /er email$/, 'the reviewer’s email is in both exports')
+  const id = '00000000-0000-4000-8000-00000000000a', members = { reviewed: new Set(['a:m1']), membersByName: new Map([['lead person', ['m1']], ['sam two', ['m2', 'm3']]]),
+    reviewerByEmail: new Map([['lead@virginia.edu', { memberId: 'm1', name: 'Lead Person' }]]) }
+  const header = exports.REVIEWER_SCORES_HEADER.join(',')
+  const back = sheet.classifyScoreSheet(parse([header, `${id},ab1c,Mia,Chen,First interview,Lead Person,2026-12-01,8,lead@virginia.edu`, `${id},ab1c,Mia,Chen,First interview,Priya Alum (imported),2026-12-02,6,`]), ctx(members))
+  assert.deepEqual(statuses(back), ['ALREADY_REVIEWED', 'ALREADY_IMPORTED'])
+  // An older export, or any sheet with names only: the member's own review still counts once.
+  const names = sheet.classifyScoreSheet(parse(['Email,Reviewer,Score', 's1@virginia.edu,lead  person,8', 's2@virginia.edu,Lead Person,7', 's2@virginia.edu,Sam Two,6', 's2@virginia.edu,Alex,6']), ctx(members))
+  assert.deepEqual(statuses(names), ['ALREADY_REVIEWED', 'READY', 'READY', 'READY'])
+  assert.deepEqual(names.map(r => r.checkReviewer), [false, true, true, false]); assert.match(names[1].message, /A club member has this name/)
+  assert.equal(sheet.scoreSheetSummary(names).checkReviewers, 2)
+  // The same reviewer by email on one row or upload and by name on another is one reviewer.
+  const mixed = parse(['Email,Reviewer,Reviewer email,Score', 's2@virginia.edu,Lead,lead@virginia.edu,8', 's2@virginia.edu,Lead Person,,7'])
+  assert.deepEqual(statuses(sheet.classifyScoreSheet(mixed, ctx(members))), ['READY', 'DUPLICATE'])
+  assert.deepEqual(statuses(sheet.classifyScoreSheet(mixed.slice(0, 1), ctx({ ...members, imported: new Set(['b:name:lead person']) }))), ['ALREADY_IMPORTED'])
+  // Two members with the same name, each matched by email, are two reviewers.
+  const twins = { membersByName: new Map([['sam two', ['m2', 'm3']]]), reviewerByEmail: new Map([['sam2@virginia.edu', { memberId: 'm2', name: 'Sam Two' }], ['sam3@virginia.edu', { memberId: 'm3', name: 'Sam Two' }]]) }
+  assert.deepEqual(statuses(sheet.classifyScoreSheet(parse(['Email,Reviewer,Reviewer email,Score', 's2@virginia.edu,Sam Two,sam2@virginia.edu,8', 's2@virginia.edu,Sam Two,sam3@virginia.edu,6']), ctx(twins))), ['READY', 'READY'])
+  assert.deepEqual(statuses(sheet.classifyScoreSheet(mixed.slice(1), ctx({ ...members, imported: new Set(['b:member:m1']) }))), ['ALREADY_IMPORTED'])
+})
+
+test('an email or computing ID means this season’s application; an earlier season’s needs its OutClass ID', () => {
+  const at = n => new Date(Date.UTC(2026, 0, n)), app = (id, over = {}) => ({ id, status: 'IN_REVIEW', submittedAt: at(1), recruitmentCycle: { archivedAt: null }, ...over })
+  const order = (...apps) => [apps, [...apps].reverse()].map(list => [...list].sort(sheet.currentApplicationFirst).map(a => a.id).join())
+  const last = app('last', { status: 'REJECTED', submittedAt: at(20), recruitmentCycle: { archivedAt: at(25) } }), now = app('now', { submittedAt: null })
+  assert.deepEqual(order(last, now), ['now,last', 'now,last'], 'whichever order the database lists them in')
+  assert.deepEqual(order(app('rejected', { status: 'REJECTED', submittedAt: at(9) }), app('open')), ['open,rejected', 'open,rejected'])
+  assert.deepEqual(order(app('older', { status: 'REJECTED' }), app('newer', { status: 'REJECTED', submittedAt: at(5) }), app('legacy', { status: 'REJECTED', recruitmentCycle: null })), ['newer,legacy,older', 'newer,legacy,older'])
+
+  const old = { applicationId: 'old', inRound: true, personId: 'p1', earlierSeason: true }, current = { applicationId: 'a', inRound: true, personId: 'p1' }
+  const id = '00000000-0000-4000-8000-0000000000ff', only = { byEmail: new Map([['s1@virginia.edu', old]]), byOutclassId: new Map([[id, old]]) }
+  const rows = sheet.classifyScoreSheet(parse(['OutClass ID,Email,Reviewer,Score', ',s1@virginia.edu,Alex,8', `${id},,Alex,8`]), ctx(only))
+  assert.deepEqual(statuses(rows), ['EARLIER_SEASON', 'READY']); assert.match(rows[0].message, /use its OutClass ID/)
+  assert.equal(sheet.scoreSheetSummary(rows).problems, 1)
+  // Both columns, same person, two seasons: the OutClass ID decides.
+  const both = sheet.classifyScoreSheet(parse(['OutClass ID,Email,Reviewer,Score', `${id},s1@virginia.edu,Alex,8`]), ctx({ ...only, byEmail: new Map([['s1@virginia.edu', current]]) }))
+  assert.deepEqual([both[0].status, both[0].applicationId], ['READY', 'old'])
+})
+
+test('a name that doesn’t fit the matched person is flagged, never revealed, and never asked where names are hidden', () => {
+  const people = { byEmail: new Map([['s1@virginia.edu', { applicationId: 'a', inRound: true, name: { first: 'Ana', last: 'Brooks' } }], ['s2@virginia.edu', { applicationId: 'b', inRound: true, name: null }]]) }
+  const rows = sheet.classifyScoreSheet(parse(['Email,Name,Reviewer,Score', 's1@virginia.edu,Cara Diaz,Alex,8', 's1@virginia.edu,Annie Brooks,Sam,8', 's1@virginia.edu,,Kim,8', 's2@virginia.edu,Cara Diaz,Alex,8']), ctx(people))
+  assert.deepEqual(rows.map(r => [r.status, r.checkName]), [['READY', true], ['READY', false], ['READY', false], ['READY', false]])
+  assert.match(rows[0].message, /^Check this row\. The name doesn’t match the applicant with this email\./)
+  assert.equal(sheet.scoreSheetSummary(rows).checkNames, 1)
+  const sent = JSON.stringify(sheet.scoreSheetRows(rows)); for (const hidden of ['Ana', '"Brooks"', 'first', 'personId']) assert.ok(!sent.includes(hidden), hidden)
+  assert.match(read('actions/score-import.ts'), /name: profile && !blind && !a\.round\.anonymousReview \? /)
+})
+
+test('an upload can be undone as a whole, right away or by choosing the same file again', () => {
+  const src = read('actions/score-import.ts'), dialog = read('components/score-sheet-importer.tsx')
+  assert.match(src, /undoScoreSheetCommand[\s\S]*?await authorize\(tx, data\.clubId, user\.id, true\);[\s\S]*?importedScore\.deleteMany\(\{ where: thisSheet\(data\.clubId, data\.roundId, fileHash, user\.id, member\.id\) \}\)/, 'same people as the upload; only this file, only this round')
+  assert.match(dialog, /onClick=\{\(\) => void undo\(\)\}>Undo this upload<\/Button>/)
+  assert.match(dialog, /preview\.fromThisSheet > 0 && [\s\S]*?Undo that upload<\/Button>/)
+  assert.match(dialog, /confirmDialog\(\{ title: "Undo this upload\?"/)
+})
+
 test('the average counts imported scores and says so; they never fill or excuse a panel seat', () => {
   const s = summary.submittedScoreSummary([{ interviewerId: 'm1', score: 8, submittedAt: new Date() }], ['m1', 'm2'], [{ id: 'i1', score: 6 }, { id: 'i2', score: 11 }])
   assert.deepEqual(s, { average: 7, submitted: 2, required: 2, provisional: true, imported: 1 }, 'm2 still owes a review; the out-of-range import is ignored')
@@ -126,9 +198,11 @@ test('the action: president-only permission, interview leadership, the switch, t
   assert.match(src, /const computingIds = blind \? \[\] : lower/, 'blind rounds read no computing IDs or emails')
   assert.match(src, /removeImportedScoreCommand[\s\S]*const member = await authorize\(tx, data\.clubId, user\.id, true\);/, 'removal: same people as the upload')
   assert.match(src, /const notOwnOrRecused = \(userId: string, memberId: string\) => \(\{ studentId: \{ not: userId \}, recusals: \{ none: \{ memberId, liftedAt: null \} \} \}\);/)
-  assert.equal(src.match(/\.\.\.notOwnOrRecused\(/g).length, 2, 'matching and removal both skip own and recused applications')
-  for (const a of ['recruitment.scores.sheet-import', 'recruitment.scores.sheet-preview', 'recruitment.scores.import-remove']) assert.ok(src.includes(a), a)
-  assert.deepEqual([...src.matchAll(/^export async function (\w+)/gm)].map(m => m[1]), ['previewScoreSheet', 'confirmScoreSheet', 'removeImportedScore'])
+  assert.equal(src.match(/\.\.\.notOwnOrRecused\(/g).length, 2, 'removal and undo skip own and recused applications')
+  assert.match(src, /OR: or, studentId: \{ not: userId \} \},\n\s+select: \{ id: true, studentId: true, recusals: \{ where: \{ memberId: member\.id, liftedAt: null \}/, 'and so does matching')
+  assert.match(src, /if \(!steppedAway\.has\(a\.id\)\) byOutclassId\.set/)
+  for (const a of ['recruitment.scores.sheet-import', 'recruitment.scores.sheet-preview', 'recruitment.scores.import-remove', 'recruitment.scores.sheet-undo']) assert.ok(src.includes(a), a)
+  assert.deepEqual([...src.matchAll(/^export async function (\w+)/gm)].map(m => m[1]), ['previewScoreSheet', 'confirmScoreSheet', 'undoScoreSheet', 'removeImportedScore'])
 })
 
 test('every average that other reviewers’ scores feed takes imported scores under the same check', () => {
