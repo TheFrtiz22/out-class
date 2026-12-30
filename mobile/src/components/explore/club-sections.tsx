@@ -1,5 +1,4 @@
 import { Image } from "expo-image";
-import * as WebBrowser from "expo-web-browser";
 import { type ReactNode, useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -10,12 +9,13 @@ import { PlacementCarousel } from "~/components/explore/placement-carousel";
 import { Text } from "~/components/text";
 import { Card, ClubMark, Divider, IconButton, Press, TARGET } from "~/components/ui";
 import { config } from "~/lib/config";
+import { openExternal } from "~/lib/links";
 import { useTheme } from "~/lib/theme";
 import type { PublicClub, PublicClubEvent, PublicMarketing, PublicMarketingSection } from "~/lib/types";
 
-/** Opens a club's outbound link: web pages in the in-app browser, everything else (mailto:) by the system. */
+/** Opens a club's outbound link: web pages through `openExternal`, everything else (mailto:) by the system. */
 export function openLink(url: string) {
-  if (/^https?:\/\//i.test(url)) void WebBrowser.openBrowserAsync(url).catch(() => {});
+  if (/^https?:\/\//i.test(url)) void openExternal(url);
   else void Linking.openURL(url).catch(() => {});
 }
 

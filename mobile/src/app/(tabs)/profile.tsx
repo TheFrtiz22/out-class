@@ -38,7 +38,7 @@ export default function Profile() {
   const [lastSection, setLastSection] = useState<ProfileSectionId>("identity");
   // A photo chosen in this session shows at once; the saved one comes through the media route.
   const [localPhoto, setLocalPhoto] = useState<string | null>(null);
-  const [resumeNote, setResumeNote] = useState("");
+  const [linkNote, setLinkNote] = useState("");
   const [alumniEditing, setAlumniEditing] = useState(false);
   const profile = query.data?.profile ?? null;
   const edit = (section: ProfileSectionId) => { setLastSection(section); setEditing(section); };
@@ -92,15 +92,15 @@ export default function Profile() {
             {/* The three profile actions share one row under the name block. Each is as wide as its label, plus a share of what is left, so "LinkedIn" stays on one line on a small phone. */}
             <View testID="profile-actions" style={{ flexDirection: "row", gap: 8 }}>
               <Button size="compact" variant="secondary" icon={Pencil} testID="profile-edit" label="Edit" accessibilityHint="Edit your profile" onPress={() => edit("identity")} style={{ flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 }} />
-              {linkedin ? <Button size="compact" variant="secondary" icon={Linkedin} testID="profile-linkedin-open" label="LinkedIn" accessibilityHint="Opens in the browser" onPress={() => { openExternal(linkedin); }} style={{ flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 }} /> : null}
+              {linkedin ? <Button size="compact" variant="secondary" icon={Linkedin} testID="profile-linkedin-open" label="LinkedIn" accessibilityHint="Opens LinkedIn" onPress={async () => { setLinkNote(""); if (!(await openExternal(linkedin))) setLinkNote("LinkedIn couldn’t open. Try again."); }} style={{ flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 }} /> : null}
               {resume ? <Button size="compact" variant="secondary" icon={FileText} testID="profile-resume-view" label="Resumé" accessibilityHint="Opens your resumé in the browser" onPress={async () => {
-                setResumeNote("");
+                setLinkNote("");
                 if (/^https?:\/\//i.test(resume)) { openExternal(resume); return; }
                 // An uploaded PDF: the owner's own file, through the media route.
-                if (isStoragePath(profile.resumeUrl) ? !(await openPrivateDocument("resumes", { path: profile.resumeUrl! })) : !(await openOnWeb(resume))) setResumeNote(errorMessage(null));
+                if (isStoragePath(profile.resumeUrl) ? !(await openPrivateDocument("resumes", { path: profile.resumeUrl! })) : !(await openOnWeb(resume))) setLinkNote(errorMessage(null));
               }} style={{ flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 }} /> : null}
             </View>
-            {resumeNote ? <Text variant="small" accessibilityRole="alert" color={colors.destructive}>{resumeNote}</Text> : null}
+            {linkNote ? <Text variant="small" accessibilityRole="alert" color={colors.destructive}>{linkNote}</Text> : null}
             <AlumniBanner />
 
             <Columns
