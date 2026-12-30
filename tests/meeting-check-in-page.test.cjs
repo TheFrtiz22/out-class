@@ -15,7 +15,7 @@ const nodes = n => !n || typeof n !== 'object' ? [] : Array.isArray(n) ? n.flatM
 const text = n => typeof n === 'string' || typeof n === 'number' ? String(n) : Array.isArray(n) ? n.map(text).join('') : n?.props ? text(n.props.children) : ''
 const settle = () => new Promise(resolve => setTimeout(resolve, 15))
 
-function page({ getMeeting, checkInMeeting }) {
+function page({ getMeeting, checkInMeeting, session = () => undefined }) {
   const slots = [], effects = []
   let index = 0
   const react = {
@@ -30,7 +30,7 @@ function page({ getMeeting, checkInMeeting }) {
     react, '@/lib/action-result': result, '@/actions/meetings': { getMeeting, checkInMeeting },
     // The real retry with no waiting.
     '@/lib/busy-retry': { ...busy, retryWhileBusy: (run, options) => busy.retryWhileBusy(run, { ...options, sleep: async () => {} }) },
-    '@/contexts/auth-context': { useAuth: () => ({ user, loading: false }) }, '@/contexts/demo-mode': { useDemoMode: () => ({ isDemoEnabled: false }) },
+    '@/contexts/auth-context': { useAuth: () => ({ user, loading: false, currentSessionUserId: session }) }, '@/contexts/demo-mode': { useDemoMode: () => ({ isDemoEnabled: false }) },
     '@/contexts/time-zone': { useTimeZone: () => 'America/New_York' }, '@/lib/time-format': { formatDateTime: () => 'now' },
     '@/lib/graduation': { isAlumniProfile: () => false, ALUMNI_REFUSALS: {} }, '@/components/ui/button': { Button: 'button' },
   }, { window: { location: { href: `https://x.test/check-in?meetingId=m#token=t` }, history: { replaceState() {} } }, navigator: { onLine: true } })
@@ -69,4 +69,14 @@ test('a refused meeting keeps the button off, and a refused check-in is sent onc
   const expired = page({ getMeeting: async () => actionSuccess({ title: 'Info session' }), checkInMeeting: async () => { saves++; return actionFailure('This code has expired.', 'CLOSED') } })
   await expired.button(await expired.show()).props.onClick()
   assert.equal(saves, 1); assert.match(text(await expired.show()), /This code has expired/)
+})
+
+test('a retry is never sent as another account that signed in meanwhile', async () => {
+  for (const next of ['someone-else', null]) {
+    let saves = 0, current = 'student'
+    const p = page({ session: () => current, getMeeting: async () => actionSuccess({ title: 'Info session' }),
+      checkInMeeting: async () => { saves++; current = next; return actionFailure('This is taking longer than usual.', 'WRITE_TIMEOUT') } })
+    await p.button(await p.show()).props.onClick()
+    assert.equal(saves, 1); assert.match(text(await p.show()), /sign-in changed/)
+  }
 })

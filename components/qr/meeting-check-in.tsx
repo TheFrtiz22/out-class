@@ -5,7 +5,7 @@ import { userMessage } from "@/lib/user-message"
 import { PageHeader } from "@/components/ui/page-header";
 import { LoadingState } from "@/components/ui/loading-state"
 import { useEffect, useRef, useState } from "react";
-import { busyRetryClass, isBusyRetryAborted, retryWhileBusy } from "@/lib/busy-retry";
+import { busyRetryClass, isBusyRetryAborted, retryWhileBusy, SignInChangedError } from "@/lib/busy-retry";
 import { useAuth } from "@/contexts/auth-context";
 import { ALUMNI_REFUSALS, isAlumniProfile } from "@/lib/graduation";
 import { useDemoMode } from "@/contexts/demo-mode";
@@ -29,7 +29,7 @@ const RETRY_FOR_MS = 60_000;
 import type { CheckInResult } from "@/lib/meetings";
 import { Button } from "@/components/ui/button";
 export function MeetingCheckIn() {
-  const { user, loading } = useAuth(),
+  const { user, loading, currentSessionUserId } = useAuth(),
     demo = useDemoMode(), timeZone = useTimeZone();
   const [id, setId] = useState(""),
     [token, setToken] = useState(""),
@@ -131,9 +131,12 @@ export function MeetingCheckIn() {
               try {
                 setResult(await retryWhileBusy(() => checkInMeeting(demo.isDemoEnabled, id, token), {
                   signal: page.current?.signal, deadline: Date.now() + RETRY_FOR_MS, online, onRetry: () => setRetrying(true),
+                  // Never sent as another account that signed in (another tab) while this one was waiting.
+                  canSend: () => { const current = currentSessionUserId(); return current === undefined || current === user.id; },
                 }));
               } catch (e) {
                 if (isBusyRetryAborted(e)) return;
+                if (e instanceof SignInChangedError) return setError("Your sign-in changed, so you weren’t checked in. Scan the current code again.");
                 setError(
                   userMessage(e, "Check-in failed. Please try again."),
                 );
