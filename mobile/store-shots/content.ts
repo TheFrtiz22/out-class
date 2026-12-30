@@ -77,7 +77,7 @@ const event = (n: number, clubId: string, type: string, title: string, day: numb
   return { id: `meeting-${uuid(300 + n)}`, clubId, startTime: start.toISOString(), endTime: new Date(+start + minutes * 60_000).toISOString(), date: new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(start),
     day: Number(label(start, { day: "numeric" })), time: label(start, { hour: "numeric", minute: "2-digit" }), title, club: club.name, color: club.color, type, location, durationMinutes: minutes, ...extra };
 };
-const deadline = event(9, ids.consulting, "Deadline", "Northstar Consulting application due", 8, 23, 0, "");
+const deadline = event(9, ids.consulting, "Deadline", "Northstar Consulting application due", 8, 23, 0, "", { startTime: iso(8, 23, 59), endTime: iso(8, 23, 59), time: "11:59 PM" });
 const agenda: AgendaEvent[] = [
   event(1, ids.film, "Other", "Screening night", 0, 21, 90, "Library Theater", { response: "GOING" }),
   event(2, ids.outdoors, "Other", "Trip planning meeting", 5, 18, 60, "Student Center, Room 110"),
