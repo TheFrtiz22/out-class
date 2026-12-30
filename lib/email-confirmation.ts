@@ -144,17 +144,19 @@ export async function secureVerifiedAccount(client: SessionClient, admin: AdminC
   return { passwordSaved: saved, secured: true, recorded, session, factorBlocked: false };
 }
 
-// Failed code attempts per address and client network, failed attempts per address across all networks,
-// and all attempts per client network, from append-only audit rows.
+// Failed code attempts per address and client network, per address across all networks, and per client
+// network across all addresses, from append-only audit rows.
 export const EMAIL_CODE_WINDOW_MS = 15 * 60 * 1000;
 /** Failed attempts for one address from one client network. */
 export const EMAIL_CODE_LIMIT_PER_EMAIL_IP = 8;
 /** Failed attempts for one address across all networks: bounds guessing, and is high enough that one network cannot use it up. */
 export const EMAIL_CODE_LIMIT_PER_EMAIL = 50;
-/** All attempts from one client network. */
+/** Failed attempts from one client network, for any address. Verified codes do not count: a sign-up wave shares campus addresses. */
 export const EMAIL_CODE_LIMIT_PER_IP = 120;
 export const EMAIL_CODE_ATTEMPT_ACTION = "auth.email_code.attempt";
 export const EMAIL_CODE_SUCCESS_ACTION = "auth.email_code.success";
+/** Supabase Auth was too busy to look at the code. The code was not used, so the student should not ask for another. */
+export const EMAIL_CODE_BUSY = "Sign-in is busy right now. Your code still works. Wait a minute, then try it again.";
 /** Shown for any address once a limit is reached, whether or not an account exists. */
 export const EMAIL_CODE_LIMITED = "Too many attempts. Wait 15 minutes, then request a new code.";
 
@@ -186,8 +188,8 @@ type AttemptStore = { $transaction<T>(run: (tx: AttemptTransaction) => Promise<T
 /**
  * Reserves one attempt when the address has fewer unrefunded attempts than the limit from this network and
  * than the higher limit across all networks, and the network is under its limit; otherwise records
- * nothing. Database locks on every key keep the counts and the inserts together across app instances. A
- * successful verification refunds the attempt for the address and for the address on that network.
+ * nothing. Database locks on every key keep the counts and the inserts together across app instances.
+ * recordEmailCodeSuccess refunds the attempt on all three keys.
  */
 export async function recordEmailCodeAttempt(db: AttemptStore, email: string, ip: string | undefined, now = Date.now()) {
   const since = new Date(now - EMAIL_CODE_WINDOW_MS);
@@ -199,14 +201,14 @@ export async function recordEmailCodeAttempt(db: AttemptStore, email: string, ip
     const failed = async (targetId: string) => await count(targetId, EMAIL_CODE_ATTEMPT_ACTION) - await count(targetId, EMAIL_CODE_SUCCESS_ACTION);
     if (await failed(emailIpKey) >= EMAIL_CODE_LIMIT_PER_EMAIL_IP) return false;
     if (await failed(emailKey) >= EMAIL_CODE_LIMIT_PER_EMAIL) return false;
-    if (ipKey && await count(ipKey, EMAIL_CODE_ATTEMPT_ACTION) >= EMAIL_CODE_LIMIT_PER_IP) return false;
+    if (ipKey && await failed(ipKey) >= EMAIL_CODE_LIMIT_PER_IP) return false;
     for (const targetId of keys) await tx.auditLog.create({ data: { actorId: "anonymous", action: EMAIL_CODE_ATTEMPT_ACTION, targetId } });
     return true;
   });
 }
 
-/** A verified code does not count toward the address's limits. */
+/** A verified code, or one Auth never checked, does not count toward any limit. */
 export async function recordEmailCodeSuccess(db: { auditLog: AttemptTransaction["auditLog"] }, email: string, ip: string | undefined) {
-  for (const targetId of [attemptKey("email", email), pairKey(email, ip)])
+  for (const targetId of [attemptKey("email", email), pairKey(email, ip), ...(ip ? [attemptKey("ip", ip)] : [])])
     await db.auditLog.create({ data: { actorId: "anonymous", action: EMAIL_CODE_SUCCESS_ACTION, targetId } });
 }

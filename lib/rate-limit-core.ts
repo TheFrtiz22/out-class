@@ -34,13 +34,17 @@ export const RATE_LIMITS = {
   // Per address, and a whole club may interview behind one campus address; the per-person limit is in actions/interview-chat.ts.
   interviewChat: { name: "interview-chat", limit: 1200, windowMs: minute },
   schoolRequests: { name: "school-requests", limit: 10, windowMs: 60 * minute },
-  passwordRecovery: { name: "password-recovery", limit: 30, windowMs: 15 * minute },
+  // A reset takes two requests, and a campus network can put many students behind one address.
+  passwordRecovery: { name: "password-recovery", limit: 120, windowMs: 15 * minute },
   studentClaim: { name: "student-claim", limit: 30, windowMs: 15 * minute },
   // Per address, on top of the per-account attempt count the two-step route keeps in the database.
   twoStep: { name: "two-step", limit: 30, windowMs: 15 * minute },
-  // Per address, before the per-email and per-network attempt counts the email-code route keeps in the database.
-  emailCode: { name: "email-code", limit: 120, windowMs: 15 * minute },
-  signup: { name: "signup", limit: 60, windowMs: 60 * minute },
+  // Per address, before the per-email and per-network failure counts the email-code route keeps in the database.
+  // Those bound guessing; this bounds cost only, so it leaves room for a sign-up wave on one campus address.
+  emailCode: { name: "email-code", limit: 1200, windowMs: 15 * minute },
+  // A launch or an activities fair can put hundreds of new students behind one campus network address.
+  // The bot check, Auth's own sign-up and email limits and its one-minute wait per address still apply.
+  signup: { name: "signup", limit: 1000, windowMs: 60 * minute },
   adminElevation: { name: "admin-elevation", limit: 20, windowMs: 15 * minute },
   adminViewAs: { name: "admin-view-as", limit: 60, windowMs: 10 * minute },
   adminViewAsBlocked: { name: "admin-view-as-blocked", limit: 60, windowMs: minute },

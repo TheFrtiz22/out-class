@@ -33,11 +33,11 @@ Policies are defined in `RATE_LIMITS` (`lib/rate-limit-core.ts`). Keep this tabl
 | `/api/mobile/v1/*` (native app API, `utils/mobile-api.ts`) | IP, then account | 6000 / min per IP before the token is verified; 600 / min per account; each operation also keeps the limits of the action it calls |
 | `GET /api/calendar-feed/[token]` | IP, then token | 300 / min per IP (before the lookup; calendar services poll many feeds from shared addresses), 30 / 10 min per token |
 | `POST /api/school-requests` | IP | 10 / h (plus the existing 100/h global and 3/day per email in Postgres) |
-| `POST /api/auth/password-recovery` | IP | 30 / 15 min |
+| `POST /api/auth/password-recovery` | IP | 120 / 15 min (a reset takes two requests; campus networks share addresses) |
 | `POST /api/auth/two-step` | IP (plus per-account attempts) | 30 / 15 min |
-| `POST /api/auth/confirm-email` | IP, plus attempt counts in Postgres (see below) | 120 / 15 min per instance (campus networks share addresses) |
+| `POST /api/auth/confirm-email` | IP, plus failure counts in Postgres (see below) | 1200 / 15 min per instance (campus networks share addresses) |
 | `POST /api/auth/student-claim` | IP | 30 / 15 min |
-| Signup server action (`registerStudent`) | IP | 60 / h |
+| Signup server action (`registerStudent`) | IP | 1000 / h (a launch wave can share one campus address) |
 | `POST /api/platform/elevation` | IP | 20 / 15 min |
 | `POST /api/platform/view-as` (not `end`) | IP | 60 / 10 min |
 | "Find a meeting time" roster read (`getMeetingTimeRoster`, workspace read `meetingPlannerRoster`) | account and club | 30 / min (answers 429) |
@@ -57,9 +57,11 @@ Across instances, `lib/email-confirmation.ts` counts attempts in `AuditLog` (ins
 |---|---|---|
 | Address and client network | failed attempts (a verified code refunds one) | 8 |
 | Address, all networks | failed attempts (a verified code refunds one) | 50 |
-| Client network | all attempts | 120 |
+| Client network | failed attempts (a verified code refunds one) | 120 |
 
 Failures from one network therefore do not stop the address owner on another network, and guessing against one address stays bounded across all networks. Requests without a valid client address share one network bucket per address. Over a limit the route answers `429` with `{"error":"Too many attempts. Wait 15 minutes, then request a new code."}` (`EMAIL_CODE_LIMITED`), before calling Supabase Auth.
+
+When Supabase Auth itself answers `429`, the code was never checked: the attempt is refunded and the student is told the code still works (`EMAIL_CODE_BUSY`), so they do not request another email.
 
 These limits apply only to requests that come through this route. A client can also call Supabase Auth's verify endpoint directly with the publishable key; those calls are bounded by Supabase Auth's own verification rate limits (**Authentication → Rate Limits**), which remain the backstop.
 
@@ -73,6 +75,17 @@ These limits apply only to requests that come through this route. A client can a
 - **Signup code resend.** `supabase.auth.resend` and the email-code sign-in are called from the browser directly to Supabase Auth, so the app never handles them. They are bounded by Supabase's auth rate limits and by Turnstile or captcha. Owner: review **Authentication → Rate Limits** (email sent, OTP, verify) and enable Bot and Abuse Protection.
 - **Signup and Supabase's per-address limits.** `registerStudent` calls Supabase Auth from the server. When the request has a valid address and `SUPABASE_SECRET_KEY` is a `sb_secret_` key, it calls Auth with that key and sends the student's address as `sb-forwarded-for` (`forwardedAuthClient`), so Auth's per-address sign-up limit counts each student, not the server. Supabase skips its captcha check on secret-key calls, so OutClass runs Turnstile siteverify itself on that call even when `TURNSTILE_AUTH_ENFORCED_BY_SUPABASE` is `1`. Hosted projects honor the header only with **Authentication → Rate Limits → IP address forwarding** on; until then Auth counts the server's address, as before. `tests/signup-address-e2e.test.cjs` checks this against local Auth.
 - **Other authenticated server actions** are not limited individually. They require a session, and the Firewall rule on server-action POSTs below covers them.
+
+### Supabase Auth limits a sign-up wave needs
+
+Each new account makes one `/signup`, two `/verify` and two `PUT /user` calls to Supabase Auth. Auth counts each endpoint per address, in a bucket of 30 that refills at the configured rate, and counts all emails per project. For 500 new accounts in 10 minutes behind one campus address, set under **Authentication → Rate Limits**:
+
+| Setting | Default | Needed |
+|---|---|---|
+| Emails sent | 30 / h | 1000 / h, with a Resend plan that has no daily cap (the free plan stops at 100 a day) |
+| Sign-ups and sign-ins (`rate_limit_otp`) | 30 / 5 min | 1200 / 5 min |
+| Token verifications (`rate_limit_verify`) | 30 / 5 min | 1200 / 5 min |
+| Token refreshes, which also covers password sign-in (`rate_limit_token_refresh`) | 150 / 5 min | 1200 / 5 min |
 
 ## Vercel Firewall rules (global)
 
@@ -106,7 +119,8 @@ Notes:
 - **Never limit cron.** Rule 8 excludes `/api/internal/`, and no other rule matches it. Vercel Cron calls those routes with the bearer secret.
 - **Order.** Rules 1–7 sit above rule 8 so the narrow limits apply first. Keep rule 8 last.
 - **Campus networks.** Rules 4 and 7 count per IP, and many students can share one university address during an event. Rule 4 matches the in-app 600/min so a 200-person check-in fits. Rule 7 covers every signed-in server action (search, saves) from a shared address, which is why it sits well above the per-account search limit. Rule 1 is tighter than the in-app auth limits, so check the logs for campus addresses near 40 per 10 minutes before it is enforced. If the logs show legitimate traffic near a limit, raise the Firewall rule rather than lowering the in-app limit.
-- **Signup** (60/h in the app) is a server action, so the only Firewall rule that covers it is rule 7, plus Turnstile and Supabase's auth limits.
+- **Rule 1 must be raised before it is enforced.** Every new account and every code sign-in sends one `POST /api/auth/confirm-email`, so 40 per 600 s would stop the 41st student on a shared campus address. Set it to 1200 per 600 s first; the in-app limits still bound guessing.
+- **Signup** (1000/h in the app) is a server action, so the only Firewall rule that covers it is rule 7, plus Turnstile and Supabase's auth limits.
 - **Sign-out** is excluded from rule 1 so it always works.
 - **Attack Challenge Mode** stays available as an emergency switch. It challenges every visitor, including calendar clients, so turn it off again once an attack ends.
 - Leave the platform's default managed DDoS mitigation on. These rules add to it.
