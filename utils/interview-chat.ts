@@ -4,17 +4,18 @@ import { activeMemberWhere } from "@/lib/permissions";
 import type { InterviewScope } from "@/lib/interview-access";
 import { CHAT_IDLE_MS, CHAT_LEAVE_GRACE_MS, CHAT_ROOM_LIMIT, interviewChatTopic, type InterviewChatView } from "@/lib/interview-chat";
 
-/** The interview is done once every current panelist who opened it has submitted. */
-export async function interviewChatOpen(tx: AppTransactionClient, scope: InterviewScope, ownCompletedAt: Date | null) {
+/** The interview is done once every current panelist who opened it has submitted. `panelIds` is the approved
+ * panel of a booked room (null when unscheduled): someone taken off it can no longer finish, so they don't count. */
+export async function interviewChatOpen(tx: AppTransactionClient, scope: InterviewScope, panelIds: string[] | null, ownCompletedAt: Date | null) {
   if (!ownCompletedAt) return true;
   const { applicationId, roundId } = scope;
-  return !!await tx.interviewRecord.findFirst({ where: { applicationId, roundId, completedAt: null, interviewer: { ...activeMemberWhere, user: { disabledAt: null }, interviewAssignments: { some: { applicationId, roundId, revokedAt: null } }, recusals: { none: { applicationId, liftedAt: null } } } }, select: { id: true } });
+  return !!await tx.interviewRecord.findFirst({ where: { applicationId, roundId, completedAt: null, ...(panelIds ? { interviewerId: { in: panelIds } } : {}), interviewer: { ...activeMemberWhere, user: { disabledAt: null }, interviewAssignments: { some: { applicationId, roundId, revokedAt: null } }, recusals: { none: { applicationId, liftedAt: null } } } }, select: { id: true } });
 }
 
 /** Call before the reader's own presence is refreshed: leftovers from a room that emptied are deleted, never shown.
  * A recent message counts as someone being there, so one sent before its sender's next room poll is kept. */
-export async function readInterviewChat(tx: AppTransactionClient, scope: InterviewScope, sessionId: string, ownCompletedAt: Date | null) {
-  const open = await interviewChatOpen(tx, scope, ownCompletedAt);
+export async function readInterviewChat(tx: AppTransactionClient, scope: InterviewScope, sessionId: string, panelIds: string[] | null, ownCompletedAt: Date | null) {
+  const open = await interviewChatOpen(tx, scope, panelIds, ownCompletedAt);
   const rows = await tx.interviewChatMessage.findMany({ where: { sessionId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: CHAT_ROOM_LIMIT });
   if (!rows.length) return { open, rows };
   const recent = new Date(Date.now() - CHAT_IDLE_MS);
@@ -25,8 +26,8 @@ export async function readInterviewChat(tx: AppTransactionClient, scope: Intervi
 }
 
 /** The authorized viewer's chat. Author names are a plain read: no row locks on people who may have left. */
-export async function presentInterviewChat(tx: AppTransactionClient, scope: InterviewScope, session: { id: string }, viewer: { id: string; userId: string }, ownCompletedAt: Date | null): Promise<InterviewChatView> {
-  const { open, rows } = await readInterviewChat(tx, scope, session.id, ownCompletedAt);
+export async function presentInterviewChat(tx: AppTransactionClient, scope: InterviewScope, session: { id: string }, viewer: { id: string; userId: string }, panelIds: string[] | null, ownCompletedAt: Date | null): Promise<InterviewChatView> {
+  const { open, rows } = await readInterviewChat(tx, scope, session.id, panelIds, ownCompletedAt);
   const authorIds = [...new Set(rows.map(row => row.memberId))];
   const authors = authorIds.length ? await tx.clubMember.findMany({ where: { id: { in: authorIds }, clubId: scope.clubId }, include: { user: { select: { studentProfile: { select: { firstName: true, lastName: true } } } } } }) : [];
   const names = new Map(authors.map(author => [author.id, author.user.studentProfile ? `${author.user.studentProfile.firstName} ${author.user.studentProfile.lastName}` : "Interviewer"]));
@@ -45,8 +46,8 @@ export async function signalInterviewChat({ applicationId, roundId }: InterviewS
 }
 
 /** After someone leaves: the last person out, or anyone leaving a finished interview, clears the chat. */
-export async function clearInterviewChatOnLeave(tx: AppTransactionClient, scope: InterviewScope, sessionId: string, ownCompletedAt: Date | null) {
-  if (!await interviewChatOpen(tx, scope, ownCompletedAt) || !await tx.interviewPresence.findFirst({ where: { sessionId, seenAt: { gt: new Date(Date.now() - CHAT_LEAVE_GRACE_MS) } }, select: { id: true } }))
+export async function clearInterviewChatOnLeave(tx: AppTransactionClient, scope: InterviewScope, sessionId: string, panelIds: string[] | null, ownCompletedAt: Date | null) {
+  if (!await interviewChatOpen(tx, scope, panelIds, ownCompletedAt) || !await tx.interviewPresence.findFirst({ where: { sessionId, seenAt: { gt: new Date(Date.now() - CHAT_LEAVE_GRACE_MS) } }, select: { id: true } }))
     await tx.interviewChatMessage.deleteMany({ where: { sessionId } });
 }
 

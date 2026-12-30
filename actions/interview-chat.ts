@@ -23,21 +23,21 @@ async function sendInterviewChatMessageCommand(input: z.infer<typeof sendSchema>
   if (impersonation) throw new ActionError("Interviewer chat is unavailable during support sessions.");
   await assertSiteWritable(user.id);
   const sent = await prisma.$transaction(async tx => {
-    const { member, session, record } = await collaborationSession(tx, data, user.id);
+    const { member, session, record, panelIds } = await collaborationSession(tx, data, user.id);
     const existing = await tx.interviewChatMessage.findUnique({ where: { id: data.id } });
     if (existing) {
       if (existing.sessionId !== session.id || existing.memberId !== member.id) throw new ActionError("That message couldn’t be sent.");
-      return { sessionId: session.id, memberId: member.id, chat: await presentInterviewChat(tx, data, session, member, record.completedAt) };
+      return { sessionId: session.id, memberId: member.id, chat: await presentInterviewChat(tx, data, session, member, panelIds, record.completedAt) };
     }
     // Clears leftovers of a room that emptied before the new message would make it look occupied.
-    if (!(await readInterviewChat(tx, data, session.id, record.completedAt)).open) throw new ActionError("This interview is finished, so its chat has closed.");
+    if (!(await readInterviewChat(tx, data, session.id, panelIds, record.completedAt)).open) throw new ActionError("This interview is finished, so its chat has closed.");
     // The application lock orders sends in a room, so this count cannot race.
     if (await tx.interviewChatMessage.count({ where: { sessionId: session.id, memberId: member.id, createdAt: { gt: new Date(Date.now() - CHAT_BURST.windowMs) } } }) >= CHAT_BURST.messages)
       throw new ActionError("You’re sending messages too quickly. Wait a few seconds and try again.");
     await tx.interviewChatMessage.create({ data: { id: data.id, sessionId: session.id, memberId: member.id, body: data.body, createdAt: new Date() } });
     const kept = await tx.interviewChatMessage.findMany({ where: { sessionId: session.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: CHAT_ROOM_LIMIT + 50, select: { id: true } });
     if (kept.length > CHAT_ROOM_LIMIT) await tx.interviewChatMessage.deleteMany({ where: { id: { in: kept.slice(CHAT_ROOM_LIMIT).map(row => row.id) } } });
-    return { sessionId: session.id, memberId: member.id, chat: await presentInterviewChat(tx, data, session, member, record.completedAt) };
+    return { sessionId: session.id, memberId: member.id, chat: await presentInterviewChat(tx, data, session, member, panelIds, record.completedAt) };
   }, interviewTransactionOptions);
   await signalInterviewChat(data, sent.sessionId, sent.memberId);
   return sent.chat;
@@ -49,8 +49,8 @@ async function getInterviewChatCommand(input: z.infer<typeof interviewScopeSchem
   if (impersonation) return null;
   try {
     return await prisma.$transaction(async tx => {
-      const { member, session, record } = await collaborationSession(tx, data, user.id, true);
-      return presentInterviewChat(tx, data, session, member, record.completedAt);
+      const { member, session, record, panelIds } = await collaborationSession(tx, data, user.id, true);
+      return presentInterviewChat(tx, data, session, member, panelIds, record.completedAt);
     }, interviewTransactionOptions);
   } catch (error) { if (error instanceof CollaborationInitializationRequired) return { open: true, messages: [] }; throw error; }
 }

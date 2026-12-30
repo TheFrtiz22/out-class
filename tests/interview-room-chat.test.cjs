@@ -67,6 +67,17 @@ test('a panelist who stepped out does not hold a finished chat open; leaving a f
  await h.leave('panel');assert.equal(await h.stored(),0,'the stepped-out panelist was still marked present');assert.equal((await h.read('panel')).chat.open,false);
  }finally{await h.db.close();}
 });
+test('booked room: someone taken off its approved panel does not hold a finished chat open',async()=>{
+ const h=await setup();try{
+ const i=h.ids,room=randomUUID(),slot=randomUUID(),start=new Date(Date.now()+3600000);
+ await h.db.query(`INSERT INTO "InterviewRoom"(id,"clubId","roundId",name,location,kind,timezone,duration,"panelMemberIds","approvedPanelMemberIds","panelApprovedBy") VALUES ($1,$2,$3,'Room A','Rice 120','IN_PERSON','America/New_York',20,$4,$4,$5)`,[room,i.club,i.round,[i.panelMember,i.peerMember],i.owner]);
+ await h.db.query(`INSERT INTO "InterviewSlot"(id,"clubId","roomId","startTime","endTime",location) VALUES ($1,$2,$3,$4,$5,'Rice 120')`,[slot,i.club,room,start,new Date(+start+20*60000)]);
+ await h.db.query('INSERT INTO "InterviewBooking"(id,"slotId","applicationId","roundId") VALUES ($1,$2,$3,$4)',[randomUUID(),slot,i.app,i.round]);
+ await h.read('panel');await h.read('peer');await h.send('panel','one');await h.finish('panel');assert.equal((await h.read('panel')).chat.open,true,'the other panelist is still working');
+ await h.db.query('UPDATE "InterviewRoom" SET "approvedPanelMemberIds"=$2 WHERE id=$1',[room,[i.panelMember]]);
+ await assert.rejects(h.read('peer'));assert.equal((await h.read('panel')).chat.open,false);assert.equal(await h.stored(),0);
+ }finally{await h.db.close();}
+});
 test('one person leaving keeps the chat; the last person leaving deletes it',async()=>{
  const h=await setup();try{
  await h.read('panel');await h.read('peer');await h.send('panel','one');

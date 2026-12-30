@@ -46,7 +46,7 @@ async function getInterviewCollaborationCommand(input: z.infer<typeof inputSchem
     const now = new Date();
     // Before this viewer's presence is refreshed, so a chat left behind by an emptied room is cleared, not shown.
     // A support session never sees the interviewers' chat.
-    const chat = impersonation ? null : await presentInterviewChat(tx, data, session, member, record.completedAt);
+    const chat = impersonation ? null : await presentInterviewChat(tx, data, session, member, panelIds, record.completedAt);
     // Rows outlive the 45-second presence display so a slowed background tab still counts as in the room for chat.
     await tx.interviewPresence.deleteMany({ where: { sessionId: session.id, seenAt: { lt: new Date(Date.now() - CHAT_IDLE_MS) } } });
     const old = await tx.interviewPresence.findUnique({ where: { memberId_clientId: { memberId: member.id, clientId: data.clientId } } });
@@ -125,7 +125,7 @@ async function leaveInterviewCollaborationCommand(input: z.infer<typeof inputSch
   const data = inputSchema.parse(input); const { user, impersonation } = await requireAuth();
   // Support sessions were never marked present, so they have nothing to clear.
   if (impersonation) return;
-  return prisma.$transaction(async tx => { const { member, session, record } = await collaborationSession(tx, data, user.id); await tx.interviewPresence.deleteMany({ where: { memberId: member.id, clientId: data.clientId, sessionId: session.id } }); await clearInterviewChatOnLeave(tx, data, session.id, record.completedAt); }, transactionOptions);
+  return prisma.$transaction(async tx => { const { member, session, record, panelIds } = await collaborationSession(tx, data, user.id); await tx.interviewPresence.deleteMany({ where: { memberId: member.id, clientId: data.clientId, sessionId: session.id } }); await clearInterviewChatOnLeave(tx, data, session.id, panelIds, record.completedAt); }, transactionOptions);
 }
 
 async function dismissInterviewInvitationCommand(input: z.infer<typeof inputSchema> & { invitationId: string }) {
