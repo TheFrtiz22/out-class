@@ -10,6 +10,7 @@ import { Component, type ReactNode, useEffect, useMemo, useRef, useState } from 
 import { Appearance, Platform, Pressable, Text as NativeText, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { LaunchCurtain } from "~/components/launch-curtain";
 import { AuthProvider, useAuth } from "~/lib/auth";
 import { hideDevToolsButton } from "~/lib/dev-tools";
 import { openRoute, resolveHref } from "~/lib/links";
@@ -120,10 +121,13 @@ export function Navigation() {
     }
   }, [ready, session, needsTwoStep, needsProfile, me.data, me.isError, segments, pathname, router]);
   // The splash stays until the session and the saved Light/Dark choice are both read, so the first frame is in the right theme.
-  useEffect(() => { if (ready && themeLoaded) SplashScreen.hideAsync().catch(() => {}); }, [ready, themeLoaded]);
+  // LaunchCurtain is already drawn under the splash by then, on the same pixels, and opens as the splash goes.
+  const [launchWaitOver, setLaunchWaitOver] = useState(false);
+  const launched = (ready && themeLoaded) || launchWaitOver;
+  useEffect(() => { if (launched) SplashScreen.hideAsync().catch(() => {}); }, [launched]);
   // Should reading the stored session ever stall, the splash still goes away.
   useEffect(() => {
-    const timer = setTimeout(() => { SplashScreen.hideAsync().catch(() => {}); }, LAUNCH_WAIT_MS);
+    const timer = setTimeout(() => setLaunchWaitOver(true), LAUNCH_WAIT_MS);
     return () => clearTimeout(timer);
   }, []);
   // The window behind every screen follows the theme, so transitions and the keyboard never flash white in dark mode.
@@ -181,6 +185,7 @@ export function Navigation() {
         <Stack.Screen name="scan" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }} />
         <Stack.Screen name="q/[code]" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }} />
       </Stack>
+      <LaunchCurtain open={launched} />
     </NavigationTheme>
   );
 }

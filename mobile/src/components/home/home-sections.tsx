@@ -47,7 +47,8 @@ function Heading({ title, action, onAction, testID, right }: { title: string; ac
 
 // ---- Hero ---------------------------------------------------------------------------------------
 
-const MONOGRAM = require("../../../assets/brand/16-monogram-ivory.svg");
+/** The home-screen icon's own OC, so the card and the icon always match. Its drawing fills about two thirds of its box. */
+const MONOGRAM = require("../../../assets/icon/OutClass.icon/Assets/oc.svg");
 
 /**
  * The one thing that needs the person most, on OutClass navy in both schemes, with the monogram pressed faintly into
@@ -105,7 +106,7 @@ export function HomeHeroCard({ hero, now, onOpen, eventRoute, eventAction, taskR
   return (
     <View testID="home-hero" accessibilityLabel={`${eyebrow}. ${title}${detail ? `. ${detail}` : ""}`}
       style={{ backgroundColor: colors.rail, borderRadius: radius.xl2, padding: wide ? 28 : 20, gap: wide ? 16 : 14, overflow: "hidden" }}>
-      <Image source={MONOGRAM} accessible={false} contentFit="contain" style={{ position: "absolute", right: -34, top: -26, width: 230, height: 230, opacity: 0.06 }} />
+      <Image source={MONOGRAM} accessible={false} contentFit="contain" style={{ position: "absolute", right: -40, top: -36, width: 290, height: 290, opacity: 0.06 }} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Text variant="eyebrow" color={colors.schoolAccentOnDark} style={{ flex: 1 }} numberOfLines={1}>{eyebrow}</Text>
         {corner ? <Text variant="small" color={colors.railMuted}>{corner}</Text> : null}
