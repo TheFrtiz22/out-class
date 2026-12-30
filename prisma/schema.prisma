@@ -802,6 +802,17 @@ model InterviewTimer {
   @@index([updatedBy])
 }
 
+/// Temporary interviewer-only chat; rows are deleted when the room empties or its panel finishes.
+model InterviewChatMessage {
+  id String @id @default(uuid())
+  sessionId String
+  memberId String
+  body String
+  createdAt DateTime @default(now())
+  @@index([sessionId, createdAt])
+  @@index([memberId])
+}
+
 model InterviewPresence {
   id String @id @default(uuid())
   sessionId String

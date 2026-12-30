@@ -15,6 +15,8 @@ function bundle(entry,mocks={}){
  // read the same on any machine, and never save.
  mocks={'@/contexts/time-zone':"const zone='America/New_York';exports.useDeviceTimeZone=()=>zone;exports.useTimeZone=()=>zone;exports.useTimeZoneSetting=()=>({timeZone:zone,saved:zone,device:zone,canChange:false,change:async()=>null,adopt:()=>{}})",...mocks}
  mocks={'@/actions/timezone':'exports.saveTimezone=async zone=>({timezone:zone});exports.recordDetectedTimezone=async zone=>({timezone:zone})',...mocks}
+ // Live interviewer chat reaches Supabase's client, which pulls in Node-only sockets; fixtures have no server.
+ mocks={'@/lib/interview-chat-client':`const none=async()=>{throw new Error('Fixture has no server.')};exports.fetchInterviewChat=none;exports.postInterviewChatMessage=none;exports.joinInterviewChat=()=>({close(){}})`,...mocks}
  mocks={'@/actions/push-subscriptions':'exports.removePushSubscription=async()=>({ok:true})',...mocks}
 // Applicant imports hash files with node:crypto on the server; fixtures fail like an unreachable server.
 mocks={'@/actions/applicant-import':`const none=async()=>{throw new Error('Fixture has no server.')};for(const n of ['previewApplicantImport','confirmApplicantImport','listImportedApplications','scoreImportedApplication','withdrawImportedApplication','sendClaimEmails','getImportedApplication','startImportedApplication'])exports[n]=none`,...mocks}

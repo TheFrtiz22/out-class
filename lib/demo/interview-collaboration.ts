@@ -3,6 +3,7 @@ import { getInterviewWorkspace, openInterviewSession, demoInterviewTiming } from
 import { nextInterviewApplicant } from "@/lib/interview-queue";
 import type { InterviewScope } from "@/lib/interview-access";
 import type { CollaborationView } from "@/lib/interview-collaboration";
+import { CHAT_ROOM_LIMIT, chatBodySchema, type InterviewChatMessage } from "@/lib/interview-chat";
 import type { KitQuestion } from "@/lib/interview-kits";
 import { applyTimerCommand, freshTimerState, presentTimer, type SharedTimerState, type TimerCommand, type TimerControlResult } from "@/lib/interview-shared-timer";
 export type DemoCollaboration = {
@@ -10,6 +11,9 @@ export type DemoCollaboration = {
   moves: { id: string; scope: InterviewScope; destination: InterviewScope; invited: boolean; confirmed: boolean }[];
   invites: { id: string; source: InterviewScope; destination: InterviewScope; expires: number; dismissed: boolean }[];
 };
+/** Like the live chat, demo messages are temporary: this tab's memory only, never the saved demo store. */
+const demoChats = new Map<string, InterviewChatMessage[]>();
+const chatKey = (scope: InterviewScope) => `${scope.clubId}:${scope.applicationId}:${scope.roundId}`;
 type Input = InterviewScope & { clientId: string };
 function withRoom<T>(scope: InterviewScope, work: (room: DemoCollaboration["rooms"][number], own: ReturnType<typeof openInterviewSession>) => T): T {
   demoStore.refresh();
@@ -26,11 +30,12 @@ function withRoom<T>(scope: InterviewScope, work: (room: DemoCollaboration["room
 }
 function room(scope: InterviewScope) { return withRoom(scope, value => value); }
 export function getInterviewCollaboration(input: Input): CollaborationView {
-  return withRoom(input, r => {
+  return withRoom(input, (r, own) => {
+  if (own.completedAt) demoChats.delete(chatKey(input));
   const s = demoStore.get(), member = demoMember();
   const invite = s.interviewFoundation.collaboration!.invites.find(i => i.source.applicationId === input.applicationId && i.source.roundId === input.roundId && !i.dismissed && i.expires > Date.now());
   const candidate = invite && getInterviewWorkspace(input.clubId).applications.find(a => a.id === invite.destination.applicationId && a.roundId === input.roundId && !a.completedRoundIds.includes(input.roundId));
-  return { sessionId: r.id, revision: r.revision, selection: r.selection, participants: [{ id: member.id, name: "You" }, { id: "simulated-alex", name: "Alex · simulated" }], invitation: invite && candidate ? { id: invite.id, sender: "Alex · simulated", candidate: candidate.name } : null, simulated: true, timing: demoInterviewTiming(input), timer: demoTimer(r, demoInterviewTiming(input)) };
+  return { sessionId: r.id, revision: r.revision, selection: r.selection, participants: [{ id: member.id, name: "You" }, { id: "simulated-alex", name: "Alex · simulated" }], invitation: invite && candidate ? { id: invite.id, sender: "Alex · simulated", candidate: candidate.name } : null, simulated: true, timing: demoInterviewTiming(input), timer: demoTimer(r, demoInterviewTiming(input)), chat: demoChat(input, !own.completedAt) };
   });
 }
 export function selectSharedInterviewQuestion(input: Input & { questionId: string }) {
@@ -61,6 +66,23 @@ export function controlInterviewTimer(input: InterviewScope & { revision: number
     return { status: "ok" as const, timer: demoTimer({ ...r, timer }, timing) };
   });
 }
+function addDemoChat(scope: InterviewScope, message: InterviewChatMessage) {
+  const messages = demoChats.get(chatKey(scope)) || [];
+  if (!messages.some(m => m.id === message.id)) demoChats.set(chatKey(scope), [...messages, message].slice(-CHAT_ROOM_LIMIT));
+}
+function demoChat(scope: InterviewScope, open: boolean) { return { open, messages: [...(demoChats.get(chatKey(scope)) || [])] }; }
+export function getInterviewChat(input: InterviewScope) { return withRoom(input, (_, own) => demoChat(input, !own.completedAt)); }
+/** Demo counterpart of sendInterviewChatMessage. */
+export function sendInterviewChatMessage(input: InterviewScope & { id: string; body: string }) {
+  return withRoom(input, (_, own) => {
+    if (own.completedAt) throw Error("This interview is finished, so its chat has closed.");
+    addDemoChat(input, { id: input.id, name: "You", mine: true, body: chatBodySchema.parse(input.body) });
+    return demoChat(input, true);
+  });
+}
+export function simulateDemoInterviewChat(input: InterviewScope) {
+  withRoom(input, (_, own) => { if (!own.completedAt) addDemoChat(input, { id: crypto.randomUUID(), name: "Alex · simulated", mine: false, body: "Want to take the next question?" }); });
+}
 export function simulateDemoInterviewSelection(input: InterviewScope) {
   const r = room(input);
   const q = r.questions[(r.questions.findIndex(q => q.id === r.selection?.question.id) + 1) % r.questions.length];
@@ -72,7 +94,7 @@ export function simulateDemoInterviewAdvance(input: InterviewScope) {
   if (!next) throw Error("No sample candidates left.");
   demoStore.mutate(s => { const c = s.interviewFoundation.collaboration!; c.invites = c.invites.filter(i => i.source.applicationId !== r.scope.applicationId); c.invites.push({ id: crypto.randomUUID(), source: input, destination: { ...input, applicationId: next.id }, expires: Date.now() + 600000, dismissed: false }); });
 }
-export function leaveInterviewCollaboration(input: Input) { void input; }
+export function leaveInterviewCollaboration(input: Input) { demoChats.delete(chatKey(input)); }
 export function dismissInterviewInvitation(input: Input & { invitationId: string }) {
   room(input); demoStore.mutate(s => { const i = s.interviewFoundation.collaboration!.invites.find(i => i.id === input.invitationId && i.source.applicationId === input.applicationId); if (i) i.dismissed = true; });
 }
