@@ -24,17 +24,29 @@ test('wording names the real section, and the link opens it on the waiting round
 
 test('the approval message says who acts, where, and only claims owners were told when they were', () => {
   const { scheduleApprovedMessage } = harness().load('lib/interview-panel-approval.ts');
-  const waiting = 'Applicants got the usual interview confirmation. An owner approves the new rooms’ panels under Schedule › Edit schedule › “Interviewer access and question editors”; interviewers can open the interviews after that.';
-  assert.equal(scheduleApprovedMessage({ panelsApproved: true, ownersNotified: 0 }), 'Applicants got the usual interview confirmation. Interviewers can open these interviews now.');
-  assert.equal(scheduleApprovedMessage({ panelsApproved: false, ownersNotified: 0 }), waiting);
-  assert.equal(scheduleApprovedMessage({ panelsApproved: false, ownersNotified: 1 }), `${waiting} An owner has been notified.`);
-  assert.equal(scheduleApprovedMessage({ panelsApproved: false, ownersNotified: 2 }), `${waiting} 2 owners have been notified.`);
+  const waiting = 'Applicants were told their interview times. An owner approves the new rooms’ panels under Schedule › Edit schedule › “Interviewer access and question editors”; interviewers can open the interviews after that.';
+  const now = 'Applicants were told their interview times. Interviewers can open these interviews now.';
+  assert.equal(scheduleApprovedMessage({ panelsApproved: true, panelsWaiting: 0, ownersNotified: 0 }), now);
+  assert.equal(scheduleApprovedMessage({ panelsApproved: false, panelsWaiting: 1, ownersNotified: 0 }), waiting);
+  assert.equal(scheduleApprovedMessage({ panelsApproved: false, panelsWaiting: 1, ownersNotified: 1 }), `${waiting} An owner has been notified.`);
+  assert.equal(scheduleApprovedMessage({ panelsApproved: false, panelsWaiting: 2, ownersNotified: 2 }), `${waiting} 2 owners have been notified.`);
+  // A non-owner's approval that only moved times within rooms an owner had already approved leaves nothing waiting.
+  assert.equal(scheduleApprovedMessage({ panelsApproved: false, panelsWaiting: 0, ownersNotified: 0 }), now);
+});
+
+test('the review before approving says what happens to access: approved, kept, or left for an owner', () => {
+  const { scheduleApprovalNote } = harness().load('lib/interview-panel-approval.ts');
+  assert.equal(scheduleApprovalNote({ approvesPanels: true, leavesPanelsWaiting: false }), ' It also approves these panels.');
+  assert.equal(scheduleApprovalNote({ approvesPanels: false, leavesPanelsWaiting: false }), ' Interviewers keep their access to these interviews.');
+  assert.equal(scheduleApprovalNote({ approvesPanels: false, leavesPanelsWaiting: true }),
+    ' New rooms’ panels then need an owner’s approval under Schedule › Edit schedule › “Interviewer access and question editors”; owners are notified.');
 });
 
 test('the screens use that wording: no "Interview access" screen, one section name, the notice and its link', () => {
   const importer = fs.readFileSync('components/interview-schedule-importer.tsx', 'utf8');
   assert.doesNotMatch(importer, /on Interview access/);
-  assert.equal(importer.match(/under \$\{INTERVIEWER_ACCESS_PATH\}/g)?.length, 1, 'the review names the real path');
+  assert.match(importer, /\{scheduleApprovalNote\(pending\)\}/, 'the review uses the shared note');
+  assert.equal(fs.readFileSync('lib/interview-panel-approval.ts', 'utf8').match(/approval under \$\{INTERVIEWER_ACCESS_PATH\}; owners are notified/g)?.length, 1, 'the review names the real path');
   assert.match(importer, /\{scheduleApprovedMessage\(done\)\}/);
   const manager = fs.readFileSync('components/interviews/room-manager.tsx', 'utf8');
   assert.doesNotMatch(manager, /Interviewer access and question editors/, 'the heading comes from the shared constant');

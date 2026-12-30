@@ -1,7 +1,28 @@
 # Owner queue: mobile build
 
-Everything here is prepared and waiting on the owner. Nothing in this list has been done to production.
-Order is priority. Updated 2026-11-18.
+The November items are below, most of them done. **Store submission: start with this section (2026-12-29).**
+
+## Store submission: what is left, in order
+
+Publisher: OutClassPlatforms LLC (owner decision 2026-12-29), so both stores need its D-U-N-S number.
+
+1. **D-U-N-S number:** look it up or request it at https://developer.apple.com/enroll/duns-lookup/ (exact legal name, not the DBA).
+2. **Apple Developer Program**, as an organization ($99 a year): https://developer.apple.com/programs/enroll/. Needs a
+   work email on out-class.net and two-factor authentication on the Apple Account.
+3. **Google Play Console**, as an organization: https://play.google.com/console/signup. The legal name and address must match Dun & Bradstreet's.
+4. **Expo variables:** at https://expo.dev/accounts/outclass/projects/outclass/environment-variables the two
+   `EXPO_PUBLIC_SUPABASE_*` values were set in November, before production moved. Delete them: `app.config.ts` holds the
+   current pair, and skips the old one meanwhile. Keep `EXPO_PUBLIC_TURNSTILE_SITE_KEY`: production refuses app sign-in without it.
+5. **Reviewer account:** the decision in `store/review-notes.md`.
+6. **Two-step sign-in in the app (#814):** without it, an account with two-step sign-in on cannot use the app.
+7. **First builds**, from `mobile/` on `main`: `npx eas-cli@latest build -p ios --profile production`, then `-p android`. The first
+   iOS build creates the signing certificate and the Apple push key (answer yes to both).
+8. **TestFlight and Play internal testing** on real phones: sign-in with the bot check, push, scanner, check-in, photo and resume upload.
+9. **Universal links:** set `OUTCLASS_IOS_APP_ID` and `OUTCLASS_ANDROID_CERT_SHA256` in Vercel production and redeploy (section 4 below).
+10. **Listing:** `store/listing.md` (screenshots to take), `store/privacy.md`, `store/review-notes.md`. Then submit.
+
+Done since November: the three migrations (#471), the Expo project, Firebase and its push key, Sentry, and the public
+Privacy Policy, Terms and account-deletion pages.
 
 ## Blocked by a guard during the run (recorded, not worked around)
 

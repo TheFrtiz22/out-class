@@ -30,7 +30,6 @@ function DraftCard({ application: app, alumni, onOpen }: { application: StudentA
             <Text variant="small">{progress.total ? `${progress.completed} of ${progress.total} required responses ready` : "No required club questions"}</Text>
             <Text variant="small">{app.deadlineLabel ? `Deadline · ${app.deadlineLabel}` : "Deadline not published"}{intakeClosed ? <Text variant="smallStrong"> · Applications closed</Text> : null}</Text>
           </View>
-          <StatusChip label={app.statusLabel} code={app.statusCode} />
         </View>
         <View accessibilityRole="progressbar" accessibilityLabel={`Required responses ready for ${app.club.name}`} accessibilityValue={{ min: 0, max: 100, now: Math.round(progress.percent) }} style={{ height: 4, borderRadius: 2, backgroundColor: colors.muted, overflow: "hidden" }}>
           <View style={{ width: `${Math.max(0, Math.min(100, progress.percent))}%`, height: 4, borderRadius: 2, backgroundColor: colors.brandInk }} />
@@ -47,6 +46,7 @@ function DraftCard({ application: app, alumni, onOpen }: { application: StudentA
 function StatusCard({ application: app, onOpen, onAction }: { application: StudentApplication; onOpen: () => void; onAction: () => void }) {
   const { colors } = useTheme();
   const { attention, decision, interview } = app;
+  const subtitle = decision ? attention ? "Membership offer ready" : "Decision received" : attention ? "Review interview options" : app.round?.name;
   return (
     <Card style={{ gap: 12 }}>
       <Press large onPress={onOpen} accessibilityLabel={`${app.club.name}, ${app.statusLabel}`} style={{ gap: 12 }}>
@@ -54,7 +54,7 @@ function StatusCard({ application: app, onOpen, onAction }: { application: Stude
           <ClubMark name={app.club.name} color={app.club.color} logoUrl={app.club.logoUrl} />
           <View style={{ flex: 1, gap: 3 }}>
             <Text variant="card" numberOfLines={2}>{app.club.name}</Text>
-            <Text variant="small">{decision ? attention ? "Membership offer ready" : "Decision received" : attention ? "Review interview options" : app.round?.name || app.statusLabel}</Text>
+            {subtitle ? <Text variant="small">{subtitle}</Text> : null}
           </View>
           <StatusChip label={app.statusLabel} code={app.statusCode} />
         </View>
@@ -70,7 +70,6 @@ function StatusCard({ application: app, onOpen, onAction }: { application: Stude
             </>
           ) : (
             <>
-              <Text variant="smallStrong">{app.statusLabel}</Text>
               <Text variant="small">{attention && decision ? "Accept or decline your club offer." : attention ? "You haven’t booked an interview for this round. Check available times and the club’s instructions." : !decision && interview?.past ? `Interview · ${interview.label}. Check the club’s instructions for next steps.` : app.nextStep}</Text>
             </>
           )}
@@ -122,7 +121,6 @@ export function ApplicationsList({ tab = false, extra }: { tab?: boolean; extra?
         refreshControl={pullControl}
         ListHeaderComponent={
           <View style={{ gap: space.content - 4 }}>
-            <Text variant="small">Your drafts, applications in review, interviews and decisions.</Text>
             {extra}
             {view.isPending ? (
               <>

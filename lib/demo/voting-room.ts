@@ -1,4 +1,6 @@
 import {pinDemoObservations,demoVotingObservations} from './additional-observations';
+import { actionSuccess } from "@/lib/action-result";
+import { leaderVotingRoles, leadersWithoutVoting, voterBreakdown } from "@/lib/voting-electorate";
 import {stageVotingNotices} from "./voting-session-notifications";
 import {meetingDetails,resolveVotingMeeting,joinMeetingPreview} from "@/lib/voting-session-setup";
 import type * as Plans from "@/actions/voting-session-setup";
@@ -39,7 +41,17 @@ export async function getSetup(input:unknown):Promise<Awaited<ReturnType<typeof 
  return {memberId:c.m.id,timeZone:"America/New_York",defaultRules:{mode:"LEADER_CONFIRMS" as const},defaultRulesSource:null,cycles:[{id:c.club.id,name:"Demo recruitment cycle"}],rounds:c.club.rounds.map(r=>({id:r.id,name:r.name,type:r.type,anonymousReview:r.anonymousReview??false})),
  allowedFields:permitted.filter(f=>allowedByProfileCeiling(f,ceiling)),hiddenProfileFields:permitted.filter(f=>!allowedByProfileCeiling(f,ceiling)),canEditProfileFields:hasPermission(c.m,"club.settings"),
  applicants:c.state.applications.filter(a=>a.clubId===d.clubId&&a.roundId===d.roundId&&d.cycleId===c.club.id&&["SUBMITTED","IN_REVIEW","INTERVIEWING","WAITLISTED"].includes(a.status)).map(a=>({id:a.id,label:anonymous?anonymousApplicantLabel(a.id):label(c.state,a.studentId)})),
- joinableVoterCount:joinable(c.state,d.clubId,anonymous).length};
+ joinableVoterCount:joinable(c.state,d.clubId,anonymous).length,...electorate(c.state,d.clubId,anonymous,c.m)};
+}
+/** Same counts as the live setup: who can and can't vote by role, and the owner's "Let leaders vote". */
+function electorate(s:State,clubId:string,anonymous:boolean,m:ReturnType<typeof demoMember>){
+ const current=s.memberships.filter(v=>v.clubId===clubId&&v.status!=="LEFT"),leadersCantVote=leadersWithoutVoting(current);
+ return {voterRoles:voterBreakdown(current,anonymous),leadersCantVote,canLetLeadersVote:m.isOwner===true&&leadersCantVote>0};
+}
+export async function letLeadersVote(input:{clubId:string}){
+ const c=context(input.clubId);if(c.m.isOwner!==true)throw Error("Only an owner can turn on voting for leaders.");
+ let updated=0;demoStore.mutate(s=>{for(const v of s.memberships)if(v.clubId===input.clubId&&!v.isOwner&&v.status!=="LEFT"&&(leaderVotingRoles as readonly string[]).includes((v as {accessRole?:string}).accessRole??"")&&!v.permissions?.includes("decisions.vote")){v.permissions=[...(v.permissions??[]),"decisions.vote"];updated++}});
+ return {updated};
 }
 export async function getHighlights(input:unknown):Promise<Awaited<ReturnType<typeof Setup.getVotingHighlightOptions>>>{const d=input as {clubId:string;applicationId:string;roundId:string;cycleId:string},c=context(d.clubId);if(d.cycleId!==c.club.id||!c.state.applications.some(a=>a.id===d.applicationId&&a.roundId===d.roundId))return [];return excerptChoices(c.state,c.m,d.applicationId);}
 function excerptChoices(state:State,m:ReturnType<typeof demoMember>,applicationId:string){
@@ -126,7 +138,7 @@ async function meetingUnlocked<K extends keyof typeof Final>(method:K,input:unkn
  const currentIndex=c.club.rounds.findIndex(r=>r.id===c.s.roundId),rounds=c.club.rounds.slice(currentIndex+1).map(r=>({id:r.id,name:r.name}));
  if(method==="getLiveVotingSummary")return {revision:c.s.revision,labels,rounds} as Awaited<ReturnType<(typeof Final)[K]>>;
  requireRoomLeader(c.s,c.m,"decisions.publish");if(!hasPermission(c.m,"decisions.manage")||!hasPermission(c.m,"applicants.identify"))throw Error("Demo decision permissions required.");
- if(method==="sendLiveVotingNotifications"){const body=roomScope.extend({requestId:z.string().uuid(),confirmed:z.literal(true)}).parse(input);if(!c.s.finalizedAt)throw Error("Finalize first.");const key=`${c.s.id}:${body.requestId}`,prior=(c.state as State&Receipts).liveVotingReceipts?.[key];if(prior){if(prior.actor!==c.m.id||prior.body!==editorValue(body))throw Error("Demo request reused.");return prior.result as Awaited<ReturnType<(typeof Final)[K]>>;}const result={sent:0};demoStore.mutate(state=>{state.votingAudit.push({sessionId:c.s.id,action:"voting.room.notifications.requested.demo-only",at:new Date()});const extra=state as State&Receipts;extra.liveVotingReceipts??={};extra.liveVotingReceipts[key]={actor:c.m.id,body:editorValue(body),result};});return result as Awaited<ReturnType<(typeof Final)[K]>>;}
+ if(method==="sendLiveVotingNotifications"){const body=roomScope.extend({requestId:z.string().uuid(),confirmed:z.literal(true)}).parse(input);if(!c.s.finalizedAt)throw Error("Finalize first.");const key=`${c.s.id}:${body.requestId}`,prior=(c.state as State&Receipts).liveVotingReceipts?.[key];if(prior){if(prior.actor!==c.m.id||prior.body!==editorValue(body))throw Error("Demo request reused.");return prior.result as Awaited<ReturnType<(typeof Final)[K]>>;}const result=actionSuccess({sent:0});demoStore.mutate(state=>{state.votingAudit.push({sessionId:c.s.id,action:"voting.room.notifications.requested.demo-only",at:new Date()});const extra=state as State&Receipts;extra.liveVotingReceipts??={};extra.liveVotingReceipts[key]={actor:c.m.id,body:editorValue(body),result};});return result as Awaited<ReturnType<(typeof Final)[K]>>;}
  const parsed=finalizationPreviewInput.parse({...d,mapping:(input as {mapping:unknown}).mapping}),target=parsed.mapping.kind==="ADVANCE"?c.club.rounds.find(r=>r.id===(parsed.mapping as {roundId:string}).roundId):null;
  if(parsed.mapping.kind==="ADVANCE"&&(!target||!rounds.some(r=>r.id===target.id)||!hasPermission(c.m,"recruitment.manage")))throw Error("Choose an authorized later Demo round.");
  const body=method==="finalizeLiveVotingRoom"?finalizeRoomInput.parse(input):null,receiptKey=body?`${d.sessionId}:${body.requestId}`:"",prior=body?(c.state as State&Receipts).liveVotingReceipts?.[receiptKey]:null;

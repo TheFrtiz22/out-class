@@ -82,7 +82,7 @@ const action = async () => ({})
 const { SchedulePreviewList } = load('components/interview-schedule-importer.tsx', {
   '@/actions/interview-schedule': { approveInterviewSchedule: action, discardInterviewSchedule: action, getPendingInterviewSchedule: action, previewInterviewSchedule: action, saveInterviewSchedule: action },
   '@/contexts/time-zone': { useTimeZone: () => 'America/New_York' }, '@/components/product/action-workflow': { ActionWorkflow: passthrough('div') },
-  '@/components/ui/button': { Button: passthrough('button') }, '@/components/ui/input': { Input: passthrough('input') },
+  '@/components/ui/button': { Button: passthrough('button') }, '@/components/ui/confirm-dialog': { useConfirm: () => async () => false }, '@/components/ui/input': { Input: passthrough('input') },
 })
 const render = (rows, page = 0) => renderToStaticMarkup(React.createElement(SchedulePreviewList, { rows, page, onPage() {} }))
 const statuses = html => [...html.matchAll(/<span class="font-medium">([^<]+)<\/span>/g)].map(m => m[1])

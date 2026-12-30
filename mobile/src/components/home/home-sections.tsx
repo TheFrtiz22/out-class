@@ -7,7 +7,7 @@ import type { IconComponent } from "~/components/icon-factory";
 import { ChevronRight, Gavel, Megaphone, Plus, Users, Video } from "~/components/icons";
 import { type LeaderTools, leaderTools } from "~/components/leader/access";
 import { Text } from "~/components/text";
-import { Card, Chip, ClubMark, Divider, Press, RoleBadge, SectionHeader, TARGET } from "~/components/ui";
+import { Card, Chip, ClubMark, Divider, Press, RoleBadge, SectionHeader, TARGET, useScreenGutters } from "~/components/ui";
 import { config } from "~/lib/config";
 import { addDays, eastern, easternDateKey, toInstant } from "~/lib/eastern";
 import { type HomeHero, applicationDue } from "~/lib/home-priority";
@@ -200,14 +200,16 @@ function LeadingClub({ membership, tools, overview, now, onOpen }: { membership:
   const people = (pipeline.data?.applications ?? []).filter(app => app.student.studentProfile && !app.studentId.startsWith("anonymous-")).slice(0, 3).map(app => app.student.studentProfile!);
   const total = pipeline.data?.page.total ?? (ops?.rounds ?? []).reduce((sum, round) => sum + (Number(round.count) || 0), 0);
   const others = Math.max(0, total - people.length);
-  const names = people.length ? `${people.slice(0, 2).map(person => person.firstName).join(", ")}${others ? ` and ${others} ${others === 1 ? "other" : "others"}` : ""}` : total ? `${total} ${total === 1 ? "applicant" : "applicants"}` : "No applicants yet";
+  const names = people.length ? `${people.slice(0, 2).map(person => person.firstName).join(", ")}${others ? ` and ${others} ${others === 1 ? "other" : "others"}` : ""}` : total ? `${total} applicant${total === 1 ? "" : "s"}` : "No applicants yet";
   const booking = ops?.bookings?.[0];
   const voting = votingStatus(ops?.votes);
   const last = announcements.data?.[0];
   const go = (pathname: string) => onOpen({ pathname, params: { clubId } });
   const rows: { key: keyof LeaderTools; icon: IconComponent; title: string; detail: ReactNode; label: string; badge?: string; path: string }[] = [];
   if (tools.applicants) rows.push({ key: "applicants", icon: Users, title: "Applicants", label: names, badge: pending ? `${pending} to review` : undefined, path: "/leader/[clubId]/applicants",
-    detail: <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>{people.length ? <Avatars people={people} /> : null}<Text variant="small" numberOfLines={1} style={{ flexShrink: 1 }}>{names}</Text></View> });
+    detail: <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>{people.length ? <Avatars people={pending ? people.slice(0, 2) : people} /> : null}
+      {/* Beside the review badge there is no room for names, so the row gives the count instead of cutting them off. */}
+      <Text variant="small" numberOfLines={1} style={{ flexShrink: 1 }}>{pending && people.length ? `${total} total` : names}</Text></View> });
   if (tools.interviews) {
     const text = booking ? `Next: ${booking.candidate} · ${whenLabel(booking.slot.startTime, now)}` : "No interviews this week";
     rows.push({ key: "interviews", icon: Video, title: "Interviews", label: text, path: "/leader/[clubId]/interviews", detail: <Text variant="small" numberOfLines={1}>{text}</Text> });
@@ -257,7 +259,7 @@ function Avatars({ people }: { people: { firstName: string; lastName: string }[]
   return (
     <View accessible={false} style={{ flexDirection: "row" }}>
       {people.map((person, index) => (
-        <View key={index} style={{ width: 28, height: 28, borderRadius: 14, marginLeft: index ? -8 : 0, backgroundColor: fills[index % 3], borderWidth: 2, borderColor: colors.card, alignItems: "center", justifyContent: "center" }}>
+        <View key={index} style={{ width: 28, height: 28, borderRadius: 14, marginLeft: index ? -5 : 0, backgroundColor: fills[index % 3], borderWidth: 2, borderColor: colors.card, alignItems: "center", justifyContent: "center" }}>
           <Text maxFontSizeMultiplier={1} variant="caption" color={colors.foreground} style={{ fontSize: 10, lineHeight: 12 }}>{initials(person)}</Text>
         </View>
       ))}
@@ -270,11 +272,13 @@ function Avatars({ people }: { people: { firstName: string; lastName: string }[]
 /** A sideways row of club cards (banner, name, role and next meeting) and a last card to find more clubs. */
 export function ClubCarousel({ memberships, agenda, now, onOpen }: { memberships: Membership[]; agenda: CalendarEvent[]; now: Date; onOpen: (route: Route) => void }) {
   const { colors, radius } = useTheme();
+  const gutters = useScreenGutters();
   const width = 252;
   return (
     <View style={{ gap: 10 }} testID="home-my-clubs">
       <Heading title="My Clubs" action={memberships.length ? "See all" : undefined} testID="home-clubs-all" onAction={() => onOpen({ pathname: "/my-clubs" })} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingRight: 4 }} style={{ marginHorizontal: -4 }} contentInset={{ left: 4 }}>
+      {/* Runs to both screen edges, so a card slides off the screen rather than being cut off at the margin. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, ...gutters.padding }} style={{ marginLeft: -gutters.left, marginRight: -gutters.right }}>
         {memberships.map(membership => {
           const next = agenda.find(event => event.clubId === membership.clubId && event.type !== "Deadline" && +(toInstant(event.startTime) ?? 0) >= +now);
           const role = membership.alumniSince ? "Alumni" : membership.title || (leaderish(membership) ? "Leader" : "Member");

@@ -196,7 +196,7 @@ describe("Home on screen", () => {
     await renderRoute(Home(), { mode: "rich" });
     const leading = screen.getByTestId("home-leading");
     expect(within(leading).getByText("70 to review")).toBeTruthy();
-    expect(within(leading).getByText(/^Maximiliana-Alexandria, C and \d+ others$/)).toBeTruthy();
+    expect(within(leading).getByText(/^\d+ total$/)).toBeTruthy();
     expect(within(leading).getByText(/Last sent .* · 42 people/)).toBeTruthy();
     for (const [key, path] of [["applicants", "/leader/[clubId]/applicants"], ["interviews", "/leader/[clubId]/interviews"], ["voting", "/leader/[clubId]/voting"], ["announce", "/leader/[clubId]/announce"]] as const) {
       routerState.router.push.mockClear();

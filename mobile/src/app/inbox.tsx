@@ -91,7 +91,7 @@ export default function Inbox() {
       {showFilters ? (
         <View style={{ gap: 10 }}>
           <Segmented label="Read status" value={readFilter} onChange={setReadFilter} options={[{ value: "all", label: "All" }, { value: "unread", label: unread ? `Unread (${unread})` : "Unread" }, { value: "read", label: "Read" }]} />
-          <FilterChips label="Notification type" testID="inbox-type" value={typeFilter} onChange={setTypeFilter} options={typeFilters.map(value => ({ value, label: value }))} />
+          <FilterChips label="Notification type" testID="inbox-type" value={typeFilter} onChange={setTypeFilter} options={typeFilters.map(value => ({ value, label: value === "All" ? "All types" : value }))} />
         </View>
       ) : null}
     </View>

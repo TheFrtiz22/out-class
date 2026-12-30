@@ -57,7 +57,7 @@ test('the recruiter profile allowlist never carries the phone number', () => {
   assert.equal(/phone/i.test(read('actions/club-access.ts')), false)
 })
 
-test('pipeline detail: the number leaves the server only for an accepted, identified applicant and a decision manager', () => {
+test('pipeline detail: the number leaves the server only with a sent acceptance the club has not withdrawn, for a decision manager', () => {
   const { pipelineDetailProjection } = load('lib/pipeline-detail.ts', {
     '@/lib/application-review-visibility': { applicationReviewVisibility: raw => ({ caps: { participate: true }, ownSubmitted: false, assigned: true, roundScore: null, evaluations: raw.evaluations }) },
     '@/lib/anonymous-review': { anonymousApplication: app => ({ id: app.id, anonymous: true }), identifiedApplication: app => ({ id: app.id, anonymous: false }) },
@@ -65,31 +65,52 @@ test('pipeline detail: the number leaves the server only for an accepted, identi
     '@/lib/decision-publication-guard': { decisionPublicationGuard: () => null },
     '@/lib/student-applications': { visibleQuestionIds: () => new Set() },
   })
-  const app = (over = {}) => ({ id: 'a', clubId: 'c', studentId: 's', status: 'ACCEPTED', evaluations: [], answers: [], interviewAssignments: [], recruitmentOffer: null, round: { anonymousReview: false, applicantDisplay: null }, student: { studentProfile: { phone: '+14345550123' } }, ...over })
+  const app = (over = {}) => ({ id: 'a', clubId: 'c', studentId: 's', status: 'ACCEPTED', decisionVersion: 1, evaluations: [], answers: [], interviewAssignments: [], recruitmentOffer: { status: 'PENDING' }, round: { anonymousReview: false, applicantDisplay: null }, student: { studentProfile: { phone: '+14345550123' } }, ...over })
   const member = permissions => ({ id: 'm', userId: 'u', status: 'ACTIVE', permissions })
   const decider = member(['decisions.manage', 'applicants.identify', 'applications.review'])
-  assert.equal(pipelineDetailProjection(app(), decider).offerPhone, '+14345550123')
-  assert.equal(pipelineDetailProjection(app(), { id: 'o', userId: 'o', isOwner: true }).offerPhone, '+14345550123')
-  // Not accepted yet (any other status): withheld.
+  const sent = { sent: true, recused: false }
+  const phoneOf = (raw, viewer, release = sent) => pipelineDetailProjection(raw, viewer, [], release).offerPhone
+  assert.equal(phoneOf(app(), decider), '+14345550123')
+  assert.equal(phoneOf(app(), { id: 'o', userId: 'o', isOwner: true }), '+14345550123')
+  // An acceptance that has not been sent, a caller that did not check, and a member who stepped out: withheld.
+  assert.equal(phoneOf(app(), decider, { sent: false, recused: false }), null)
+  assert.equal(pipelineDetailProjection(app(), decider).offerPhone, null)
+  assert.equal(phoneOf(app(), decider, { sent: true, recused: true }), null)
+  // The student's reply or the offer's expiry doesn't change that the club accepted them.
+  for (const status of ['PENDING', 'ACCEPTED', 'DECLINED', 'EXPIRED'])
+    assert.equal(phoneOf(app({ recruitmentOffer: { status } }), decider), '+14345550123', status)
+  // Not accepted (any other status), or an offer the club withdrew: withheld.
   for (const status of ['SUBMITTED', 'IN_REVIEW', 'INTERVIEWING', 'WAITLISTED', 'REJECTED'])
-    assert.equal(pipelineDetailProjection(app({ status }), decider).offerPhone, null, status)
+    assert.equal(phoneOf(app({ status }), decider), null, status)
+  assert.equal(phoneOf(app({ recruitmentOffer: { status: 'REVOKED' } }), decider), null)
+  assert.equal(phoneOf(app({ recruitmentOffer: null }), decider), null)
   // Reviewers, interviewers and members without both capabilities: withheld.
   for (const permissions of [[], ['applications.review'], ['applications.review', 'applicants.identify'], ['decisions.manage'], ['decisions.view', 'applicants.identify'], ['recruitment.manage', 'applicants.identify']])
-    assert.equal(pipelineDetailProjection(app(), member(permissions)).offerPhone, null, permissions.join())
+    assert.equal(phoneOf(app(), member(permissions)), null, permissions.join())
   // Suspended or removed membership, anonymous-review round, own application, missing or malformed number: withheld.
-  assert.equal(pipelineDetailProjection(app(), { ...decider, status: 'REMOVED' }).offerPhone, null)
-  assert.equal(pipelineDetailProjection(app({ round: { anonymousReview: true, applicantDisplay: null } }), decider).offerPhone, null)
-  assert.equal(pipelineDetailProjection(app({ studentId: 'u' }), decider).offerPhone, null)
-  assert.equal(pipelineDetailProjection(app({ student: { studentProfile: null } }), decider).offerPhone, null)
-  assert.equal(pipelineDetailProjection(app({ student: { studentProfile: { phone: '434' } } }), decider).offerPhone, null)
+  assert.equal(phoneOf(app(), { ...decider, status: 'REMOVED' }), null)
+  assert.equal(phoneOf(app({ round: { anonymousReview: true, applicantDisplay: null } }), decider), null)
+  assert.equal(phoneOf(app({ studentId: 'u' }), decider), null)
+  assert.equal(phoneOf(app({ student: { studentProfile: null } }), decider), null)
+  assert.equal(phoneOf(app({ student: { studentProfile: { phone: '434' } } }), decider), null)
   // A member who stepped out of this applicant loses it with the rest of the detail.
   assert.match(read('actions/crm.ts'), /recused\.has\(raw\.id\) \? \{ \.\.\.projected,[^}]*offerPhone: null/)
 })
 
-test('staged decisions: the number accompanies an acceptance only, for decision managers, never an anonymous round', () => {
+test('the send is read for the current decision version, only for applications that could show a number', async () => {
+  const { sentDecisionIds } = load('lib/offer-phone.ts')
+  const app = (id, decisionVersion) => ({ id, status: 'ACCEPTED', decisionVersion, studentId: `s-${id}`, recruitmentOffer: { status: 'PENDING' } })
+  const queries = [], tx = { userNotification: { findMany: async query => { queries.push(query); return [{ eventKey: 'decision:a:1' }, { eventKey: 'decision:b:1' }] } } }
+  assert.deepEqual([...await sentDecisionIds(tx, 'c', [app('a', 1), app('b', 2)])], ['a'], 'a changed decision needs its own send')
+  assert.deepEqual(queries[0].where, { clubId: 'c', userId: { in: ['s-a', 's-b'] }, eventKey: { in: ['decision:a:1', 'decision:b:2'] } })
+  assert.equal((await sentDecisionIds(tx, 'c', [])).size, 0); assert.equal(queries.length, 1, 'no query when nothing qualifies')
+})
+
+test('saved decisions carry no phone number, on the server or in the Decide list', () => {
+  for (const file of ['actions/review-decisions.ts', 'lib/staged-decisions.ts', 'lib/demo/review-decisions.ts', 'components/applicant-review/staged-decisions-panel.tsx'])
+    assert.doesNotMatch(read(file).replace(/\/\*\*[\s\S]*?\*\//g, ''), /phone/i, file)
+  // Every reader of the list requires both decision capabilities.
   const src = read('actions/review-decisions.ts')
-  assert.match(src, /phone: row\.targetStatus === "ACCEPTED" && !row\.application\.round\.anonymousReview && validPhone\(applicant\?\.phone\) \? applicant\.phone : null/)
-  // Every reader of the view requires both decision capabilities.
   assert.match(src, /const decideCaps = \["decisions\.manage", "applicants\.identify"\] as const/)
   const list = src.slice(src.indexOf('export async function listStagedDecisions'), src.indexOf('const stageInput'))
   assert.match(list, /requireClubPermission\(clubId, \[\.\.\.decideCaps\]/)

@@ -19,12 +19,13 @@ const sections = [
   { id: "interviews", label: "Interview schedule", description: "Your approved interview panels across all your clubs.", route: "/settings/interviews" },
 ] as const;
 
+// The external-link icon says a row opens the website; `hint` says the same to a screen reader.
 // Terms, Privacy and a way to reach the developer, inside the app (App Store 1.2 and 5.1.1).
 const legal = [
-  { id: "terms", label: "Terms of Service", description: "Opens on the OutClass website.", open: () => openLegalPage("/terms"), icon: ExternalLink },
-  { id: "privacy", label: "Privacy Policy", description: "Opens on the OutClass website.", open: () => openLegalPage("/privacy"), icon: ExternalLink },
-  { id: "copyright", label: "Copyright and DMCA", description: "Our copyright agent and how to send a notice. Opens on the website.", open: () => openLegalPage("/copyright"), icon: ExternalLink },
-  { id: "contact", label: "Contact us", description: `Questions, problems or a request about your data: ${CONTACT_EMAIL}`, open: emailSupport, icon: Mail },
+  { id: "terms", label: "Terms of Service", description: "", hint: "Opens on the OutClass website.", open: () => openLegalPage("/terms"), icon: ExternalLink },
+  { id: "privacy", label: "Privacy Policy", description: "", hint: "Opens on the OutClass website.", open: () => openLegalPage("/privacy"), icon: ExternalLink },
+  { id: "copyright", label: "Copyright and DMCA", description: "Our copyright agent and how to send a notice.", hint: "Opens on the OutClass website.", open: () => openLegalPage("/copyright"), icon: ExternalLink },
+  { id: "contact", label: "Contact us", description: `Questions, problems or a request about your data: ${CONTACT_EMAIL}`, hint: "", open: emailSupport, icon: Mail },
 ] as const;
 
 export default function SettingsOverview() {
@@ -65,10 +66,10 @@ export default function SettingsOverview() {
         </Card>
 
         <Card padded={false} style={{ paddingHorizontal: 16 }}>
-          <Press large testID="settings-calendar-feed" accessibilityLabel="Subscribe. Add OutClass to your calendar" onPress={() => setFeed(true)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, minHeight: TARGET + 12 }}>
+          <Press large testID="settings-calendar-feed" accessibilityLabel="Calendar subscription. Add OutClass to your calendar" onPress={() => setFeed(true)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, minHeight: TARGET + 12 }}>
             <CalendarPlus size={22} color={colors.brandInk} />
             <View style={{ flex: 1, gap: 3 }}>
-              <Text variant="bodyStrong">Subscribe</Text>
+              <Text variant="bodyStrong">Calendar subscription</Text>
               <Text variant="small">Add OutClass to your calendar</Text>
             </View>
             <ChevronRight size={18} color={colors.mutedForeground} />
@@ -79,11 +80,11 @@ export default function SettingsOverview() {
           {legal.map((item, index) => (
             <View key={item.id}>
               {index ? <Divider /> : null}
-              <Press large testID={`settings-${item.id}`} accessibilityRole={item.id === "contact" ? "button" : "link"} accessibilityLabel={`${item.label}. ${item.description}`} onPress={item.open}
+              <Press large testID={`settings-${item.id}`} accessibilityRole={item.id === "contact" ? "button" : "link"} accessibilityLabel={[`${item.label}.`, item.description, item.hint].filter(Boolean).join(" ")} onPress={item.open}
                 style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, minHeight: TARGET + 12 }}>
                 <View style={{ flex: 1, gap: 3 }}>
                   <Text variant="bodyStrong">{item.label}</Text>
-                  <Text variant="small" selectable={item.id === "contact"}>{item.description}</Text>
+                  {item.description ? <Text variant="small" selectable={item.id === "contact"}>{item.description}</Text> : null}
                 </View>
                 <item.icon size={18} color={colors.mutedForeground} />
               </Press>

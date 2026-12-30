@@ -9,14 +9,17 @@
     },
     "preview": {
       "distribution": "internal",
-      "channel": "preview",
-      "env": { "EXPO_PUBLIC_API_URL": "https://out-class.net" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://www.out-class.net" }
     },
     "production": {
       "autoIncrement": true,
-      "channel": "production",
-      "env": { "EXPO_PUBLIC_API_URL": "https://out-class.net" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://www.out-class.net" }
     }
   },
-  "submit": { "production": {} }
+  "submit": {
+    "production": {
+      "ios": { "ascAppId": "6853812027" },
+      "android": { "track": "internal", "releaseStatus": "draft" }
+    }
+  }
 }

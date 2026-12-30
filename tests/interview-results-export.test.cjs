@@ -30,6 +30,7 @@ function tx({ records = [], recused = [], panels = [], own = [] } = {}) {
     applicantRecusal: { findMany: async query => { calls.recusals = query; return recused.map(applicationId => ({ applicationId })) } },
     interviewPanelAssignment: { findMany: async query => { calls.panels = query; return panels } },
     evaluation: { findMany: async query => { calls.own = query; return own } },
+    importedScore: { findMany: async () => [] },
   }
 }
 
@@ -51,8 +52,8 @@ test('one row per submitted review, as the review screen shows it; never the rea
   const out = await interviewResultsExport(t, 'club', leader, 'r2')
   assert.deepEqual(out.header, [...INTERVIEW_RESULTS_HEADER])
   assert.deepEqual(out.rows, [
-    [id(1), 'ab1c', 'Ada', 'Lee1', 'Interview', 'Ivy Chen', '2027-02-03T23:40:00.000Z', '8.5', 'Sharp on markets', 'Asked about mentoring', 'Strong fit'],
-    [id(2), 'ab2c', 'Ada', 'Lee2', 'Interview', 'ian@virginia.edu', '2027-02-03T23:40:00.000Z', '7', 'Sharp on markets', 'Asked about mentoring', 'Legacy review'],
+    [id(1), 'ab1c', 'Ada', 'Lee1', 'Interview', 'Ivy Chen', '2027-02-03T23:40:00.000Z', '8.5', 'Sharp on markets', 'Asked about mentoring', 'Strong fit', 'ivy@virginia.edu'],
+    [id(2), 'ab2c', 'Ada', 'Lee2', 'Interview', 'ian@virginia.edu', '2027-02-03T23:40:00.000Z', '7', 'Sharp on markets', 'Asked about mentoring', 'Legacy review', 'ian@virginia.edu'],
   ])
   const where = t.calls.records.where
   assert.deepEqual([where.completedAt, where.roundId, where.round, where.interviewer, where.application.clubId, where.application.studentId], [{ not: null }, 'r2', { clubId: 'club' }, { clubId: 'club' }, 'club', { not: 'u-lead' }], 'submitted only, this club only, never the reader’s own application')
@@ -75,9 +76,18 @@ test('privacy: no office, recused, independent scoring on the reader’s own pan
   const out = await interviewResultsExport(t, 'club', leader, null)
   assert.deepEqual(out.rows.map(r => [r[0], r[5]]), [[id(2), 'Lee Ader'], [id(3), 'Ivy Chen'], [id(4), 'Ivy Chen'], [id(5), 'Ivy Chen']])
   const anonymous = out.rows[3]
-  assert.deepEqual(anonymous.slice(1), ['', anonymous[2], '', 'Interview review', 'Ivy Chen', '', '8.5', '', '', ''])
+  assert.deepEqual(anonymous.slice(1), ['', anonymous[2], '', 'Interview review', 'Ivy Chen', '', '8.5', '', '', '', 'ivy@virginia.edu'])
   assert.match(anonymous[2], /^Applicant /, 'an anonymous label, not a name')
   assert.ok(!JSON.stringify(out.rows).includes('Lee5') && !JSON.stringify(out.rows).includes('ab5c'))
   assert.deepEqual([t.calls.recusals.where.memberId, t.calls.panels.where.memberId, t.calls.own.where.interviewerId], ['m-lead', 'm-lead', 'm-lead'], 'the reader’s own recusals, panels and reviews')
   assert.deepEqual([t.calls.panels.where.revokedAt, t.calls.own.where.submittedAt, t.calls.recusals.where.liftedAt], [null, { not: null }, null])
+})
+
+test('owing a review in the applicant’s current round hides peers’ reviews from earlier rounds too', async () => {
+  // Assigned to the applicant's current round (r2), not yet submitted there: a peer's r1 interview is hidden.
+  const earlier = record(9, { roundId: 'r1', round: { name: 'First interview', order: 0, anonymousReview: false } })
+  const hidden = await interviewResultsExport(tx({ records: [earlier], panels: [{ applicationId: id(9), roundId: 'r2' }] }), 'club', leader)
+  assert.deepEqual(hidden.rows, [])
+  const shown = await interviewResultsExport(tx({ records: [earlier], panels: [{ applicationId: id(9), roundId: 'r2' }], own: [{ applicationId: id(9), roundId: 'r2' }] }), 'club', leader)
+  assert.equal(shown.rows.length, 1, 'after submitting their own, the earlier review shows')
 })

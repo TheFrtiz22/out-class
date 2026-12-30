@@ -73,6 +73,7 @@ test('interview self-booking bursts under simulated latency', { skip: !databaseU
     '@prisma/client': { ...require('@prisma/client'), PrismaClient: Client },
     'next/headers': { cookies: async () => ({ has: () => false, get: () => undefined }), headers: async () => new Headers() },
     'next/cache': { revalidatePath() {}, revalidateTag() {} },
+    'server-only': {},
     '@/utils/auth': {
       requireAuth: async () => ({ user: request.getStore() }),
       getSessionUser: async () => request.getStore() ?? null,
@@ -213,5 +214,113 @@ test('interview self-booking bursts under simulated latency', { skip: !databaseU
     assert.match(results.find(r => !r.ok).error, /already have an interview at that time|changed while saving/i);
     assert.equal(results.find(r => !r.ok).refused, true, 'the losing booking is a returned { ok: false } refusal');
     assert.equal(await operator.interviewBooking.count({ where: { application: { studentId: student.user.id } } }), 1);
+  });
+
+  // An upload may book over an open time nobody has booked (tests/interview-schedule-native.test.cjs).
+  // From then on that open time is taken: students no longer see it, and can't book it from an older page.
+  const schedule = unwrapActions(load('actions/interview-schedule.ts'));
+  const uploadRow = (student, slot, location, email) => ['OutClass ID,Date,Start,End,Time zone,Room,Location,Interviewers',
+    `${student.app.id},${slot.startTime.toISOString().slice(0, 10)},${slot.startTime.toISOString().slice(11, 16)},${slot.endTime.toISOString().slice(11, 16)},UTC,Uploaded room,${location},${email}`].join('\n');
+  // Four rooms with one open time each, all at the same hour. A manager may upload but isn't an owner.
+  async function uploadClub() {
+    const { club, students } = await bookableClub(4);
+    await operator.club.update({ where: { id: club.id }, data: { features: { csvExport: true } } });
+    const owner = await operator.clubMember.findFirstOrThrow({ where: { clubId: club.id, isOwner: true }, include: { user: true } });
+    const manager = await user('manager');
+    await operator.clubMember.create({ data: { clubId: club.id, userId: manager.id, accessRole: 'ADMIN', permissions: ['interviews.import', ...leaderCaps] } });
+    const slots = new Map((await operator.interviewSlot.findMany({ where: { clubId: club.id }, include: { room: true } })).map(s => [s.id, s]));
+    const staffed = [...slots.values()].flatMap(s => s.publishedPanelMemberIds);
+    const spare = await operator.clubMember.findFirstOrThrow({ where: { clubId: club.id, accessRole: 'INTERVIEWER', id: { notIn: staffed } }, include: { user: true } });
+    const emailOf = async slot => (await operator.clubMember.findUniqueOrThrow({ where: { id: slot.publishedPanelMemberIds[0] }, include: { user: true } })).user.email;
+    const save = async (actor, csv) => as(actor, async () => {
+      await schedule.saveInterviewSchedule({ clubId: club.id, filename: 'schedule.csv', csv });
+      return schedule.getPendingInterviewSchedule(club.id);
+    });
+    const approve = (actor, pending) => as(actor, () => schedule.approveInterviewSchedule({ clubId: club.id, importId: pending.id, planKey: pending.planKey }));
+    const offered = student => as(student.user, async () => (await rooms.getApplicantSchedule(student.app.id)).rooms.flatMap(r => r.slots.map(s => s.id)));
+    return { club, students, owner: owner.user, manager, slots, spare: spare.user, emailOf, save, approve, offered };
+  }
+
+  await t.test('an uploaded interview takes an open time at its location, for everyone but its own applicant', async () => {
+    const c = await uploadClub(), [uploaded, student] = c.students, slot = c.slots.get(student.slotId);
+    const pending = await c.save(c.owner, uploadRow(uploaded, slot, `  ${slot.room.location.toUpperCase()} `, c.spare.email));
+    assert.deepEqual([pending.rows[0].status, pending.rows[0].warnings], ['READY', [`Overlaps an open OutClass interview time in ${slot.room.name}.`]]);
+    assert.equal((await c.approve(c.owner, pending)).booked, 1);
+    assert.deepEqual((await c.offered(student)).sort(), c.students.map(s => s.slotId).filter(id => id !== slot.id).sort(), 'only the time at that location is gone');
+    const refused = await attempt(student, slot.id);
+    assert.deepEqual([refused.ok, refused.refused], [false, true]); assert.match(refused.error, /Choose another time/);
+    assert.equal(await operator.interviewBooking.count({ where: { slotId: slot.id } }), 0);
+    // Closing the uploaded room keeps its booked interview, so the location stays taken.
+    const uploadedRoom = await operator.interviewRoom.findFirstOrThrow({ where: { clubId: c.club.id, name: 'Uploaded room' } });
+    await operator.interviewRoom.update({ where: { id: uploadedRoom.id }, data: { isOpen: false } });
+    assert.equal((await attempt(student, slot.id)).ok, false);
+    // Moving into it frees the uploaded interview, so its own applicant isn't blocked by themselves.
+    assert.ok((await c.offered(uploaded)).includes(slot.id));
+    assert.deepEqual(await attempt(uploaded, slot.id), { ok: true });
+    assert.equal(await operator.interviewBooking.count({ where: { applicationId: uploaded.app.id } }), 1);
+  });
+
+  await t.test('an uploaded interview whose panel waits for an owner takes its interviewer’s open time; removing it frees the time', async () => {
+    const c = await uploadClub(), [uploaded, student] = c.students, slot = c.slots.get(student.slotId);
+    const pending = await c.save(c.manager, uploadRow(uploaded, slot, 'Somewhere else', await c.emailOf(slot)));
+    assert.equal(pending.rows[0].status, 'READY');
+    const done = await c.approve(c.manager, pending);
+    assert.deepEqual([done.booked, done.panelsApproved], [1, false]);
+    assert.equal((await c.offered(student)).includes(slot.id), false);
+    assert.equal((await attempt(student, slot.id)).ok, false);
+    // The same once an owner approves that panel, and if that owner later steps down.
+    const uploadedRoom = await operator.interviewRoom.findFirstOrThrow({ where: { clubId: c.club.id, name: 'Uploaded room' } });
+    await operator.interviewRoom.update({ where: { id: uploadedRoom.id }, data: { panelApprovedBy: c.manager.id, approvedPanelMemberIds: uploadedRoom.panelMemberIds } });
+    assert.equal((await attempt(student, slot.id)).ok, false);
+    // A booking no upload made keeps the earlier rules, even at the same place.
+    const ordinary = c.slots.get(c.students[2].slotId);
+    assert.deepEqual(await attempt(c.students[2], ordinary.id), { ok: true });
+    await operator.interviewRoom.update({ where: { id: ordinary.roomId }, data: { location: c.slots.get(c.students[3].slotId).room.location } });
+    assert.ok((await c.offered(c.students[3])).includes(c.students[3].slotId));
+    await operator.interviewBooking.deleteMany({ where: { applicationId: uploaded.app.id } });
+    assert.deepEqual(await attempt(student, slot.id), { ok: true });
+  });
+
+  await t.test('another club’s uploaded interview with a waiting panel takes the shared interviewer’s open time here', async () => {
+    const [here, there] = [await uploadClub(), await uploadClub()], student = here.students[1], slot = here.slots.get(student.slotId);
+    const shared = await operator.clubMember.findUniqueOrThrow({ where: { id: slot.publishedPanelMemberIds[0] }, include: { user: true } });
+    await operator.clubMember.create({ data: { clubId: there.club.id, userId: shared.userId, accessRole: 'INTERVIEWER', permissions: interviewerCaps } });
+    const pending = await there.save(there.manager, uploadRow(there.students[0], slot, 'Somewhere else', shared.user.email));
+    assert.equal((await there.approve(there.manager, pending)).booked, 1);
+    assert.deepEqual((await here.offered(student)).sort(), here.students.map(s => s.slotId).filter(id => id !== slot.id).sort());
+    assert.equal((await attempt(student, slot.id)).ok, false);
+  });
+
+  await t.test('an uploaded interview with a published panel keeps its interviewer busy for later uploads after its room closes', async () => {
+    const c = await uploadClub(), [booked, next] = c.students, slot = c.slots.get(booked.slotId);
+    assert.deepEqual(await attempt(booked, slot.id), { ok: true });
+    // As if an upload had made this booking before its panel was published.
+    const booking = await operator.interviewBooking.findFirstOrThrow({ where: { slotId: slot.id } });
+    await operator.auditLog.create({ data: { actorId: c.owner.id, clubId: c.club.id, targetId: booking.id, action: 'interview.schedule-import.booking' } });
+    await as(c.owner, () => rooms.setInterviewRoomOpen({ roomId: slot.roomId, open: false }));
+    assert.equal(await operator.interviewPanelAssignment.count({ where: { applicationId: booked.app.id, revokedAt: null } }), 0, 'closing ends the interviewer’s access, so only the panel shows they are busy');
+    const pending = await as(c.owner, async () => schedule.previewInterviewSchedule({ clubId: c.club.id, filename: 'schedule.csv', csv: uploadRow(next, slot, 'Somewhere else', await c.emailOf(slot)) }));
+    assert.equal(pending.rows[0].status, 'CONFLICT'); assert.match(pending.rows[0].message, /another interview on this interviewer’s panel/);
+  });
+
+  await t.test('approving an upload while a student books the open time it overlaps: exactly one interview is booked', async () => {
+    const outcomes = [];
+    // Both reasons a time is taken: the location (no person in common) and the interviewer.
+    for (const [round, byPlace] of [true, false, true, false, true, false].entries()) {
+      rttMs = 0; const c = await uploadClub(), [uploaded, student] = c.students, slot = c.slots.get(student.slotId);
+      const pending = await c.save(c.manager, uploadRow(uploaded, slot, byPlace ? slot.room.location : 'Somewhere else', byPlace ? c.spare.email : await c.emailOf(slot)));
+      assert.equal(pending.rows[0].status, 'READY');
+      rttMs = 2;
+      // Staggered both ways so each side gets to go first.
+      const [upload, booked] = await Promise.all([
+        sleep(round < 3 ? 0 : 60).then(() => c.approve(c.manager, pending)).then(() => ({ ok: true }), e => ({ ok: false, error: String(e?.message || e) })),
+        sleep(round < 3 ? 25 : 0).then(() => attempt(student, slot.id)),
+      ]);
+      rttMs = 0;
+      assert.equal(Number(upload.ok) + Number(booked.ok), 1, JSON.stringify({ byPlace, upload, booked }));
+      assert.equal(await operator.interviewBooking.count({ where: { slot: { clubId: c.club.id } } }), 1);
+      outcomes.push(upload.ok ? 'upload' : 'student');
+    }
+    t.diagnostic(`upload/booking races won by: ${outcomes.join(', ')}`);
   });
 });

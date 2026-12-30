@@ -50,8 +50,17 @@ export function panelsWaitingNotification(approver: string | null, rooms: number
   };
 }
 /** After Approve new times: whether interviewers can open the interviews now, or what they wait for. */
-export function scheduleApprovedMessage(result: { panelsApproved: boolean; ownersNotified: number }) {
-  if (result.panelsApproved) return "Applicants got the usual interview confirmation. Interviewers can open these interviews now.";
+export function scheduleApprovedMessage(result: { panelsApproved: boolean; panelsWaiting: number; ownersNotified: number }) {
+  // Nothing waits when an owner approved, or when every row stayed in a room an owner had already approved
+  // (a time moved within its room keeps its interviewers' access).
+  if (result.panelsApproved || result.panelsWaiting === 0) return "Applicants were told their interview times. Interviewers can open these interviews now.";
   const told = result.ownersNotified === 0 ? "" : result.ownersNotified === 1 ? " An owner has been notified." : ` ${result.ownersNotified} owners have been notified.`;
-  return `Applicants got the usual interview confirmation. An owner approves the new rooms’ panels under ${INTERVIEWER_ACCESS_PATH}; interviewers can open the interviews after that.${told}`;
+  return `Applicants were told their interview times. An owner approves the new rooms’ panels under ${INTERVIEWER_ACCESS_PATH}; interviewers can open the interviews after that.${told}`;
+}
+
+/** Before Approve new times: what approving does about interviewers' access, as the review says it. */
+export function scheduleApprovalNote(pending: { approvesPanels: boolean; leavesPanelsWaiting: boolean }) {
+  if (pending.approvesPanels) return " It also approves these panels."
+  if (!pending.leavesPanelsWaiting) return " Interviewers keep their access to these interviews."
+  return ` New rooms’ panels then need an owner’s approval under ${INTERVIEWER_ACCESS_PATH}; owners are notified.`
 }

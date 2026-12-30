@@ -18,6 +18,7 @@ import { loadVotingRoom, roomAuthority } from "@/utils/voting-room";
 import { votingHighlightChoices } from "@/utils/voting-room-presentation";
 import { CLUB_SUSPENDED_MESSAGE } from "@/lib/club-suspension";
 import { joinMeetingPreview } from "@/lib/voting-session-setup";
+import { leaderVotingRoles, leadersWithoutVoting, voterBreakdown } from "@/lib/voting-electorate";
 
 export async function getLiveVotingSetup(input:unknown){
   const d=z.object({clubId:z.string().uuid(),cycleId:z.string().uuid().optional(),roundId:z.string().uuid().optional()}).strict().parse(input);
@@ -34,8 +35,11 @@ export async function getLiveVotingSetup(input:unknown){
     if(round&&!round.anonymousReview&&!hasPermission(m,"applicants.identify"))throw Error("Identified review permission required.");
     const apps=round&&cycle?await tx.application.findMany({where:{clubId:d.clubId,roundId:round.id,recruitmentCycleId:cycle.id,status:{in:["SUBMITTED","IN_REVIEW","INTERVIEWING","WAITLISTED"]}},select:{id:true,student:{select:{studentProfile:{select:{firstName:true,lastName:true}}}}},orderBy:[{submittedAt:"asc"},{id:"asc"}]}):[];
     // Count only: any of these members can join with the join QR or link (no saved voter list).
-    const members=await tx.clubMember.findMany({where:{clubId:d.clubId,...activeMemberWhere,user:{disabledAt:null}},select:{status:true,alumniSince:true,isOwner:true,permissions:true,user:{select:{studentProfile:{select:{graduatedAt:true}}}}}});
+    const members=await tx.clubMember.findMany({where:{clubId:d.clubId,...activeMemberWhere,user:{disabledAt:null}},select:{status:true,alumniSince:true,isOwner:true,accessRole:true,permissions:true,user:{select:{studentProfile:{select:{graduatedAt:true}}}}}});
     const joinableVoterCount=members.filter(v=>!isGraduatedMember(v)&&hasPermission(v,"applications.review")&&hasPermission(v,"decisions.vote")&&(!round||round.anonymousReview||hasPermission(v,"applicants.identify"))).length;
+    // Who can and can't vote, by role (counts only), and whether this owner can turn voting on for leaders.
+    const current=members.filter(v=>!isGraduatedMember(v)),voterRoles=voterBreakdown(current,!round||round.anonymousReview);
+    const leadersCantVote=leadersWithoutVoting(current),canLetLeadersVote=m.isOwner===true&&!m.handOverOnly&&leadersCantVote>0;
     const evidence=interviewCapabilities(m);
     const ownReview=await tx.interviewRecord.findFirst({where:{interviewerId:m.id,completedAt:{not:null},application:{clubId:d.clubId}},select:{id:true}});
     const panel=await tx.interviewPanelAssignment.findFirst({where:{memberId:m.id,revokedAt:null,application:{clubId:d.clubId}},select:{id:true}});
@@ -44,7 +48,7 @@ export async function getLiveVotingSetup(input:unknown){
     const hiddenProfileFields=permittedFields.filter(f=>!allowedByProfileCeiling(f,profileFields));
     const ruleRows=await tx.votingRuleDefault.findMany({where:{clubId:d.clubId,OR:[{roundId:null},...(round?[{roundId:round.id}]:[])]}});
     const ruleRow=ruleRows.find(r=>round&&r.roundId===round.id)??ruleRows.find(r=>r.roundId===null);
-    return {memberId:m.id,timeZone:"America/New_York",cycles,rounds,allowedFields,hiddenProfileFields,canEditProfileFields:hasPermission(m,"club.settings"),defaultRules:readVotingRules(ruleRow?.rules),defaultRulesSource:ruleRow?(ruleRow.roundId?"round" as const:"club" as const):null,applicants:apps.map(a=>({id:a.id,label:round?.anonymousReview?anonymousApplicantLabel(a.id):a.student.studentProfile?`${a.student.studentProfile.firstName} ${a.student.studentProfile.lastName}`:"Applicant"})),joinableVoterCount};
+    return {memberId:m.id,timeZone:"America/New_York",cycles,rounds,allowedFields,hiddenProfileFields,canEditProfileFields:hasPermission(m,"club.settings"),defaultRules:readVotingRules(ruleRow?.rules),defaultRulesSource:ruleRow?(ruleRow.roundId?"round" as const:"club" as const):null,applicants:apps.map(a=>({id:a.id,label:round?.anonymousReview?anonymousApplicantLabel(a.id):a.student.studentProfile?`${a.student.studentProfile.firstName} ${a.student.studentProfile.lastName}`:"Applicant"})),joinableVoterCount,voterRoles,leadersCantVote,canLetLeadersVote};
   },votingReadLimits);
 }
 
@@ -114,4 +118,23 @@ export async function resolveLiveVotingSelection(input:unknown){
   const rows=await tx.application.findMany({where:{clubId:d.clubId,id:{in:d.applicationIds},round:{archivedAt:null,...(!hasPermission(m,"applicants.identify")?{anonymousReview:true}:{})},recruitmentCycle:{archivedAt:null}},select:{id:true,roundId:true,recruitmentCycleId:true,status:true,round:{select:{name:true}},recruitmentCycle:{select:{name:true}}}});
   return selectionScopes(rows,d.applicationIds);
  },votingReadLimits);
+}
+
+/**
+ * "Let leaders vote": an owner turns on recruitment voting for the club's current Recruiting Leads and
+ * Interviewers, the same permission new clubs' templates now include. It only adds "decisions.vote"; nothing
+ * else in anyone's access changes, and no club changes until its owner presses it.
+ */
+export async function letLeadersVote(input:unknown){
+  const d=z.object({clubId:z.string().uuid()}).strict().parse(input),{user}=await requireClubPermission(d.clubId,[]);
+  return clubWriteTransaction(async tx=>{
+    const m=await authorizeClubTransaction(tx,d.clubId,user.id,[]);
+    if(m.isOwner!==true||m.handOverOnly)throw Error("Only an owner can turn on voting for leaders.");
+    if(await supportContext())throw Error("Changing access isn’t available in a support session.");
+    const targets=await tx.clubMember.findMany({where:{clubId:d.clubId,...activeMemberWhere,isOwner:false,accessRole:{in:[...leaderVotingRoles]},NOT:{permissions:{has:"decisions.vote"}}},select:{id:true}});
+    if(!targets.length)return {updated:0};
+    await tx.clubMember.updateMany({where:{id:{in:targets.map(t=>t.id)}},data:{permissions:{push:"decisions.vote"}}});
+    await tx.auditLog.create({data:{actorId:user.id,clubId:d.clubId,targetId:d.clubId,action:"club.voting.leaders_enabled",details:{roles:[...leaderVotingRoles],memberIds:targets.map(t=>t.id),added:"decisions.vote"}}});
+    return {updated:targets.length};
+  });
 }

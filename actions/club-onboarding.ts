@@ -13,7 +13,8 @@ import { requirePlatformAdmin } from "@/utils/platform-admin";
 import { previewVerifiedSchoolIdentities, prepareVerifiedSchoolAccount } from "@/utils/school-identity";
 import { canGrantOnboardingRole } from "@/lib/club-onboarding";
 import { acceptIdentityInvitationInTransaction, recipientInvitation, createIdentityInvitationInTransaction } from "@/utils/club-onboarding";
-import { hasPermission, type ClubPermission } from "@/lib/permissions";
+import { canDelegatePermission, hasPermission, ROSTER_IMPORT_PERMISSIONS } from "@/lib/permissions";
+import { isFeatureEnabled } from "@/lib/club-features";
 import { boundedParse } from "@/lib/bounded-input";
 import { ActionError, actionResult } from "@/lib/action-result";
 import { adminActionResult } from "@/lib/admin-failure";
@@ -100,7 +101,7 @@ async function revokeIdentityClubInvitationCommand(invitationId: string, platfor
     await lockOperationalClub(tx, hint.clubId);
     const invitation = await tx.clubInvitation.findUniqueOrThrow({ where: { id: invitationId } });
     const member = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId: invitation.clubId } } }));
-    if (!platformOperation && (!canGrantOnboardingRole(member, invitation.requestedRole) || invitation.permissions.some(p => !hasPermission(member, p as ClubPermission)))) {
+    if (!platformOperation && (!canGrantOnboardingRole(member, invitation.requestedRole) || invitation.permissions.some(p => !canDelegatePermission(member, p)))) {
       throw new ActionError("You cannot revoke this invitation's grant.");
     }
     if (!invitation.schoolIdentityId || invitation.status !== "PENDING") throw new ActionError("Invitation unavailable.");
@@ -109,7 +110,8 @@ async function revokeIdentityClubInvitationCommand(invitationId: string, platfor
   });
 }
 
-/** Audit foundation only: CSV parsing/confirmation and invitation processing come later. */
+/** Audit foundation only: CSV parsing/confirmation and invitation processing come later.
+ * Same gates as actions/roster-import.ts: the president-granted upload permission and the club switch. */
 async function recordRosterImportCommand(input: unknown) {
   const data = boundedParse(z.object({
     clubId: id, filename: z.string().trim().min(1).max(255), idempotencyKey: z.string().min(1).max(100),
@@ -117,11 +119,13 @@ async function recordRosterImportCommand(input: unknown) {
   }).strict(), input);
   const serialized = JSON.stringify(data.rows);
   if (Buffer.byteLength(serialized) > 1024 * 1024) throw new ActionError("Roster audit payload exceeds 1 MB.");
-  const { user } = await requireClubPermission(data.clubId, ["members.manage"]);
+  const { user } = await requireClubPermission(data.clubId, [...ROSTER_IMPORT_PERMISSIONS]);
   return prisma.$transaction(async tx => {
     await lockOperationalClub(tx, data.clubId);
     const manager = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId: user.id, clubId: data.clubId } } }));
-    if (!hasPermission(manager, "members.manage")) throw new ActionError("Roster upload access denied.");
+    if (!ROSTER_IMPORT_PERMISSIONS.every(permission => hasPermission(manager, permission))) throw new ActionError("Roster upload access denied.");
+    const club = await tx.club.findUniqueOrThrow({ where: { id: data.clubId }, select: { features: true } });
+    if (!isFeatureEnabled(club.features, "csvExport")) throw new ActionError("Roster uploads aren't turned on for this club.", "FORBIDDEN");
     const fileHash = createHash("sha256").update(serialized).digest("hex");
     const existing = await tx.rosterImport.findUnique({ where: { clubId_idempotencyKey: { clubId: data.clubId, idempotencyKey: data.idempotencyKey } } });
     if (existing) {

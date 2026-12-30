@@ -33,7 +33,9 @@ export function csvFilename(clubName: string, kind: string, now = new Date(), de
   return exportFilename(clubName, kind, "csv", now, detail)
 }
 
-export type CsvReadLimits = { maxBytes: number; maxRows: number; maxColumns: number; tooManyColumns: string; tooManyRows?: string }
+export type CsvReadLimits = { maxBytes: number; maxRows: number; maxColumns: number; tooManyColumns: string; tooManyRows?: string
+  /** For sheets with long written answers: a longer cell limit and a message naming the row (the header is row 1). */
+  longCells?: { max: number; message: (row: number) => string } }
 
 /** Strict comma-separated CSV reader for uploads, including escaped quotes and quoted newlines.
  * Returns every non-blank record, header first. Errors are user-facing ActionErrors. */
@@ -42,7 +44,7 @@ export function parseCsvRecords(text: string, limits: CsvReadLimits): string[][]
   if (text.includes("\0")) throw new ActionError("CSV contains unsupported binary content.")
   if (/\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)) throw new ActionError("CSV contains malformed encoding. Export it as UTF-8 CSV again.")
   text = text.replace(/^\uFEFF/, "")
-  const records: string[][] = []
+  const records: string[][] = [], maxCell = limits.longCells?.max ?? 2000
   let record: string[] = [], cell = "", state: "plain" | "quoted" | "closed" = "plain"
   function finishCell() {
     record.push(cell); cell = ""; state = "plain"
@@ -67,7 +69,7 @@ export function parseCsvRecords(text: string, limits: CsvReadLimits): string[][]
       if (state === "closed" || char === '"') throw new ActionError("Malformed CSV quoting. Export the file as comma-separated CSV again.")
       cell += char
     }
-    if (cell.length > 2000) throw new ActionError("CSV cells cannot exceed 2,000 characters.")
+    if (cell.length > maxCell) throw new ActionError(limits.longCells?.message(records.length + 1) ?? "CSV cells cannot exceed 2,000 characters.")
   }
   if (state === "quoted") throw new ActionError("CSV contains an unclosed quoted field.")
   if (cell || record.length || state === "closed") finishRecord()

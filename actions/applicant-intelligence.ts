@@ -79,6 +79,14 @@ export async function getApplicantDisplay(input: z.infer<typeof scope>) {
           feedback.withheld = true;
         } else if (final.notes) feedback.items.push(`${final.round} · ${reviewerLabel(app.evaluations)(final.interviewerId)}\n${final.notes}`);
       }
+      // Imported interview results (actions/score-import.ts) carry their notes here too, for the same viewers,
+      // from identified rounds of this club only, labelled imported.
+      const imported = await tx.importedScore.findMany({ where: { clubId: data.clubId, applicationId: app.id, kind: "INTERVIEW", round: { clubId: data.clubId, anonymousReview: false } },
+        select: { reviewerName: true, finalThoughts: true, notes: true, round: { select: { name: true } } }, orderBy: [{ importedAt: "asc" }, { id: "asc" }] });
+      for (const r of imported) {
+        const text = [r.finalThoughts, r.notes].filter(t => t?.trim()).join("\n\n");
+        if (text) feedback.items.push(`${r.round.name} · ${r.reviewerName} (imported)\n${text}`);
+      }
     }
     const display = projectApplicantDisplay(app, app.round, config, observations.map(o => ({
       id: o.id, kind: o.kind, body: o.body, author: o.author.studentProfile ? `${o.author.studentProfile.firstName} ${o.author.studentProfile.lastName}` : "Club reviewer", own: o.authorId === user.id, createdAt: o.createdAt.toISOString(), updatedAt: o.updatedAt.toISOString(),

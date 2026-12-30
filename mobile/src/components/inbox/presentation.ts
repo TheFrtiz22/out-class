@@ -10,12 +10,12 @@ import type { InboxRow } from "~/lib/types";
 export const EASTERN = "America/New_York";
 
 const typeLabels: Record<string, string> = {
-  DECISION: "Decision Available", OFFER_RESPONSE: "Offer Confirmation", ANNOUNCEMENT: "Announcement", INTERVIEW: "Interview Invite", APPLICATION: "Application Update",
-  INVITATION: "Club Invitation", TASK: "Task", PLATFORM: "OutClass Update", MESSAGE: "Private Message",
+  DECISION: "Decision available", OFFER_RESPONSE: "Offer confirmation", ANNOUNCEMENT: "Announcement", INTERVIEW: "Interview invite", APPLICATION: "Application update",
+  INVITATION: "Club invitation", TASK: "Task", PLATFORM: "OutClass update", MESSAGE: "Private message",
 };
 const typeIcons: Record<string, IconComponent> = { ANNOUNCEMENT: Megaphone, INTERVIEW: CalendarDays, APPLICATION: FileText, INVITATION: Users2, TASK: ListChecks, DECISION: FileText, OFFER_RESPONSE: CheckCheck, PLATFORM: Bell, MESSAGE: Mail };
 
-export const typeLabel = (item: InboxRow) => typeLabels[item.type] ?? "OutClass Update";
+export const typeLabel = (item: InboxRow) => typeLabels[item.type] ?? "OutClass update";
 export const typeIcon = (item: InboxRow): IconComponent => typeIcons[item.type] ?? Bell;
 export const clubName = (item: InboxRow) => item.club?.name || "OutClass";
 export const isUrgent = (item: InboxRow) => item.type === "INTERVIEW";

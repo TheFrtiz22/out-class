@@ -323,6 +323,8 @@ export const getAssignedInterviewRooms: Demo<"getAssignedInterviewRooms"> = demo
 export const resolveInterviewRoomEntry: Demo<"resolveInterviewRoomEntry"> = demoInterviewEntry.resolveInterviewRoomEntry
 export const getEarlierInterviewReviews: Demo<"getEarlierInterviewReviews"> = demoInterviews.getEarlierInterviewReviews
 export const getInterviewRoundScore: Demo<"getInterviewRoundScore"> = demoInterviews.getInterviewRoundScore
+// The demo club has no imported scores.
+export const getImportedScores: Demo<"getImportedScores"> = () => ({ entries: [], canRemove: false })
 export const getInterviewCollaboration: Demo<"getInterviewCollaboration"> = demoCollaboration.getInterviewCollaboration
 export const selectSharedInterviewQuestion: Demo<"selectSharedInterviewQuestion"> = demoCollaboration.selectSharedInterviewQuestion
 export const leaveInterviewCollaboration: Demo<"leaveInterviewCollaboration"> = demoCollaboration.leaveInterviewCollaboration
@@ -330,6 +332,8 @@ export const dismissInterviewInvitation: Demo<"dismissInterviewInvitation"> = de
 export const prepareInterviewAdvance: Demo<"prepareInterviewAdvance"> = demoCollaboration.prepareInterviewAdvance
 export const confirmInterviewAdvance: Demo<"confirmInterviewAdvance"> = demoCollaboration.confirmInterviewAdvance
 export const controlInterviewTimer: Demo<"controlInterviewTimer"> = demoCollaboration.controlInterviewTimer
+export const sendInterviewChatMessage: Demo<"sendInterviewChatMessage"> = demoCollaboration.sendInterviewChatMessage
+export const getInterviewChat: Demo<"getInterviewChat"> = demoCollaboration.getInterviewChat
 export const saveInterviewKit: Demo<"saveInterviewKit"> = demoInterviews.saveInterviewKit
 export const openInterviewSession: Demo<"openInterviewSession"> = demoInterviews.openInterviewSession
 export const saveInterviewSession: Demo<"saveInterviewSession"> = demoInterviews.saveInterviewSession
@@ -386,6 +390,10 @@ export const checkInMeeting: Demo<"checkInMeeting"> = (meetingId,token)=>{
 export const meetingAttendance: Demo<"meetingAttendance"> = (clubId,meetingId)=>{
   demoMeetingManager(clubId);if(demoMeetingAccess(meetingId).clubId!==clubId)throw new Error("Meeting unavailable.")
   const s=demoStore.get();return s.meetingAttendances.filter(a=>a.eventId===meetingId).map(a=>{const student=s.students.find(p=>p.id===a.studentId)!;const anonymous=s.applications.some(app=>app.studentId===student.id&&app.clubId===clubId&&s.clubs.find(c=>c.id===clubId)?.rounds.find(r=>r.id===app.roundId)?.anonymousReview);return{id:a.id,checkedInAt:a.checkedInAt.toISOString(),name:anonymous?"Anonymous applicant":`${student.profile.firstName} ${student.profile.lastName}`,email:anonymous?null:student.email}})
+}
+export const removeMeetingAttendance: Demo<"removeMeetingAttendance"> = ({clubId,meetingId,attendanceId})=>{
+  demoMeetingManager(clubId);if(demoMeetingAccess(meetingId).clubId!==clubId)throw new Error("Meeting unavailable.")
+  return demoStore.mutate(s=>{const kept=s.meetingAttendances.filter(a=>a.id!==attendanceId||a.eventId!==meetingId);if(kept.length===s.meetingAttendances.length)throw new Error("This person is no longer on the list.");s.meetingAttendances=kept;return{removed:true as const}})
 }
 export const recruitmentAttendanceSummary: Demo<"recruitmentAttendanceSummary"> = (clubId,applicationId)=>{
   const app=scopedApplication(clubId,applicationId),s=demoStore.get(),held=s.meetings.filter(m=>m.clubId===clubId&&m.audience==="RECRUITMENT"&&m.date<=new Date())
@@ -573,7 +581,8 @@ export const getCampusEventAttendees: Demo<"getCampusEventAttendees"> = () => []
 export const getMyCampusEventRsvps: Demo<"getMyCampusEventRsvps"> = demoCampusEvents.getMyCampusEventRsvps
 export const respondToOffer: Demo<"respondToOffer"> = demoOffers.respondToOffer
 export const revokeRecruitmentOffer: Demo<"revokeRecruitmentOffer"> = demoOffers.revokeRecruitmentOffer
-export const getCampusEventRsvpDashboard: Demo<"getCampusEventRsvpDashboard"> = () => ({ eventId: "", count: 0, capacity: null, attendees: [] })
+// Demo has no imported RSVPs, and never offers removing one.
+export const getCampusEventRsvpDashboard: Demo<"getCampusEventRsvpDashboard"> = () => ({ eventId: "", count: 0, capacity: null, imported: 0, canRemoveImported: false, attendees: [] })
 export const getDecisionLetter: Demo<"getDecisionLetter"> = demoDecisionCommunications.getDecisionLetter
 export const getDecisionTemplates: Demo<"getDecisionTemplates"> = demoDecisionCommunications.getDecisionTemplates
 export const saveDecisionTemplates: Demo<"saveDecisionTemplates"> = demoDecisionCommunications.saveDecisionTemplates

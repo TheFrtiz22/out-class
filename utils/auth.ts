@@ -9,6 +9,7 @@ import { hasPermission, isActiveMembership, type ClubPermission } from "@/lib/pe
 import { graduateMemberFor, readGraduation } from "@/lib/graduate-access";
 import { DEMO_COOKIE } from "@/lib/demo/access";
 import { isUvaEmail, safeReturnPath } from "@/lib/auth";
+import { isAppReviewAccount } from "@/lib/app-review";
 import { sessionIdFromVerifiedToken } from "@/lib/auth-session";
 import { RETURN_PATH_HEADER, secondFactorPending, TWO_STEP_REQUIRED_MESSAGE, twoStepChallengeHref } from "@/lib/user-mfa";
 import { createClient } from "./supabase/server";
@@ -107,7 +108,9 @@ export async function requireAuth(options: { allowPlatformView?: boolean; verify
   // would drop the user's change without a word, so it is refused with a retryable reason instead.
   if (error && !providerAuthFailure(error) && (await headers()).has("next-action"))
     throw new ActionError(AUTH_UNAVAILABLE_MESSAGE, AUTH_UNAVAILABLE);
-  if (error || !user || !user.email || !isUvaEmail(user.email) || !user.email_confirmed_at) {
+  // The store reviewer's one account passes only on the native app's verified bearer requests (lib/app-review.ts).
+  const allowedEmail = (email: string) => isUvaEmail(email) || (!!mobileRequest() && isAppReviewAccount(email));
+  if (error || !user || !user.email || !allowedEmail(user.email) || !user.email_confirmed_at) {
     if (options.adminDiagnostics) throw new AdminAccessError("ADMIN_AUTH_REQUIRED", "Sign-in required.");
     redirect("/"); // Redirect to login page
   }

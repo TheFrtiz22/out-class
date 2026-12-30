@@ -43,7 +43,7 @@ function provider({ hasSession = true, isImpersonating = false, demo = { isDemoE
     "@/lib/workspace-read-diagnostics": { recordWorkspaceRead() {} },
     "@/lib/autosave-store": { adoptAutosaveOwner() {} },
     "@/utils/supabase/client": { createClient: () => ({ auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } }) },
-    "@/lib/permissions": { hasWorkspace: member => member.isOwner === true },
+    "@/lib/permissions": { hasOpenWorkspace: member => member.isOwner === true },
     // The demo provider computes the sample identity; auth no longer imports the demo store.
     "@/contexts/demo-context": { useDemoMode: () => ({ ...demo, demoIdentity: demo.isDemoEnabled && demo.state ? demoIdentity : null }) },
   }, {

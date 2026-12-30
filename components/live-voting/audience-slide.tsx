@@ -58,7 +58,7 @@ function Facts({model}:{model:SlideModel}){
  * the screen. Once a vote closes, `aside` (the result) takes the right column; nothing here reveals a ballot.
  */
 export function AudienceApplicant({data,outcome,aside}:{data:VotingSlideData;outcome:RoomResult|null;aside?:(outcome:RoomResult|null)=>ReactNode}){
- const model=useMemo(()=>slideModel(data),[data]),root=useRef<HTMLElement>(null);
+ const model=useMemo(()=>slideModel(data,{projector:true}),[data]),root=useRef<HTMLElement>(null);
  const columns=balanceColumns(model.notes);
  const result=aside?.(outcome)??(outcome?<div className="vr-aud-result" data-outcome={outcome.outcome}><p className="vr-aud-kicker">Result</p><p className="vr-aud-word">{resultOutcomeLabel(outcome)}</p></div>:null);
  useFit(root,`${data.applicationId}:${model.notes.length}:${!!result}`);

@@ -10,7 +10,7 @@ site's Privacy Policy.
 | --- | --- | --- | --- | --- |
 | Email address | Sign-in | Yes | Account, app functionality | No (Supabase is the processor for authentication) |
 | Name, pronouns, major, class year, GPA and test scores if entered, LinkedIn URL, bio | Profile | Yes | App functionality (applications to clubs the student chooses) | Shown to the clubs the student applies to |
-| Phone number | Profile (required to apply) | Yes | App functionality (clubs call with offers) | Shown to the clubs the student applies to |
+| Phone number | Profile (required to apply) | Yes | App functionality (clubs call with offers) | Shown only to a club that accepts the student, and only to the members who manage its decisions |
 | Photo (headshot) | Camera or photo library, only when the student adds one | Yes | App functionality | Shown to the clubs the student applies to |
 | Resume and task files | Document picker, only when the student uploads | Yes | App functionality | Shown to the clubs the student applies to |
 | Application answers, interview bookings, RSVPs, attendance, votes | User actions | Yes | App functionality | Visible to that club's authorized leaders |
@@ -37,8 +37,8 @@ or payment data, precise device identifiers for tracking. No tracking, no ads, n
 - Data collected: Personal info (name, email, phone, other info), Photos (optional), Files and docs
   (optional), App activity (in-app actions), Device or other IDs (push token, optional).
 - All collected for App functionality; none for advertising. Encrypted in transit: yes (HTTPS).
-- Account deletion: in the app (Profile → Settings → Account & Security) and on the website at
-  `/settings/account` (the web URL Play asks for). Deletion is
+- Account deletion: in the app (Profile → Settings → Account & Security) and on the website. The web
+  URL Play asks for is https://www.out-class.net/delete-account (public, no sign-in needed). Deletion is
   scheduled, can be cancelled before it completes, and is completed by OutClass.
 
 ## Permissions the app requests, and when
@@ -46,6 +46,7 @@ or payment data, precise device identifiers for tracking. No tracking, no ads, n
 | --- | --- | --- |
 | Camera | First time the scanner or "Take photo" is opened | Scanner explains and offers Settings; photo library still works |
 | Photos | Choosing a profile photo (system picker) | Nothing else changes |
+| Not requested | Face ID, Reminders, microphone, Android system settings and draw-over-apps are blocked in `app.config.ts` | |
 | Notifications | Only from the Inbox "Push notifications" switch, never on launch | In-app inbox still works |
 | Calendar (add only) | "Add to Calendar" on an interview or event | The event is not added |
 

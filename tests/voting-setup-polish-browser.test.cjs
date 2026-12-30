@@ -83,7 +83,7 @@ test('screenshots: all three steps at 1280 and 390 wide, no horizontal overflow'
    await page.goto(f.url+`/voting/rooms/new?actor=leader&frame=1&draft=00000000-0000-4000-8000-${String(width).padStart(12,'0')}`);await page.getByRole('button',{name:'Continue',exact:true}).waitFor();
    await page.getByRole('radio',{name:'Schedule for later',exact:true}).check();
    for(const [i,step] of ['session-details','applicants-voters','presentation-review'].entries()){
-    if(i===1)await page.getByText(/Any current member who scans the join QR can vote/).waitFor();
+    if(i===1)await page.getByText(/can join with the join QR and vote, including people who arrive late/).waitFor();
     if(i===2){await page.getByRole('complementary',{name:'Projector preview'}).getByRole('region',{name:'Current applicant presentation'}).waitFor();}
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${step} at ${width}`);
     await page.screenshot({path:path.join(dir,`${i+1}-${step}-${width}.png`),fullPage:true});

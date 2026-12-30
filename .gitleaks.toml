@@ -32,3 +32,13 @@ regexes = [
   '''^[0-9a-f]{40}$''',
   '''^[0-9a-f]{64}$''',
 ]
+
+[[allowlists]]
+description = "The Android app's Firebase client key: shipped inside every copy of the app, not a server credential"
+condition = "AND"
+paths = [
+  '''^mobile/google-services\.json$''',
+]
+regexes = [
+  '''^AIzaSyB2UsORD8SPxH72SLL1_4W8jeavRRfEUw4$''',
+]

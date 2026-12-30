@@ -14,8 +14,9 @@ const can = (membership: Membership, permission: string) => membership.isOwner |
  * A current membership the server lets act. A graduate whose membership is still current (before the
  * graduation job sets alumniSince) is marked handOverOnly on the server (lib/graduate-access.ts), and
  * hasPermission then refuses everything but handing the club over, so none of these tools would work.
+ * A suspended club refuses them all until an administrator restores it.
  */
-const activeFor = (membership: Membership, profile?: Graduation) => membership.status === "ACTIVE" && !membership.alumniSince && !isAlumniProfile(profile);
+const activeFor = (membership: Membership, profile?: Graduation) => membership.status === "ACTIVE" && !membership.alumniSince && !membership.club?.suspendedAt && !isAlumniProfile(profile);
 
 export function leaderTools(membership: Membership, profile?: Graduation): LeaderTools {
   const active = activeFor(membership, profile);

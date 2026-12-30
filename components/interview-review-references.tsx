@@ -5,7 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import { isAccessRevoked } from "@/lib/action-result";
 import { getEarlierInterviewReviews, getInterviewRoundScore } from "@/lib/workspace-api";
 import type { InterviewScope } from "@/lib/interview-access";
-import { formatAverage, scoredEvaluationsLabel, type RoundScoreSummary } from "@/lib/interview-review-summary";
+import { formatAverage, scoredEvaluationsLabel } from "@/lib/interview-review-summary";
+import { unwrapped } from "@/lib/action-result";
+import { userMessage } from "@/lib/user-message";
+import { removeImportedScore } from "@/actions/score-import";
+import { ImportedScoreList } from "@/components/imported-scores";
+
+const removeImportedScoreAction = unwrapped(removeImportedScore);
 import { Button } from "@/components/ui/button";
 import { ChevronRight } from "@/components/icons";
 /** `onAccessRevoked` (optional, the interview room's handler) takes over an ACCESS_REVOKED refusal:
@@ -33,9 +39,22 @@ function useReferencePoll<T>(enabled: boolean, request: () => Promise<T>, onValu
 }
 // After a handoff the room unmounts these widgets (setData(null)); they show nothing further themselves.
 export function RoundScore({ scope, onAccessRevoked, review = false }: ReferenceProps & { review?: boolean }) {
-  const [value, setValue] = useState<RoundScoreSummary | null>(null), [error, setError] = useState(false), [retry, setRetry] = useState(0);
+  const [value, setValue] = useState<Awaited<ReturnType<typeof getInterviewRoundScore>> | null>(null), [error, setError] = useState(false), [retry, setRetry] = useState(0);
+  const [removing, setRemoving] = useState<string | null>(null), [removeError, setRemoveError] = useState("");
   useReferencePoll(true, () => getInterviewRoundScore(scope), v => { setValue(v); setError(false); }, () => { setValue(null); setError(true); }, onAccessRevoked, [scope.clubId, scope.applicationId, scope.roundId, retry]);
-  return <section aria-label="Round score" className="oc-round-score"><h3>{review ? "Average review score" : "Average interview score"}</h3>{error ? <p role="status">Round scores unavailable under current access. <Button type="button" variant="ghost" onClick={() => setRetry(v => v + 1)}>Retry</Button></p> : value ? <><p>{formatAverage(value.average)}{value.average !== null && " / 10"}{value.provisional && " · Provisional"}</p><p className="text-xs text-muted-foreground">{value.average === null ? `${value.submitted} of ${value.required} reviews submitted` : `${scoredEvaluationsLabel(value.submitted)} · ${value.submitted} of ${value.required} reviews submitted`}</p></> : <LoadingState label="Loading round scores…" layout="inline" />}</section>;
+  async function remove(id: string) {
+    if (removing) return;
+    setRemoving(id); setRemoveError("");
+    try { await removeImportedScoreAction({ clubId: scope.clubId, importedScoreId: id }); setRetry(v => v + 1) }
+    catch (e) { setRemoveError(userMessage(e, "Couldn't remove that score. Try again.")) }
+    finally { setRemoving(null) }
+  }
+  const imported = value && "importedEntries" in value ? value.importedEntries ?? [] : [];
+  const canRemove = !!value && "canRemoveImported" in value && !!value.canRemoveImported;
+  const importedList = imported.length > 0 && <div className="mt-3 space-y-2"><p className="text-xs font-medium">Imported from a spreadsheet</p>
+    {removeError && <p role="alert" className="text-control text-destructive">{removeError}</p>}
+    <ImportedScoreList entries={imported} canRemove={canRemove} removing={removing} onRemove={id => void remove(id)} /></div>;
+  return <section aria-label="Round score" className="oc-round-score"><h3>{review ? "Average review score" : "Average interview score"}</h3>{error ? <p role="status">Round scores unavailable under current access. <Button type="button" variant="ghost" onClick={() => setRetry(v => v + 1)}>Retry</Button></p> : value ? <><p>{formatAverage(value.average)}{value.average !== null && " / 10"}{value.provisional && " · Provisional"}</p><p className="text-xs text-muted-foreground">{value.average === null ? `${value.submitted} of ${value.required} reviews submitted` : `${scoredEvaluationsLabel(value.submitted, value.imported)} · ${value.submitted} of ${value.required} reviews submitted`}</p></> : <LoadingState label="Loading round scores…" layout="inline" />}{importedList}</section>;
 }
 export function EarlierRounds({ scope, onAccessRevoked }: ReferenceProps) {
   const [open, setOpen] = useState(false), [value, setValue] = useState<Awaited<ReturnType<typeof getEarlierInterviewReviews>> | null>(null), [error, setError] = useState(false), [retry, setRetry] = useState(0);

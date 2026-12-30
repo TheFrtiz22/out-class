@@ -1,5 +1,6 @@
 -- Canonical sign-up trigger: auth.users AFTER INSERT -> public."User".
--- Matches what production (OutClass 1.0) runs, read with pg_get_functiondef on 2026-12-08.
+-- Production (OutClass 1.0) ran this without the app-review exception when read with pg_get_functiondef on
+-- 2026-12-08; the exception is live only once the owner applies this file again.
 -- Supabase Auth owns auth.users, so this file is applied by hand (see docs/database-reconciliation.md),
 -- not by Prisma. It never rewrites a public."User" id: an email that already belongs to a different
 -- public user is rejected for manual identity review.
@@ -19,10 +20,11 @@ BEGIN
     RAISE EXCEPTION 'Email is required';
   END IF;
 
-  -- Normalize, then restrict to @virginia.edu.
+  -- Normalize, then restrict to @virginia.edu. The one exception is the app-store reviewer's exact
+  -- address on our own domain (lib/app-review.ts); the server refuses it unless OUTCLASS_APP_REVIEW is on.
   normalized_email := lower(trim(NEW.email));
 
-  IF normalized_email !~ '^[a-z0-9]+([._+-][a-z0-9]+)*@virginia\.edu$' THEN
+  IF normalized_email !~ '^[a-z0-9]+([._+-][a-z0-9]+)*@virginia\.edu$' AND normalized_email <> 'appreview@out-class.net' THEN
     RAISE EXCEPTION 'Only @virginia.edu email addresses are allowed';
   END IF;
 

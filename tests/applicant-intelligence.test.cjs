@@ -22,6 +22,7 @@ function harness() {
   let liveMember=member;
   const tx={
     evaluation:{findMany:async()=>app.evaluations.filter(e=>e.submittedAt)},
+    importedScore:{findMany:async()=>[]},
     $queryRaw:async()=>[],
     applicantRecusal:{findFirst:async({where})=>recusals.find(r=>r.applicationId===where.applicationId&&r.memberId===where.memberId&&where.liftedAt===null)??null},
     user:{findUnique:async()=>({disabledAt:null})},

@@ -54,6 +54,8 @@ model User {
   applications    Application[]
   attendances     EventAttendance[]
   eventRsvps      EventRsvp[]
+  importedEventRsvps ImportedEventRsvp[] @relation("ImportedEventRsvpPerson")
+  importedEventRsvpsMade ImportedEventRsvp[] @relation("ImportedEventRsvpImporter")
   savedEvents     SavedCampusEvent[]
   platformAdmin   PlatformAdmin?
   clubInvitations ClubInvitation[]
@@ -69,6 +71,12 @@ model User {
   pushSubscriptions WebPushSubscription[]
   interviewScheduleImportsUploaded InterviewScheduleImport[] @relation("InterviewScheduleImportUploader")
   interviewScheduleImportsDecided  InterviewScheduleImport[] @relation("InterviewScheduleImportDecider")
+  importedApplicationsImported   ImportedApplication[] @relation("ImportedApplicationImporter")
+  importedScoresMade ImportedScore[] @relation("ImportedScoreImporter")
+  importedApplicationsScored     ImportedApplication[] @relation("ImportedApplicationScorer")
+  importedApplicationsEmailed    ImportedApplication[] @relation("ImportedApplicationEmailRequester")
+  importedApplicationsClaimed    ImportedApplication[] @relation("ImportedApplicationClaimant")
+  importedApplicationsClosed     ImportedApplication[] @relation("ImportedApplicationCloser")
 }
 
 enum AppRole {
@@ -201,6 +209,8 @@ model Club {
   @@unique([id, schoolId])
   @@index([schoolId])
   interviewScheduleImports InterviewScheduleImport[]
+  importedApplications     ImportedApplication[]
+  importedScores           ImportedScore[]
 }
 
 model ClubMember {
@@ -235,6 +245,7 @@ model ClubMember {
   title            String? // e.g., "VP of Recruitment"
 
   evaluations Evaluation[]
+  importedScoresAsReviewer ImportedScore[] @relation("ImportedScoreReviewer")
 
   @@unique([userId, clubId])
   @@unique([id, clubId])
@@ -268,6 +279,7 @@ model PipelineRound {
   panelProposal InterviewPanelProposal?
   interviewParticipation InterviewRoundParticipation[]
   stableEvaluations Evaluation[] @relation("EvaluationRound")
+  importedScores ImportedScore[] @relation("ImportedScoreRound")
   interviewAssignments InterviewPanelAssignment[]
   resumeDocuments InterviewResumeDocument[]
   type String @default("CUSTOM")
@@ -295,6 +307,7 @@ model PipelineRound {
   @@unique([id, clubId])
   @@index([clubId, archivedAt, order])
   @@index([bookingCycleId, clubId])
+  importedApplications ImportedApplication[]
 }
 
 model ApplicationQuestion {
@@ -363,6 +376,7 @@ model Application {
 
   answers     ApplicationAnswer[]
   evaluations Evaluation[]
+  importedScores ImportedScore[]
   bookings    InterviewBooking[]
 
   // At most one non-REJECTED application per student and club: partial unique
@@ -375,6 +389,7 @@ model Application {
   @@index([studentId], map: "Application_studentId_idx")
   @@index([clubId, status, roundId])
   @@index([recruitmentCycleId, clubId])
+  importedFrom ImportedApplication[]
 }
 
 enum AppStatus {
@@ -397,6 +412,47 @@ model ApplicationAnswer {
 
   @@unique([applicationId, questionId])
   @@index([questionId])
+}
+
+/// A reviewer score or interview result a leader imported from a spreadsheet (actions/score-import.ts).
+/// Owner decisions (Dec 29): it counts in the applicant's round average, labelled imported; the reviewer is
+/// matched to a club member when the sheet's email or computing ID fits one, otherwise kept as written; an
+/// interview result keeps its notes; scores are converted to /10 from the scale the leader picked. It is
+/// never a member's own Evaluation: a member who reviews in OutClass still owes their own review, and a
+/// row for a member who already reviewed this applicant in this round is never imported.
+model ImportedScore {
+  id               String       @id @default(uuid())
+  clubId           String
+  club             Club         @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  applicationId    String
+  application      Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  roundId          String
+  round            PipelineRound @relation("ImportedScoreRound", fields: [roundId], references: [id], onDelete: Restrict)
+  /// REVIEW (a written-review round) | INTERVIEW (an interview round; notes allowed)
+  kind             String
+  reviewerMemberId String?
+  reviewerMember   ClubMember?  @relation("ImportedScoreReviewer", fields: [reviewerMemberId], references: [id], onDelete: SetNull)
+  /// The reviewer as the sheet wrote them; shown when no member matched (or the member left).
+  reviewerName     String
+  /// Lower-cased member ID or written name: one score per reviewer per applicant per round.
+  reviewerKey      String
+  /// Converted to /10, 1–10.
+  score            Float
+  originalScore    Float
+  scale            Int
+  finalThoughts    String?
+  applicantQuestions String?
+  notes            String?
+  fileHash         String
+  importedById     String?
+  importedBy       User?        @relation("ImportedScoreImporter", fields: [importedById], references: [id], onDelete: SetNull)
+  importedAt       DateTime     @default(now())
+
+  @@unique([applicationId, roundId, reviewerKey])
+  @@index([clubId, roundId])
+  @@index([roundId])
+  @@index([reviewerMemberId])
+  @@index([importedById])
 }
 
 model Evaluation {
@@ -438,6 +494,7 @@ model Meeting {
   revision      Int                   @default(0)
   publication   EventPublication?
   rsvps         EventRsvp[]
+  importedRsvps ImportedEventRsvp[]
   saves         SavedCampusEvent[]
   flyers        EventFlyer[]
   checkInTokens MeetingCheckInToken[]
@@ -745,6 +802,17 @@ model InterviewTimer {
   @@index([updatedBy])
 }
 
+/// Temporary interviewer-only chat; rows are deleted when the room empties or its panel finishes.
+model InterviewChatMessage {
+  id String @id @default(uuid())
+  sessionId String
+  memberId String
+  body String
+  createdAt DateTime @default(now())
+  @@index([sessionId, createdAt])
+  @@index([memberId])
+}
+
 model InterviewPresence {
   id String @id @default(uuid())
   sessionId String
@@ -936,6 +1004,64 @@ model InterviewScheduleImport {
   @@index([clubId, uploadedAt])
   @@index([uploadedById])
   @@index([decidedById])
+}
+
+/// Applications collected outside OutClass, waiting for the student to claim them
+/// (prisma/migrations/20261221120000_imported_applications, actions/applicant-import.ts).
+/// Server-only. Rows are never deleted. SQL-only partial unique indexes (Prisma cannot express them):
+/// "ImportedApplication_one_pending_per_email" (clubId, email) WHERE PENDING and
+/// "ImportedApplication_claimed_applicationId" (applicationId) WHERE CLAIMED.
+model ImportedApplication {
+  id                 String       @id @default(uuid())
+  clubId             String
+  club               Club         @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  roundId            String
+  round              PipelineRound @relation(fields: [roundId], references: [id], onDelete: Restrict)
+  email              String
+  name               String       @default("")
+  /// [{ questionId, response }] for the club's questions at import time.
+  answers            Json         @default("[]")
+  /// [{ label, response }] for sheet columns that match no question.
+  extraAnswers       Json         @default("[]")
+  submittedAt        DateTime?
+  fileHash           String
+  importedById       String
+  importedBy         User         @relation("ImportedApplicationImporter", fields: [importedById], references: [id], onDelete: Restrict)
+  importedAt         DateTime     @default(now())
+  /// PENDING | CLAIMED | ALREADY_APPLIED | WITHDRAWN | ERASED
+  status             String       @default("PENDING")
+  revision           Int          @default(1)
+  score              Int?
+  note               String?
+  scoredById         String?
+  scoredBy           User?        @relation("ImportedApplicationScorer", fields: [scoredById], references: [id], onDelete: Restrict)
+  scoredAt           DateTime?
+  /// NONE | QUEUED | SENT | FAILED
+  emailStatus        String       @default("NONE")
+  emailRequestedById String?
+  emailRequestedBy   User?        @relation("ImportedApplicationEmailRequester", fields: [emailRequestedById], references: [id], onDelete: Restrict)
+  emailSendCount     Int          @default(0)
+  emailAttemptCount  Int          @default(0)
+  emailNextAttemptAt DateTime?
+  lastEmailSentAt    DateTime?
+  claimedUserId      String?
+  claimedUser        User?        @relation("ImportedApplicationClaimant", fields: [claimedUserId], references: [id], onDelete: Restrict)
+  claimedAt          DateTime?
+  applicationId      String?
+  application        Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  closedById         String?
+  closedBy           User?        @relation("ImportedApplicationCloser", fields: [closedById], references: [id], onDelete: Restrict)
+  closedAt           DateTime?
+
+  @@index([clubId, status, importedAt])
+  @@index([email, status])
+  @@index([roundId])
+  @@index([importedById])
+  @@index([scoredById])
+  @@index([emailRequestedById])
+  @@index([claimedUserId])
+  @@index([closedById])
+  @@index([applicationId])
 }
 
 // Door mode: a student's personal check-in pass (short-lived, single use, hash only).
@@ -1595,6 +1721,24 @@ model EventFlyer {
   publication EventPublication? @relation("SelectedFlyer")
 
   @@index([eventId])
+}
+
+/// An RSVP a leader imported from another sign-up list (actions/rsvp-sheet.ts). Counts only on the club's
+/// side: RSVP list, headcount, capacity and export. Never in the student's calendar or RSVP email audiences.
+/// A person has this or an EventRsvp for an event, never both: their own RSVP replaces it.
+model ImportedEventRsvp {
+  eventId      String
+  event        Meeting  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User     @relation("ImportedEventRsvpPerson", fields: [userId], references: [id], onDelete: Cascade)
+  importedById String?
+  importedBy   User?    @relation("ImportedEventRsvpImporter", fields: [importedById], references: [id], onDelete: SetNull)
+  importedAt   DateTime @default(now())
+  fileHash     String
+
+  @@id([eventId, userId])
+  @@index([userId])
+  @@index([importedById])
 }
 
 model EventRsvp {

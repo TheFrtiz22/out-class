@@ -206,7 +206,7 @@ export function HostControls({ room, entry, labels, next, refresh, confirm }: { 
       ) : null}
 
       {hasMore && !room.finalizedAt ? (
-        <Button testID="voting-more" variant="ghost" size="compact" icon={MoreHorizontal} label="More actions" disabled={busy} onPress={() => setMore(true)} />
+        <Button testID="voting-more" variant="ghost" size="compact" flush="left" icon={MoreHorizontal} label="More actions" disabled={busy} onPress={() => setMore(true)} />
       ) : null}
       <Sheet open={more} onClose={() => setMore(false)} title="More actions" testID="voting-more-sheet">
         <View style={{ gap: 14, paddingBottom: 8 }}>

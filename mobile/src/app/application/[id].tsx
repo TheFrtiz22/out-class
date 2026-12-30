@@ -54,7 +54,7 @@ export default function ApplicationScreen() {
           </Card>
         ) : draft ? (
           <>
-            <ApplicationHeading application={app} eyebrow="Your application">
+            <ApplicationHeading application={app}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
                 <StatusChip label={app.statusLabel} code={app.statusCode} />
                 <Text variant="caption" style={{ flexShrink: 1 }}>{app.deadlineLabel ? `Deadline ${app.deadlineLabel}` : "Deadline not published"}</Text>

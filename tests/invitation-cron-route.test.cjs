@@ -43,6 +43,7 @@ function route(db, processed, results = {}) {
   return load('app/api/internal/invitation-delivery/route.ts', {
     'node:crypto': require('node:crypto'),
     '@/utils/prisma': { prisma: { $queryRaw: queryRaw(db) } },
+    '@/utils/application-claim-delivery': { processApplicationClaimEmails: async () => ({ sent: 0, failed: 0, cancelled: 0 }) },
     '@/utils/invitation-delivery': { processInvitationEmails: async (clubId, limit) => { processed.push({ clubId, limit }); return results[clubId] ?? { sent: 1, failed: 0, cancelled: 0, uncertain: 0, remaining: 0 } } },
   })
 }

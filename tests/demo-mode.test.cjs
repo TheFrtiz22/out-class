@@ -208,6 +208,13 @@ test("demo meetings keep member resources private and QR attendance idempotent w
   assert.equal(first.status,'checked-in');assert.equal(again.status,'already-checked-in');assert.equal(first.checkedInAt,again.checkedInAt)
   demoStore.mutate(state=>{state.meetingTokens.forEach(t=>t.expiresAt=new Date(0).toISOString())})
   await assert.rejects(api.checkInMeeting(meeting.id,token.token),/expired/)
+  // A leader takes that record off again; only that one goes, and only once.
+  demoStore.mutate(state=>{state.perspective={role:'leader',clubId:mii.id}})
+  const before=demoStore.get().meetingAttendances.length,record=demoStore.get().meetingAttendances.find(a=>a.eventId===meeting.id&&a.studentId===s.students[0].id)
+  const removal={clubId:mii.id,meetingId:meeting.id,attendanceId:record.id}
+  assert.deepEqual(await api.removeMeetingAttendance(removal),{removed:true})
+  assert.equal(demoStore.get().meetingAttendances.length,before-1);assert.ok(!demoStore.get().meetingAttendances.some(a=>a.id===record.id))
+  await assert.rejects(api.removeMeetingAttendance(removal),/no longer on the list/)
   assert.equal(h.calls(),0)
 })
 

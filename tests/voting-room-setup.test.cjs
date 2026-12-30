@@ -48,7 +48,7 @@ test('selected saved excerpt is exact document/quote only, denied rounds withhel
 test('cumulative score uses canonical submitted reviews, weighted across authorized rounds and missing is null',async()=>{
  const helper=load('utils/voting-room-presentation.ts',{'@/utils/interview-access':{authorizeInterview:async()=>({anonymous:false,member:{id:leaderId},caps:{readClosing:true},app:{roundId:'later'}})}});
  let rows=[{interviewerId:voterId,roundId:'r1',score:7,submittedAt:new Date()},{interviewerId:voterId,roundId:'r2',score:8.5,submittedAt:new Date()}];
- const tx={pipelineRound:{findMany:async()=>[{id:'r1'},{id:'r2'}]},evaluation:{findUnique:async()=>null,findMany:async()=>rows},interviewPanelAssignment:{findUnique:async()=>null}};
+ const tx={pipelineRound:{findMany:async()=>[{id:'r1'},{id:'r2'}]},importedScore:{findMany:async()=>[]},evaluation:{findUnique:async()=>null,findMany:async()=>rows},interviewPanelAssignment:{findUnique:async()=>null}};
  let score=await helper.votingInterviewSummary(tx,clubId,apps[0],leaderId);assert.equal(score.average,7.75);assert.equal(score.submitted,2);assert.equal(score.rounds,2);
  rows=[];score=await helper.votingInterviewSummary(tx,clubId,apps[0],leaderId);assert.equal(score.average,null);
 });

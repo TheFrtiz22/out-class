@@ -61,7 +61,7 @@ export function MyClubsList({ tab = false }: { tab?: boolean }) {
           </Card>
         ) : null}
       </ScreenScroll>
-      {tab ? <Header title="My Clubs" /> : <Header title="My clubs" back />}
+      <Header title="My Clubs" back={!tab} />
     </View>
   );
 }

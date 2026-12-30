@@ -30,3 +30,68 @@ test('booking settings and pausing save with the stored cycle, so a suggested cy
  const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../components/interviews/booking-publication.tsx'),'utf8')
  assert.match(src,/cycleId: action === "PUBLISH" \? cycleId \|\| null : settings\.bookingCycleId \?\? null/)
 })
+test('publishing warns when there are fewer open times than invited applicants who still need one',()=>{
+ const {bookingShortfall,bookingShortfallMessage}=harness().load('lib/interview-scheduling-ui.ts')
+ const slot=(id,capacity=1,booked=0,startTime='2099-01-01T15:00:00Z')=>({id,startTime,capacity,booked})
+ const rooms=[{isOpen:true,slots:[slot('a'),slot('b'),slot('c'),slot('d')]}],ready=['a','b','c','d']
+ // Fewer: 4 times, 12 invited.
+ const short=bookingShortfall({readySlotIds:ready,rooms,invited:12,booked:0})
+ assert.deepEqual(short,{seats:4,needing:12,short:8})
+ assert.equal(bookingShortfallMessage(short),'4 open times for 12 invited applicants. 8 won\u2019t be able to book.')
+ // Equal and more: no warning.
+ assert.equal(bookingShortfall({readySlotIds:ready,rooms,invited:4,booked:0}),null)
+ assert.equal(bookingShortfall({readySlotIds:ready,rooms,invited:3,booked:0}),null)
+ // A time that isn't ready (unstaffed or unapproved), in the past or in a closed room is not a seat.
+ assert.deepEqual(bookingShortfall({readySlotIds:['a','b'],rooms,invited:3,booked:0}),{seats:2,needing:3,short:1})
+ assert.deepEqual(bookingShortfall({readySlotIds:['p','a'],rooms:[{isOpen:true,slots:[slot('p',1,0,'2000-01-01T15:00:00Z'),slot('a')]}],invited:2,booked:0}),{seats:1,needing:2,short:1})
+ assert.equal(bookingShortfall({readySlotIds:['x'],rooms:[{isOpen:false,slots:[slot('x',3)]}],invited:1,booked:0}).seats,0)
+ // Capacity counts every seat, and applicants who already booked don't need another time.
+ assert.equal(bookingShortfall({readySlotIds:['g'],rooms:[{isOpen:true,slots:[slot('g',3,1)]}],invited:3,booked:1}),null)
+ assert.deepEqual(bookingShortfall({readySlotIds:['g'],rooms:[{isOpen:true,slots:[slot('g',2,1)]}],invited:4,booked:1}),{seats:1,needing:3,short:2})
+ // Seats held by applicants outside the chosen cohort (kept from an earlier cycle) are taken, but don't reduce who still needs a time.
+ const kept=[{isOpen:true,slots:[slot('k1',1,1),slot('k2',1,1),slot('k3',1,1),slot('k4',1,1),slot('f1'),slot('f2'),slot('f3'),slot('f4')]}]
+ assert.deepEqual(bookingShortfall({readySlotIds:['k1','k2','k3','k4','f1','f2','f3','f4'],rooms:kept,invited:8,booked:0}),{seats:4,needing:8,short:4})
+ assert.equal(bookingShortfallMessage({seats:1,needing:2,short:1}),'1 open time for 2 invited applicants. 1 won\u2019t be able to book.')
+})
+test('the publish button asks first when times fall short, and only Publish anyway or Add times follow',()=>{
+ const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../components/interviews/booking-publication.tsx'),'utf8')
+ assert.match(src,/const publish = \(\) => \{ if \(shortfall\) setShort\(true\); else void save\("PUBLISH"\) \}/)
+ assert.match(src,/onClick=\{publish\}/)
+ assert.match(src,/>\{busy \? "Publishing…" : "Publish anyway"\}</)
+ assert.match(src,/onClick=\{\(\) => \{ setShort\(false\); onTimes\(\) \}\}>Add times</)
+ // The warning keeps the way to choose another cycle, and counts bookings for the chosen cohort only.
+ const alert=src.split('\n').find(l=>l.includes('{shortfall && <p role="alert"'))
+ assert.match(alert,/setCycleOpen\(true\)\}>Change cycle</)
+ assert.match(src,/invited: invitedHere, booked: bookedIn\(cycleId\)/)
+})
+test('a round booked only from schedule sheets opens on its bookings and says what the sheets booked',()=>{
+ const {sheetOnlyRound,sheetRoundSummary,schedulingEntry:entry}=harness().load('lib/interview-scheduling-ui.ts')
+ const sheet={rounds:[{id:'r',booking:{...settings}},{id:'mixed',booking:{...settings}},{id:'empty',booking:{...settings}}],rooms:[{roundId:'r',imported:true},{roundId:'r',imported:true},{roundId:'mixed',imported:true},{roundId:'mixed'}]}
+ assert.equal(sheetOnlyRound(sheet.rooms,'r'),true)
+ assert.equal(sheetOnlyRound(sheet.rooms,'mixed'),false,'a round that also has OutClass times keeps the scheduling steps')
+ assert.equal(sheetOnlyRound(sheet.rooms,'empty'),false,'a round with no rooms yet is a new round')
+ const later=new Date(Date.now()+864e5).toISOString(),earlier=new Date(Date.now()-864e5).toISOString()
+ assert.equal(sheetOnlyRound([{roundId:'p',imported:true,slots:[{startTime:later,panelScheduleVersionId:'v1'}]}],'p'),false,'an upcoming time with its own published panel keeps the panel workspace')
+ assert.equal(sheetOnlyRound([{roundId:'p',imported:true,slots:[{startTime:earlier,panelScheduleVersionId:'v1'},{startTime:later,panelScheduleVersionId:null}]}],'p'),true,'a past per-time panel has nothing left to edit')
+ assert.equal(entry(sheet,'r'),'bookings');assert.equal(entry(sheet,'mixed'),'review');assert.equal(entry(sheet,'empty'),'rooms');assert.equal(entry(sheet,'r','rooms'),'rooms')
+ assert.equal(sheetRoundSummary(6,0),'6 interviews booked from schedule sheets. Interviewers can open them now. The sheet set the times and interviewers, so there’s nothing to assign or publish here.')
+ assert.equal(sheetRoundSummary(6,1),'6 interviews booked from schedule sheets. 1 room’s interviewers wait for an owner’s approval before they can open those interviews. The sheet set the times and interviewers, so there’s nothing to assign or publish here.')
+ assert.equal(sheetRoundSummary(4,2),'4 interviews booked from schedule sheets. Interviewers for 2 rooms wait for an owner’s approval before they can open those interviews. The sheet set the times and interviewers, so there’s nothing to assign or publish here.')
+ assert.equal(sheetRoundSummary(0,0),'This round’s interviews come from schedule sheets. The sheet set the times and interviewers, so there’s nothing to assign or publish here.')
+})
+test('the schedule page hides the availability, Assign and Publish prompts only for a sheet-only round',()=>{
+ const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../components/interviews/room-manager.tsx'),'utf8')
+ assert.match(src,/const sheetRound = !!data && !!round && sheetOnlyRound\(data\.rooms, round\)/)
+ assert.match(src,/\{roundReplies && !sheetRound && \["rooms", "review", "fill"\]\.includes\(tab\)/,'no "share availability" warning for a sheet-only round')
+ assert.match(src,/\{tab !== "bookings" && !sheetFlow && <Stepper/,'no scheduling steps on its bookings')
+ assert.match(src,/\{panelVisited && !sheetRound && <div[^>]*>\{<PanelPreviewWorkspace/,'no "Not assigned" or Assign for times the sheet already staffed')
+ assert.match(src,/\{stepIndex >= 0 && !sheetFlow && <StepperNav/)
+ assert.match(src,/sheetRoundSummary\(sheetBooked, waitingRooms\.filter\(room => room\.roundId === round\)\.length\)/,'rooms still waiting for an owner are named')
+ assert.match(src,/onClick=\{\(\) => navigateSection\("rooms"\)\}>Add OutClass interview times/)
+ assert.match(src,/\{validated && waitingRooms\.length > 0 && <div role="status"/,'the panels-waiting notice still shows for every round')
+})
+test('the schedule workspace marks the rooms an approved schedule sheet made',()=>{
+ const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../actions/interview-rooms.ts'),'utf8')
+ assert.match(src,/action: SCHEDULE_IMPORT_ROOM_ACTION, targetId: \{ in: rooms\.map\(r => r\.id\) \}/)
+ assert.match(src,/rooms: rooms\.map\(r => \(\{ \.\.\.presentRoom\(r\), imported: imported\.has\(r\.id\) \}\)\)/)
+})

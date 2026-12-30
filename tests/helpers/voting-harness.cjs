@@ -6,7 +6,7 @@ function harness({anonymous=false,archived=false}={}){
  let state={sessions:[],apps:ids.map(id=>({id,clubId,roundId,status:'IN_REVIEW',studentId:uuid(90),round:{type:'APPLICATION_REVIEW'}})),audit:[],offers:[]};
  let actor=memberId;const members=[{id:memberId,userId:memberId,clubId,status:'ACTIVE',permissions:['applications.review','applicants.identify','decisions.vote','decisions.manage','decisions.publish','decisions.start','decisions.reopen','decisions.finish'],user:{email:'leader@virginia.edu'}},{id:otherId,userId:otherId,clubId,status:'ACTIVE',permissions:['applications.review','applicants.identify','decisions.vote'],user:{email:'member@virginia.edu'}}];
  const matches=(v,w)=>Object.entries(w).every(([k,x])=>x&&typeof x==='object'?'in'in x?x.in.includes(v[k]):'not'in x?v[k]!==x.not:true:v[k]===x);
- const tx={$queryRaw:async()=>[],$executeRaw:async()=>0,
+ const tx={$queryRaw:async()=>[],$executeRaw:async()=>0,importedScore:{findMany:async()=>[]},
  clubMember:{findUnique:async({where})=>members.find(m=>m.userId===where.userId_clubId.userId&&m.clubId===where.userId_clubId.clubId),findFirst:async({where})=>members.find(m=>matches(m,where)),findMany:async({where})=>members.filter(m=>matches(m,where))},
  // `anonymous` and `archived` describe the one fixture round, so history and close paths see the same round.
  pipelineRound:{findFirst:async({where})=>where.id===roundId&&where.clubId===clubId&&!(archived&&where.archivedAt===null)?{id:roundId,clubId,anonymousReview:anonymous,archivedAt:archived?new Date('2026-10-20T00:00:00Z'):null}:null,findMany:async()=>[{id:roundId,name:'Review',anonymousReview:anonymous,archivedAt:archived?new Date('2026-10-20T00:00:00Z'):null}]},

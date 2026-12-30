@@ -4,7 +4,8 @@ import { prisma, type AppTransactionClient } from "@/utils/prisma";
 import { clubWriteTransaction, isWriteContention } from "@/utils/club-write-transaction";
 import { requireAuth, requireClubPermission } from "@/utils/auth";
 import { requirePlatformAdmin } from "@/utils/platform-admin";
-import { hasPermission } from "@/lib/permissions";
+import { RSVP_SHEET_IMPORT_PERMISSIONS, hasPermission } from "@/lib/permissions";
+import { importedRsvpKey } from "@/lib/imported-rsvp-key";
 import {
   eventEditorSchema,
   eventCommandSchema,
@@ -40,7 +41,8 @@ const eventSelect = {
   revision: true,
   club: { select: { name: true, suspendedAt: true, schoolId: true } },
   publication: { select: { status: true, category: true, contact: true, rsvpEnabled: true, rsvpRequired: true, capacity: true, rsvpDeadline: true, template: true, flyerId: true, submittedAt: true, submittedBy: true, reviewedAt: true, rejectionReason: true, approvedRevision: true, publishedAt: true } },
-  _count: { select: { rsvps: true } },
+  // Imported RSVPs (actions/rsvp-sheet.ts) count in every headcount and capacity check, never in calendars or emails.
+  _count: { select: { rsvps: true, importedRsvps: true } },
 } as const;
 export type EventRecord = Prisma.MeetingGetPayload<{
   select: typeof eventSelect;
@@ -74,9 +76,11 @@ function present(e: PublicEventRecord, preview = false): CampusEvent {
     flyerUrl: p.flyerId
       ? `/api/event-flyers?eventId=${e.id}&revision=${e.revision}${preview ? "&preview=1" : ""}`
       : null,
-    rsvpCount: e._count.rsvps,
+    rsvpCount: rsvpHeadcount(e),
   };
 }
+/** Everyone holding a seat: RSVPs made in OutClass plus imported ones. A person is never in both. */
+const rsvpHeadcount = (e: { _count: { rsvps: number; importedRsvps: number } }) => e._count.rsvps + e._count.importedRsvps;
 function managed(e: EventRecord): ManagedCampusEvent {
   return {
     ...present(e, true),
@@ -309,8 +313,8 @@ async function saveCampusEventCommand(input: unknown) {
         throw new ActionError(
           "Create a new event instead of editing a cancelled or archived event.",
         );
-      if (d.capacity !== null && d.capacity < e._count.rsvps)
-        throw new ActionError("Capacity cannot be lower than existing RSVPs.");
+      if (d.capacity !== null && d.capacity < rsvpHeadcount(e))
+        throw new ActionError("Capacity cannot be lower than existing RSVPs, imported ones included.");
       await tx.meeting.update({
         where: { id },
         data: { ...content, revision: { increment: 1 } },
@@ -561,6 +565,8 @@ export async function setCampusEventRsvp(input: unknown): Promise<RsvpResult> {
     const existing = await tx.eventRsvp.findUnique({
         where: { eventId_userId: { eventId: d.eventId, userId: user.id } },
       });
+    // A leader imported this person's RSVP from another list: their own RSVP takes its place, seat kept.
+    const imported = d.going && !existing ? await tx.importedEventRsvp.findUnique({ where: { eventId_userId: { eventId: d.eventId, userId: user.id } }, select: { userId: true } }) : null;
     if (!d.going) {
       await tx.eventRsvp.deleteMany({
         where: { eventId: d.eventId, userId: user.id },
@@ -575,8 +581,9 @@ export async function setCampusEventRsvp(input: unknown): Promise<RsvpResult> {
         (p.rsvpDeadline && p.rsvpDeadline <= now)
       )
         throw new RsvpRefused("RSVP is closed or this event is no longer published.");
-      if (p.capacity !== null && e._count.rsvps >= p.capacity)
+      if (!imported && p.capacity !== null && rsvpHeadcount(e) >= p.capacity)
         throw new RsvpRefused("This event is full.");
+      if (imported) await tx.importedEventRsvp.delete({ where: { eventId_userId: { eventId: d.eventId, userId: user.id } } });
       await tx.eventRsvp.create({
         data: { eventId: d.eventId, userId: user.id },
       });
@@ -584,7 +591,7 @@ export async function setCampusEventRsvp(input: unknown): Promise<RsvpResult> {
       throw new RsvpRefused(
         "This event is no longer published. You can still cancel your RSVP.",
       );
-    const count = await tx.eventRsvp.count({ where: { eventId: d.eventId } });
+    const count = await tx.eventRsvp.count({ where: { eventId: d.eventId } }) + await tx.importedEventRsvp.count({ where: { eventId: d.eventId } });
     if (!!existing !== d.going)
       await tx.auditLog.create({
         data: {
@@ -609,42 +616,44 @@ export async function getCampusEventRsvpDashboard(clubId: string, eventId: strin
   z.string().uuid().parse(clubId); z.string().uuid().parse(eventId);
   const { user } = await requireClubPermission(clubId, ["meetings.attendance"]);
   return prisma.$transaction(async tx => {
-    await authorizeClubTransaction(tx, clubId, user.id, ["meetings.attendance"], { readOnly: true });
+    const member = await authorizeClubTransaction(tx, clubId, user.id, ["meetings.attendance"], { readOnly: true });
     const event = await tx.meeting.findFirst({ where: { id: eventId, clubId, publication: { isNot: null } }, select: { id: true, publication: { select: { capacity: true } } } });
     if (!event?.publication) throw new ActionError("Event unavailable.");
-  const rows = await tx.eventRsvp.findMany({
-    where: { eventId },
-    select: {
-      createdAt: true,
-      user: {
-        select: {
-          email: true,
-          studentProfile: { select: { firstName: true, lastName: true } },
-          applications: {
-            where: {
-              clubId,
-              status: { not: "DRAFTING" },
-              round: { anonymousReview: true },
-            },
-            select: { id: true },
-            take: 1,
-          },
-        },
+  const person = {
+    email: true,
+    studentProfile: { select: { firstName: true, lastName: true } },
+    applications: {
+      where: {
+        clubId,
+        status: { not: "DRAFTING" as const },
+        round: { anonymousReview: true },
       },
+      select: { id: true },
+      take: 1,
     },
-    orderBy: { createdAt: "asc" },
-  });
-  const attendees = rows.map((r) => ({
-    createdAt: r.createdAt.toISOString(),
-    name: r.user.applications.length
+  };
+  const [rows, imported] = await Promise.all([
+    tx.eventRsvp.findMany({ where: { eventId }, select: { createdAt: true, user: { select: person } }, orderBy: { createdAt: "asc" } }),
+    // Imported RSVPs (actions/rsvp-sheet.ts) are listed too, marked imported. The key names the row for
+    // removal without sending an account ID to the browser.
+    tx.importedEventRsvp.findMany({ where: { eventId }, select: { importedAt: true, userId: true, user: { select: person } }, orderBy: { importedAt: "asc" } }),
+  ]);
+  const shown = (u: { email: string; studentProfile: { firstName: string; lastName: string } | null; applications: { id: string }[] }) => ({
+    name: u.applications.length
       ? "Anonymous applicant"
-      : r.user.studentProfile
-        ? `${r.user.studentProfile.firstName} ${r.user.studentProfile.lastName}`
-        : r.user.email,
-    email: r.user.applications.length ? null : r.user.email,
-  }));
+      : u.studentProfile
+        ? `${u.studentProfile.firstName} ${u.studentProfile.lastName}`
+        : u.email,
+    email: u.applications.length ? null : u.email,
+  });
+  const attendees = [
+    ...rows.map((r) => ({ createdAt: r.createdAt.toISOString(), ...shown(r.user), imported: false as const, importKey: null })),
+    ...imported.map((r) => ({ createdAt: r.importedAt.toISOString(), ...shown(r.user), imported: true as const, importKey: importedRsvpKey(eventId, r.userId) })),
+  ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // Whoever may upload a list may take an imported RSVP off it (actions/rsvp-sheet.ts removeImportedRsvp).
+  const canRemoveImported = RSVP_SHEET_IMPORT_PERMISSIONS.every(permission => hasPermission(member, permission));
 
-    return { eventId, capacity: event.publication.capacity, count: attendees.length, attendees };
+    return { eventId, capacity: event.publication.capacity, count: attendees.length, imported: imported.length, canRemoveImported, attendees };
   }, { isolationLevel: "RepeatableRead" });
 }
 export async function getCampusEventAttendees(clubId: string, eventId: string) {

@@ -7,7 +7,7 @@ import { requireClubPermission } from "@/utils/auth";
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization";
 import { clubWriteTransaction } from "@/utils/club-write-transaction";
 import { supportContext } from "@/utils/support-audit";
-import { publishRecruitmentDecision } from "@/utils/recruitment-offers";
+import { moveApplicationsToRounds, publishRecruitmentDecisions } from "@/utils/recruitment-offers";
 import { assertNotRecused } from "@/lib/recusal";
 import { boundedParse } from "@/lib/bounded-input";
 import { hasPermission } from "@/lib/permissions";
@@ -15,7 +15,7 @@ import { normalizeReviewRubric, reviewRubricSchema } from "@/lib/review-rubric";
 import { resolveStagedTarget, stagedIsStale, stagedOutcomes, type StagedDecisionView } from "@/lib/staged-decisions";
 import { anonymousApplicantLabel } from "@/lib/anonymous-review";
 import { ActionError, actionResult } from "@/lib/action-result";
-import { validPhone } from "@/lib/phone";
+import { assertDecisionReleaseEnabled } from "@/lib/decision-release";
 
 /**
  * Review grading categories and staged decisions (lib/review-rubric.ts, lib/staged-decisions.ts).
@@ -50,7 +50,8 @@ export async function saveReviewRubric(input: z.input<typeof rubricInput>) {
 
 type ViewRow = { id: string; applicationId: string; outcome: string; targetStatus: string; targetRoundId: string | null; expectedStatus: string; expectedRoundId: string; stagedById: string; createdAt: Date
   stagedBy: { user: { studentProfile: { firstName: string; lastName: string } | null } }
-  application: { status: string; roundId: string; round: { name: string; anonymousReview: boolean }; student: { studentProfile: { firstName: string; lastName: string; phone: string | null } | null } } }
+  application: { status: string; roundId: string; round: { name: string; anonymousReview: boolean }; student: { studentProfile: { firstName: string; lastName: string } | null } } }
+/** A saved decision has not been sent, so it carries no contact details: the number comes with a sent acceptance (lib/offer-phone.ts). */
 function view(row: ViewRow, memberId: string, roundNames: ReadonlyMap<string, string>): StagedDecisionView {
   const profile = row.stagedBy.user.studentProfile, applicant = row.application.student.studentProfile;
   return {
@@ -61,15 +62,13 @@ function view(row: ViewRow, memberId: string, roundNames: ReadonlyMap<string, st
     expectedStatus: row.expectedStatus as StagedDecisionView["expectedStatus"], expectedRoundId: row.expectedRoundId,
     // The same check sendStagedDecisions skips on, so Decide never offers a decision that would not be sent.
     stale: stagedIsStale(row, row.application),
-    // Offer calls: the number accompanies an acceptance only, never an anonymous-review round. Callers hold decideCaps.
-    phone: row.targetStatus === "ACCEPTED" && !row.application.round.anonymousReview && validPhone(applicant?.phone) ? applicant.phone : null,
     stagedBy: profile ? `${profile.firstName} ${profile.lastName}` : "Club reviewer", stagedByMe: row.stagedById === memberId, createdAt: row.createdAt.toISOString(),
   };
 }
 const name = { select: { firstName: true, lastName: true } } as const;
 const viewSelect = { id: true, applicationId: true, outcome: true, targetStatus: true, targetRoundId: true, expectedStatus: true, expectedRoundId: true, stagedById: true, createdAt: true,
   stagedBy: { select: { user: { select: { studentProfile: name } } } },
-  application: { select: { status: true, roundId: true, round: { select: { name: true, anonymousReview: true } }, student: { select: { studentProfile: { select: { ...name.select, phone: true } } } } } } } as const;
+  application: { select: { status: true, roundId: true, round: { select: { name: true, anonymousReview: true } }, student: { select: { studentProfile: name } } } } } as const;
 const roundNames = async (tx: AppTransactionClient, clubId: string) => new Map((await tx.pipelineRound.findMany({ where: { clubId }, select: { id: true, name: true } })).map(round => [round.id, round.name]));
 
 /** Every staged decision in the club (one per application). Decision managers only. */
@@ -137,6 +136,7 @@ async function sendStagedDecisionsCommand(input: z.input<typeof sendInput>): Pro
   const data = boundedParse(sendInput, input);
   const ids = [...new Set(data.applicationIds)].sort();
   const { user } = await requireClubPermission(data.clubId, [...decideCaps]);
+  assertDecisionReleaseEnabled();
   if (await supportContext()) throw new ActionError("Exit temporary support impersonation before sending decisions.", "FORBIDDEN");
   const result = await clubWriteTransaction(async tx => {
     const member = await authorizeClubTransaction(tx, data.clubId, user.id, decideCaps);
@@ -149,6 +149,7 @@ async function sendStagedDecisionsCommand(input: z.input<typeof sendInput>): Pro
     const out: SendResult = { sent: 0, stale: [] };
     // Support impersonation is refused above, so audit rows can be written together.
     const audits: Prisma.AuditLogCreateManyInput[] = [], sentIds: string[] = [];
+    const moves: Parameters<typeof moveApplicationsToRounds>[2] = [], decisions: Parameters<typeof publishRecruitmentDecisions>[2] = [];
     for (const item of staged) {
       const app = apps.find(candidate => candidate.id === item.applicationId);
       const skip = (reason: string) => out.stale.push({ applicationId: item.applicationId, reason });
@@ -160,17 +161,19 @@ async function sendStagedDecisionsCommand(input: z.input<typeof sendInput>): Pro
         if (!canMoveRounds) { skip("moving rounds needs recruitment management access"); continue }
         const target = rounds.find(round => round.id === item.targetRoundId);
         if (!target) { skip("its target round is no longer active"); continue }
-        await tx.application.update({ where: { id: app.id }, data: { roundId: target.id, status: item.targetStatus } });
+        moves.push({ applicationId: app.id, roundId: target.id, status: item.targetStatus });
         audits.push({ actorId: user.id, clubId: data.clubId, targetId: app.id, action: "club.round.move", details: { staged: item.id, previousRoundId: app.roundId, newRoundId: target.id, previousStatus: app.status, status: item.targetStatus } });
-        // The Application notification trigger tells the applicant about the new round/status, as for any move.
       } else if (item.targetStatus !== app.status) {
         // Hold on an applicant already in review changes nothing; everything else publishes as a direct decision.
-        await publishRecruitmentDecision(tx, { clubId: data.clubId, applicationId: app.id, status: item.targetStatus, expectedStatus: app.status, roundId: app.roundId }, user.id);
+        decisions.push({ applicationId: app.id, status: item.targetStatus, expectedStatus: app.status, roundId: app.roundId });
       }
       sentIds.push(item.id);
       audits.push({ actorId: user.id, clubId: data.clubId, targetId: app.id, action: "recruitment.decision.staged.sent", details: { staged: item.id, outcome: item.outcome, targetStatus: item.targetStatus, targetRoundId: item.targetRoundId } });
       out.sent++;
     }
+    // Written in groups, not one applicant at a time: this transaction holds the club's decision lock.
+    await moveApplicationsToRounds(tx, data.clubId, moves);
+    await publishRecruitmentDecisions(tx, data.clubId, decisions, user.id);
     if (sentIds.length && (await tx.stagedDecision.deleteMany({ where: { id: { in: sentIds }, clubId: data.clubId } })).count !== sentIds.length) throw new ActionError("Another leader sent or changed these decisions at the same time. Nothing was sent; refresh to see where they stand.", "STALE");
     if (audits.length) await tx.auditLog.createMany({ data: audits });
     return out;
