@@ -17,7 +17,8 @@ const captions = {
   "08-vote": "Vote with your club",
 };
 // width, height, picture width, where the picture starts, caption size, corner radius, and whether to
-// paint over the window-resize mark that iPadOS draws in the bottom-right corner. Google Play asks for 9:16 and a
+// paint over the window-resize mark that iPadOS draws in the bottom-right corner (in
+// Explore a card reaches it). Google Play asks for 9:16 and a
 // caption within a fifth of the picture, so the tall Android screen runs off the bottom edge there.
 const stores = {
   iphone: [1320, 2868, 1080, 440, 104, 120, false],
@@ -31,7 +32,7 @@ const fonts = `@font-face{font-family:Caslon;src:url(file://${mobile}/assets/fon
 const shot = (file, caption, [, , width, top, size, radius, mark]) => `<style>${fonts}
 h1{position:absolute;inset:0 6% auto;height:${top}px;display:flex;align-items:center;justify-content:center;text-align:center;text-wrap:balance;font:400 ${size}px/1.16 Caslon;letter-spacing:-.02em}
 div{position:absolute;top:${top}px;left:50%;width:${width}px;transform:translateX(-50%);overflow:hidden;border-radius:${radius}px;box-shadow:0 0 0 ${Math.round(width / 90)}px #071a30,0 40px 120px #0006}img{display:block;width:100%}
-i{position:absolute;right:0;bottom:0;width:${width * 0.031}px;height:${width * 0.031}px;background:radial-gradient(circle at 10% 10%,transparent ${width * 0.0184}px,#f6f5f1 ${width * 0.0184}px)}</style>
+i{position:absolute;right:0;bottom:0;width:${width * 0.031}px;height:${width * 0.031}px;background:linear-gradient(90deg,${file.endsWith("02-explore.png") ? "#fffefa" : "#f6f5f1"} 48%,#f6f5f1 48%);mask:radial-gradient(circle at 10% 10%,transparent ${width * 0.0184}px,#000 ${width * 0.0184}px)}</style>
 <h1>${caption}</h1><div><img src="file://${file}">${mark ? "<i></i>" : ""}</div>`;
 
 const banner = file => `<style>${fonts}
