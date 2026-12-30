@@ -3,7 +3,7 @@ import { useRef, useState } from "react"
 import { UserFacingError, browserRefusal, unwrapped } from "@/lib/action-result"
 import { userMessage } from "@/lib/user-message"
 import { previewScoreSheet as previewAction, confirmScoreSheet as confirmAction, undoScoreSheet as undoAction } from "@/actions/score-import"
-import { SCORE_SCALES, SCORE_SHEET_MAX_BYTES, looksOutOfFive, parseScoreSheet, scoreKindForRound, scoreStatusLabels, type ScoreScale } from "@/lib/score-sheet"
+import { SCORE_SCALES, SCORE_SHEET_MAX_BYTES, looksOutOfFive, parseScoreSheet, reviewerNameKey, scoreKindForRound, scoreStatusLabels, type ScoreScale } from "@/lib/score-sheet"
 import { formatScore } from "@/lib/interview-review-summary"
 import { onboardingTable } from "@/lib/onboarding-presentation"
 import { Button } from "@/components/ui/button"
@@ -14,6 +14,10 @@ import { NativeSelect } from "@/components/ui/native-select"
 const previewScoreSheet = unwrapped(previewAction), confirmScoreSheet = unwrapped(confirmAction), undoScoreSheet = unwrapped(undoAction)
 type Preview = Awaited<ReturnType<typeof previewScoreSheet>>
 type Round = { id: string; name: string; type: string; anonymousReview: boolean; archivedAt?: string | Date | null }
+/** Who the leader says each reviewer written by name only is, by reviewerNameKey: a member's token, or null for someone else. */
+type Answers = ReadonlyMap<string, string | null>
+const NO_ANSWERS: Answers = new Map()
+const SOMEONE_ELSE = "someone-else"
 const PAGE = 50
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 const rowList = (numbers: number[]) => `${numbers.length === 1 ? "row" : "rows"} ${numbers.slice(0, 10).join(", ")}${numbers.length > 10 ? ` and ${numbers.length - 10} more` : ""}`
@@ -29,31 +33,37 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
   const [preview, setPreview] = useState<Preview | null>(null)
   const [added, setAdded] = useState<number | null>(null)
   const [removed, setRemoved] = useState<number | null>(null), [undoing, setUndoing] = useState(false)
+  const [answers, setAnswers] = useState<Answers>(NO_ANSWERS)
   const confirmDialog = useConfirm()
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [page, setPage] = useState(0)
   const working = useRef(false), upload = useRef<{ file: File; csv: string } | null>(null)
   const round = open.find(r => r.id === roundId), interview = round ? scoreKindForRound(round.type) === "INTERVIEW" : false
 
-  async function load(file?: File, next: { roundId: string; scale: ScoreScale } = { roundId, scale }) {
+  const reviewers = (said: Answers) => [...said].map(([name, member]) => ({ name, member }))
+  async function load(file?: File, next: { roundId: string; scale: ScoreScale } = { roundId, scale }, said: Answers = answers) {
     if (working.current || !file || !next.roundId) return
     working.current = true; setBusy(true); setError(""); setPreview(null); setAdded(null); setRemoved(null); setPage(0)
+    setAnswers(said)
     try {
       if (!/\.csv$/i.test(file.name)) throw new UserFacingError("Choose a CSV file. In Google Sheets: File › Download › Comma-separated values.")
       if (file.size > SCORE_SHEET_MAX_BYTES) throw new UserFacingError("The sheet must be 1 MB or smaller.")
       const csv = await file.text()
       try { parseScoreSheet(csv) } catch (e) { throw browserRefusal(e) }
       upload.current = { file, csv }
-      setPreview(await previewScoreSheet({ clubId, roundId: next.roundId, scale: next.scale, filename: file.name, csv }))
+      setPreview(await previewScoreSheet({ clubId, roundId: next.roundId, scale: next.scale, filename: file.name, csv, reviewers: reviewers(said) }))
     } catch (e) { setError(userMessage(e, "Couldn't read the sheet. Try again.")) }
     finally { working.current = false; setBusy(false) }
   }
   // Changing the round or scale checks the same file again, so the preview always matches what will be added.
   const change = (next: { roundId: string; scale: ScoreScale }) => { setRoundId(next.roundId); setScale(next.scale); if (upload.current) void load(upload.current.file, next) }
+  // Answers count once the sheet is checked again with them, so the leader sees what each one changes before approving.
+  const questions = preview?.askReviewers ?? [], answered = questions.every(q => answers.has(reviewerNameKey(q.name)))
+  const settled = answered && questions.every(q => answers.get(reviewerNameKey(q.name)) === q.answer)
   async function confirm() {
     if (working.current || !preview || !upload.current || added !== null) return
     working.current = true; setBusy(true); setError("")
     try {
-      setAdded((await confirmScoreSheet({ clubId, roundId, scale, filename: upload.current.file.name, csv: upload.current.csv, planKey: preview.planKey })).added)
+      setAdded((await confirmScoreSheet({ clubId, roundId, scale, filename: upload.current.file.name, csv: upload.current.csv, reviewers: reviewers(answers), planKey: preview.planKey })).added)
       onAdded?.()
     } catch (e) {
       const message = userMessage(e, "Couldn't add the scores. Try again.")
@@ -91,17 +101,28 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
       </div>
       {round && <p className="text-xs text-muted-foreground">{interview ? "An interview round: Final thoughts, Applicant’s questions and Additional notes columns come in too, seen only by those who see other interviewers’ notes." : "A written-review round: only the score comes in; notes columns are ignored."}{round.anonymousReview ? " This round is blind, so applicants are matched by OutClass ID only." : ""}{scale !== 10 ? ` Scores are converted to /10 (for example, ${scale === 5 ? "4 of 5 becomes 8" : "80 of 100 becomes 8"}).` : ""}</p>}
       <label className="block space-y-2"><span className="text-sm">Choose the sheet (CSV)</span>
-        <Input type="file" accept=".csv,text/csv" disabled={busy || !roundId} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void load(file) }} /></label>
+        <Input type="file" accept=".csv,text/csv" disabled={busy || !roundId} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void load(file, { roundId, scale }, NO_ANSWERS) }} /></label>
     </>}
     {busy && <p role="status" className="text-sm">{undoing ? "Removing scores…" : preview ? "Adding scores…" : "Checking the sheet…"}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {preview && added === null && <>
-      <p role="status" className="text-sm">{preview.summary.ready} to add{preview.summary.unmatched ? ` (${preview.summary.unmatched} with a reviewer not matched to a member)` : ""} · {preview.summary.already} already in OutClass · {preview.summary.problems} need attention</p>
+      <p role="status" className="text-sm">{preview.summary.ready} to add{preview.summary.unmatched ? ` (${preview.summary.unmatched} with a reviewer not matched to a member)` : ""} · {preview.summary.already} already in OutClass · {preview.summary.problems} need attention{preview.summary.checkReviewers ? ` · ${preview.summary.checkReviewers} waiting for an answer` : ""}</p>
       {removed !== null && <p role="status" className="text-sm">{removed ? `${plural(removed, "score")} from this sheet taken off ${preview.round}.` : `Nothing from this sheet is in ${preview.round}.`}</p>}
       {preview.fromThisSheet > 0 && <p className="text-sm">{plural(preview.fromThisSheet, "score")} from this same sheet {preview.fromThisSheet === 1 ? "is" : "are"} already in {preview.round}. <Button type="button" variant="link" size="sm" className="h-auto p-0" disabled={busy} onClick={() => void undo()}>Undo that upload</Button></p>}
       {looksOutOfFive(preview.scale, preview.summary.highest) && <p role="status" className="text-sm text-destructive">No score on this sheet is above 5. If it scores out of 5, change “The sheet scores out of” to 5 first, or every score will be halved.</p>}
       {preview.summary.checkNames > 0 && <p role="status" className="text-sm text-destructive">Check {rowList(rows.filter(r => r.checkName).map(r => r.rowNumber))} before you add them. The applicant’s name doesn’t match the person with that ID or email, so the score may go to someone else. If it’s a nickname, go ahead.</p>}
-      {preview.summary.checkReviewers > 0 && <p role="status" className="text-sm text-destructive">On {rowList(rows.filter(r => r.checkReviewer).map(r => r.rowNumber))} the reviewer has a club member’s name but no email or computing ID. Add a Reviewer email column, or this score will count beside the member’s own review.</p>}
+      {questions.length > 0 && <fieldset disabled={busy} className="space-y-3 rounded-xl border p-4">
+        <legend className="px-1 text-sm font-medium">Who are these reviewers?</legend>
+        <p className="text-sm text-muted-foreground">These names could be club members. If a member also reviews in OutClass, only their own review counts, so say who each one is.</p>
+        {questions.map(q => { const key = reviewerNameKey(q.name), said = answers.get(key); return <label key={key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
+          <span className="min-w-0 break-words"><span className="font-medium">{q.name}</span> <span className="text-xs text-muted-foreground">on {rowList(q.rows)}</span></span>
+          <NativeSelect value={said === undefined ? "" : said ?? SOMEONE_ELSE} onChange={e => setAnswers(new Map(answers).set(key, e.target.value === SOMEONE_ELSE ? null : e.target.value))}>
+            <option value="" disabled>Choose…</option>
+            {q.options.map(o => <option key={o.member} value={o.member}>{o.label}</option>)}
+            <option value={SOMEONE_ELSE}>Someone else, not a member</option>
+          </NativeSelect></label> })}
+        {!settled && <Button type="button" variant="outline" size="sm" disabled={!answered} onClick={() => void load(upload.current?.file)}>Check the sheet again</Button>}
+      </fieldset>}
       <div className="min-w-0 overflow-hidden rounded-xl border"><table className={onboardingTable.table}>
         <caption className="sr-only">Score sheet preview</caption>
         <thead className={onboardingTable.head}><tr>{["Row", "Applicant", "Reviewer", "Score", "Status"].map(label => <th key={label} scope="col" className={label === "Row" ? "w-14 whitespace-nowrap p-2" : "p-2"}>{label}</th>)}</tr></thead>
@@ -114,7 +135,7 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
         </tr>)}</tbody>
       </table></div>
       {pages > 1 && <div className="flex flex-wrap items-center justify-between gap-3"><Button variant="outline" disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</Button><span className="text-sm">Page {page + 1} of {pages}</span><Button variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)}>Next</Button></div>}
-      <Button disabled={busy || !preview.summary.ready} onClick={() => void confirm()}>Approve and add {plural(preview.summary.ready, "score")}</Button>
+      <Button disabled={busy || !preview.summary.ready || !settled} onClick={() => void confirm()}>Approve and add {plural(preview.summary.ready, "score")}</Button>
     </>}
     {added !== null && <div role="status" className="space-y-1 rounded-xl border bg-muted/30 p-4">
       <p className="font-medium">{plural(added, "score")} added to {preview?.round ?? "the round"}</p>
