@@ -28,7 +28,7 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
   const [scale, setScale] = useState<ScoreScale>(10)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [added, setAdded] = useState<number | null>(null)
-  const [removed, setRemoved] = useState<number | null>(null)
+  const [removed, setRemoved] = useState<number | null>(null), [undoing, setUndoing] = useState(false)
   const confirmDialog = useConfirm()
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [page, setPage] = useState(0)
   const working = useRef(false), upload = useRef<{ file: File; csv: string } | null>(null)
@@ -67,15 +67,15 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
     if (working.current || !upload.current || !round) return
     if (!(await confirmDialog({ title: "Undo this upload?", description: `Every score that came from ${upload.current.file.name} is taken off ${round.name}. Members’ own reviews stay.`, confirmLabel: "Undo upload", tone: "danger" }))) return
     if (working.current || !upload.current) return
-    working.current = true; setBusy(true); setError("")
+    working.current = true; setBusy(true); setUndoing(true); setError("")
     try {
       const taken = (await undoScoreSheet({ clubId, roundId, csv: upload.current.csv })).removed
       onAdded?.()
-      working.current = false
+      working.current = false; setUndoing(false)
       await load(upload.current.file)
       setRemoved(taken)
     } catch (e) { setError(userMessage(e, "Couldn't undo the upload. Try again.")) }
-    finally { working.current = false; setBusy(false) }
+    finally { working.current = false; setBusy(false); setUndoing(false) }
   }
 
   const rows = preview?.rows ?? [], pages = Math.ceil(rows.length / PAGE)
@@ -93,7 +93,7 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
       <label className="block space-y-2"><span className="text-sm">Choose the sheet (CSV)</span>
         <Input type="file" accept=".csv,text/csv" disabled={busy || !roundId} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void load(file) }} /></label>
     </>}
-    {busy && <p role="status" className="text-sm">{preview ? "Adding scores…" : "Checking the sheet…"}</p>}
+    {busy && <p role="status" className="text-sm">{undoing ? "Removing scores…" : preview ? "Adding scores…" : "Checking the sheet…"}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {preview && added === null && <>
       <p role="status" className="text-sm">{preview.summary.ready} to add{preview.summary.unmatched ? ` (${preview.summary.unmatched} with a reviewer not matched to a member)` : ""} · {preview.summary.already} already in OutClass · {preview.summary.problems} need attention</p>
