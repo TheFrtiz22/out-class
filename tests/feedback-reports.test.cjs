@@ -237,7 +237,7 @@ test('admin live helper: polls every 20 s only while visible and without a joine
 
 test('entry point and admin UI: account menu item for live accounts only, dialog on demand, Kind filter and badge', () => {
   const shell = fs.readFileSync('components/shell/product-shell.tsx', 'utf8')
-  assert.match(shell, /\{user && !demo\.isDemoEnabled && !isImpersonating && <DropdownMenuItem onSelect=\{\(\) => setFeedback\(true\)\}><MessageSquare \/>Report an issue or send feedback<\/DropdownMenuItem>\}/)
+  assert.match(shell, /\{user && !demo\.isDemoEnabled && !isImpersonating && <DropdownMenuItem onSelect=\{\(\) => setFeedback\(true\)\}><MessageSquare \/>Send feedback<\/DropdownMenuItem>\}/)
   assert.match(shell, /dynamic\(\(\) => import\("@\/components\/feedback\/feedback-dialog"\)/)
   assert.match(shell, /useAdminReportsBadge\(platform && allowed && !!user && !demo\.isDemoEnabled && !isImpersonating\)/)
   assert.match(shell, /open issue and feedback/)

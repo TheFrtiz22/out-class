@@ -937,6 +937,6 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 
 - 549 support texts rewritten: 8,010 to 4,728 words in them, 16,360 to 12,737 across the signed-in website. Same actions, permissions and data; no schema change.
 - 40 screens photographed before and after on a disposable stack at 1440 px, and the main ones at 390 px, and looked at.
-- All 718 non-browser and 138 browser test files ran on this branch in parts, not as one run. Failures were expectations of old text, sizes or structure, updated and rerun, except two real ones that were fixed: a light button on the dark voting projector (text could not be read) and the Review settings menu missing in Demo Mode. Tests that need a database are skipped here (46 in the browser part) and run in CI.
+- The non-browser and 138 browser test files ran locally in parts, not as one run; the first complete run was in CI, which found 9 more tests in 7 files (4,044 passed, 127 skipped) that expected old text. All 9 now pass. Failures were expectations of old text, sizes or structure, updated and rerun, except two real ones that were fixed: a light button on the dark voting projector (text could not be read) and the Review settings menu missing in Demo Mode. Tests that need a database are skipped here (46 in the browser part) and run in CI.
 - Typecheck, lint, ui-controls, token check and production build pass.
 - Not verified: production, staging, Safari or a real phone.
