@@ -74,12 +74,54 @@ test('a computing ID stands in for the email; rows that cannot be claimed or wou
     ['', '', '', ''],
     ['', '', 'Nameless', 'answer'],
   ], { pendingEmails: new Set(['bob2@virginia.edu']), appliedEmails: new Set(['cy3@virginia.edu']) })
-  assert.deepEqual(rows.map(r => r.status), ['READY', 'INVALID_EMAIL', 'READY', 'DUPLICATE', 'ALREADY_IMPORTED', 'ALREADY_APPLIED', 'SKIPPED', 'INVALID_EMAIL'])
+  assert.deepEqual(rows.map(r => r.status), ['READY', 'INVALID_EMAIL', 'DUPLICATE', 'READY', 'ALREADY_IMPORTED', 'ALREADY_APPLIED', 'SKIPPED', 'INVALID_EMAIL'])
   assert.equal(rows[0].email, 'abc1de@virginia.edu')
   assert.match(rows[1].message, /@virginia\.edu/)
-  assert.match(rows[3].message, /row 4/)
+  assert.match(rows[2].message, /Same email as row 5, which comes later on the sheet, so that one is used/)
   assert.deepEqual(applicantSheetSummary(rows), { ready: 2, skipped: 4, problems: 2 })
-  assert.equal(applicantSheetPlanKey(rows), JSON.stringify([[2, 'abc1de@virginia.edu'], [4, 'ada1@virginia.edu']]))
+  assert.equal(applicantSheetPlanKey(rows), JSON.stringify([[2, 'abc1de@virginia.edu'], [5, 'ada1@virginia.edu']]))
+})
+
+test('someone who sent the form twice: their newest response is used, by the form’s time, whatever order the sheet is in', () => {
+  const answer = q(5, { prompt: 'Anything else?', type: 'SHORT_ANSWER' }), head = ['Timestamp', 'Email', 'Anything else?']
+  const used = (...lines) => { const { rows } = run([head, ...lines.map(([time, text]) => [time, 'ada1@virginia.edu', text])])
+    assert.equal(rows.filter(r => r.status === 'READY').length, 1); assert.ok(rows.every(r => ['READY', 'DUPLICATE'].includes(r.status)))
+    return [rows.find(r => r.status === 'READY').answers.find(a => a.questionId === answer.id).response, rows] }
+  // Oldest first (a form's own order), and newest first (a sorted sheet).
+  assert.equal(used(['12/1/2026 9:00:00', 'old'], ['12/1/2026 14:00:00', 'new'])[0], 'new')
+  const [text, rows] = used(['12/2/2026 9:00:00', 'new'], ['12/1/2026 14:00:00', 'old'], ['11/30/2026 14:00:00', 'oldest'])
+  assert.equal(text, 'new')
+  assert.equal(rows[0].message, 'The newest of 3 responses from this email.')
+  assert.match(rows[1].message, /Same email as row 2, which is newer, so that one is used/)
+  // Noon and midnight, a year change, and Google Forms' own download, across the end of daylight saving time.
+  assert.equal(used(['12/1/2026 1:05:00 PM', 'new'], ['12/1/2026 11:59:00 AM', 'old'])[0], 'new')
+  assert.equal(used(['12/1/2026 12:05:00 PM', 'new'], ['12/1/2026 12:59:00 AM', 'old'])[0], 'new')
+  assert.equal(used(['2026/11/01 1:10:00 AM EST', 'new'], ['2026/11/01 1:40:00 AM EDT', 'old'])[0], 'new')
+  assert.equal(used(['12/1/26 14:00:00', 'new'], ['12/31/25 14:00:00', 'old'])[0], 'new')
+  // The same minute, or a time missing or unreadable on any of them: the last on the sheet, and it says so.
+  assert.equal(used(['12/1/2026 9:00', 'old'], ['12/1/2026 9:00', 'new'])[0], 'new')
+  const [last, untimed] = used(['12/2/2026 9:00', 'first'], ['', 'middle'], ['12/1/2026 9:00', 'last'])
+  assert.deepEqual([last, untimed[2].message], ['last', 'The last of 3 responses from this email.'])
+  assert.equal(used(['25/12/2026 9:00', 'first'], ['26/11/2026 9:00', 'last'])[0], 'last', 'no 25th month: not read as another date')
+  assert.equal(used(['25/12/2026 9:00', 'first'], ['26/11/2026 9:00', 'last'])[1][0].submittedAt, null)
+})
+
+test('the forms’ times are read as written, with the zone when they give one', () => {
+  const at = time => run([['Timestamp', 'Email'], [time, 'ada1@virginia.edu']]).rows[0].submittedAt
+  for (const [time, iso] of [['12/1/2026 14:03:22', '2026-12-01T14:03:22.000Z'], ['12/1/2026 2:03:22 PM', '2026-12-01T14:03:22.000Z'], ['2026/12/01 2:03:22 PM EST', '2026-12-01T19:03:22.000Z'],
+    ['2026/10/01 12:00:00 AM EDT', '2026-10-01T04:00:00.000Z'], ['12/1/26 14:03', '2026-12-01T14:03:00.000Z'], ['2026-12-01 14:03:22', at('2026-12-01 14:03:22')], ['2/30/2026 9:00', null], ['12/1/2026 25:00', null], ['soon', null], ['12/1/2099 9:00', null]]) assert.equal(at(time), iso, time)
+  assert.equal(run([['Completion time', 'Email'], ['12/1/26 14:03', 'ada1@virginia.edu']]).rows[0].submittedAt, '2026-12-01T14:03:00.000Z')
+})
+
+test('someone the club already rejected is left out and says why; a newer response than the one waiting is pointed out', () => {
+  const lines = [['Timestamp', 'Email', 'Name'], ['12/3/2026 9:00', 'ada1@virginia.edu', 'Ada'], ['12/3/2026 9:00', 'bob2@virginia.edu', 'Bob'], ['12/3/2026 9:00', 'cy3@virginia.edu', 'Cy'], ['12/3/2026 9:00', 'di4@virginia.edu', 'Di']]
+  const { rows } = run(lines, { pendingEmails: new Set(['bob2@virginia.edu', 'cy3@virginia.edu']), pendingSubmitted: new Map([['bob2@virginia.edu', '2026-12-01T09:00:00.000Z'], ['cy3@virginia.edu', '2026-12-03T09:00:00.000Z']]),
+    appliedEmails: new Set(['di4@virginia.edu']), rejectedEmails: new Set(['ada1@virginia.edu', 'di4@virginia.edu']) })
+  assert.deepEqual(rows.map(r => r.status), ['ALREADY_REJECTED', 'ALREADY_IMPORTED', 'ALREADY_IMPORTED', 'ALREADY_APPLIED'], 'an open application wins over an older rejection')
+  assert.match(rows[0].message, /already rejected them\. They can’t apply again until your next recruitment cycle/)
+  assert.match(rows[1].message, /use this newer one, withdraw that one/); assert.match(rows[2].message, /the earlier import stays/)
+  assert.deepEqual(applicantSheetSummary(rows), { ready: 0, skipped: 4, problems: 0 })
+  assert.equal(applicantSheetPlanKey(rows), '[]')
 })
 
 test('a question whose wording looks like a special column still counts as the question', () => {

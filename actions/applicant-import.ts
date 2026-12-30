@@ -14,6 +14,7 @@ import { boundedParse } from "@/lib/bounded-input";
 import { hasPermission, type ClubPermission } from "@/lib/permissions";
 import { answerErrors, answerText, applicationAnswersKey, wordCount, type ApplicationQuestion } from "@/lib/student-applications";
 import { applicationAvailability } from "@/lib/club-settings";
+import { emailsBarredFromReapplying } from "@/lib/recruitment-cycle";
 import { applicationFormVersion } from "@/lib/application-form-version";
 import { hasConfirmedUniversityEmail, verificationRemedyFor } from "@/utils/verified-email-policy";
 import { prepareVerifiedSchoolAccount } from "@/utils/school-identity";
@@ -40,6 +41,8 @@ import {
  *   and submits it there. The submission marks the import CLAIMED and carries the score and note over
  *   as a reviewer observation (utils/imported-application-claim.ts, called from actions/applications.ts).
  * - A student who already applied in OutClass keeps that application; the import is ALREADY_APPLIED.
+ * - A student the club rejected can't apply again until its next cycle (lib/recruitment-cycle.ts), so they are
+ *   neither imported nor emailed.
  */
 // Email limits, at least as strict as club invitations (utils/invitation-delivery.ts): per person a
 // 15-minute cooldown and at most MAX_SENDS_PER_PERSON emails ever; per club and per sender an hourly cap
@@ -96,10 +99,12 @@ async function classifySheet(tx: AppTransactionClient, clubId: string, csv: stri
   const plan = matchApplicantColumns(sheet, questions as SheetQuestion[], columns);
   // Without a column saying who applied there is nothing to check yet: the leader chooses one.
   if (plan.needsEmail) return { plan, sheet, rows: [] as ApplicantSheetRow[], questions };
-  const pending = await tx.importedApplication.findMany({ where: { clubId, status: "PENDING" }, select: { email: true } });
+  const pending = await tx.importedApplication.findMany({ where: { clubId, status: "PENDING" }, select: { email: true, submittedAt: true } });
   const draft = classifyApplicantSheet(records, plan, questions as SheetQuestion[], { pendingEmails: new Set(), appliedEmails: new Set() });
   const emails = [...new Set(draft.map(r => r.email).filter(Boolean))];
-  const rows = classifyApplicantSheet(records, plan, questions as SheetQuestion[], { pendingEmails: new Set(pending.map(p => p.email)), appliedEmails: await appliedEmails(tx, clubId, emails) });
+  const rows = classifyApplicantSheet(records, plan, questions as SheetQuestion[], {
+    pendingEmails: new Set(pending.map(p => p.email)), pendingSubmitted: new Map(pending.map(p => [p.email, p.submittedAt?.toISOString() ?? null])),
+    appliedEmails: await appliedEmails(tx, clubId, emails), rejectedEmails: await emailsBarredFromReapplying(tx, clubId, emails) });
   return { plan, sheet, rows, questions };
 }
 /** Confirm must find the same people and the same use of every column as the preview showed. */
@@ -151,7 +156,7 @@ async function confirmApplicantImportCommand(raw: unknown) {
     const round = await firstRound(tx, data.clubId);
     const { plan, rows } = await classifySheet(tx, data.clubId, data.csv, data.columns);
     if (plan.needsEmail) throw new ActionError(NEEDS_EMAIL_COLUMN, "INVALID");
-    if (planKeyOf(rows, plan) !== data.planKey) throw new ActionError("Something changed since the preview (someone applied or was imported, or your form changed). Nothing was imported; check the sheet again.", "STALE");
+    if (planKeyOf(rows, plan) !== data.planKey) throw new ActionError("Something changed since the preview (someone applied, was imported or got a decision, or your form changed). Nothing was imported; check the sheet again.", "STALE");
     const ready = rows.filter(r => r.status === "READY");
     if (!ready.length) throw new ActionError("No one on the sheet is ready to import.", "INVALID");
     const created = await tx.importedApplication.createMany({ skipDuplicates: true, data: ready.map(r => ({
@@ -180,7 +185,8 @@ async function listImportedApplicationsCommand(raw: unknown) {
       applicationWindow(tx, clubId),
     ]);
     const asked = new Map(questions.map(q => [q.id, q]));
-    const applied = await appliedEmails(tx, clubId, rows.filter(r => r.status === "PENDING").map(r => r.email));
+    const waitingEmails = rows.filter(r => r.status === "PENDING").map(r => r.email);
+    const applied = await appliedEmails(tx, clubId, waitingEmails), rejected = await emailsBarredFromReapplying(tx, clubId, waitingEmails);
     const own = account?.email.toLowerCase();
     return {
       canReview, canImport, applications: windowView(window),
@@ -189,6 +195,8 @@ async function listImportedApplicationsCommand(raw: unknown) {
         submittedAt: r.submittedAt?.toISOString() ?? null, importedAt: r.importedAt.toISOString(),
         // Someone with this email applied in OutClass since (their submission closes this on its own).
         appliedSince: r.status === "PENDING" && applied.has(r.email),
+        // The club rejected them, so they can't submit until its next cycle and aren't emailed.
+        rejected: r.status === "PENDING" && !applied.has(r.email) && rejected.has(r.email),
         own: r.email === own,
         answers: (r.answers as ImportedAnswer[]).map(a => ({ prompt: asked.get(a.questionId)?.prompt ?? "Removed question", response: readable(asked.get(a.questionId)?.type, a.response) })),
         extraAnswers: r.extraAnswers as ExtraAnswer[],
@@ -267,7 +275,7 @@ async function sendClaimEmailsCommand(raw: unknown) {
     const ids = [...new Set(data.importIds)].sort();
     await tx.$queryRaw`SELECT id FROM "ImportedApplication" WHERE id = ANY(${ids}::text[]) AND "clubId" = ${data.clubId} ORDER BY id FOR UPDATE`;
     const rows = await tx.importedApplication.findMany({ where: { id: { in: ids }, clubId: data.clubId } });
-    const applied = await appliedEmails(tx, data.clubId, rows.map(r => r.email));
+    const applied = await appliedEmails(tx, data.clubId, rows.map(r => r.email)), rejected = await emailsBarredFromReapplying(tx, data.clubId, rows.map(r => r.email));
     const since = new Date(Date.now() - HOUR);
     const [clubSent, clubQueued, senderSent, senderQueued] = await Promise.all([
       tx.auditLog.count({ where: { clubId: data.clubId, action: AUDIT.sent, createdAt: { gte: since } } }),
@@ -280,7 +288,7 @@ async function sendClaimEmailsCommand(raw: unknown) {
     let skipped = ids.length - rows.length, limited = 0;
     for (const row of rows) {
       const recent = row.lastEmailSentAt && now - +row.lastEmailSentAt < SEND_COOLDOWN_MS;
-      if (row.status !== "PENDING" || row.emailStatus === "QUEUED" || recent || row.emailSendCount >= MAX_SENDS_PER_PERSON || applied.has(row.email)) { skipped++; continue; }
+      if (row.status !== "PENDING" || row.emailStatus === "QUEUED" || recent || row.emailSendCount >= MAX_SENDS_PER_PERSON || applied.has(row.email) || rejected.has(row.email)) { skipped++; continue; }
       if (!room) { limited++; continue; }
       room--; queue.push(row.id);
     }

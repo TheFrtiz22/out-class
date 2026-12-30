@@ -37,7 +37,7 @@ const special: Record<string, Special> = {
   computingid: "computingId", uvaid: "computingId", netid: "computingId",
   name: "name", fullname: "name", yourname: "name",
   firstname: "firstName", lastname: "lastName",
-  timestamp: "timestamp", submittedat: "timestamp", submissiontime: "timestamp", submitted: "timestamp",
+  timestamp: "timestamp", submittedat: "timestamp", submissiontime: "timestamp", submitted: "timestamp", submitdate: "timestamp", completiontime: "timestamp",
 }
 const specialKey = (header: string) => header.trim().toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z0-9]/g, "")
 /** How a header and a question prompt are compared: case, spacing, punctuation and a trailing "*" ignored. */
@@ -176,10 +176,10 @@ export function convertAnswer(question: SheetQuestion, raw: string): string | nu
   return text
 }
 
-export type ApplicantRowStatus = "READY" | "SKIPPED" | "INVALID_EMAIL" | "DUPLICATE" | "ALREADY_IMPORTED" | "ALREADY_APPLIED"
+export type ApplicantRowStatus = "READY" | "SKIPPED" | "INVALID_EMAIL" | "DUPLICATE" | "ALREADY_IMPORTED" | "ALREADY_APPLIED" | "ALREADY_REJECTED"
 export const applicantRowLabels: Record<ApplicantRowStatus, string> = {
   READY: "Will be imported", SKIPPED: "Blank row", INVALID_EMAIL: "Can’t be claimed", DUPLICATE: "Listed twice",
-  ALREADY_IMPORTED: "Already imported", ALREADY_APPLIED: "Applied in OutClass",
+  ALREADY_IMPORTED: "Already imported", ALREADY_APPLIED: "Applied in OutClass", ALREADY_REJECTED: "Already rejected",
 }
 export type ImportedAnswer = { questionId: string; response: string }
 export type ExtraAnswer = { label: string; response: string }
@@ -193,27 +193,47 @@ export type ApplicantSheetRow = {
 export type ApplicantSheetContext = {
   /** Lower-cased emails already waiting in this club. */
   pendingEmails: ReadonlySet<string>
+  /** When each waiting response was sent on the other form, to notice a newer one. */
+  pendingSubmitted?: ReadonlyMap<string, string | null>
   /** Lower-cased emails of students with an open OutClass application to this club. */
   appliedEmails: ReadonlySet<string>
+  /** Lower-cased emails of students this club rejected, who can't apply again until its next cycle. */
+  rejectedEmails?: ReadonlySet<string>
 }
 
 const MAX_ANSWER = APPLICANT_SHEET_MAX_ANSWER
-/** Google Forms writes "12/1/2026 14:03:22"; anything Date can read without guessing a zone is kept. */
+/** Hours from UTC for the zones forms write after a time; another zone is read as if it were UTC. */
+const ZONE_HOURS: Record<string, number> = { EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7 }
+/** Google Sheets writes "12/1/2026 14:03:22", Google Forms' own download "2026/12/01 2:03:22 PM EST" and Microsoft
+ * Forms "12/1/26 14:03:22"; anything Date can read without guessing a zone is kept. */
 function readTimestamp(raw: string): string | null {
   const text = raw.trim()
   if (!text) return null
-  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text)
+  const slashed = /^(?:(\d{4})\/(\d{1,2})\/(\d{1,2})|(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2}))[ T](\d{1,2}):(\d{2})(?::(\d{2}))?(?: ?([AP])M)?(?: ([A-Z]{2,5}))?$/i.exec(text)
   const iso = /^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(text)
-  // A zone-less time is read as UTC and labelled "as written on the form"; the order of rows is what matters.
-  const when = us ? Date.UTC(+us[3], +us[1] - 1, +us[2], +us[4], +us[5], +(us[6] ?? 0)) : iso ? Date.parse(text.length === 10 ? `${text}T00:00:00Z` : text) : NaN
+  let when = NaN
+  if (slashed) {
+    const [, y1, m1, d1, m2, d2, y2, hour, minute, second, half, zone] = slashed
+    const year = +(y1 ?? (y2.length === 2 ? `20${y2}` : y2)), month = +(m1 ?? m2), day = +(d1 ?? d2)
+    const hours = half ? +hour % 12 + (half.toUpperCase() === "P" ? 12 : 0) : +hour
+    // A zone-less time is read as UTC and labelled "as written on the form"; the order of rows is what matters.
+    const read = Date.UTC(year, month - 1, day, hours, +minute, +(second ?? 0))
+    // No 13th month or 31st of June: that's another way of writing dates, so the time is unknown.
+    if (new Date(read).getUTCMonth() === month - 1 && hours < 24) when = read - (ZONE_HOURS[zone?.toUpperCase() ?? ""] ?? 0) * 3_600_000
+  } else if (iso) when = Date.parse(text.length === 10 ? `${text}T00:00:00Z` : text)
   return Number.isFinite(when) && when > Date.UTC(2000, 0, 1) && when < Date.now() + 86_400_000 ? new Date(when).toISOString() : null
+}
+
+/** Of one person's responses, the one they meant: the newest by the form's own time. Unless every one has a time, it
+ * is the last on the sheet, since forms add new responses at the bottom. */
+function newestResponse<T extends { submittedAt: string | null }>(responses: readonly T[]): { row: T; byTime: boolean } {
+  const byTime = responses.every(r => r.submittedAt)
+  return { byTime, row: responses.reduce((best, next) => byTime && next.submittedAt! < best.submittedAt! ? best : next) }
 }
 
 export function classifyApplicantSheet(records: readonly string[][], plan: ColumnPlan, questions: readonly SheetQuestion[], ctx: ApplicantSheetContext): ApplicantSheetRow[] {
   const byId = new Map(questions.map(q => [q.id, q]))
-  const seen = new Map<string, number>()
-  return records.map((values, index) => {
-    const rowNumber = index + 2
+  const read = records.map((values, index) => {
     let email = "", computingId = "", name = "", first = "", last = "", stamp = "", unconverted = 0
     const answers: ImportedAnswer[] = [], extraAnswers: ExtraAnswer[] = []
     plan.columns.forEach((column, i) => {
@@ -236,23 +256,35 @@ export function classifyApplicantSheet(records: readonly string[][], plan: Colum
     })
     if (!email && computingId) email = `${computingId}@virginia.edu`
     const fullName = (name || [first, last].filter(Boolean).join(" ")).slice(0, 200)
-    const row = (status: ApplicantRowStatus, message = ""): ApplicantSheetRow =>
-      ({ rowNumber, status, message, email, name: fullName, submittedAt: readTimestamp(stamp), answers, extraAnswers, unconverted })
-    if (!email && !answers.length && !extraAnswers.length && !fullName) return row("SKIPPED")
+    return { rowNumber: index + 2, email, name: fullName, submittedAt: readTimestamp(stamp), answers, extraAnswers, unconverted }
+  })
+  // Someone who sent the form again usually corrected something, so their newest response is the one used.
+  const responses = new Map<string, typeof read>()
+  for (const r of read) if (SCHOOL_EMAIL.test(r.email)) responses.set(r.email, [...(responses.get(r.email) ?? []), r])
+  return read.map(r => {
+    const { email, answers, extraAnswers, unconverted } = r
+    const row = (status: ApplicantRowStatus, message = ""): ApplicantSheetRow => ({ ...r, status, message })
+    if (!email && !answers.length && !extraAnswers.length && !r.name) return row("SKIPPED")
     if (!email) return row("INVALID_EMAIL", "No email or computing ID on this row.")
     if (!SCHOOL_EMAIL.test(email)) return row("INVALID_EMAIL", `Use ${schoolEmailWords}: students sign in to OutClass with their school email.`)
-    const first_ = seen.get(email)
-    if (first_) return row("DUPLICATE", `Same email as row ${first_}. The first row is used.`)
-    seen.set(email, rowNumber)
+    const same = responses.get(email)!, used = newestResponse(same)
+    if (used.row !== r) return row("DUPLICATE", `Same email as row ${used.row.rowNumber}, which ${used.byTime ? "is newer" : "comes later on the sheet"}, so that one is used.`)
     if (ctx.appliedEmails.has(email)) return row("ALREADY_APPLIED", "They already applied in OutClass; that application stays.")
-    if (ctx.pendingEmails.has(email)) return row("ALREADY_IMPORTED", "Already waiting to be claimed; the earlier import stays.")
-    return row("READY", unconverted ? `${unconverted} answer${unconverted === 1 ? "" : "s"} didn’t fit the form (a file or an unknown choice); they’ll answer ${unconverted === 1 ? "it" : "them"} when claiming.` : "")
+    if (ctx.rejectedEmails?.has(email)) return row("ALREADY_REJECTED", "Your club already rejected them. They can’t apply again until your next recruitment cycle, so they aren’t imported or emailed.")
+    const waiting = ctx.pendingSubmitted?.get(email)
+    if (ctx.pendingEmails.has(email)) return row("ALREADY_IMPORTED", waiting && r.submittedAt && r.submittedAt > waiting
+      ? "An earlier response is already waiting to be claimed, and it stays. To use this newer one, withdraw that one in Imported applicants, then upload this sheet again."
+      : "Already waiting to be claimed; the earlier import stays.")
+    return row("READY", [
+      same.length > 1 ? `The ${used.byTime ? "newest" : "last"} of ${same.length} responses from this email.` : "",
+      unconverted ? `${unconverted} answer${unconverted === 1 ? "" : "s"} didn’t fit the form (a file or an unknown choice); they’ll answer ${unconverted === 1 ? "it" : "them"} when claiming.` : "",
+    ].filter(Boolean).join(" "))
   })
 }
 
 export function applicantSheetSummary(rows: readonly ApplicantSheetRow[]) {
   const count = (...s: ApplicantRowStatus[]) => rows.filter(r => s.includes(r.status)).length
-  return { ready: count("READY"), skipped: count("SKIPPED", "DUPLICATE", "ALREADY_IMPORTED", "ALREADY_APPLIED"), problems: count("INVALID_EMAIL") }
+  return { ready: count("READY"), skipped: count("SKIPPED", "DUPLICATE", "ALREADY_IMPORTED", "ALREADY_APPLIED", "ALREADY_REJECTED"), problems: count("INVALID_EMAIL") }
 }
 /**
  * Why a student who claims now couldn't submit, or null while applications are open. Imported applicants
