@@ -13,7 +13,7 @@ const mocks = {
   '@/contexts/auth-context': "const React=require('react'),q=new URLSearchParams(location.search);window.__user=q.get('user');exports.useAuth=()=>{const id=React.useSyncExternalStore(f=>{addEventListener('fixture-auth',f);return()=>removeEventListener('fixture-auth',f)},()=>window.__user);return {user:id?{id}:null,isImpersonating:q.has('support')}}",
   '@/contexts/demo-context': "exports.useDemoMode=()=>({isDemoEnabled:new URLSearchParams(location.search).has('demo')})",
   '@/lib/workspace-api': "async function call(path,body){const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error);return j}exports.openInterviewSession=s=>call('/api/open',s);exports.saveInterviewSession=s=>call('/api/save',s);exports.getInterviewKit=async()=>({questions:[],version:1});exports.getPreviousInterviewScores=async()=>[];",
-  '@/hooks/use-interview-workspace': "exports.useInterviewWorkspace=()=>({clientId:'tab',view:null,error:'',refresh:async()=>{},dismiss:async()=>{},select:async id=>({revision:1,question:{id,prompt:'',guidance:''}})})",
+  '@/hooks/use-interview-workspace': "exports.useInterviewWorkspace=()=>({clientId:'tab',chat:{view:undefined,begin:()=>1,apply(){}},view:null,error:'',refresh:async()=>{},dismiss:async()=>{},select:async id=>({revision:1,question:{id,prompt:'',guidance:''}})})",
   '@/components/interview-timer': 'exports.InterviewTimer=()=>null',
   '@/components/interview-review-references': 'exports.EarlierRounds=()=>null;exports.RoundScore=()=>null',
   '@/lib/demo/interview-collaboration': 'module.exports={}',

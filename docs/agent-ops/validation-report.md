@@ -892,6 +892,12 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - Both main push runs passed, including the browser job. Deploy dpl_3wXbUqtBgJp2h61ZJ3AqXycWGjsu READY; no new runtime errors at the time of the check. Rollback target dpl_DskgS6jwAwX3FmH9n3qwfWxQTR5T.
 - Not checked: Supabase advisors (no schema change).
 
+## 2026-12-30 — Interviewer chat within a second (ROOM-CHAT)
+
+- `test:migrations` (117 migrations, 100 tables), lint (0 errors, 16 warnings), typecheck and production build pass. The full suite was run in parts on this machine; every failure was a test stub or inventory that did not know the new chat code, and each was re-run and passes. CI runs it whole.
+- Delay, local only: PostgreSQL 16 with a Realtime stand-in, send plus read 33 to 97 ms; real components in Chromium with 150 ms requests, shown in about 160 ms by signal and 103 to 752 ms on fallback reads.
+- Not verified: Supabase Realtime delivery and the delay on staging or production; two real people in a room.
+
 ## 2026-12-30 — Voting room at 500 applicants (`perf/voting-500`)
 
 - `tests/voting-room-scale-native.test.cjs` 7/7 on a disposable PostgreSQL 16 with the production app role: equal statement counts for small and large rooms, snapshots equal to the one-applicant read, and batch-published applicants equal to single-published ones (status, offer, letter, notices, emails, audit). voting-room, decision-release, decision-release-switch, interview-collaboration, mock-recruiting-cycle, voting-ballot-race and voting-leaders native suites pass.
