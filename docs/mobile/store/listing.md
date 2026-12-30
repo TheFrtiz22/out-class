@@ -25,11 +25,11 @@ For club leaders
 - Glance at your pipeline and open the full review on the web.
 - Send an announcement to members or applicants.
 
-OutClass starts at the University of Virginia. You sign in with your university email.
-OutClass is not affiliated with or endorsed by the University of Virginia.
+OutClass is available at participating universities. You sign in with your university email.
+OutClass is not affiliated with or endorsed by any university.
 
 ## Keywords (iOS)
-clubs, campus, student organizations, recruiting, applications, interviews, events, check-in, UVA
+clubs, campus, student organizations, recruiting, applications, interviews, events, check-in
 
 ## Category
 Education (primary), Productivity (secondary)
