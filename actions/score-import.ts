@@ -84,23 +84,30 @@ async function classify(tx: AppTransactionClient, clubId: string, roundId: strin
     ...(computingIds.length ? [{ student: { studentProfile: { is: { computingId: { in: computingIds, mode: "insensitive" as const } } } } }] : []),
     ...(emails.length ? [{ student: { email: { in: emails, mode: "insensitive" as const } } }] : []),
   ];
-  const apps = or.length ? await tx.application.findMany({ where: { clubId, status: { not: "DRAFTING" }, OR: or, ...notOwnOrRecused(userId, member.id) },
-    select: { id: true, studentId: true, status: true, submittedAt: true, recruitmentCycle: { select: { archivedAt: true } }, round: { select: { order: true, clubId: true, anonymousReview: true } },
+  // Never the uploader's own application. One they stepped away from is read only so that an older application of the
+  // same person can't take its place; it is never matched, and its rows read as not found.
+  const found = or.length ? await tx.application.findMany({ where: { clubId, status: { not: "DRAFTING" }, OR: or, studentId: { not: userId } },
+    select: { id: true, studentId: true, recusals: { where: { memberId: member.id, liftedAt: null }, select: { id: true } }, status: true, submittedAt: true, recruitmentCycle: { select: { archivedAt: true } }, round: { select: { order: true, clubId: true, anonymousReview: true } },
       student: { select: { email: true, studentProfile: { select: { computingId: true, firstName: true, lastName: true } } } } } }) : [];
+  const steppedAway = new Set(found.filter(a => a.recusals.length).map(a => a.id)), apps = found.filter(a => !steppedAway.has(a.id));
   // Approve holds each matched application shared, so none is deleted or moved mid-upload.
   const lockIds = apps.map(a => a.id).sort();
   if (lock && lockIds.length) await tx.$queryRaw`SELECT id FROM "Application" WHERE id=ANY(${lockIds}::text[]) ORDER BY id FOR SHARE`;
   const byOutclassId = new Map<string, ScoreApplicant>(), byComputingId = new Map<string, ScoreApplicant>(), byEmail = new Map<string, ScoreApplicant>();
-  for (const a of [...apps].sort(currentApplicationFirst)) {
+  const taken = new Set<string>();
+  for (const a of [...found].sort(currentApplicationFirst)) {
     const profile = a.student.studentProfile, computingId = profile?.computingId?.toLowerCase(), email = a.student.email.toLowerCase();
     // Reached the round: its current round is this one or later. Same club by the query.
     const person: ScoreApplicant = { applicationId: a.id, inRound: a.round.clubId === clubId && a.round.order >= round.order, personId: a.studentId, earlierSeason: !!a.recruitmentCycle?.archivedAt,
       // Names are compared only where this leader reads the applicant's name.
       name: profile && !blind && !a.round.anonymousReview ? { first: profile.firstName, last: profile.lastName } : null };
-    byOutclassId.set(a.id.toLowerCase(), person);
+    if (!steppedAway.has(a.id)) byOutclassId.set(a.id.toLowerCase(), person);
     // Current application first, so an earlier season's never takes its place.
-    if (!blind && !byEmail.has(email)) byEmail.set(email, person);
-    if (!blind && computingId && !byComputingId.has(computingId)) byComputingId.set(computingId, person);
+    if (blind || taken.has(a.studentId)) continue;
+    taken.add(a.studentId);
+    if (steppedAway.has(a.id)) continue;
+    byEmail.set(email, person);
+    if (computingId) byComputingId.set(computingId, person);
   }
   // Reviewers: this club's members, by sign-in email or computing ID. Their names only tell a leader that a reviewer
   // written by name alone is probably a member.

@@ -149,6 +149,11 @@ test('native score sheet: preview, approve once, counts in the average, never do
     assert.deepEqual(await call(leadActions.confirmScoreSheet, args({ csv: seasonCsv, planKey: seasons.planKey })), { added: 4 });
     assert.deepEqual([await prisma.importedScore.count({ where: { applicationId: oraNow.id } }), await prisma.importedScore.count({ where: { applicationId: oraOld.id } })], [3, 0]);
 
+    // Stepped away from someone's current application: an older one of theirs never takes the score instead.
+    const benOld = await prisma.application.create({ data: { clubId: club.id, studentId: ben.id, roundId: interview.id, status: 'REJECTED', submittedAt: new Date('2025-09-01') } });
+    const away = await call(leadActions.previewScoreSheet, args({ csv: ['OutClass ID,Email,Reviewer,Score', `,ben-${tag}@virginia.edu,Alex,4`, `${benApp.id},,Alex,4`].join('\n') }));
+    assert.deepEqual(away.rows.map(r => r.status), ['NOT_FOUND', 'NOT_FOUND']); assert.equal(await prisma.importedScore.count({ where: { applicationId: benOld.id } }), 0);
+
     // 8c. The whole upload can be undone by the same people, and only what that file added to that round.
     const others = await prisma.importedScore.count({ where: { clubId: club.id } }) - 4;
     assert.equal((await call(leadActions.previewScoreSheet, args({ csv: seasonCsv }))).fromThisSheet, 4);
