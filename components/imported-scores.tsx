@@ -1,6 +1,6 @@
 "use client"
 import { useEffect, useRef, useState } from "react"
-import { getImportedScores as getAction } from "@/actions/interview-kits"
+import { getImportedScores } from "@/lib/workspace-api"
 import { removeImportedScore as removeAction } from "@/actions/score-import"
 import { unwrapped } from "@/lib/action-result"
 import { userMessage } from "@/lib/user-message"
@@ -10,7 +10,7 @@ import type { ImportedScoreEntry } from "@/utils/imported-score-entries"
 import { Button } from "@/components/ui/button"
 import { LoadingState } from "@/components/ui/loading-state"
 
-const getImportedScores = unwrapped(getAction), removeImportedScore = unwrapped(removeAction)
+const removeImportedScore = unwrapped(removeAction)
 
 /** Imported scores (actions/score-import.ts), each labelled with where it came from; notes only when sent. */
 export function ImportedScoreList({ entries, canRemove, removing, onRemove, showRound = false }: { entries: readonly ImportedScoreEntry[]; canRemove: boolean; removing: string | null; onRemove: (id: string) => void; showRound?: boolean }) {
