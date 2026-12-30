@@ -16,7 +16,7 @@ export function InterviewFeedbackSection({ feedback, compact = false, onReadFull
   const truncated = compact && feedback.entries.some(e => e.summary && clip(e.summary) !== e.summary);
   return <section aria-label={`Interview feedback · ${feedback.roundName}`} data-interview-feedback={feedback.roundId} className={compact ? "space-y-1" : "space-y-2"}>
     <h3 className={compact ? undefined : "oc-card-heading"}>Interview feedback · {feedback.roundName}</h3>
-    {/* On the slide the score field beside this section carries the average. */}{!compact && feedback.scoresIncluded && feedback.entries.length > 0 && <p className="text-sm" data-feedback-average><span className="text-muted-foreground">Average interview score · </span><strong>{formatAverage(feedback.average)}{feedback.average !== null && " / 10"}</strong>{feedback.average !== null && <span className="text-muted-foreground"> · {scoredEvaluationsLabel(feedback.scored)}</span>}</p>}
+    {/* On the slide the score field beside this section carries the average. */}{!compact && feedback.scoresIncluded && feedback.entries.length > 0 && <p className="text-sm" data-feedback-average><span className="text-muted-foreground">Average interview score · </span><strong>{formatAverage(feedback.average)}{feedback.average !== null && " / 10"}</strong>{feedback.average !== null && <span className="text-muted-foreground"> · {scoredEvaluationsLabel(feedback.scored, feedback.imported)}</span>}</p>}
     {feedback.entries.length ? <ul className="divide-y">{feedback.entries.map(e => <li key={e.id} className={compact ? "py-1 first:pt-0" : "space-y-1 py-2"}>
       <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm font-medium"><span>{e.interviewer}</span>{feedback.scoresIncluded && (e.score === null ? <span className="font-normal text-muted-foreground">Not scored</span> : <span className="tabular-nums"><strong className="text-base">{formatScore(e.score)}</strong><span className="font-normal text-muted-foreground"> / 10</span></span>)}</p>
       {e.summary && compact && renderText ? <div className="break-words text-sm">{renderText(clip(e.summary))}</div>
@@ -32,7 +32,7 @@ export function InterviewFeedbackSection({ feedback, compact = false, onReadFull
 export function EarlierFeedbackRounds({ feedback, rounds, compact = false, onReadFull }: { feedback?: Feedback; rounds?: EarlierRound[]; compact?: boolean; onReadFull?: (e: React.MouseEvent<HTMLButtonElement>) => void }) {
   const list = rounds ?? feedback?.earlierRounds ?? [];
   if (!list.length) return null;
-  const line = (r: EarlierRound) => r.average !== null ? `${formatAverage(r.average)} / 10 · ${scoredEvaluationsLabel(r.submitted)}` : `${r.submitted} submitted review${r.submitted === 1 ? "" : "s"}`;
+  const line = (r: EarlierRound) => r.average !== null ? `${formatAverage(r.average)} / 10 · ${scoredEvaluationsLabel(r.submitted, r.imported)}` : `${r.submitted} submitted review${r.submitted === 1 ? "" : "s"}`;
   return <section aria-label="Earlier rounds" data-earlier-rounds className={compact ? "space-y-1" : "space-y-2 border-t pt-3"}>
     <h3 className={compact ? "text-sm font-medium" : "font-medium"}>Earlier rounds</h3>
     {list.map(r => <article key={r.roundId} data-earlier-round={r.roundId} className="space-y-1">

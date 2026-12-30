@@ -60,14 +60,14 @@ function DetailedSlide({data,outcome}:{data:VotingSlideData;outcome:RoomResult|n
   if(current){
     // Round-scoped read: this round's own average only. No score is a sentence, never 0 or another round's value.
     const scored=current.status==="scored"&&current.average!==null;
-    const text=scored?`${formatAverage(current.average)} / 10 · ${scoredEvaluationsLabel(current.submitted)}`:current.status==="withheld"?"Not available":NO_INTERVIEW_SCORES;
+    const text=scored?`${formatAverage(current.average)} / 10 · ${scoredEvaluationsLabel(current.submitted,current.imported)}`:current.status==="withheld"?"Not available":NO_INTERVIEW_SCORES;
     fields.push({field:"interviewScore",label:"Average interview score",preview:text,note:current.roundName,
       full:`${current.roundName}: ${text}\nEqual-weight average of valid submitted interviewer scores in this round only; missing or unsubmitted scores are not counted. Earlier rounds are listed separately.`});
   }else if(data.requestedFields?.includes("interviewScore")&&data.interviewScore){
     // Current-round average (same canonical calculation per round); other rounds stay separate and labelled.
     const rounds=data.interviewScore.byRound??[],feedbackRound="interviewFeedback"in data?data.interviewFeedback?.roundId:undefined;
     const current=rounds.find(r=>r.roundId===feedbackRound)??rounds.find(r=>r.roundId===data.roundId);
-    const line=(r:{average:number;submitted:number})=>`${formatAverage(r.average)} / 10 · ${scoredEvaluationsLabel(r.submitted)}`;
+    const line=(r:{average:number;submitted:number;imported?:number})=>`${formatAverage(r.average)} / 10 · ${scoredEvaluationsLabel(r.submitted,r.imported)}`;
     const others=rounds.filter(r=>r!==current);
     fields.push({field:"interviewScore",label:"Average interview score",preview:current?line(current):"Not scored",
       note:current?`${current.roundName}${others.length?" · other rounds in details":""}`:"",

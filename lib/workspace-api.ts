@@ -141,6 +141,7 @@ export const getAssignedInterviewRooms = adapt((...args: Parameters<typeof inter
 export const resolveInterviewRoomEntry = adapt(interviewEntry.resolveInterviewRoomEntry, "resolveInterviewRoomEntry")
 export const getEarlierInterviewReviews = adapt(interviewKits.getEarlierInterviewReviews, "getEarlierInterviewReviews")
 export const getInterviewRoundScore = adapt(interviewKits.getInterviewRoundScore, "getInterviewRoundScore")
+export const getImportedScores = adapt(interviewKits.getImportedScores, "getImportedScores")
 export const getInterviewCollaboration = adapt(collaboration.getInterviewCollaboration, "getInterviewCollaboration")
 export const selectSharedInterviewQuestion = adapt(collaboration.selectSharedInterviewQuestion, "selectSharedInterviewQuestion")
 export const leaveInterviewCollaboration = adapt(collaboration.leaveInterviewCollaboration, "leaveInterviewCollaboration")
