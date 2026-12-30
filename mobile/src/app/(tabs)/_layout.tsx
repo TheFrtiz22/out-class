@@ -146,7 +146,8 @@ function Dock({ state, emitter, navigation }: DockProps) {
     <View pointerEvents="box-none" testID={rail ? "tab-rail" : "tab-bar"} style={{ position: "absolute", ...bar }}>
       {rail ? <HeaderTools vertical /> : null}
       {/* The shadow sits on a wrapper: the glass clips its own corners, which would clip a shadow drawn on it. */}
-      <View style={{ width: rail ? undefined : "100%", maxWidth: regular ? DOCK_MAX_WIDTH : undefined, borderRadius: corner, shadowColor: dark ? "#000000" : colors.schoolPrimary, shadowOpacity: dark ? 0.5 : 0.28, shadowRadius: 20, shadowOffset: { width: 0, height: 10 } }}>
+      {/* Keyed by its shape: a row reusing the rail's layout after unfolding came out with uneven tabs. */}
+      <View key={rail ? "rail" : "bar"} style={{ width: rail ? undefined : "100%", maxWidth: regular ? DOCK_MAX_WIDTH : undefined, borderRadius: corner, shadowColor: dark ? "#000000" : colors.schoolPrimary, shadowOpacity: dark ? 0.5 : 0.28, shadowRadius: 20, shadowOffset: { width: 0, height: 10 } }}>
         <GestureDetector gesture={drag}>
           <Glass tone="dock" radius={corner} accessibilityRole="tablist" testID="tab-dock" onLayout={event => { const { width, height } = event.nativeEvent.layout; const next = rail ? height : width; dockLength.value = next; setLength(next); }} style={{ flexDirection: rail ? "column" : "row", padding: DOCK_PADDING }}>
             {slot ? <Animated.View pointerEvents="none" testID="tab-selection" style={[{ position: "absolute", top: DOCK_PADDING, left: DOCK_PADDING, borderRadius: rail ? railCorner - DOCK_PADDING : radius.full, backgroundColor: pillColor }, rail ? { right: DOCK_PADDING, height: slot } : { bottom: DOCK_PADDING, width: slot }, pill]} /> : null}

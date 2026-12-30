@@ -176,6 +176,16 @@ const CLUB_ASSET = /^club-assets\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(png|jpg|webp)$/
 const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 /** A club's own colour, or OutClass navy when it has none React Native can draw. */
 export const clubColor = (color?: string | null) => (color && HEX_COLOR.test(color.trim()) ? color.trim() : "#142d4e");
+/** A club's colour as a thin line on a card. On dark cards a deep colour (a navy) is lifted, or the line can't be seen. */
+export function clubLine(color: string | null | undefined, dark: boolean): string {
+  const hex = clubColor(color), raw = hex.slice(1);
+  if (!dark) return hex;
+  const full = raw.length <= 4 ? raw.slice(0, 3).split("").map(c => c + c).join("") : raw.slice(0, 6);
+  const parts = [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16));
+  const light = (0.299 * parts[0]! + 0.587 * parts[1]! + 0.114 * parts[2]!) / 255;
+  const lift = Math.max(0, Math.min(0.5, (0.42 - light) * 1.4));
+  return `#${parts.map(v => Math.round(v + (255 - v) * lift).toString(16).padStart(2, "0")).join("")}`;
+}
 /**
  * Navy or white initials, whichever reads on the club colour. A club types its own colour, and the web's own
  * "Rotunda Orange" (#EAAA00) or a white is too light for white initials.
@@ -320,9 +330,10 @@ export function toggleTrack({ colors, dark }: Pick<ReturnType<typeof useTheme>, 
 export function Toggle({ value, onValueChange, disabled, accessibilityLabel, testID }: { value: boolean; onValueChange: (value: boolean) => void; disabled?: boolean; accessibilityLabel: string; testID?: string }) {
   const { on, off } = toggleTrack(useTheme());
   return (
-    <Switch testID={testID} accessibilityLabel={accessibilityLabel} accessibilityRole="switch" accessibilityState={{ checked: value, disabled: !!disabled }}
+    // In a box of its own: React Native pins a bare iOS switch to the top of its row, above the middle of its label.
+    <View><Switch testID={testID} accessibilityLabel={accessibilityLabel} accessibilityRole="switch" accessibilityState={{ checked: value, disabled: !!disabled }}
       value={value} disabled={disabled} onValueChange={next => { haptics.tick(); onValueChange(next); }}
-      trackColor={{ true: on, false: off }} ios_backgroundColor={off} thumbColor="#ffffff" />
+      trackColor={{ true: on, false: off }} ios_backgroundColor={off} thumbColor="#ffffff" /></View>
   );
 }
 

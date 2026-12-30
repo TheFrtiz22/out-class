@@ -16,7 +16,7 @@ import { Sheet } from "~/components/sheet";
 import { Text } from "~/components/text";
 import { Button, Card, useDockClearance, EmptyState, ErrorState, IconButton, Press, StaleNote, usePullControl, useScreenGutters } from "~/components/ui";
 import { ClubPageView } from "~/components/explore/club-page-view";
-import { useLayoutClass } from "~/lib/layout";
+import { useLayoutClass, useTabPlacement } from "~/lib/layout";
 import { ApiError, errorMessage } from "~/lib/api";
 import { useTabScrollToTop } from "~/lib/scroll-to-top";
 import { useTheme } from "~/lib/theme";
@@ -96,6 +96,8 @@ export default function Explore() {
   const active = (Object.keys(filters) as (keyof DirectoryFilters)[]).filter(key => key !== "sort" && filters[key] !== emptyDirectoryFilters[key]);
   const sheetActive = [choices.recruitment !== "all", choices.time !== "all", choices.acceptance !== "all", choices.sort !== "name"].filter(Boolean).length;
 
+  // Beside the closed Duo's rail a line holds one category and the button for the rest.
+  const placement = useTabPlacement().kind;
   const height = clubCardHeight(theme, fontScale);
   const change = (key: keyof DirectoryFilters, value: string) => { if (key === "query") setQuery(value); else setChoices(current => ({ ...current, [key]: value })); };
   const clear = () => { setQuery(""); setChoices(emptyDirectoryFilters); };
@@ -123,7 +125,7 @@ export default function Explore() {
         </View>
       </View>
       {clubs && categories.length > 0 ? (
-        <OptionPicker label="Browse categories" testID="explore-category" sheetTitle="All categories" moreLabel="All categories" searchPlaceholder="Search categories" inline={2} deselectTo="all" alphabetical
+        <OptionPicker label="Browse categories" testID="explore-category" sheetTitle="All categories" moreLabel="All categories" searchPlaceholder="Search categories" inline={placement === "rail" ? 1 : 2} deselectTo="all" alphabetical
           value={categoryOptions.find(option => option.value.toLowerCase() === choices.category.toLowerCase())?.value ?? choices.category}
           options={categoryOptions} onChange={category => change("category", category)} />
       ) : null}

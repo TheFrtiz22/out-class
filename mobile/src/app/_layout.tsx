@@ -180,12 +180,13 @@ export function Navigation() {
       <StatusBar style={dark ? "light" : "dark"} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, animation: "default", gestureEnabled: true, fullScreenGestureEnabled: false }}>
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="sign-in" options={{ animation: "fade" }} />
+        {/* On iOS the clock takes its colour from the screen, not from <StatusBar>: light over the navy sign-in panel and the camera. */}
+        <Stack.Screen name="sign-in" options={{ animation: "fade", statusBarStyle: "light" }} />
         <Stack.Screen name="sign-up" options={{ animation: "slide_from_right" }} />
         <Stack.Screen name="complete-profile" options={{ animation: "fade", gestureEnabled: false }} />
         <Stack.Screen name="reset-password" options={{ animation: "fade" }} />
         <Stack.Screen name="two-step" options={{ animation: "fade", gestureEnabled: false }} />
-        <Stack.Screen name="scan" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }} />
+        <Stack.Screen name="scan" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom", statusBarStyle: "light" }} />
         <Stack.Screen name="q/[code]" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }} />
       </Stack>
       <LaunchCurtain open={launched} />

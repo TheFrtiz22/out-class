@@ -2,7 +2,7 @@ import { PHONE_INVALID_MESSAGE, normalizePhone } from "@outclass/shared/phone";
 import { useQueryClient } from "@tanstack/react-query";
 import * as WebBrowser from "expo-web-browser";
 import { useRef, useState } from "react";
-import { KeyboardAvoidingView, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FilterChip } from "~/components/explore/parts";
 import { Field, type FieldRef } from "~/components/field";
@@ -74,8 +74,9 @@ export default function CompleteProfile() {
 
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, ...gutters.padding, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, gap: 24 }}>
+    // iOS: the scroll view brings the focused field above the keyboard itself, which only shrinking the page did not.
+    <KeyboardAvoidingView enabled={Platform.OS === "android"} behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
+      <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, ...gutters.padding, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, gap: 24 }}>
         <View style={{ gap: 6 }}>
           <Text variant="eyebrow">Almost done</Text>
           <Text variant="display" accessibilityRole="header">Finish your profile</Text>

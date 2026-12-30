@@ -6,13 +6,13 @@ import { type ScrollViewInstance, View } from "react-native";
 import { AlumniBanner, isAlumniProfile } from "~/components/alumni-banner";
 import { Header, useHeaderInset } from "~/components/header";
 import { useRefetchOnFocus } from "~/components/inbox/use-refetch-on-focus";
-import { Check, ChevronRight, ExternalLink, FileText, Linkedin, Pencil, Settings } from "~/components/icons";
+import { Check, ExternalLink, FileText, Linkedin, Pencil, Settings } from "~/components/icons";
 import { AlumniDetailsSheet, alumniDetailsDraft } from "~/components/profile/alumni-details-sheet";
 import { EditProfileSheet } from "~/components/profile/edit-sheet";
 import { PrivateImage, openPrivateDocument, photoParams } from "~/components/private-image";
 import { initials, isStoragePath, profileChecklist, resumeHref, safeProfileUrl, scholarSummary } from "~/components/profile/model";
 import { Text } from "~/components/text";
-import { Button, Card, Columns, ErrorState, IconButton, Row, ScreenScroll, Skeleton, StaleNote } from "~/components/ui";
+import { Button, Card, Columns, ErrorState, IconButton, ScreenScroll, Skeleton, StaleNote } from "~/components/ui";
 import { ApiError, errorMessage } from "~/lib/api";
 import { openExternal, openOnWeb } from "~/lib/links";
 import { useApiQuery } from "~/lib/query";
@@ -27,7 +27,7 @@ function Line({ label, value }: { label: string; value: string }) {
 
 /** The web's condensed profile (components/views/unified-student-profile-view.tsx). */
 export default function Profile() {
-  const { colors, radius } = useTheme();
+  const { colors } = useTheme();
   const router = useRouter();
   const top = useHeaderInset();
   const query = useApiQuery<{ profile: FullStudentProfile | null }>("profile");
@@ -177,9 +177,6 @@ export default function Profile() {
                     <Button variant="secondary" size="compact" icon={Pencil} testID="profile-after-graduation-edit" label="Edit" accessibilityHint="Edit your after-graduation details" onPress={() => setAlumniEditing(true)} />
                   </Card>
                 ) : null}
-                <Card padded={false} style={{ paddingHorizontal: 16, borderRadius: radius.lg }}>
-                  <Row testID="profile-settings" leading={<Settings size={22} color={colors.mutedForeground} />} title="Settings" trailing={<ChevronRight size={18} color={colors.mutedForeground} />} onPress={() => router.push("/settings" as never)} />
-                </Card>
               </>}
             />
           </>

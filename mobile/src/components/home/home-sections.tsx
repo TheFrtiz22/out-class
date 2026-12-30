@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { useState, type ReactNode } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { clubImage } from "~/components/explore/directory";
 import type { IconComponent } from "~/components/icon-factory";
 import { ChevronRight, Gavel, Megaphone, Plus, Users, Video } from "~/components/icons";
@@ -196,6 +196,9 @@ export function LeadingSection({ memberships, profile, overviews, now, onOpen }:
 
 function LeadingClub({ membership, tools, overview, now, onOpen }: { membership: Membership; tools: LeaderTools; overview: LeaderOverview | undefined; now: Date; onOpen: (route: Route) => void }) {
   const { colors } = useTheme();
+  // Half of the unfolded Duo held upright: the faces, the count and the review badge don't all fit.
+  const { width } = useWindowDimensions(), regular = useLayoutClass() === "regular";
+  const tight = regular && width < 800;
   const clubId = membership.clubId;
   const pipeline = useApiQuery<PipelinePage>("leader.pipelinePage", { clubId, query: { query: "" } }, { scope: "leader", enabled: tools.applicants, staleTime: 60_000 });
   const announcements = useApiQuery<Announcement[]>("leader.announcements", { clubId }, { scope: "leader", enabled: tools.announce, staleTime: 60_000 });
@@ -211,7 +214,7 @@ function LeadingClub({ membership, tools, overview, now, onOpen }: { membership:
   const go = (pathname: string) => onOpen({ pathname, params: { clubId } });
   const rows: { key: keyof LeaderTools; icon: IconComponent; title: string; detail: ReactNode; label: string; badge?: string; path: string }[] = [];
   if (tools.applicants) rows.push({ key: "applicants", icon: Users, title: "Applicants", label: names, badge: pending ? `${pending} to review` : undefined, path: "/leader/[clubId]/applicants",
-    detail: <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>{people.length ? <Avatars people={pending ? people.slice(0, 2) : people} /> : null}
+    detail: <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>{people.length && !(tight && pending) ? <Avatars people={pending ? people.slice(0, 2) : people} /> : null}
       {/* Beside the review badge there is no room for names, so the row gives the count instead of cutting them off. */}
       <Text variant="small" numberOfLines={1} style={{ flexShrink: 1 }}>{pending && people.length ? `${total} total` : names}</Text></View> });
   if (tools.interviews) {
@@ -422,7 +425,7 @@ export function TasksList({ tasks, now, onOpen, routeFor }: { tasks: TaskNotific
                 <ClubMark name={task.club} color={task.color} logoUrl={task.logoUrl} size={40} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text variant="bodyStrong" numberOfLines={2}>{task.title}</Text>
-                  <Text variant="small" numberOfLines={1}>{detail}</Text>
+                  <Text variant="small" numberOfLines={2}>{detail}</Text>
                 </View>
                 {task.read ? <ChevronRight size={18} color={colors.mutedForeground} /> : <Chip label="New" tone="brand" />}
               </Press>
