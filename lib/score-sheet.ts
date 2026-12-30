@@ -38,9 +38,12 @@ export type ScoreInputRow = {
   unclearEmail: string
   /** The sheet has no reviewer column, so the unclear email has to be the reviewer's. */
   needsReviewer?: true
+  /** A plain "Email Address" is all that says who the applicant is (looksLikeReviewersOwnEmail). */
+  onlyPlainEmail?: true
 }
-type Column = Exclude<keyof ScoreInputRow, "rowNumber" | "needsReviewer"> | "firstName" | "lastName"
-const key = (header: string) => header.toLowerCase().replace(/[’']/g, "").replace(/\(.*\)/g, "").replace(/[^a-z0-9]/g, "")
+type Column = Exclude<keyof ScoreInputRow, "rowNumber" | "needsReviewer" | "onlyPlainEmail"> | "firstName" | "lastName"
+/** Only a heading's start is read: a cell can hold thousands of characters. */
+const key = (header: string) => header.slice(0, 200).toLowerCase().replace(/[’']/g, "").replace(/\(.*\)/g, "").replace(/[^a-z0-9]/g, "")
 /** Headings by key. The exports' own headings come first; common variants follow. */
 const columns: Record<string, Column> = {
   outclassid: "outclassId", applicationid: "outclassId",
@@ -62,47 +65,52 @@ const PERSON = "(?:applicant|candidate|interviewee|student)s?", REVIEWER = "(?:r
 const ID = "(?:uva|student)?(?:computing|comp|net)id|uvaid", EMAIL = "(?:uva|school|virginia|university)?email(?:address)?"
 const loose: readonly [RegExp, Column][] = ([
   [`${PERSON}(?:${ID})|(?:${ID})ofthe${PERSON}|(?:${ID})`, "computingId"], [`${REVIEWER}(?:${ID})|(?:${ID})ofthe${REVIEWER}`, "reviewerComputingId"],
-  [`${PERSON}${EMAIL}|${EMAIL}ofthe${PERSON}`, "email"], [`${REVIEWER}${EMAIL}|${EMAIL}ofthe${REVIEWER}`, "reviewerEmail"], [`(?:your|my)?${EMAIL}`, "unclearEmail"],
+  [`${PERSON}${EMAIL}|${EMAIL}ofthe${PERSON}`, "email"], [`${REVIEWER}${EMAIL}|${EMAIL}ofthe${REVIEWER}`, "reviewerEmail"], [`(?:(?:the|your|my)?${EMAIL})`, "unclearEmail"],
   [`${PERSON}(?:full)?(?:name)?|nameofthe${PERSON}`, "applicant"], [`${REVIEWER}(?:full)?(?:name)?|(?:reviewed|interviewed|graded|evaluated)by|your(?:full)?name`, "reviewer"],
   ["(?:final|overall|total|interview|review|application|applicant|candidate)?(?:score|rating|grade)", "score"],
 ] as [string, Column][]).map(([pattern, column]) => [new RegExp(`^(?:${pattern})$`), column])
 const SCALE = /\(?(?:\bout of|(?<!\d\s*)\/|\b[01]\s*(?:-|–|—|to))\s*(\d+)\b\)?/i
-const looseColumn = (header: string): Column | null => {
-  const text = key(header.replace(SCALE, "")).replace(/^(?:please)?(?:enter|provide|whatis|whats|whois)?(?:the)?/, "")
-  return loose.find(([pattern]) => pattern.test(text))?.[1] ?? null
-}
+const looseKey = (header: string) => key(header.slice(0, 200).replace(SCALE, "")).replace(/^(?:please)?(?:enter|provide|whatis|whats|whois)?(?:the)?/, "")
+const looseColumn = (words: string): Column | null => loose.find(([pattern]) => pattern.test(words))?.[1] ?? null
+const NAMES_APPLICANT = new RegExp(PERSON)
 const columnNames: Record<Column, string> = {
   outclassId: "OutClass ID", computingId: "applicant’s computing ID", email: "applicant’s email", unclearEmail: "email", applicant: "applicant’s name", firstName: "applicant’s first name", lastName: "applicant’s last name",
   reviewer: "reviewer’s name", reviewerEmail: "reviewer’s email", reviewerComputingId: "reviewer’s computing ID", round: "round", score: "score", finalThoughts: "final thoughts", applicantQuestions: "applicant’s questions", notes: "notes",
 }
 /** Columns forms and OutClass's exports add that say nothing about a score: not worth pointing out as unused. */
 const KNOWN_EXTRA = /^(timestamp|submitted|starttime|completiontime)$/
-const PLAIN_EMAIL = new Set(["email", "emailaddress"])
+const PLAIN_EMAIL = new Set(["email", "emailaddress"]), PLAIN_ID = new Set(["computingid", "uvaid", "netid"])
 
 /** What each heading is. The headings above come first; a looser one only fills in a kind the sheet has no such heading
  * for, so a sheet they can already read is read the same way. Of two looser ones the first is used, except for the
- * score: which one counts is the leader's to say. */
+ * score: which one counts is the leader's to say. Only a heading that names the applicant ("Candidate email") goes
+ * before a plain one ("Email Address"), which could be anybody's. */
 function headingColumns(headers: readonly string[]): (Column | null)[] {
-  const read: (Column | null)[] = headers.map(h => columns[key(h)] ?? null), exact = new Set(read)
-  headers.forEach((h, i) => {
-    const column = read[i] ? null : looseColumn(h)
-    if (column && !exact.has(column) && (column === "score" || column === "unclearEmail" || !read.includes(column))) read[i] = column
+  const read: (Column | null)[] = headers.map(h => columns[key(h)] ?? null), exact = new Set(read), words = headers.map(looseKey)
+  const plainIds = headers.flatMap((h, i) => PLAIN_ID.has(key(h)) ? [i] : []), plain = headers.flatMap((h, i) => PLAIN_EMAIL.has(key(h)) ? [i] : [])
+  const taken = (column: Column, except: readonly number[] = []) => read.some((c, i) => c === column && !except.includes(i))
+  headers.forEach((_, i) => {
+    const column = read[i] ? null : looseColumn(words[i]), named = NAMES_APPLICANT.test(words[i])
+    if (column === "email") { if (!taken("email", plain)) read[i] = column }
+    else if (column === "computingId" && named) { if (!taken("computingId", plainIds)) { for (const j of plainIds) read[j] = null; read[i] = column } }
+    else if (column && !exact.has(column) && (column === "score" || column === "unclearEmail" || !read.includes(column))) read[i] = column
   })
   // An email the heading doesn't say whose it is: "Email Address", which forms add themselves, or "UVA Email", which
-  // somebody asked for. Either is the applicant's when nothing else names them. When something does, only the rows can
-  // tell (unclearEmailUse), unless another column has the reviewer's.
-  const plain = headers.flatMap((h, i) => PLAIN_EMAIL.has(key(h)) ? [i] : []), asked = headers.flatMap((_, i) => read[i] === "unclearEmail" ? [i] : [])
-  if (plain.length > 1) return read.map(c => c === "unclearEmail" ? null : c)
-  const applicantEmail = read.some((c, i) => c === "email" && !plain.includes(i)), reviewerKnown = read.includes("reviewerEmail") || read.includes("reviewerComputingId")
-  const named = applicantEmail || read.includes("outclassId") || read.includes("computingId")
+  // somebody asked for. Either is the applicant's when nothing else names them, but "Your email" is whoever filled in
+  // the form. When something does name them, only the rows can tell (unclearEmailUse), unless another column has the
+  // reviewer's.
+  const asked = headers.flatMap((_, i) => read[i] === "unclearEmail" ? [i] : [])
   for (const i of asked) read[i] = null
-  if (plain.length && asked.length === 1) {
-    if (!applicantEmail) read[asked[0]] = "email"
+  if (plain.length > 1) return read
+  const applicantEmail = taken("email", plain), reviewerKnown = taken("reviewerEmail") || taken("reviewerComputingId")
+  const others = asked.filter(i => !/^(your|my)/.test(words[i]))
+  if (plain.length && others.length === 1) {
+    if (!applicantEmail) read[others[0]] = "email"
     read[plain[0]] = reviewerKnown ? null : "unclearEmail"
-  } else {
-    const only = plain[0] ?? asked[0]
-    if (only !== undefined) read[only] = !named ? "email" : !reviewerKnown ? "unclearEmail" : applicantEmail ? null : "email"
+    return read
   }
+  const named = applicantEmail || taken("outclassId") || taken("computingId"), only = plain[0] ?? (named ? asked[0] : others[0])
+  if (only !== undefined) read[only] = !named ? "email" : !reviewerKnown ? "unclearEmail" : applicantEmail ? null : "email"
   return read
 }
 const quoted = (headers: readonly string[]) => headers.map(h => `“${h.length > 40 ? `${h.slice(0, 40)}…` : h}”`).join(", ")
@@ -140,10 +148,11 @@ export function readScoreSheet(text: string): ScoreSheet {
   if (noReviewer && !header.includes("unclearEmail")) throw missing(`${NEEDS_REVIEWER}${onlyEmail && header.includes("applicant") ? ` If “${onlyEmail}” is the reviewer’s own, add a column with each applicant’s computing ID or email: names alone aren’t matched.` : ""}`)
   if (!header.includes("score")) throw missing("The sheet needs a Score column.")
   if (records.length < at + 2) throw new ActionError("The sheet has no rows.")
-  // "Score out of 5" says what a plain number under it is out of.
-  const outOf = Number(headers[header.indexOf("score")].match(SCALE)?.[1]), headingScale = SCORE_SCALES.find(s => s === outOf)
+  // "Score out of 5" says what a plain number under it is out of, unless it says more than that or the numbers disagree.
+  const scoreAt = header.indexOf("score"), scales = [...headers[scoreAt].slice(0, 200).matchAll(new RegExp(SCALE, "gi"))].map(m => Number(m[1]))
+  const headingScale = scales.length === 1 && !records.slice(at + 1).some(r => Number(r[scoreAt]) > scales[0]) ? SCORE_SCALES.find(s => s === scales[0]) : undefined
   const rows = records.slice(at + 1).map((values, index) => {
-    const row: ScoreInputRow = { rowNumber: at + index + 2, outclassId: "", computingId: "", email: "", applicant: "", reviewer: "", reviewerEmail: "", reviewerComputingId: "", round: "", score: "", finalThoughts: "", applicantQuestions: "", notes: "", unclearEmail: "", ...(noReviewer ? { needsReviewer: true as const } : {}) }
+    const row: ScoreInputRow = { rowNumber: at + index + 2, outclassId: "", computingId: "", email: "", applicant: "", reviewer: "", reviewerEmail: "", reviewerComputingId: "", round: "", score: "", finalThoughts: "", applicantQuestions: "", notes: "", unclearEmail: "", ...(noReviewer ? { needsReviewer: true as const } : {}), ...(onlyEmail ? { onlyPlainEmail: true as const } : {}) }
     let first = "", last = ""
     header.forEach((column, i) => {
       const value = (values[i] ?? "").trim().replace(/^'(?=[=+\-@])/, "")
@@ -272,33 +281,36 @@ export const scoreSheetRows = (rows: readonly ScorePreviewRow[]): ScoreSheetRow[
 const clean = (text: string) => text.trim() || null
 
 /** Whose the email is when its heading doesn't say (ScoreInputRow.unclearEmail), from the whole sheet: the applicant's if
- * any row shows it is theirs, or if most aren't members'; the reviewer's if they are members' and fit the names under
- * Reviewer; neither's if they don't, as when one person typed up everyone's scores. */
+ * any row shows it is theirs, if it finds applicants who aren't members, or if nobody's is a member's; the reviewer's if
+ * they are members' and fit the names under Reviewer; neither's if they don't fit, as when one person typed up
+ * everyone's scores. In a blind round every one has to be a member's: comparing them with applicants could give one away. */
 export function unclearEmailUse(rows: readonly ScoreInputRow[], ctx: Pick<ScoreContext, "blind" | "byOutclassId" | "byComputingId" | "byEmail" | "reviewerByEmail" | "members">): "applicant" | "reviewer" | "neither" | null {
   const filled = rows.filter(r => r.unclearEmail)
   if (!filled.length) return null
-  const person = (a: ScoreApplicant | undefined) => a && (a.personId ?? a.applicationId)
-  if (!ctx.blind && filled.some(r => {
+  const person = (a: ScoreApplicant | undefined) => a && (a.personId ?? a.applicationId), isMember = (r: ScoreInputRow) => ctx.reviewerByEmail.has(r.unclearEmail.toLowerCase())
+  if (ctx.blind ? !filled.every(isMember) : filled.some(r => {
     const theirs = person(ctx.byEmail.get(r.unclearEmail.toLowerCase()))
-    return theirs && [ctx.byOutclassId.get(r.outclassId.toLowerCase()), ctx.byComputingId.get(r.computingId.toLowerCase()), ctx.byEmail.get(r.email.toLowerCase())].some(a => person(a) === theirs)
-  })) return "applicant"
-  const members = filled.flatMap(r => { const m = ctx.reviewerByEmail.get(r.unclearEmail.toLowerCase()); return m ? [{ written: r.reviewer, member: ctx.members?.find(p => p.memberId === m.memberId) }] : [] })
-  if (ctx.blind ? members.length < filled.length : members.length * 2 < filled.length) return "applicant"
-  return members.some(m => m.written && signInNameDiffers(m.written, m.member)) ? "neither" : "reviewer"
+    return theirs && (!isMember(r) || [ctx.byOutclassId.get(r.outclassId.toLowerCase()), ctx.byComputingId.get(r.computingId.toLowerCase()), ctx.byEmail.get(r.email.toLowerCase())].some(a => person(a) === theirs))
+  }) || !filled.some(isMember)) return "applicant"
+  return filled.some(r => isMember(r) && r.reviewer && signInNameDiffers(r.reviewer, memberOf(r.unclearEmail, ctx))) ? "neither" : "reviewer"
 }
-/** A plain "Email Address" that is all the sheet says about the applicant, though it holds members' emails: most likely a
- * form's own column, saying which reviewer filled it in. */
+const memberOf = (email: string, ctx: Pick<ScoreContext, "reviewerByEmail" | "members">) => ctx.members?.find(m => m.memberId === ctx.reviewerByEmail.get(email.toLowerCase())?.memberId)
+/** A plain "Email Address" is all the sheet says about the applicant, but every one is a member's and none fits the
+ * applicant's name beside it: most likely a form's own column, saying which reviewer filled it in. Those scores would go
+ * to the reviewers' own applications, so none is added. */
 export const looksLikeReviewersOwnEmail = (rows: readonly ScoreInputRow[], ctx: Pick<ScoreContext, "blind" | "byEmail" | "reviewerByEmail">): boolean => {
   const filled = rows.filter(r => r.email)
   return !ctx.blind && filled.length > 0 && filled.every(r => {
     const applicant = ctx.byEmail.get(r.email.toLowerCase())
-    return ctx.reviewerByEmail.has(r.email.toLowerCase()) && !(applicant && r.applicant && !signInNameDiffers(r.applicant, applicant.name))
+    return r.onlyPlainEmail && ctx.reviewerByEmail.has(r.email.toLowerCase()) && !(applicant && r.applicant && !signInNameDiffers(r.applicant, applicant.name))
   })
 }
 function withEmailUse(rows: readonly ScoreInputRow[], ctx: ScoreContext): readonly ScoreInputRow[] {
   const use = unclearEmailUse(rows, ctx), known = (email: string) => ctx.byEmail.has(email.toLowerCase())
   if (use !== "reviewer" && rows.some(r => r.needsReviewer)) throw new ActionError(NEEDS_REVIEWER)
-  if (use === "reviewer") return rows.map(r => ({ ...r, reviewerEmail: r.unclearEmail }))
+  // With no reviewer column, a "Name" that is always that member's is the reviewer's too, not the applicant's.
+  const ownName = use === "reviewer" && rows.every(r => r.needsReviewer && (!r.applicant || !!memberOf(r.unclearEmail, ctx) && !signInNameDiffers(r.applicant, memberOf(r.unclearEmail, ctx))))
+  if (use === "reviewer") return rows.map(r => ({ ...r, reviewerEmail: r.unclearEmail, ...(ownName ? { reviewer: r.applicant, applicant: "" } : {}) }))
   return use === "applicant" ? rows.map(r => ({ ...r, email: r.email && (known(r.email) || !known(r.unclearEmail)) ? r.email : r.unclearEmail })) : rows
 }
 /** What the sheet would change about a score already imported: the score itself, or a note it gives differently. An
@@ -308,7 +320,7 @@ const scoreChange = (before: EarlierScore, score: number, notes: Pick<EarlierSco
     : (["finalThoughts", "applicantQuestions", "notes"] as const).some(k => notes[k] && notes[k] !== before[k]) ? "notes" : null
 
 export function classifyScoreSheet(sheet: readonly ScoreInputRow[], ctx: ScoreContext): ScorePreviewRow[] {
-  const rows = withEmailUse(sheet, ctx)
+  const rows = withEmailUse(sheet, ctx), reviewersOwn = looksLikeReviewersOwnEmail(rows, ctx)
   const seen = new Map<string, number>()
   return rows.map(row => {
     const applicant = row.applicant || row.outclassId || row.computingId || row.email || `Row ${row.rowNumber}`
@@ -321,6 +333,7 @@ export function classifyScoreSheet(sheet: readonly ScoreInputRow[], ctx: ScoreCo
     const ids = [row.outclassId, row.computingId, row.email].filter(Boolean)
     if (!ids.length && !row.score && !reviewer) return out("SKIPPED", "")
     if (row.round && row.round.trim().toLowerCase() !== ctx.roundName.trim().toLowerCase()) return out("WRONG_ROUND", `This row is for “${row.round}”. Upload it for that round.`)
+    if (reviewersOwn && ids.length) return out("NOT_FOUND", "This email looks like the reviewer’s own. Add the applicant’s computing ID or email in another column.")
     // Applicant: OutClass ID, then computing ID, then email; never by name. Blind rounds: OutClass ID only.
     const byId = row.outclassId ? ctx.byOutclassId.get(row.outclassId.trim().toLowerCase()) : undefined
     const byComputing = !ctx.blind && row.computingId ? ctx.byComputingId.get(row.computingId.toLowerCase()) : undefined

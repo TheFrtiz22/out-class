@@ -269,7 +269,7 @@ test('a corrected score is shown beside the earlier one, and replaces it only wh
 test('headings people use are read; a sheet the plain ones can read is read the same way; what isn’t used is named', () => {
   const first = lines => { const s = sheet.readScoreSheet(lines.join('\n')); return [s.rows[0], s.unused, s] }
   const row = (header, values) => first([header, values])[0]
-  for (const h of ['UVA Email', 'Applicant UVA Email', 'Student email', 'What is the applicant’s email?', 'Candidate Email Address', 'Email of the applicant', 'Your email']) assert.equal(row(`${h},Reviewer,Score`, 's1@virginia.edu,Alex,8').email, 's1@virginia.edu', h)
+  for (const h of ['UVA Email', 'Applicant UVA Email', 'Student email', 'What is the applicant’s email?', 'Candidate Email Address', 'Email of the applicant']) assert.equal(row(`${h},Reviewer,Score`, 's1@virginia.edu,Alex,8').email, 's1@virginia.edu', h)
   for (const h of ['UVA Computing ID', "Applicant's computing ID", 'Candidate comp ID', 'Computing ID of the applicant']) assert.equal(row(`${h},Reviewer,Score`, 'ab1c,Alex,8').computingId, 'ab1c', h)
   for (const h of ['Panelist', 'Scorer', 'Reviewed by', 'Your name', 'Interviewer(s)', 'Panelist name']) assert.equal(row(`Email,${h},Score`, 's1@virginia.edu,Alex,8').reviewer, 'Alex', h)
   for (const h of ['Reviewer Email Address', 'Reviewer’s email', 'Interviewer UVA email']) assert.equal(row(`Email,${h},Score`, 's1@virginia.edu,lead@virginia.edu,8').reviewerEmail, 'lead@virginia.edu', h)
@@ -280,12 +280,21 @@ test('headings people use are read; a sheet the plain ones can read is read the 
     assert.deepEqual(rows.map(r => r.score), ['4/5', '4/5'], h)
     assert.deepEqual(sheet.classifyScoreSheet(rows, ctx({ scale: 5 })).map(r => r.score), [8, 8]); assert.match(sheet.classifyScoreSheet(rows, ctx())[0].message, /out of 5, but the sheet is set to out of 10/)
   }
+  for (const [h, score] of [['Total score (sum of five 1-5 ratings)', '80'], ['Score (1-5 per question; out of 10)', '4'], ['Score out of 5', '7']]) assert.equal(row(`Email,Reviewer,${h}`, `s1@virginia.edu,Alex,${score}`).score, score, `${h}: more than one scale, or not what the numbers are`)
   assert.equal(row('Email,Reviewer,Score (1-4)', 's1@virginia.edu,Alex,3').score, '3', 'not a scale the upload knows')
   // The plain headings win, and the others are named rather than refused or used by surprise.
   const [plain, unused] = first(['Timestamp,Email,Reviewer,Score,Final score,Communication,Candidate,Candidate name', 'x,s1@virginia.edu,Alex,8,9,4,Mia,Mia C'])
   assert.deepEqual([plain.score, plain.applicant, unused], ['8', 'Mia', ['Final score', 'Communication', 'Candidate name']])
   assert.throws(() => parse(['Email,Reviewer,Score,Overall', 's1@virginia.edu,A,8,9']), /same column twice: “Score” and “Overall” are both the score/)
   assert.throws(() => parse(['Email,Reviewer,Final score,Interview score', 's1@virginia.edu,A,8,9']), /“Final score” and “Interview score” are both the score/)
+  // A heading that names the applicant goes before a plain one, which could be the reviewer's; "Your email" is never the applicant's.
+  for (const h of ['Candidate email', 'Student email', 'What is the applicant’s email?', 'Applicant UVA Email']) {
+    const r = row(`Email Address,${h},Reviewed by,Score`, 'ravi@virginia.edu,s1@virginia.edu,Priya Alum,9'); assert.deepEqual([r.email, r.unclearEmail], ['s1@virginia.edu', 'ravi@virginia.edu'], h)
+  }
+  assert.equal(row('Computing ID,Applicant’s UVA computing ID,Reviewer,Score', 'rs5rv,ab1c,Priya Alum,9').computingId, 'ab1c')
+  assert.throws(() => parse(['Your email,Your name,Score', 'ravi@virginia.edu,Priya Alum,9']), /needs an OutClass ID, Computing ID or Email/)
+  // Thousands of characters in a heading's place are read quickly.
+  const started = Date.now(); assert.throws(() => parse(Array.from({ length: 3 }, () => Array(33).fill('('.repeat(9999)).join(','))), /needs an OutClass ID/); assert.ok(Date.now() - started < 2000)
   // A title above the headings, and what a refused sheet has instead.
   assert.deepEqual(parse(['Spring interviews,,', 'Dec 12,,', 'Email,Reviewer,Score', 's1@virginia.edu,Alex,8']).map(r => [r.rowNumber, r.email]), [[4, 's1@virginia.edu']])
   assert.throws(() => parse(['Who,Reviewer,Score', 'Mia,A,8']), /needs an OutClass ID, Computing ID or Email column for the applicant\. Its headings are “Who”, “Reviewer”, “Score”\./)
@@ -321,6 +330,14 @@ test('a form the reviewers filled in: its own “Email Address” is theirs when
   // Only the form's own email and a name: it says what is missing.
   assert.throws(() => sheet.readScoreSheet('Email Address,Applicant,Score\nravi@virginia.edu,Mia,8'), /If “Email Address” is the reviewer’s own, add a column with each applicant’s computing ID or email/)
   const named = sheet.readScoreSheet('Email Address,Applicant,Your name,Score\nravi@virginia.edu,Mia,Ravi,8'), seen = over => sheet.looksLikeReviewersOwnEmail(named.rows, ctx({ ...people, ...over }))
+  // The reviewer has an application of their own in this round: their form answer never lands on it.
+  const own = { byEmail: new Map([['ravi@virginia.edu', { applicationId: 'r', inRound: true, name: { first: 'Ravi', last: 'Shah' } }], ['s1@virginia.edu', app('a')]]) }
+  assert.match(use(['Email Address,Applicant,Your name,Score', 'ravi@virginia.edu,Mia,Priya Alum,8'], own)[1][0], /^NOT_FOUND null/)
+  assert.deepEqual(use(['Email Address,Candidate email,Reviewed by,Score', 'ravi@virginia.edu,s1@virginia.edu,Priya Alum,9'], own), ['neither', ['READY a name:priya alum']])
+  assert.deepEqual(use(['Email Address,Applicant computing ID,Reviewer,Score', 'ravi@virginia.edu,ab1c,Ravi,8', 'amy@gmail.com,ab1c,Amy Alum,7', 'bo@gmail.com,bc2d,Bo Alum,6'], own), ['reviewer', ['READY a member:m1', 'READY a name:amy alum', 'READY b name:bo alum']], 'most reviewers aren’t members')
+  // Microsoft Forms' "Name" is whoever filled it in, too.
+  const ms = sheet.classifyScoreSheet(parse(['ID,Start time,Completion time,Email,Name,Applicant computing ID,Score', '1,x,x,ravi@virginia.edu,Ravi Shah,ab1c,8']), ctx({ ...people, byComputingId: new Map([['ab1c', { ...app('a'), name: { first: 'Mia', last: 'Chen' } }]]) }))
+  assert.deepEqual(ms.map(r => [r.status, r.applicant, r.reviewer, r.checkName]), [['READY', 'ab1c', 'Ravi Shah', false]])
   assert.deepEqual([named.onlyEmail, seen(), seen({ byEmail: new Map([['ravi@virginia.edu', { applicationId: 'r', inRound: true, name: { first: 'Mia', last: 'Chen' } }]]) })], ['Email Address', true, false])
 })
 
@@ -333,6 +350,9 @@ test('Excel’s plain CSV is read: Windows and Mac encodings, told apart by the 
     if (![...text].some(c => c.charCodeAt(0) > 127 && !mac[c])) assert.deepEqual(decodeCsv(encode(text, mac)), { text, legacy: true }, `Mac: ${text}`)
   }
   assert.deepEqual(decodeCsv(encode('Score 7–9', win)).text, 'Score 7–9')
+  // A damaged UTF-8 file is still refused, never read as another encoding.
+  const damaged = new Uint8Array([...new TextEncoder().encode('Email,Reviewer,Score\ns1@virginia.edu,José Núñez,8\nRen'), 0xe9, 0x65]), torn = decodeCsv(damaged)
+  assert.equal(torn.legacy, false); assert.throws(() => sheet.readScoreSheet(torn.text), /malformed encoding/)
   const utf8 = new TextEncoder().encode('\ufeffName\nJosé 李 🎉')
   assert.deepEqual(decodeCsv(utf8), { text: 'Name\nJosé 李 🎉', legacy: false })
   assert.throws(() => parse(['Email,Reviewer,Score', 's1@virginia.edu,Jos\ufffd,8']), /malformed encoding/, 'text that was already damaged is still refused')

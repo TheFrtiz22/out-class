@@ -169,8 +169,8 @@ async function classify(tx: AppTransactionClient, clubId: string, roundId: strin
 async function previewScoreSheetCommand(raw: unknown): Promise<ScoreSheetPreview> {
   const data = boundedParse(input, raw);
   const { user } = await requireClubPermission(data.clubId, [...caps]);
-  const { rows, unclearEmail, onlyEmail } = readScoreSheet(data.csv);
   await assertUnderRateLimit(user.id);
+  const { rows, unclearEmail, onlyEmail } = readScoreSheet(data.csv);
   await auditSupportAction("platform.impersonation.score-sheet.preview", data.clubId);
   const result = await prisma.$transaction(async tx => {
     const { round, kind, blind, preview: classified, member, asked, emailUse, onlyReviewers } = await classify(tx, data.clubId, data.roundId, { scale: data.scale, replace: data.replaceChanged }, user.id, rows, false, data.reviewers);
@@ -187,8 +187,8 @@ async function previewScoreSheetCommand(raw: unknown): Promise<ScoreSheetPreview
 async function confirmScoreSheetCommand(raw: unknown): Promise<ScoreSheetResult> {
   const data = boundedParse(confirmInput, raw);
   const { user } = await requireClubPermission(data.clubId, [...caps]);
-  const { rows } = readScoreSheet(data.csv);
   await assertUnderRateLimit(user.id);
+  const { rows } = readScoreSheet(data.csv);
   await auditSupportAction("platform.impersonation.score-sheet.confirm", data.clubId);
   const fileHash = hash(data.csv);
   const result = await prisma.$transaction(async tx => {
