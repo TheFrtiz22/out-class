@@ -350,8 +350,11 @@ fieldset { min-inline-size: 0; }
   [data-slot="tabs-list"][data-variant="segmented"] [data-slot="tabs-trigger"] { height: 44px; min-height: 44px; }
 }
 
-/* Every disclosure in the app opens with the same caret instead of the browser's triangle. */
+/* Every disclosure in the app opens with the same caret instead of the browser's triangle.
+   The mask is Phosphor's Regular CaretRight, the same glyph as ChevronRight in @/components/icons. */
+[data-product-shell] { --oc-caret-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z'/%3E%3C/svg%3E"); }
 [data-product-shell] summary:not(.list-none, .inline-flex, .oc-faq-entry > *, .vr-more-actions > *, .oc-task-project > *) { list-style: none; }
 [data-product-shell] summary:not(.list-none, .inline-flex, .oc-faq-entry > *, .vr-more-actions > *, .oc-task-project > *)::-webkit-details-marker { display: none; }
-[data-product-shell] summary:not(.list-none, .inline-flex, .oc-faq-entry > *, .vr-more-actions > *, .oc-task-project > *)::before { content: ""; display: inline-block; width: .4rem; height: .4rem; margin: 0 .625rem .125rem .125rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-[data-product-shell] details[open] > summary:not(.list-none, .inline-flex, .oc-faq-entry > *, .vr-more-actions > *, .oc-task-project > *)::before { transform: rotate(45deg); }
+[data-product-shell] summary:not(.list-none, .inline-flex, .oc-faq-entry > *, .vr-more-actions > *, .oc-task-project > *)::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: .5rem; vertical-align: -.125em; background: currentColor; -webkit-mask: var(--oc-caret-right) center / contain no-repeat; mask: var(--oc-caret-right) center / contain no-repeat; }
+[data-product-shell] details[open] > summary:not(.list-none, .inline-flex, .oc-faq-entry > *, .vr-more-actions > *, .oc-task-project > *)::before { transform: rotate(90deg); }
+@media (forced-colors: active) { [data-product-shell] summary:not(.list-none, .inline-flex, .oc-faq-entry > *, .vr-more-actions > *, .oc-task-project > *)::before { background: CanvasText; } }
