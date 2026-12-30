@@ -1,0 +1,65 @@
+// Puts each raw picture under its caption at the size its store asks for, and makes the Google Play banner.
+// node store-shots/compose.cjs <folder with iphone/, ipad/ and android/> <output folder>   (needs Playwright)
+const { chromium } = require("playwright");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const [raw, out] = process.argv.slice(2).map(folder => path.resolve(folder));
+const mobile = path.resolve(__dirname, "..");
+const captions = {
+  "01-home": "Everything you have coming up",
+  "02-explore": "Find your clubs",
+  "03-club": "See what a club is about",
+  "04-application": "Apply with one profile",
+  "05-interview": "Pick a time that works",
+  "06-calendar": "Interviews, meetings and events together",
+  "07-check-in": "Check everyone in with one code",
+  "08-vote": "Vote with your club",
+};
+// width, height, picture width, where the picture starts, caption size, corner radius, and how much to
+// cut off the bottom, in percent of its width (iPadOS draws a window-resize mark there). Google Play asks for 9:16 and a
+// caption within a fifth of the picture, so the tall Android screen runs off the bottom edge there.
+const stores = {
+  iphone: [1320, 2868, 1080, 440, 104, 120, 0],
+  ipad: [2064, 2752, 1660, 440, 120, 48, 3.1],
+  android: [1080, 1920, 800, 340, 80, 64, 0],
+};
+const fonts = `@font-face{font-family:Caslon;src:url(file://${mobile}/assets/fonts/LibreCaslonText-Regular.ttf)}
+@font-face{font-family:Sans;src:url(file://${mobile}/node_modules/@expo-google-fonts/source-sans-3/400Regular/SourceSans3_400Regular.ttf)}
+*{margin:0;box-sizing:border-box}html,body{height:100%}body{overflow:hidden;position:relative;background:linear-gradient(#183c67,#0f2e56 45%,#0b2644);color:#fff9f1}`;
+
+const shot = (file, caption, [, , width, top, size, radius, crop]) => `<style>${fonts}
+h1{position:absolute;inset:0 6% auto;height:${top}px;display:flex;align-items:center;justify-content:center;text-align:center;text-wrap:balance;font:400 ${size}px/1.16 Caslon;letter-spacing:-.02em}
+div{position:absolute;top:${top}px;left:50%;width:${width}px;transform:translateX(-50%);overflow:hidden;border-radius:${radius}px;box-shadow:0 0 0 ${Math.round(width / 90)}px #071a30,0 40px 120px #0006}img{display:block;width:100%;margin-bottom:-${crop}%}</style>
+<h1>${caption}</h1><div><img src="file://${file}"></div>`;
+
+const banner = file => `<style>${fonts}
+div{position:absolute;left:72px;top:0;height:500px;display:flex;flex-direction:column;justify-content:center;gap:14px}
+h1{font:400 104px/1.1 Caslon;letter-spacing:-.03em}p{font:400 34px Sans;color:#d5dfe8}
+img{position:absolute;left:640px;top:64px;width:320px;border-radius:28px;box-shadow:0 24px 60px #0007}</style>
+<div><h1>OutClass</h1><p>Find, apply, interview, join.</p></div><img src="file://${file}">`;
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  const page = await browser.newPage();
+  const html = path.join(out, ".page.html");
+  const save = async (markup, width, height, name) => {
+    fs.mkdirSync(path.dirname(path.join(out, name)), { recursive: true });
+    fs.writeFileSync(html, `<!doctype html><meta charset="utf-8">${markup}`);
+    await page.setViewportSize({ width, height });
+    await page.goto(`file://${html}`);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: path.join(out, name) });
+  };
+  for (const [store, layout] of Object.entries(stores)) {
+    for (const [name, caption] of Object.entries(captions)) {
+      const file = path.join(raw, store, `${name}.png`);
+      if (fs.existsSync(file)) await save(shot(file, caption, layout), layout[0], layout[1], `${store}/${name}.png`);
+      else console.log(`missing ${store}/${name}.png`);
+    }
+  }
+  const explore = path.join(raw, "android", "02-explore.png");
+  if (fs.existsSync(explore)) await save(banner(explore), 1024, 500, "google-play-banner.png");
+  fs.rmSync(html, { force: true });
+  await browser.close();
+})();
