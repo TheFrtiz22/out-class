@@ -97,8 +97,9 @@ export default function CheckInHost() {
         <IconButton icon={X} label="Leave host mode" tone="surface" onPress={leave} />
       </View>
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 20 }}>
-        <View style={{ alignItems: "center", gap: 4 }}>
-          <Text variant="eyebrow">Check in</Text>
+        {/* Full width: Android measures a title that hugs its own text a hair too narrow, and drops the last word. */}
+        <View style={{ alignSelf: "stretch", gap: 4 }}>
+          <Text variant="eyebrow" align="center">Check in</Text>
           <Text variant="title" align="center" accessibilityRole="header" numberOfLines={2}>{meeting?.title ?? "Meeting"}</Text>
         </View>
         {code.data && !expired ? (
