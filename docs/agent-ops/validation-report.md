@@ -911,6 +911,7 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - `tests/voting-room-scale-native.test.cjs` 8/8 on disposable PostgreSQL 16 with the production app role. The Decide part compares accept, reject, waitlist, hold, moves to two rounds and a second decision after a waitlist with one-at-a-time publishing. offer-phone, decision-release, decision-release-switch and voting-room native suites pass.
 - Related unit and browser tests, typecheck, lint and build pass. The complete suite runs in CI only.
 - Not verified: production or staging. An applicant with an offer already on record is still sent one at a time.
+- 2026-12-30 APPLY-DEADLINE-1000 (`perf/apply-shared-pool`): typecheck, lint, migration checks, production build and `tests/prisma-shared-client.test.cjs` pass (the test fails without the change). Load results in `docs/loadtest.md`. The complete suite runs in CI. Not verified: Vercel or hosted Supabase.
 
 ## 2026-12-30 — Late voting slides (`voting/late-slide-reads`)
 
