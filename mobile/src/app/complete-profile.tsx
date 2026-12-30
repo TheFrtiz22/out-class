@@ -12,6 +12,7 @@ import { Button, Skeleton, useScreenGutters } from "~/components/ui";
 import { api, errorMessage } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { haptics } from "~/lib/haptics";
+import { useFieldGap } from "~/lib/keyboard";
 import { config } from "~/lib/config";
 import { useApiQuery } from "~/lib/query";
 import { PASSWORD_NOT_SAVED_NOTICE, nameIssue, passwordNotSavedFor, termsAcceptedFor, type SignupOptions } from "~/lib/signup";
@@ -29,6 +30,7 @@ export default function CompleteProfile() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const gutters = useScreenGutters(24);
+  const fieldGap = useFieldGap();
   const queryClient = useQueryClient();
   const { session, signOut } = useAuth();
   const metadata = session?.user.user_metadata ?? {};
@@ -76,7 +78,7 @@ export default function CompleteProfile() {
   return (
     // iOS: the scroll view brings the focused field above the keyboard itself, which only shrinking the page did not.
     <KeyboardAvoidingView enabled={Platform.OS === "android"} behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, ...gutters.padding, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, gap: 24 }}>
+      <ScrollView {...fieldGap} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, ...gutters.padding, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, gap: 24 }}>
         <View style={{ gap: 6 }}>
           <Text variant="eyebrow">Almost done</Text>
           <Text variant="display" accessibilityRole="header">Finish your profile</Text>

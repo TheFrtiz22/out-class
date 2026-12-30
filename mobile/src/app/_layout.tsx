@@ -124,7 +124,8 @@ export function Navigation() {
   // LaunchCurtain is already drawn under the splash by then, on the same pixels, and opens as the splash goes.
   const [launchWaitOver, setLaunchWaitOver] = useState(false);
   const launched = (ready && themeLoaded) || launchWaitOver;
-  useEffect(() => { if (launched) SplashScreen.hideAsync().catch(() => {}); }, [launched]);
+  const [splashGone, setSplashGone] = useState(false);
+  useEffect(() => { if (launched) SplashScreen.hideAsync().catch(() => {}).finally(() => setSplashGone(true)); }, [launched]);
   // Should reading the stored session ever stall, the splash still goes away.
   useEffect(() => {
     const timer = setTimeout(() => setLaunchWaitOver(true), LAUNCH_WAIT_MS);
@@ -186,7 +187,7 @@ export function Navigation() {
         <Stack.Screen name="scan" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom", statusBarStyle: "light" }} />
         <Stack.Screen name="q/[code]" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }} />
       </Stack>
-      <LaunchCurtain open={launched} />
+      <LaunchCurtain open={splashGone} />
     </NavigationTheme>
   );
 }

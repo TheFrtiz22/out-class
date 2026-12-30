@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Appearance, StyleSheet, View } from "react-native";
-import Animated, { Easing, interpolate, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { Easing, interpolate, runOnJS, useAnimatedStyle, useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue } from "react-native-reanimated";
 import Svg, { G, Path } from "react-native-svg";
 
 /**
@@ -20,6 +20,9 @@ export const LETTER_C = "M1128 340C1119 353 1106 366 1086 363C1020 341 950 326 8
 /** The splash image's width in app.config.ts. The two marks have to land on the same pixels. */
 const MARK = 96;
 const OPEN_MS = 420;
+/** The most one frame may move the animation on: two frames at 60 a second. */
+const MAX_FRAME_MS = 34;
+const EASE = Easing.bezierFn(0.4, 0, 0.3, 1);
 
 function Letter({ d }: { d: string }) {
   return (
@@ -35,15 +38,20 @@ function Letter({ d }: { d: string }) {
  */
 export function LaunchCurtain({ open }: { open: boolean }) {
   const [gone, setGone] = useState(false);
-  const progress = useSharedValue(0);
   // Reanimated reads this before the first frame; the theme's copy arrives a moment later, too late for launch.
   const reduceMotion = useReducedMotion();
-  useEffect(() => {
-    if (!open) return;
-    progress.value = withTiming(1, { duration: reduceMotion ? 200 : OPEN_MS, easing: Easing.bezier(0.2, 0, 0, 1) }, finished => { if (finished) runOnJS(setGone)(true); });
-  }, [open, progress, reduceMotion]);
-  const canvas = useAnimatedStyle(() => ({ opacity: interpolate(progress.value, [0, 0.8], [1, 0], "clamp") }));
-  const mark = useAnimatedStyle(() => ({ opacity: interpolate(progress.value, [0.25, 0.7], [1, 0], "clamp") }));
+  const duration = reduceMotion ? 200 : OPEN_MS;
+  const elapsed = useSharedValue(0);
+  // The first screen mounts in these same frames and can hold one up for longer than the whole animation. Counted by
+  // the clock, the letters then jumped straight to the end; counted by frames drawn, a late frame moves them one step.
+  const frames = useFrameCallback(frame => {
+    elapsed.value += Math.min(frame.timeSincePreviousFrame ?? 0, MAX_FRAME_MS);
+    if (elapsed.value >= duration) runOnJS(setGone)(true);
+  }, false);
+  useEffect(() => { if (open) frames.setActive(true); }, [open, frames]);
+  const progress = useDerivedValue(() => EASE(Math.min(1, elapsed.value / duration)));
+  const canvas = useAnimatedStyle(() => ({ opacity: interpolate(progress.value, [0.05, 0.9], [1, 0], "clamp") }));
+  const mark = useAnimatedStyle(() => ({ opacity: interpolate(progress.value, [0.4, 0.95], [1, 0], "clamp") }));
   const travel = reduceMotion ? 0 : 30;
   const o = useAnimatedStyle(() => ({ transform: [{ translateX: -travel * progress.value }, { translateY: -travel * 0.6 * progress.value }] }));
   const c = useAnimatedStyle(() => ({ transform: [{ translateX: travel * progress.value }, { translateY: travel * 0.6 * progress.value }] }));

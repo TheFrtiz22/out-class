@@ -11,6 +11,7 @@ import { ApiError, api, errorMessage } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { config } from "~/lib/config";
 import { haptics } from "~/lib/haptics";
+import { useFieldGap } from "~/lib/keyboard";
 import { authenticatorIssue, resetTokenFrom } from "~/lib/password-reset";
 import { PASSWORD_HINT, passwordIssue } from "~/lib/signup";
 import { useTheme } from "~/lib/theme";
@@ -24,6 +25,7 @@ export default function ResetPassword() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const gutters = useScreenGutters(24);
+  const fieldGap = useFieldGap();
   const router = useRouter();
   const { session, signOut } = useAuth();
   const params = useLocalSearchParams();
@@ -73,7 +75,7 @@ export default function ResetPassword() {
   return (
     // iOS: the scroll view brings the focused field above the keyboard itself, which only shrinking the page did not.
     <KeyboardAvoidingView enabled={Platform.OS === "android"} behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24, ...gutters.padding, gap: 16 }}>
+      <ScrollView {...fieldGap} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24, ...gutters.padding, gap: 16 }}>
         <View style={{ gap: 6 }}>
           <View style={{ width: 36, height: 3, borderRadius: 2, backgroundColor: colors.brandOrange }} />
           <Text variant="title" accessibilityRole="header">{done ? "Password updated" : "Set a new password"}</Text>

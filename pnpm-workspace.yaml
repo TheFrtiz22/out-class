@@ -26,3 +26,7 @@ allowBuilds:
   prisma: true
   sharp: true
   unrs-resolver: true
+# iOS: UIKit can drop a Back that overlaps a rotation, which left the iPhone Duo on a dead picture of the last screen. Still in 4.31.0.
+# Drop the patch once a release compares the two stacks again after a pop (docs/agent-ops/decision-log.md, 2026-12-30).
+patchedDependencies:
+  react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
