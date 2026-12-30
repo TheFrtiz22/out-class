@@ -13,7 +13,7 @@ import { boundedParse } from "@/lib/bounded-input";
 import { SCORE_IMPORT_PERMISSIONS } from "@/lib/permissions";
 import { interviewCapabilities } from "@/lib/interview-access";
 import {
-  SCORE_SHEET_MAX_BYTES, SCORE_SHEET_NOTE_MAX, classifyScoreSheet, currentApplicationFirst, parseScoreSheet, reviewerNameKey, reviewerQuestions, scoreKindForRound, scoreSheetPlanKey, scoreSheetRows, scoreSheetSummary,
+  SCORE_SHEET_MAX_BYTES, SCORE_SHEET_NOTE_MAX, classifyScoreSheet, currentApplicationFirst, holdForScale, parseScoreSheet, reviewerNameKey, reviewerQuestions, rowsAboveScale, scoreKindForRound, scoreSheetPlanKey, scoreSheetRows, scoreSheetSummary,
   type ScoreApplicant, type ScoreInputRow, type ScoreMember, type ScoreReviewer, type ScoreScale, type ScoreSheetRow, writtenReviewerName,
 } from "@/lib/score-sheet";
 
@@ -30,6 +30,7 @@ import {
  * row is checked for a name that doesn't fit; the answer is only yes or no. A reviewer written by name only who could be
  * a member (the same or a similar name) is never added until the leader says who it is: a member, whose own review
  * then counts instead, or someone else, kept as written. The question names those members; it carries no IDs.
+ * A sheet with scores above the picked scale adds nothing until the leader changes the scale or says it is right.
  * An upload can be undone as a whole (same file, same round) or one score at a time.
  * Every preview, approve and removal is audited, and each account may run RATE_LIMIT uploads an hour.
  */
@@ -39,6 +40,8 @@ const caps = SCORE_IMPORT_PERMISSIONS;
 const input = z.object({
   clubId: z.string().uuid(), roundId: z.string().uuid(),
   scale: z.union([z.literal(5), z.literal(10), z.literal(100)]),
+  /** The leader says the scale is right although some scores are above it; those rows are left out. */
+  scaleChecked: z.boolean().optional(),
   filename: z.string().trim().min(1).max(255).regex(/\.csv$/i, "Choose a CSV file."),
   csv: z.string().max(SCORE_SHEET_MAX_BYTES),
   /** Who a reviewer written by name only is: a member by memberToken, or null for someone else. */
@@ -51,6 +54,8 @@ const removeInput = z.object({ clubId: z.string().uuid(), importedScoreId: z.str
 export type ScoreSheetPreview = { round: string; kind: "REVIEW" | "INTERVIEW"; scale: ScoreScale; blind: boolean; rows: ScoreSheetRow[]; summary: ReturnType<typeof scoreSheetSummary>; planKey: string;
   /** Scores now in this round that came from this same file, so the upload can be undone. */
   fromThisSheet: number;
+  /** Rows with a score above the picked scale. Nothing is ready until the scale is changed or checked. */
+  aboveScale: number[];
   /** Reviewers written by name only who could be members, with whom to offer; `answer` is what this preview used. */
   askReviewers: { name: string; rows: number[]; options: { member: string; label: string }[]; answer: string | null | undefined }[] };
 export type ScoreSheetResult = { added: number };
@@ -159,9 +164,10 @@ async function previewScoreSheetCommand(raw: unknown): Promise<ScoreSheetPreview
   await assertUnderRateLimit(user.id);
   await auditSupportAction("platform.impersonation.score-sheet.preview", data.clubId);
   const result = await prisma.$transaction(async tx => {
-    const { round, kind, blind, preview, member, asked } = await classify(tx, data.clubId, data.roundId, data.scale, user.id, rows, false, data.reviewers);
+    const { round, kind, blind, preview: classified, member, asked } = await classify(tx, data.clubId, data.roundId, data.scale, user.id, rows, false, data.reviewers);
+    const aboveScale = rowsAboveScale(rows, data.scale), preview = data.scaleChecked ? classified : holdForScale(classified, aboveScale);
     const fromThisSheet = await tx.importedScore.count({ where: thisSheet(data.clubId, round.id, hash(data.csv), user.id, member.id) });
-    return { roundId: round.id, preview: { fromThisSheet, askReviewers: asked, round: round.name, kind, scale: data.scale, blind, rows: scoreSheetRows(preview), summary: scoreSheetSummary(preview), planKey: hash(scoreSheetPlanKey(preview)) } };
+    return { roundId: round.id, preview: { fromThisSheet, aboveScale, askReviewers: asked, round: round.name, kind, scale: data.scale, blind, rows: scoreSheetRows(preview), summary: scoreSheetSummary(preview), planKey: hash(scoreSheetPlanKey(preview)) } };
   }, { timeout: 20000 });
   await prisma.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: result.roundId, action: PREVIEW_AUDIT,
     details: { fileHash: hash(data.csv), filename: data.filename, scale: data.scale, rows: result.preview.rows.length, ...result.preview.summary } } });
@@ -176,7 +182,8 @@ async function confirmScoreSheetCommand(raw: unknown): Promise<ScoreSheetResult>
   await auditSupportAction("platform.impersonation.score-sheet.confirm", data.clubId);
   const fileHash = hash(data.csv);
   const result = await prisma.$transaction(async tx => {
-    const { round, kind, preview } = await classify(tx, data.clubId, data.roundId, data.scale, user.id, rows, true, data.reviewers);
+    const { round, kind, preview: classified } = await classify(tx, data.clubId, data.roundId, data.scale, user.id, rows, true, data.reviewers);
+    const preview = data.scaleChecked ? classified : holdForScale(classified, rowsAboveScale(rows, data.scale));
     if (hash(scoreSheetPlanKey(preview)) !== data.planKey) throw new ActionError("Some scores, reviews or applicants changed since the preview. Nothing was added; check the sheet again.", "STALE");
     const ready = preview.filter(r => r.status === "READY");
     if (!ready.length) throw new ActionError("No row on the sheet is ready to add.", "INVALID");
