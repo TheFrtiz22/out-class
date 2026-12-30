@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {harness,load,uuid,clubId,cycleId,roundId,leaderId,voterId,apps}=require('./helpers/voting-room-harness.cjs');
 const ok=r=>assert.equal(r.ok,true,JSON.stringify(r));
 // The letter and notice step runs for real in tests/decision-release-native.test.cjs; here it records what Send released.
-const communications=h=>({publishDecisionCommunication:async(_tx,applicationId)=>{h.state().notifications.push({applicationId,eventKey:`decision:${applicationId}`})},offerResponseNotification:async()=>{},declinedOfferLeaderNotification:async()=>{}});
+const communications=h=>({publishDecisionCommunication:async(_tx,applicationId)=>{h.state().notifications.push({applicationId,eventKey:`decision:${applicationId}`})},publishDecisionCommunications:async(_tx,_clubId,ids)=>{for(const applicationId of ids)h.state().notifications.push({applicationId,eventKey:`decision:${applicationId}`})},offerResponseNotification:async()=>{},declinedOfferLeaderNotification:async()=>{}});
 const finalApi=h=>load('actions/voting-room-finalization.ts',{...h.mocks,'@/utils/decision-communications':communications(h)});
 const interview={id:uuid(60),clubId,name:'First interview',type:'INTERVIEW',order:1,archivedAt:null,anonymousReview:false};
 function applicationReview(){

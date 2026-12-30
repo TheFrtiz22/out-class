@@ -891,3 +891,11 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 
 - Both main push runs passed, including the browser job. Deploy dpl_3wXbUqtBgJp2h61ZJ3AqXycWGjsu READY; no new runtime errors at the time of the check. Rollback target dpl_DskgS6jwAwX3FmH9n3qwfWxQTR5T.
 - Not checked: Supabase advisors (no schema change).
+
+## 2026-12-30 — Voting room at 500 applicants (`perf/voting-500`)
+
+- `tests/voting-room-scale-native.test.cjs` 7/7 on a disposable PostgreSQL 16 with the production app role: equal statement counts for small and large rooms, snapshots equal to the one-applicant read, and batch-published applicants equal to single-published ones (status, offer, letter, notices, emails, audit). voting-room, decision-release, decision-release-switch, interview-collaboration, mock-recruiting-cycle, voting-ballot-race and voting-leaders native suites pass.
+- Voting, decision, offer and observation unit tests: 424 pass, 19 skipped (need a database). 11 voting browser tests pass. Typecheck, lint, test:migrations and build pass. The complete suite runs in CI only.
+- Full walk-through, 500 applicants and 40 voters: 20,000 ballots stored, no failed vote or poll, Start 0.5 s, finalize 1.6 s, Send 0.7 s for 374 decisions.
+- Still slow late in a session on the 4-core test machine (every client shares it): the median slide load was 9.5 s at the last applicants, against 1.6 s at the first. Polls still read every ballot in the session.
+- Not verified: production or staging; the hosted Realtime inbox signal, which plain PostgreSQL does not have; Decide › Send at this size.
