@@ -55,7 +55,8 @@ test('a support session sees no chat, cannot send, and does not keep an emptied 
  const h=await setup();try{
  await h.read('panel');await h.send('panel','one');await h.db.query(`UPDATE "InterviewPresence" SET "seenAt"="seenAt"-interval '11 minutes'`);
  h.as(h.ids.peer);h.support(true);assert.equal((await h.rooms.getInterviewCollaboration({...h.scope,clientId:randomUUID()})).chat,null);assert.equal(await h.chat.getInterviewChat(h.scope),null);
- await assert.rejects(h.send('peer','hi'),/support sessions/);h.support(false);
+ await assert.rejects(h.send('peer','hi'),/support sessions/);await h.leave('peer');assert.equal(await h.stored(),1,'support leaving clears nothing');h.support(false);
+ await h.db.query('DELETE FROM "InterviewChatMessage"');const {sessionId}=await h.rooms.getInterviewCollaboration({...h.scope,clientId:randomUUID()});await h.db.query(`UPDATE "InterviewPresence" SET "seenAt"="seenAt"-interval '11 minutes'`);await h.db.query(`INSERT INTO "InterviewChatMessage"(id,"sessionId","memberId",body,"createdAt") VALUES ($1,$2,$3,'old',(NOW() AT TIME ZONE 'UTC')-interval '11 minutes')`,[randomUUID(),sessionId,h.ids.panelMember]);h.support(true);await h.rooms.getInterviewCollaboration({...h.scope,clientId:randomUUID()});h.support(false);
  assert.deepEqual((await h.read('peer')).chat.messages,[]);assert.equal(await h.stored(),0);
  }finally{await h.db.close();}
 });
@@ -94,7 +95,7 @@ test('closed tabs: the sweep deletes abandoned chats only, and a returning viewe
  const {sessionId}=await h.read('panel');await h.db.query(`INSERT INTO "InterviewChatMessage"(id,"sessionId","memberId",body,"createdAt") VALUES ($1,$2,$3,'one',(NOW() AT TIME ZONE 'UTC')-interval '11 minutes')`,[randomUUID(),sessionId,h.ids.panelMember]);
  assert.equal(await h.util.purgeAbandonedInterviewChats(),0,'someone is still in the room');
  await h.age('InterviewPresence','seenAt',11);assert.equal(await h.util.purgeAbandonedInterviewChats(),1);assert.equal(await h.stored(),0);
- await h.send('panel','two');assert.deepEqual((await h.read('peer')).chat.messages,[],'the room had emptied');assert.equal(await h.stored(),0);
+ assert.deepEqual((await h.send('panel','two')).messages.map(m=>m.body),['two'],'sent before the sender’s next room poll');assert.deepEqual((await h.read('peer')).chat.messages.map(m=>m.body),['two'],'not lost');
  }finally{await h.db.close();}
 });
 test('sending is rate limited and a room keeps its newest 200 messages',async()=>{

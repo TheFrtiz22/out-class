@@ -22,7 +22,7 @@ Messages are meant to show within a second. After a message is stored, the serve
 
 Chat is temporary. `InterviewChatMessage` rows are deleted when the last person leaves, or when everyone on the current panel who opened the interview has submitted. Tabs closed without leaving are covered by the minute cron (`/api/internal/scheduled-communications`), which deletes chats in rooms nobody has been seen in for 10 minutes; a viewer who returns after that never sees leftovers. Nothing is copied to reviews, exports, audit logs or browser storage. Rows that existed when a database backup ran remain in that backup until it expires. Limits: 1,000 characters per message, 10 messages per 10 seconds per person, newest 200 per room. Demo chat lives in the tab's memory only.
 
-Migration `20261229160000_interview_room_chat` (one new table, one signal function and two policies on `realtime.messages`; nothing existing changed) must be applied before this code is deployed, because the room poll reads the table.
+Two migrations, nothing existing changed: `20261229160000_interview_room_chat` (one new table) must be applied before this code is deployed, because the room poll reads the table. `20261229160100_interview_chat_signal` (one function, two policies on `realtime.messages`) enables live signals; without it chat uses the fallback reads.
 
 ## Database change
 

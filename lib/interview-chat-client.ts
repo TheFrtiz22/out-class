@@ -3,17 +3,17 @@ import type { InterviewChatView } from "@/lib/interview-chat";
 import type { ActionResult } from "@/lib/action-result";
 import type { RealtimeConnection, RealtimeHandlers } from "@/lib/communications-live";
 
-const DEADLINE_MS = 15_000;
-async function request(input: string, init?: RequestInit) {
-  const response = await fetch(input, { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(DEADLINE_MS), ...init });
+const READ_DEADLINE_MS = 4_000, SEND_DEADLINE_MS = 15_000;
+async function request(input: string, deadline: number, init?: RequestInit) {
+  const response = await fetch(input, { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(deadline), ...init });
   if (!response.ok) throw new Error("Interview chat request failed.");
   return response.json();
 }
 export function fetchInterviewChat({ clubId, applicationId, roundId }: InterviewScope): Promise<ActionResult<InterviewChatView | null>> {
-  return request(`/api/interview-chat?${new URLSearchParams({ clubId, applicationId, roundId })}`);
+  return request(`/api/interview-chat?${new URLSearchParams({ clubId, applicationId, roundId })}`, READ_DEADLINE_MS);
 }
 export function postInterviewChatMessage(input: InterviewScope & { id: string; body: string }): Promise<ActionResult<InterviewChatView>> {
-  return request("/api/interview-chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+  return request("/api/interview-chat", SEND_DEADLINE_MS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
 }
 
 /** Joins the viewer's own private signal topic for one room (see the interview_room_chat migration).

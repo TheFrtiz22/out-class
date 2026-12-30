@@ -11,12 +11,14 @@ export async function interviewChatOpen(tx: AppTransactionClient, scope: Intervi
   return !!await tx.interviewRecord.findFirst({ where: { applicationId, roundId, completedAt: null, interviewer: { ...activeMemberWhere, user: { disabledAt: null }, interviewAssignments: { some: { applicationId, roundId, revokedAt: null } }, recusals: { none: { applicationId, liftedAt: null } } } }, select: { id: true } });
 }
 
-/** Call before the reader's own presence is refreshed: leftovers from a room that emptied are deleted, never shown. */
+/** Call before the reader's own presence is refreshed: leftovers from a room that emptied are deleted, never shown.
+ * A recent message counts as someone being there, so one sent before its sender's next room poll is kept. */
 export async function readInterviewChat(tx: AppTransactionClient, scope: InterviewScope, sessionId: string, ownCompletedAt: Date | null) {
   const open = await interviewChatOpen(tx, scope, ownCompletedAt);
   const rows = await tx.interviewChatMessage.findMany({ where: { sessionId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: CHAT_ROOM_LIMIT });
   if (!rows.length) return { open, rows };
-  const occupied = open && await tx.interviewPresence.findFirst({ where: { sessionId, seenAt: { gt: new Date(Date.now() - CHAT_IDLE_MS) } }, select: { id: true } });
+  const recent = new Date(Date.now() - CHAT_IDLE_MS);
+  const occupied = open && (rows[0].createdAt > recent || await tx.interviewPresence.findFirst({ where: { sessionId, seenAt: { gt: recent } }, select: { id: true } }));
   if (occupied) return { open, rows: rows.reverse() };
   await tx.interviewChatMessage.deleteMany({ where: { sessionId } });
   return { open, rows: [] };
@@ -33,11 +35,11 @@ export async function presentInterviewChat(tx: AppTransactionClient, scope: Inte
 
 /** Tells the other interviewers in the room to read the chat now. Best effort, after the message is
  * committed: a missed signal is covered by the room poll. */
-export async function signalInterviewChat(sessionId: string, senderMemberId: string) {
+export async function signalInterviewChat({ applicationId, roundId }: InterviewScope, sessionId: string, senderMemberId: string) {
   try {
     const present = await prisma.interviewPresence.findMany({ where: { sessionId, memberId: { not: senderMemberId }, seenAt: { gt: new Date(Date.now() - CHAT_LEAVE_GRACE_MS) } }, select: { memberId: true } });
     if (!present.length) return;
-    const recipients = (await prisma.clubMember.findMany({ where: { id: { in: [...new Set(present.map(row => row.memberId))] }, ...activeMemberWhere }, select: { userId: true } })).map(row => row.userId);
+    const recipients = (await prisma.clubMember.findMany({ where: { id: { in: [...new Set(present.map(row => row.memberId))] }, ...activeMemberWhere, interviewAssignments: { some: { applicationId, roundId, revokedAt: null } }, recusals: { none: { applicationId, liftedAt: null } } }, select: { userId: true } })).map(row => row.userId);
     await prisma.$executeRaw`SELECT public.outclass_signal_interview_chat(${sessionId}, ${recipients}::text[])`;
   } catch { console.warn(JSON.stringify({ event: "interview_chat.signal_failed" })); }
 }

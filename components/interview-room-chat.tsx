@@ -45,7 +45,7 @@ export function InterviewRoomChat({ scope, chat, beginRead, onChat, onAccessRevo
     } catch (error) {
       if (!mounted.current) return;
       if (isAccessRevoked(error) && onAccessRevoked) { onAccessRevoked(); return; }
-      setOutgoing(list => list.map(o => o.id === message.id ? { ...o, failed: userMessage(error, "Not sent. Check your connection.") } : o));
+      setOutgoing(list => list.map(o => o.id === message.id ? { ...o, failed: userMessage(error, "Not sent.") } : o));
     }
   }
   function send() {
@@ -57,11 +57,12 @@ export function InterviewRoomChat({ scope, chat, beginRead, onChat, onAccessRevo
   }
   function close() { setOpen(false); trigger.current?.focus({ preventScroll: true }); }
   const row = (m: InterviewChatMessage, previous?: InterviewChatMessage) => <li key={m.id} data-mine={m.mine}>
-    {!m.mine && previous?.name !== m.name && <span className="oc-room-chat-author">{m.name}</span>}
+    {!m.mine && <span className={previous?.name !== m.name ? "oc-room-chat-author" : "sr-only"}>{m.name}</span>}
     <p>{m.mine && <span className="sr-only">You: </span>}{m.body}</p>
   </li>;
   return <>
     <Button ref={trigger} type="button" variant="outline" className="oc-room-chat-trigger" aria-expanded={open} aria-controls="interview-room-chat" aria-label={unread ? `Interviewer chat, ${unread} unread` : "Interviewer chat"} onClick={() => open ? close() : setOpen(true)}><MessageSquare aria-hidden="true" />Chat{unread > 0 && <span className="oc-room-chat-count" aria-hidden="true">{unread > 9 ? "9+" : unread}</span>}</Button>
+    <span className="sr-only" role="status">{unread > 0 ? `${unread} unread interviewer ${unread === 1 ? "message" : "messages"}` : ""}</span>
     {open && <section id="interview-room-chat" className="oc-room-chat" aria-label="Interviewer chat">
       <div className="oc-room-chat-head"><div><h2>Interviewer chat</h2><p>Hidden from the applicant. Clears when the room closes.</p></div><Button type="button" variant="ghost" size="icon-sm" aria-label="Close chat" onClick={close}><X aria-hidden="true" /></Button></div>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- A scrollable log must be reachable by keyboard. */}

@@ -6,7 +6,7 @@ import { joinInterviewChat } from "@/lib/interview-chat-client";
 import type { InterviewScope } from "@/lib/interview-access";
 import { isAccessRevoked } from "@/lib/action-result";
 
-const REJOIN_MS = 10_000;
+const REJOIN_MS = 10_000, SLOW_READ_MS = 700, MAX_BACKOFF_MS = 10_000;
 
 /** Keeps the room's chat within about a second of the server:
  * - a live signal triggers an immediate read;
@@ -25,20 +25,21 @@ export function useInterviewChat(scope: InterviewScope, accompanied: boolean, on
     if (!mounted.current || next === undefined || sequence < applied.current) return;
     applied.current = sequence; setChat(next);
   }, []);
-  const flight = useRef<Promise<void> | null>(null), again = useRef(false);
+  const flight = useRef<{ done: Promise<void>; at: number } | null>(null), again = useRef(false), failures = useRef(0);
   const read = useCallback((): Promise<void> => {
     // One read at a time; a signal during a read asks for one more, so the newest message is never missed.
-    if (flight.current) { again.current = true; return flight.current; }
+    // A signal does not wait behind a read that is already slow: `begin` keeps the answers in order.
+    if (flight.current && Date.now() - flight.current.at < SLOW_READ_MS) { again.current = true; return flight.current.done; }
     const run = (async () => {
       do {
         again.current = false;
         const sequence = begin();
-        try { apply(sequence, await getInterviewChat({ clubId, applicationId, roundId })); }
-        catch (error) { if (mounted.current && isAccessRevoked(error)) { revoked.current(); return; } /* The room poll retries and reports connection trouble. */ }
+        try { apply(sequence, await getInterviewChat({ clubId, applicationId, roundId })); failures.current = 0; }
+        catch (error) { if (mounted.current && isAccessRevoked(error)) { revoked.current(); return; } failures.current++; /* The room poll retries and reports connection trouble. */ }
       } while (again.current && mounted.current);
     })();
-    flight.current = run;
-    return run.finally(() => { flight.current = null; });
+    const mine = flight.current = { done: run, at: Date.now() };
+    return run.finally(() => { if (flight.current === mine) flight.current = null; });
   }, [clubId, applicationId, roundId, begin, apply]);
   const channel = chat?.channel, open = chat?.open !== false;
   useEffect(() => {
@@ -59,7 +60,7 @@ export function useInterviewChat(scope: InterviewScope, accompanied: boolean, on
   useEffect(() => {
     if (!fallback) return;
     let stopped = false, timer: ReturnType<typeof setTimeout>;
-    const next = () => { timer = setTimeout(async () => { if (document.visibilityState === "visible") await read(); if (!stopped) next(); }, CHAT_FALLBACK_POLL_MS); };
+    const next = () => { timer = setTimeout(async () => { if (document.visibilityState === "visible") await read(); if (!stopped) next(); }, Math.min(CHAT_FALLBACK_POLL_MS * 2 ** failures.current, MAX_BACKOFF_MS)); };
     next();
     return () => { stopped = true; clearTimeout(timer); };
   }, [fallback, read]);

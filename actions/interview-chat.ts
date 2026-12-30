@@ -7,7 +7,7 @@ import { ActionError } from "@/lib/action-result";
 import { interviewScopeSchema } from "@/lib/interview-access";
 import { CHAT_BURST, CHAT_ROOM_LIMIT, chatBodySchema, type InterviewChatView } from "@/lib/interview-chat";
 import { CollaborationInitializationRequired, collaborationSession } from "@/utils/interview-collaboration";
-import { interviewChatOpen, presentInterviewChat, signalInterviewChat } from "@/utils/interview-chat";
+import { presentInterviewChat, readInterviewChat, signalInterviewChat } from "@/utils/interview-chat";
 import { assertSiteWritable } from "@/utils/site-settings";
 import { interviewActionResult, interviewTransactionOptions } from "@/utils/interview-access";
 
@@ -29,7 +29,8 @@ async function sendInterviewChatMessageCommand(input: z.infer<typeof sendSchema>
       if (existing.sessionId !== session.id || existing.memberId !== member.id) throw new ActionError("That message couldn’t be sent.");
       return { sessionId: session.id, memberId: member.id, chat: await presentInterviewChat(tx, data, session, member, record.completedAt) };
     }
-    if (!await interviewChatOpen(tx, data, record.completedAt)) throw new ActionError("This interview is finished, so its chat has closed.");
+    // Clears leftovers of a room that emptied before the new message would make it look occupied.
+    if (!(await readInterviewChat(tx, data, session.id, record.completedAt)).open) throw new ActionError("This interview is finished, so its chat has closed.");
     // The application lock orders sends in a room, so this count cannot race.
     if (await tx.interviewChatMessage.count({ where: { sessionId: session.id, memberId: member.id, createdAt: { gt: new Date(Date.now() - CHAT_BURST.windowMs) } } }) >= CHAT_BURST.messages)
       throw new ActionError("You’re sending messages too quickly. Wait a few seconds and try again.");
@@ -38,7 +39,7 @@ async function sendInterviewChatMessageCommand(input: z.infer<typeof sendSchema>
     if (kept.length > CHAT_ROOM_LIMIT) await tx.interviewChatMessage.deleteMany({ where: { id: { in: kept.slice(CHAT_ROOM_LIMIT).map(row => row.id) } } });
     return { sessionId: session.id, memberId: member.id, chat: await presentInterviewChat(tx, data, session, member, record.completedAt) };
   }, interviewTransactionOptions);
-  await signalInterviewChat(sent.sessionId, sent.memberId);
+  await signalInterviewChat(data, sent.sessionId, sent.memberId);
   return sent.chat;
 }
 

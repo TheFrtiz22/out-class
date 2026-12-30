@@ -4,7 +4,7 @@ const {unwrapActions}=require('./helpers/action-result.cjs');
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const databaseUrl=process.env.OUTCLASS_SECURITY_TEST_DATABASE_URL;
 function actor(prisma,userId){const cache={};function load(file){file=path.resolve(file);if(cache[file])return cache[file].exports;const m={exports:{}};cache[file]=m;const mocks={'@/utils/prisma':{prisma},'@/utils/site-settings':{assertSiteWritable:async()=>{}},'@/utils/auth':{requireAuth:async()=>({user:{id:userId}})},'next/cache':{revalidatePath(){}}};const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;new Function('require','module','exports',code)(n=>n in mocks?mocks[n]:n.startsWith('@/')?load(n.slice(2)+'.ts'):require(n),m,m.exports);return m.exports;}return{rooms:unwrapActions(load('actions/interview-collaboration.ts')),kits:unwrapActions(load('actions/interview-kits.ts')),chat:unwrapActions(load('actions/interview-chat.ts'))};}
-const migration=fs.readFileSync(path.join(__dirname,'../prisma/migrations/20261229160000_interview_room_chat/migration.sql'),'utf8');
+const migration=fs.readFileSync(path.join(__dirname,'../prisma/migrations/20261229160100_interview_chat_signal/migration.sql'),'utf8');
 test('native interviewer chat: signals reach only the others in the room, carry no text, and confine browsers; concurrent use never deadlocks',{skip:!databaseUrl,timeout:120000},async t=>{
  const url=new URL(databaseUrl);assert.ok(['localhost','127.0.0.1'].includes(url.hostname)&&url.pathname==='/outclass_security_test');
  const runtime=new URL(databaseUrl);runtime.username='outclass_production_app';
@@ -38,9 +38,13 @@ test('native interviewer chat: signals reach only the others in the room, carry 
  assert.equal(await visible(two.id,topic),1);assert.equal(await visible(student.id,topic),0,'the applicant cannot join an interviewer topic');
  assert.equal(await visible(student.id,`interview-chat:${student.id}:x`)>0,true,'policy is by topic: a user may join only a topic carrying their own id, where nothing is ever sent');
  await assert.rejects(admin.$transaction(async tx=>{await tx.$executeRaw`SELECT set_config('request.jwt.claim.sub',${two.id},true)`;await tx.$executeRawUnsafe('SET LOCAL ROLE authenticated');await tx.$executeRaw`INSERT INTO realtime.messages(topic,extension) VALUES (${topic},'broadcast')`;}),/row-level security/);
+ // Someone taken off the panel is not signalled, even while still marked present.
+ await db.interviewPanelAssignment.updateMany({where:{applicationId:app.id,memberId:members[1].id},data:{revokedAt:new Date()}});await send(a,'after removal');
+ assert.equal((await admin.$queryRaw`SELECT count(*)::int n FROM realtime.messages`)[0].n,1);
+ await db.interviewPanelAssignment.updateMany({where:{applicationId:app.id,memberId:members[1].id},data:{revokedAt:null}});
  // Polls, chat reads, sends and a leave at once, over two connection pools.
  await Promise.all([...Array.from({length:4},(_,i)=>send(i%2?a:b,'burst '+i)),...Array.from({length:6},(_,i)=>poll(i%2?a:b,i%2?ca:cb)),...Array.from({length:6},(_,i)=>(i%2?a:b).chat.getInterviewChat(scope)),a.rooms.leaveInterviewCollaboration({...scope,clientId:randomUUID()})]);
- assert.equal((await b.chat.getInterviewChat(scope)).messages.length,6);
+ assert.equal((await b.chat.getInterviewChat(scope)).messages.length,7);
  // Server share of the delay: message committed and signalled, then read by the other side.
  const times=[];for(let i=0;i<5;i++){const from=performance.now();await send(b,'timed '+i);await a.chat.getInterviewChat(scope);times.push(performance.now()-from);}
  t.diagnostic('send + read ms: '+times.map(Math.round).join(', '));

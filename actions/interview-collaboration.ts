@@ -122,7 +122,9 @@ async function selectSharedInterviewQuestionCommand(input: z.infer<typeof inputS
 }
 
 async function leaveInterviewCollaborationCommand(input: z.infer<typeof inputSchema>) {
-  const data = inputSchema.parse(input); const { user } = await requireAuth();
+  const data = inputSchema.parse(input); const { user, impersonation } = await requireAuth();
+  // Support sessions were never marked present, so they have nothing to clear.
+  if (impersonation) return;
   return prisma.$transaction(async tx => { const { member, session, record } = await collaborationSession(tx, data, user.id); await tx.interviewPresence.deleteMany({ where: { memberId: member.id, clientId: data.clientId, sessionId: session.id } }); await clearInterviewChatOnLeave(tx, data, session.id, record.completedAt); }, transactionOptions);
 }
 
