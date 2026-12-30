@@ -435,3 +435,16 @@ test('the menu offers it only with the permission, interview leadership and the 
   assert.match(ws, /\{scoreImport && <DropdownMenuItem className="pl-8" onSelect=\{\(\) => requestAnimationFrame\(\(\) => setScoresOpen\(true\)\)\}>Scores or interview results…<\/DropdownMenuItem>\}/)
   assert.match(read('components/score-sheet-importer.tsx'), /Approve and add \{plural\(preview\.summary\.ready, "score"\)\}/)
 })
+
+test('a sheet with interview columns is noticed, so it can’t slip into a written-review round', () => {
+  const headings = head => sheet.readScoreSheet(`${head}\n${head.split(',').map(() => 'x').join(',')}\n`).interviewHeadings
+  assert.deepEqual(headings('Computing ID,Interviewer,Score,Final thoughts,Applicant’s questions,Notes'), ['Interviewer', 'Final thoughts', 'Applicant’s questions'])
+  assert.deepEqual(headings('Computing ID,Interviewed by,Interview score'), ['Interviewed by', 'Interview score'])
+  // Ordinary score sheets, a comments column and a column nothing is read from say nothing about the round.
+  assert.deepEqual(headings('Computing ID,Reviewer,Score,Notes'), []); assert.deepEqual(headings('Computing ID,Reviewer,Score,Interview slot'), [])
+  // OutClass's own exports: only the interview one has them.
+  const { INTERVIEW_RESULTS_HEADER, REVIEWER_SCORES_HEADER } = load('lib/club-exports.ts')
+  assert.deepEqual(headings(REVIEWER_SCORES_HEADER.join(',')), []); assert.ok(headings(INTERVIEW_RESULTS_HEADER.join(',')).length > 1)
+  // Only the round the list is filtered to, or the only one, is picked for the leader.
+  assert.match(read('components/score-sheet-importer.tsx'), /filterRoundId! : open\.length === 1 \? open\[0\]\.id : ""\)/)
+})

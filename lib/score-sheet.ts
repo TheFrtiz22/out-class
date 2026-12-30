@@ -126,6 +126,9 @@ export type ScoreSheet = {
   unclearEmail: string | null
   /** The heading of the only thing that says who the applicant is, when it is a plain "Email Address". */
   onlyEmail: string | null
+  /** Headings only interview results have ("Interviewer", "Final thoughts"), to notice a sheet going into a
+   * written-review round, where its notes are left out. */
+  interviewHeadings: string[]
 }
 /** Reads the sheet. Names are shown back for checking, never used to match an applicant. */
 export function readScoreSheet(text: string): ScoreSheet {
@@ -167,7 +170,8 @@ export function readScoreSheet(text: string): ScoreSheet {
     if (row.reviewerComputingId.includes("@") && !row.reviewerEmail) [row.reviewerComputingId, row.reviewerEmail] = ["", row.reviewerComputingId]
     return row
   })
-  return { rows, unused: headers.filter((h, i) => h && !header[i] && !KNOWN_EXTRA.test(key(h))), unclearEmail: headers[header.indexOf("unclearEmail")] ?? null, onlyEmail }
+  return { rows, unused: headers.filter((h, i) => h && !header[i] && !KNOWN_EXTRA.test(key(h))), unclearEmail: headers[header.indexOf("unclearEmail")] ?? null, onlyEmail,
+    interviewHeadings: headers.filter((h, i) => header[i] && (header[i] === "finalThoughts" || header[i] === "applicantQuestions" || /interview/i.test(h))) }
 }
 const NEEDS_REVIEWER = "The sheet needs a Reviewer (or Interviewer) column saying who gave each score."
 export const parseScoreSheet = (text: string): ScoreInputRow[] => readScoreSheet(text).rows

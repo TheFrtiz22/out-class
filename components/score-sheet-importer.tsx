@@ -30,18 +30,23 @@ const rowList = (numbers: number[]) => `${numbers.length === 1 ? "row" : "rows"}
  * or later by choosing the same file again. */
 export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: { clubId: string; rounds: readonly Round[]; filterRoundId?: string | null; onAdded?: () => void }) {
   const open = rounds.filter(r => !r.archivedAt)
-  const [roundId, setRoundId] = useState(open.some(r => r.id === filterRoundId) ? filterRoundId! : open[0]?.id ?? "")
+  // Only the round the list is filtered to, or the club's only round, is picked for the leader: any other guess would
+  // put a sheet into the wrong round without anyone noticing.
+  const [roundId, setRoundId] = useState(open.some(r => r.id === filterRoundId) ? filterRoundId! : open.length === 1 ? open[0].id : "")
   const [scale, setScale] = useState<ScoreScale>(10)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [added, setAdded] = useState<{ added: number; replaced?: number } | null>(null)
   const [removed, setRemoved] = useState<number | null>(null), [undoing, setUndoing] = useState(false)
   const [answers, setAnswers] = useState<Answers>(NO_ANSWERS), [scaleChecked, setScaleChecked] = useState(false)
   /** Whether corrected scores take the earlier ones' place, and what the browser noticed about the file itself. */
-  const [replace, setReplace] = useState(false), [file, setFile] = useState<{ unused: string[]; legacy: boolean }>({ unused: [], legacy: false })
+  const [replace, setReplace] = useState(false), [file, setFile] = useState<{ unused: string[]; legacy: boolean; interviewHeadings: string[] }>({ unused: [], legacy: false, interviewHeadings: [] })
+  /** The written-review round the leader says this sheet belongs in, though it has interview columns. */
+  const [checkedRound, setCheckedRound] = useState("")
   const confirmDialog = useConfirm()
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [page, setPage] = useState(0)
   const working = useRef(false), upload = useRef<{ file: File; csv: string } | null>(null)
   const round = open.find(r => r.id === roundId), interview = round ? scoreKindForRound(round.type) === "INTERVIEW" : false
+  const misplaced = !!round && !interview && file.interviewHeadings.length > 0 && open.some(r => scoreKindForRound(r.type) === "INTERVIEW")
 
   const reviewers = (said: Answers) => [...said].map(([name, member]) => ({ name, member }))
   async function load(file?: File, next: { roundId: string; scale: ScoreScale } = { roundId, scale }, said: Answers = answers, checked = scaleChecked, replacing = false) {
@@ -52,17 +57,17 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
       if (!/\.csv$/i.test(file.name)) throw new UserFacingError("Choose a CSV file. In Google Sheets: File › Download › Comma-separated values.")
       if (file.size > SCORE_SHEET_MAX_BYTES) throw new UserFacingError("The sheet must be 1 MB or smaller.")
       const { text: csv, legacy } = decodeCsv(await file.arrayBuffer())
-      try { setFile({ unused: readScoreSheet(csv).unused, legacy }) } catch (e) { throw browserRefusal(e) }
+      try { const { unused, interviewHeadings } = readScoreSheet(csv); setFile({ unused, legacy, interviewHeadings }) } catch (e) { throw browserRefusal(e) }
       upload.current = { file, csv }
       setPreview(await previewScoreSheet({ clubId, roundId: next.roundId, scale: next.scale, filename: file.name, csv, scaleChecked: checked, replaceChanged: replacing, reviewers: reviewers(said) }))
     } catch (e) { setError(userMessage(e, "Couldn't read the sheet. Try again.")) }
     finally { working.current = false; setBusy(false) }
   }
   // Changing the round or scale checks the same file again, so the preview always matches what will be added.
-  const change = (next: { roundId: string; scale: ScoreScale }) => { setRoundId(next.roundId); setScale(next.scale); if (upload.current) void load(upload.current.file, next, answers, scaleChecked && next.scale === scale) }
+  const change = (next: { roundId: string; scale: ScoreScale }) => { if (next.roundId !== roundId) setCheckedRound(""); setRoundId(next.roundId); setScale(next.scale); if (upload.current) void load(upload.current.file, next, answers, scaleChecked && next.scale === scale) }
   // Answers count once the sheet is checked again with them, so the leader sees what each one changes before approving.
   const questions = preview?.askReviewers ?? [], answered = questions.every(q => answers.has(reviewerNameKey(q.name)))
-  const settled = answered && questions.every(q => answers.get(reviewerNameKey(q.name)) === q.answer)
+  const named = answered && questions.every(q => answers.get(reviewerNameKey(q.name)) === q.answer), settled = named && (!misplaced || checkedRound === roundId)
   async function confirm() {
     if (working.current || !preview || !upload.current || added !== null) return
     working.current = true; setBusy(true); setError("")
@@ -99,18 +104,27 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
       <p className="text-sm text-muted-foreground">Upload reviewer scores or interview results kept in another spreadsheet, one row per applicant and reviewer. The Reviewer scores and Interview results exports have the right columns. Imported scores count in the round’s average and are marked imported; members who review in OutClass still review as usual.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm"><span>Round</span>
-          <NativeSelect value={roundId} disabled={busy} onChange={e => change({ roundId: e.target.value, scale })}>{open.map(r => <option key={r.id} value={r.id}>{r.name}{r.anonymousReview ? " (blind)" : ""}</option>)}</NativeSelect></label>
+          <NativeSelect value={roundId} disabled={busy} onChange={e => change({ roundId: e.target.value, scale })}>
+            <option value="" disabled>Choose…</option>
+            {open.map(r => <option key={r.id} value={r.id}>{r.name}{r.anonymousReview ? " (blind)" : ""}</option>)}</NativeSelect></label>
         <label className="space-y-1 text-sm"><span>The sheet scores out of</span>
           <NativeSelect value={String(scale)} disabled={busy} onChange={e => change({ roundId, scale: Number(e.target.value) as ScoreScale })}>{SCORE_SCALES.map(s => <option key={s} value={s}>{s}</option>)}</NativeSelect></label>
       </div>
+      {!round && <p className="text-sm">Choose the round these scores are from first, then the sheet.</p>}
       {round && <p className="text-xs text-muted-foreground">{interview ? "An interview round: Final thoughts, Applicant’s questions and Additional notes columns come in too, seen only by those who see other interviewers’ notes." : "A written-review round: only the score comes in; notes columns are ignored."}{round.anonymousReview ? " This round is blind, so applicants are matched by OutClass ID only." : ""}{scale !== 10 ? ` Scores are converted to /10 (for example, ${scale === 5 ? "4 of 5 becomes 8" : "80 of 100 becomes 8"}).` : ""}</p>}
       <label className="block space-y-2"><span className="text-sm">Choose the sheet (CSV)</span>
-        <Input type="file" accept=".csv,text/csv" disabled={busy || !roundId} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void load(file, { roundId, scale }, NO_ANSWERS, false) }} /></label>
+        <Input type="file" accept=".csv,text/csv" disabled={busy || !roundId} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; setCheckedRound(""); void load(file, { roundId, scale }, NO_ANSWERS, false) }} /></label>
     </>}
     {busy && <p role="status" className="text-sm">{undoing ? "Removing scores…" : preview ? "Adding scores…" : "Checking the sheet…"}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {preview && added === null && <>
-      <p role="status" className="text-sm">{preview.summary.ready} to add{preview.summary.unmatched ? ` (${preview.summary.unmatched} with a reviewer not matched to a member)` : ""} · {preview.summary.already} already in OutClass · {preview.summary.problems} need attention{preview.summary.checkReviewers ? ` · ${preview.summary.checkReviewers} waiting for an answer` : ""}{corrected.length ? ` · ${corrected.length} ${replacing ? "to replace" : "different from before"}` : ""}</p>
+      <p role="status" className="text-sm">{preview.summary.ready} to add to {preview.round}{preview.summary.unmatched ? ` (${preview.summary.unmatched} with a reviewer not matched to a member)` : ""} · {preview.summary.already} already in OutClass · {preview.summary.problems} need attention{preview.summary.checkReviewers ? ` · ${preview.summary.checkReviewers} waiting for an answer` : ""}{corrected.length ? ` · ${corrected.length} ${replacing ? "to replace" : "different from before"}` : ""}</p>
+      {misplaced && (checkedRound === roundId
+        ? <p role="status" className="text-sm">Only the scores go into {preview.round}; the sheet’s notes are left out.</p>
+        : <div role="status" className="space-y-2 text-sm text-destructive">
+          <p>This looks like interview results ({file.interviewHeadings.slice(0, 3).map(h => `“${h}”`).join(", ")}), but {preview.round} is a written-review round, where notes are left out. If the scores are from an interview, change “Round” first.</p>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setCheckedRound(roundId)}>They belong in {preview.round}</Button>
+        </div>)}
       {file.legacy && <p className="text-sm">This file isn’t saved as UTF-8, so check that names with accents look right. If they don’t, save it in Excel as “CSV UTF-8” and choose it again.</p>}
       {preview.email?.use === "reviewer" && <p className="text-sm">“{preview.email.heading}” is read as the reviewer’s email: these are members’ emails, and another column says who the applicant is.</p>}
       {preview.email?.use === "neither" && <p className="text-sm">“{preview.email.heading}” isn’t used: these are members’ emails, but not of the people named as reviewers.</p>}
@@ -140,7 +154,7 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
             {q.options.map(o => <option key={o.member} value={o.member}>{o.label}</option>)}
             <option value={SOMEONE_ELSE}>Someone else, not a member</option>
           </NativeSelect></label> })}
-        {!settled && <Button type="button" variant="outline" size="sm" disabled={!answered} onClick={() => void load(upload.current?.file, { roundId, scale }, answers, scaleChecked, replace)}>Check the sheet again</Button>}
+        {!named && <Button type="button" variant="outline" size="sm" disabled={!answered} onClick={() => void load(upload.current?.file, { roundId, scale }, answers, scaleChecked, replace)}>Check the sheet again</Button>}
       </fieldset>}
       <div className="min-w-0 overflow-hidden rounded-xl border"><table className={onboardingTable.table}>
         <caption className="sr-only">Score sheet preview</caption>
