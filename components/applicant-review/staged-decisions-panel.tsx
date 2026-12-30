@@ -9,8 +9,6 @@ import { useDemoMode } from "@/contexts/demo-context"
 import { PartialSendError, useStagedDecisions } from "@/hooks/use-staged-decisions"
 import { stagedLabel, stagedToSend, type StagedDecisionView } from "@/lib/staged-decisions"
 import { pluralize } from "@/lib/copy/terms"
-import { formatPhone, phoneHref } from "@/lib/phone"
-import { Phone } from "@/components/icons"
 import "@/components/applicant-review/applicant-review.css"
 
 const OUT_OF_DATE = "Out of date"
@@ -75,7 +73,6 @@ export function StagedDecisionsPanel({ clubId, roundId }: { clubId: string; roun
               <input type="checkbox" className="oc-checkbox" aria-label={`Send decision for ${row.applicant}`} aria-describedby={row.stale ? `out-of-date-${row.id}` : undefined} checked={chosen.includes(row.applicationId)} onChange={() => toggle(row.applicationId)} disabled={busy || row.stale} />
               <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{row.applicant}</p><p className="text-xs text-muted-foreground">{row.roundName} · saved by {row.stagedByMe ? "you" : row.stagedBy}{skipped && <span className="text-destructive"> · Not sent: {skipped.reason}</span>}</p></div>
               {row.stale && <span id={`out-of-date-${row.id}`} className="oc-staged-chip" data-stale data-testid="staged-out-of-date">Out of date: {stagedLabel(row, [])}</span>}
-              {phoneHref(row.phone) && <a className="inline-flex items-center gap-1.5 text-sm tabular-nums underline underline-offset-4" href={phoneHref(row.phone)} aria-label={`Call ${row.applicant} at ${formatPhone(row.phone)}`} data-testid="offer-phone"><Phone size={14} aria-hidden="true" />{formatPhone(row.phone)}</a>}
               <Button variant="ghost" size="sm" disabled={busy} onClick={() => void staged.unstage({ id: row.applicationId, status: row.expectedStatus, roundId: row.expectedRoundId })}>Remove</Button>
             </li>
           })}</ul>
