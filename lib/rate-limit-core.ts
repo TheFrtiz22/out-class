@@ -31,6 +31,8 @@ export const RATE_LIMITS = {
   // Checked before the token lookup, so guessing random tokens cannot skip it. Calendar services poll many
   // people's feeds from shared addresses, so this stays well above a real fetcher's rate.
   calendarFeedAddress: { name: "calendar-feed-address", limit: 300, windowMs: minute },
+  // Per address, and a whole club may interview behind one campus address; the per-person limit is in actions/interview-chat.ts.
+  interviewChat: { name: "interview-chat", limit: 1200, windowMs: minute },
   schoolRequests: { name: "school-requests", limit: 10, windowMs: 60 * minute },
   // A reset takes two requests, and a campus network can put many students behind one address.
   passwordRecovery: { name: "password-recovery", limit: 120, windowMs: 15 * minute },

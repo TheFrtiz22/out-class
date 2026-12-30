@@ -4,6 +4,7 @@ import { getInterviewCollaboration, leaveInterviewCollaboration, selectSharedInt
 import { COLLABORATION_POLL_MS, newerCollaboration, type CollaborationView } from "@/lib/interview-collaboration";
 import type { InterviewScope } from "@/lib/interview-access";
 import { isAccessRevoked } from "@/lib/action-result";
+import { useInterviewChat } from "@/hooks/use-interview-chat";
 import { clockOffsetMs } from "@/lib/interview-shared-timer";
 
 /** Each tab owns a client ID; server identity always comes from verified Auth.
@@ -18,19 +19,21 @@ export function useInterviewWorkspace(scope: InterviewScope, enabled: boolean, o
   revokedHandler.current = onAccessRevoked;
   const requestSequence = useRef(0), appliedSequence = useRef(0);
   const { clubId, applicationId, roundId } = scope;
+  const { chat, begin: beginChat, apply: applyChat } = useInterviewChat(scope, (view?.participants.length || 0) > 1, () => { if (!revoked.current) { revoked.current = true; setView(null); revokedHandler.current?.(); } });
   const refresh = useCallback(async () => {
     const current = epoch.current;
     const sequence = ++requestSequence.current;
     try {
-      const sentAt = Date.now();
+      const sentAt = Date.now(), chatRead = beginChat();
       const response = await getInterviewCollaboration({ clubId, applicationId, roundId, clientId });
       // The shared timer runs on server time: record this device's clock offset with each read.
       const result = response.timer ? { ...response, timer: { ...response.timer, clockOffsetMs: clockOffsetMs(response.timer.serverNow, sentAt, Date.now()) } } : response;
+      if (current === epoch.current) applyChat(chatRead, response.chat);
       if (current === epoch.current && sequence >= appliedSequence.current) { appliedSequence.current = sequence; setView(old => newerCollaboration(old, result)); setError(""); }
     } catch (e) {
       if (isAccessRevoked(e)) { if (current === epoch.current && sequence >= appliedSequence.current && !revoked.current) { revoked.current = true; setView(null); revokedHandler.current?.(); } return; }
       if (current === epoch.current && sequence >= appliedSequence.current) { appliedSequence.current = sequence; setView(null); setError("Room connection unavailable. Your private draft is retained. Retry to check current access."); } }
-  }, [clubId, applicationId, roundId, clientId]);
+  }, [clubId, applicationId, roundId, clientId, beginChat, applyChat]);
   useEffect(() => {
     if (!enabled) return;
     revoked.current = false;
@@ -67,7 +70,7 @@ export function useInterviewWorkspace(scope: InterviewScope, enabled: boolean, o
     window.addEventListener("storage", sync);
     return () => { clearInterval(timer); window.removeEventListener("storage", sync); release(); };
   }, [invitationId, clientId]);
-  return { clientId, view: view ? { ...view, invitation: view.invitation?.id === claimedInvitation ? view.invitation : null } : null, error, refresh,
+  return { clientId, view: view ? { ...view, invitation: view.invitation?.id === claimedInvitation ? view.invitation : null } : null, error, refresh, chat: { view: chat, begin: beginChat, apply: applyChat },
     select: async (questionId: string) => { const result = await selectSharedInterviewQuestion({ clubId, applicationId, roundId, clientId, questionId }); void refresh(); return result; },
     dismiss: async (invitationId: string) => { await dismissInterviewInvitation({ clubId, applicationId, roundId, clientId, invitationId }); await refresh(); },
   };
