@@ -932,3 +932,10 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - `voting-room-scale-native` has a new part: the viewer read projects exactly what the full read does, for every member, with voting open, closed, decided, in a second pass and with nobody on screen; a slide touches no ballot. It and six other voting, decision and interview native suites pass. The "Decide › Send: fixed statements" part is off by one statement now and then on a busy machine; the same failure was reproduced on main without this change.
 - 1,112 related unit tests pass, 16 skipped (need a database). 48 voting browser tests pass. Typecheck, lint, test:migrations and build pass. The complete suite runs in CI only.
 - Not verified: production or staging.
+
+## 2026-12-30 — ws and js-yaml advisories (`deps/ws-js-yaml-advisories`)
+
+- `scripts/check-dependency-audit.cjs`: 3 blocking findings on main 921b9d7, none after. Frozen install, lint (0 errors), typecheck, test:migrations and build pass. Mobile typechecks pass; mobile Jest 886/886.
+- The Expo dev server starts and accepts connections on `/hot` and `/message` with the new ws.
+- Local web suite is partial: this machine lacks the Chromium build the browser tests need, and the run hit its time limit. 2,510 tests had passed; `club-exports.test.cjs` hit a 120 s cap in that run and passed 35/35 alone. The complete suite runs in CI.
+- Not verified: production or a native device build.
