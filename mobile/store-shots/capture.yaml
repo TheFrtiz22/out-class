@@ -1,0 +1,121 @@
+# Signs in to the screenshot server (any password works) and takes the eight store screenshots.
+# The links and ids are the ones in content.ts. Run from the folder the pictures should land in.
+appId: net.outclass.app
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    permissions: { all: deny }
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-submit"
+    timeout: 60000
+- tapOn:
+    id: "sign-in-email"
+- inputText: "avery@virginia.edu"
+- tapOn:
+    id: "sign-in-password"
+- inputText: "screenshots"
+- tapOn:
+    id: "sign-in-submit"
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+- extendedWaitUntil:
+    visible:
+      id: "home-screen"
+    timeout: 60000
+- openLink: "outclass://"
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible:
+      id: "home-screen"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 01-home
+- openLink: "outclass://explore"
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible:
+      id: "explore-count"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 02-explore
+- openLink: "outclass://club/00000000-0000-4000-8000-000000000014"
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Start application"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 03-club
+- openLink: "outclass://application/00000000-0000-4000-8000-000000000021"
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Why do you want to join Northstar\\?.*"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 04-application
+- openLink: "outclass://interview/00000000-0000-4000-8000-000000000023"
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible: "3:00 PM"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 05-interview
+- openLink: "outclass://calendar"
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Sunrise ridge hike.*"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 06-calendar
+- openLink: "outclass://leader/00000000-0000-4000-8000-000000000012/check-in/00000000-0000-4000-8000-000000000041"
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible:
+      id: "host-code"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 07-check-in
+- openLink: "outclass://voting/00000000-0000-4000-8000-000000000051?clubId=00000000-0000-4000-8000-000000000017"
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible:
+      id: "voting-applicant"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 08-vote
