@@ -117,12 +117,18 @@ test('native score sheet: preview, approve once, counts in the average, never do
     assert.equal(await prisma.auditLog.count({ where: { clubId: club.id, action: 'recruitment.scores.import-remove' } }), 1);
 
     // 7. A participating panelist who isn't interview leadership sees the average, never each imported score or its notes.
+    await prisma.importedScore.create({ data: { clubId: club.id, applicationId: miaApp.id, roundId: interview.id, kind: 'INTERVIEW', reviewerName: 'Alex Alumni', reviewerKey: 'name:alex alumni',
+      score: 10, originalScore: 10, scale: 10, finalThoughts: 'Strong', fileHash: 'b'.repeat(64), importedById: lead.id } });
     await prisma.evaluation.create({ data: { applicationId: miaApp.id, interviewerId: revM.id, roundId: interview.id, round: interview.name, score: 6, submittedAt: new Date() } });
     const revSeat = await prisma.interviewPanelAssignment.create({ data: { applicationId: miaApp.id, roundId: interview.id, memberId: revM.id, grantedBy: lead.id } });
     const asRev = await unwrap(loader(prisma, rev.id)('actions/interview-kits.ts').getInterviewRoundScore({ clubId: club.id, applicationId: miaApp.id, roundId: interview.id }));
-    assert.equal(asRev.imported, 1);
+    // Rev's own review now counts instead of the score imported for them; the score kept as written still does: (6 + 10) / 2.
+    assert.deepEqual([asRev.average, asRev.submitted, asRev.imported], [8, 2, 1]);
     assert.ok(!('importedEntries' in asRev) && !JSON.stringify(asRev).includes('Strong'), 'no individual imported scores or notes');
     await prisma.interviewPanelAssignment.delete({ where: { id: revSeat.id } });
+    // The review screen lists both for interview leadership, the replaced one marked as not counted.
+    const listed = await unwrap(kits.getImportedScores({ clubId: club.id, applicationId: miaApp.id, roundId: interview.id }));
+    assert.deepEqual(listed.entries.map(e => [e.reviewer, e.superseded, e.roundName]).sort(), [['Alex Alumni', false, 'First interview'], ['Rev Test', true, 'First interview']]);
 
     // 8. As for members' own reviews: never the uploader's own application, nor one they're recused from.
     const leadApp = await apply(lead, interview.id);

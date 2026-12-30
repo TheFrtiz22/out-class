@@ -133,7 +133,7 @@ test('the action: president-only permission, interview leadership, the switch, t
 
 test('every average that other reviewers’ scores feed takes imported scores under the same check', () => {
   assert.match(read('lib/application-review-visibility.ts'), /submittedScoreSummary\([^;]*\(app\.importedScores \?\? \[\]\)\.filter\(r => r\.roundId === app\.roundId\)\) : null;/)
-  for (const file of ['lib/pipeline-summary.ts', 'lib/pipeline-detail.ts', 'lib/ranked-review-read.ts']) assert.match(read(file), /importedScores: \{ select: \{ id: true, roundId: true, score: true \} \}/, file)
+  for (const file of ['lib/pipeline-summary.ts', 'lib/pipeline-detail.ts', 'lib/ranked-review-read.ts']) assert.match(read(file), /importedScores: \{ select: \{ id: true, roundId: true, score: true, reviewerMemberId: true\b/, file)
   assert.match(read('lib/pipeline-detail.ts'), /delete \(safe as Partial<typeof raw>\)\.importedScores;/, 'raw imported scores never reach the browser')
   const kits = read('actions/interview-kits.ts')
   assert.match(kits, /submittedScoreSummary\(evaluations, assignments[^;]*, imported\);/)

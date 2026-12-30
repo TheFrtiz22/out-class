@@ -7,7 +7,8 @@ import type {VotingSlideData} from "./applicant-slide";
 /**
  * What one applicant's slide shows, in full, from the server-projected presentation only. The projector and the
  * leader screen render this same model (nothing is summarized away behind a details button); only fields the server
- * returned for this viewer enter it.
+ * returned for this viewer enter it. The one difference: imported final thoughts, which only interview leadership
+ * reads, stay on the leader screen (marked imported) and never go on the projector.
  */
 export type SlideFact={field:string;label:string;value:string;unit?:string;meta:string[]};
 export type SlideParagraph={text:string;quote?:boolean;meta?:string;muted?:boolean};
@@ -17,7 +18,15 @@ export type SlideModel={name:string;anonymous:boolean;photo:string|null;showPhot
 const weigh=(paragraphs:SlideParagraph[])=>paragraphs.reduce((n,p)=>n+p.text.split("\n").reduce((m,line)=>m+Math.max(line.length,30),0)+(p.meta?30:0),0);
 const note=(key:string,label:string,paragraphs:SlideParagraph[]):SlideNote=>({key,label,paragraphs,weight:weigh(paragraphs)+40});
 
-export function slideModel(data:VotingSlideData):SlideModel{
+const IMPORTED_NOT_PROJECTED="Imported final thoughts are on the leader screen only.";
+type Thought={text:string;imported?:boolean;interviewer:string;meta?:string};
+const paragraph=(t:Thought):SlideParagraph=>{const meta=[t.imported?t.interviewer:"",t.meta].filter(Boolean).join(" · ");return {text:t.text,quote:true,...(meta?{meta}:{})};};
+type Entry={interviewer:string;summary:string|null;imported?:boolean};
+const saidBy=(entries:readonly Entry[]):Thought[]=>entries.flatMap(e=>e.summary?.trim()?[{text:e.summary,interviewer:e.interviewer,imported:e.imported}]:[]);
+/** `projector`: what the whole room reads. Imported thoughts are left out there and named on the leader screen. */
+export function slideModel(data:VotingSlideData,{projector=false}:{projector?:boolean}={}):SlideModel{
+ const shown=(list:readonly Thought[])=>list.filter(t=>!projector||!t.imported).map(paragraph);
+ const held=(list:readonly Thought[]):SlideParagraph[]=>projector&&list.some(t=>t.imported)?[{text:IMPORTED_NOT_PROJECTED,muted:true}]:[];
  const section=(field:string)=>data.sections.find(s=>s.field===field);
  const name=section("name")?.items[0]??(data.anonymous?anonymousApplicantLabel(data.applicationId):"Applicant");
  const profile:SlideModel["profile"]=[];
@@ -33,12 +42,12 @@ export function slideModel(data:VotingSlideData):SlideModel{
   if(current){
    const scored=current.status==="scored"&&current.average!==null;
    facts.push({field:"interviewScore",label:`Interview score · ${current.roundName}`,value:scored?formatAverage(current.average):current.status==="withheld"?"Not available":"No score",unit:scored?"/ 10":undefined,
-    meta:[scored?`Average of ${scoredEvaluationsLabel(current.submitted)}`:current.status==="withheld"?"":NO_INTERVIEW_SCORES,earlierLine].filter(Boolean)});
+    meta:[scored?`Average of ${scoredEvaluationsLabel(current.submitted,current.imported)}`:current.status==="withheld"?"":NO_INTERVIEW_SCORES,earlierLine].filter(Boolean)});
   }else if(data.interviewScore){
    const rounds=data.interviewScore.byRound??[],feedbackRound="interviewFeedback"in data?data.interviewFeedback?.roundId:undefined;
    const r=rounds.find(r=>r.roundId===feedbackRound)??rounds.find(r=>r.roundId===data.roundId);
    const others=rounds.filter(o=>o!==r).map(o=>`${o.roundName} (separate round) ${formatAverage(o.average)} / 10`);
-   facts.push({field:"interviewScore",label:r?`Interview score · ${r.roundName}`:"Interview score",value:r?formatAverage(r.average):"Not scored",unit:r?"/ 10":undefined,meta:[r?`Average of ${scoredEvaluationsLabel(r.submitted)}`:"",...others,earlierLine].filter(Boolean)});
+   facts.push({field:"interviewScore",label:r?`Interview score · ${r.roundName}`:"Interview score",value:r?formatAverage(r.average):"Not scored",unit:r?"/ 10":undefined,meta:[r?`Average of ${scoredEvaluationsLabel(r.submitted,r.imported)}`:"",...others,earlierLine].filter(Boolean)});
   }
  }
  for(const field of ["sat","act","gpa"]){const s=section(field);if(s)facts.push({field,label:field==="gpa"?"GPA":field.toUpperCase(),value:s.items.join(" · ")||"Not provided",meta:[]});}
@@ -46,16 +55,16 @@ export function slideModel(data:VotingSlideData):SlideModel{
  const notes:SlideNote[]=[];
  const feedback=data.requestedFields?.includes("finalInterviewThoughts")&&"interviewFeedback"in data?data.interviewFeedback:undefined;
  if(feedback){
-  const said=feedback.entries.filter(e=>e.summary?.trim());
-  notes.push(note("finalInterviewThoughts","Interviewer final thoughts",[...(said.length?said.map(e=>({text:e.summary!,quote:true})):[{text:"No submitted final thoughts yet.",muted:true}]),...(feedback.pending>0?[{text:interviewFeedbackPending(feedback.pending),muted:true}]:[])]));
+  const said=saidBy(feedback.entries);
+  notes.push(note("finalInterviewThoughts","Interviewer final thoughts",[...(said.length?[...shown(said),...held(said)]:[{text:"No submitted final thoughts yet.",muted:true}]),...(feedback.pending>0?[{text:interviewFeedbackPending(feedback.pending),muted:true}]:[])]));
  }else if(!("earlierInterviewRounds"in data)&&data.requestedFields?.includes("finalInterviewThoughts")&&data.finalInterviewThoughts){
-  const thoughts=data.finalInterviewThoughts;
-  notes.push(note("finalInterviewThoughts","Interviewer final thoughts",thoughts.length?thoughts.map(t=>({text:t.text,quote:true,meta:t.roundName})):[{text:"No submitted final thoughts yet."}]));
+  const thoughts=data.finalInterviewThoughts.map(t=>({...t,meta:t.roundName}));
+  notes.push(note("finalInterviewThoughts","Interviewer final thoughts",thoughts.length?[...shown(thoughts),...held(thoughts)]:[{text:"No submitted final thoughts yet."}]));
  }
  // Earlier rounds keep their own labelled groups: never merged into this round's thoughts or score.
  const earlierGroups=feedback?.earlierRounds?.length?feedback.earlierRounds:earlier;
- for(const r of earlierGroups){const said=r.entries.filter(e=>e.summary?.trim());if(said.length)notes.push(note(`earlier:${r.roundId}`,`Earlier round · ${r.roundName}`,said.map(e=>({text:e.summary!,quote:true}))));}
- if(feedback){const other=data.finalInterviewThoughts??[];if(other.length)notes.push(note("otherThoughts","Interview thoughts from other rounds",other.map(t=>({text:t.text,quote:true,meta:t.roundName}))));}
+ for(const r of earlierGroups){const said=shown(saidBy(r.entries));if(said.length)notes.push(note(`earlier:${r.roundId}`,`Earlier round · ${r.roundName}`,said));}
+ if(feedback){const other=shown((data.finalInterviewThoughts??[]).map(t=>({...t,meta:t.roundName})));if(other.length)notes.push(note("otherThoughts","Interview thoughts from other rounds",other));}
  if(data.requestedFields?.includes("resumeHighlight")&&"resumeHighlight"in data)
   notes.push(note("resumeHighlight","From the resumé",data.resumeHighlight?[{text:data.resumeHighlight.quote,meta:`Page ${data.resumeHighlight.page}`}]:[{text:"No selected resumé excerpt."}]));
  const prepared="preparedHighlights"in data?data.preparedHighlights??[]:[];
