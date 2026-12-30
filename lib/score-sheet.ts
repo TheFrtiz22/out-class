@@ -195,7 +195,9 @@ export function classifyScoreSheet(rows: readonly ScoreInputRow[], ctx: ScoreCon
     // One reviewer, however this sheet or an earlier one wrote them: by email on one row, by name only on another.
     const named = member ? [] : ctx.membersByName?.get(reviewerNameKey(row.reviewer)) ?? []
     const sameName = named.length === 1 ? named[0] : null
-    const pairs = [reviewerKey, ...(member?.name ? [`name:${reviewerNameKey(member.name)}`] : []), ...(sameName ? [`member:${sameName}`] : [])].map(key => `${app.applicationId}:${key}`)
+    // Two members can share a name: matched by email or computing ID they stay two reviewers.
+    const ownName = member?.name && (ctx.membersByName?.get(reviewerNameKey(member.name)) ?? []).length < 2 ? reviewerNameKey(member.name) : null
+    const pairs = [reviewerKey, ...(ownName ? [`name:${ownName}`] : []), ...(sameName ? [`member:${sameName}`] : [])].map(key => `${app.applicationId}:${key}`)
     const first = pairs.map(pair => seen.get(pair)).find(Boolean)
     if (first) return out("DUPLICATE", `Same applicant and reviewer as row ${first}.`, scored)
     for (const pair of pairs) seen.set(pair, row.rowNumber)

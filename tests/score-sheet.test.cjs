@@ -132,6 +132,9 @@ test('an exported sheet comes back without counting anyone twice: reviewer email
   const mixed = parse(['Email,Reviewer,Reviewer email,Score', 's2@virginia.edu,Lead,lead@virginia.edu,8', 's2@virginia.edu,Lead Person,,7'])
   assert.deepEqual(statuses(sheet.classifyScoreSheet(mixed, ctx(members))), ['READY', 'DUPLICATE'])
   assert.deepEqual(statuses(sheet.classifyScoreSheet(mixed.slice(0, 1), ctx({ ...members, imported: new Set(['b:name:lead person']) }))), ['ALREADY_IMPORTED'])
+  // Two members with the same name, each matched by email, are two reviewers.
+  const twins = { membersByName: new Map([['sam two', ['m2', 'm3']]]), reviewerByEmail: new Map([['sam2@virginia.edu', { memberId: 'm2', name: 'Sam Two' }], ['sam3@virginia.edu', { memberId: 'm3', name: 'Sam Two' }]]) }
+  assert.deepEqual(statuses(sheet.classifyScoreSheet(parse(['Email,Reviewer,Reviewer email,Score', 's2@virginia.edu,Sam Two,sam2@virginia.edu,8', 's2@virginia.edu,Sam Two,sam3@virginia.edu,6']), ctx(twins))), ['READY', 'READY'])
   assert.deepEqual(statuses(sheet.classifyScoreSheet(mixed.slice(1), ctx({ ...members, imported: new Set(['b:member:m1']) }))), ['ALREADY_IMPORTED'])
 })
 
