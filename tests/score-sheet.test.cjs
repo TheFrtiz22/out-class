@@ -72,7 +72,7 @@ test('an email that isn’t a member’s is never kept as the reviewer: name onl
   assert.deepEqual(statuses(rows), ['NO_REVIEWER', 'READY'])
   assert.match(rows[0].message, /Write the reviewer’s name/)
   assert.deepEqual([sheet.writtenReviewerName('  Alex  '), sheet.writtenReviewerName('lead@virginia.edu'), sheet.writtenReviewerName('')], ['Alex', 'Club member', 'Club member'])
-  assert.match(read('actions/score-import.ts'), /reviewerName: writtenReviewerName\(byRow\.get\(r\.rowNumber\)\?\.reviewer \?\? ""\),/)
+  assert.match(read('actions/score-import.ts'), /reviewerName: writtenReviewerName\(r\.reviewerById \? "" : byRow\.get\(r\.rowNumber\)\?\.reviewer \?\? ""\),/, 'nor is a computing ID')
 })
 
 test('never double counts: a member’s own OutClass review wins, an earlier import isn’t added twice; the round must be reached', () => {
@@ -119,14 +119,15 @@ test('an exported sheet comes back without counting anyone twice: reviewer email
   const exports = load('lib/club-exports.ts')
   for (const header of [exports.REVIEWER_SCORES_HEADER, exports.INTERVIEW_RESULTS_HEADER]) assert.match(header.at(-1), /er email$/, 'the reviewer’s email is in both exports')
   const id = '00000000-0000-4000-8000-00000000000a', members = { reviewed: new Set(['a:m1']), membersByName: new Map([['lead person', ['m1']], ['sam two', ['m2', 'm3']]]),
+    members: [{ memberId: 'm1', first: 'Lead', last: 'Person' }, { memberId: 'm2', first: 'Sam', last: 'Two' }, { memberId: 'm3', first: 'Sam', last: 'Two' }],
     reviewerByEmail: new Map([['lead@virginia.edu', { memberId: 'm1', name: 'Lead Person' }]]) }
   const header = exports.REVIEWER_SCORES_HEADER.join(',')
   const back = sheet.classifyScoreSheet(parse([header, `${id},ab1c,Mia,Chen,First interview,Lead Person,2026-12-01,8,lead@virginia.edu`, `${id},ab1c,Mia,Chen,First interview,Priya Alum (imported),2026-12-02,6,`]), ctx(members))
   assert.deepEqual(statuses(back), ['ALREADY_REVIEWED', 'ALREADY_IMPORTED'])
   // An older export, or any sheet with names only: the member's own review still counts once.
   const names = sheet.classifyScoreSheet(parse(['Email,Reviewer,Score', 's1@virginia.edu,lead  person,8', 's2@virginia.edu,Lead Person,7', 's2@virginia.edu,Sam Two,6', 's2@virginia.edu,Alex,6']), ctx(members))
-  assert.deepEqual(statuses(names), ['ALREADY_REVIEWED', 'READY', 'READY', 'READY'])
-  assert.deepEqual(names.map(r => r.checkReviewer), [false, true, true, false]); assert.match(names[1].message, /A club member has this name/)
+  assert.deepEqual(statuses(names), ['ALREADY_REVIEWED', 'ASK_REVIEWER', 'ASK_REVIEWER', 'READY'], 'a member written by name is never added until the leader says who it is')
+  assert.deepEqual(names.map(r => r.checkReviewer), [false, true, true, false]); assert.match(names[1].message, /This could be a club member/)
   assert.equal(sheet.scoreSheetSummary(names).checkReviewers, 2)
   // The same reviewer by email on one row or upload and by name on another is one reviewer.
   const mixed = parse(['Email,Reviewer,Reviewer email,Score', 's2@virginia.edu,Lead,lead@virginia.edu,8', 's2@virginia.edu,Lead Person,,7'])
@@ -136,6 +137,47 @@ test('an exported sheet comes back without counting anyone twice: reviewer email
   const twins = { membersByName: new Map([['sam two', ['m2', 'm3']]]), reviewerByEmail: new Map([['sam2@virginia.edu', { memberId: 'm2', name: 'Sam Two' }], ['sam3@virginia.edu', { memberId: 'm3', name: 'Sam Two' }]]) }
   assert.deepEqual(statuses(sheet.classifyScoreSheet(parse(['Email,Reviewer,Reviewer email,Score', 's2@virginia.edu,Sam Two,sam2@virginia.edu,8', 's2@virginia.edu,Sam Two,sam3@virginia.edu,6']), ctx(twins))), ['READY', 'READY'])
   assert.deepEqual(statuses(sheet.classifyScoreSheet(mixed.slice(1), ctx({ ...members, imported: new Set(['b:member:m1']) }))), ['ALREADY_IMPORTED'])
+})
+
+test('a reviewer written by name only who could be a member is a question for the leader, and the answer decides whose score it is', () => {
+  const people = [['m1', 'Ravi', 'Shah'], ['m2', 'Lena', 'Ortiz'], ['m3', 'Sam', 'Lee'], ['m4', 'Sam', 'Lee'], ['m5', 'José', 'Núñez Ortega']].map(([memberId, first, last]) => ({ memberId, first, last }))
+  const could = name => sheet.likelyMembers(name, people).map(m => m.memberId).join()
+  for (const [name, ids] of [['Ravi Shah', 'm1'], ['ravi', 'm1'], ['Shah, Ravi', 'm1'], ['Ravi S.', 'm1'], ['R. Shah', 'm1'], ['Bobby Shah', 'm1'], ['Lena O.', 'm2'], ['Sam Lee', 'm3,m4'], ['Sue Lee', 'm3,m4'], ['Jose Nunez', 'm5'],
+    ['Priya Alum', ''], ['R', ''], ['', ''], ['Ravi & Lena', ''], ['ravi@gmail.com', '']]) assert.equal(could(name), ids, name || 'blank')
+  assert.deepEqual(sheet.likelyMembers('Ravi Shah', [...people, { memberId: 'm6', first: 'Anya', last: 'Shah' }]).map(m => m.memberId), ['m1'], 'exactly the name: nobody else with that last name')
+
+  const members = { members: people, membersByName: new Map([['ravi shah', ['m1']], ['lena ortiz', ['m2']], ['sam lee', ['m3', 'm4']]]), reviewerByEmail: new Map([['ravi@virginia.edu', { memberId: 'm1', name: 'Ravi Shah' }]]), reviewerByComputingId: new Map([['rs5rv', { memberId: 'm1', name: 'Ravi Shah' }]]) }
+  const classify = (lines, over = {}) => sheet.classifyScoreSheet(parse(['Email,Reviewer,Reviewer email,Score', ...lines]), ctx({ ...members, ...over }))
+  const ravi = ['s1@virginia.edu,Ravi,,8', 's2@virginia.edu,ravi,,7'], says = (...pairs) => ({ answers: new Map(pairs) })
+  // Not answered: nothing is added, and one question covers every row with that name.
+  const asked = classify([...ravi, 's1@virginia.edu,Priya Alum,,6'])
+  assert.deepEqual(statuses(asked), ['ASK_REVIEWER', 'ASK_REVIEWER', 'READY'])
+  assert.deepEqual(sheet.reviewerQuestions(asked), [{ name: 'Ravi', key: 'ravi', couldBe: ['m1'], rows: [2, 3] }])
+  assert.deepEqual([sheet.scoreSheetSummary(asked).ready, sheet.scoreSheetSummary(asked).checkReviewers], [1, 2])
+  // The member: the score is theirs, so their own review counts instead, whichever came first.
+  const his = classify(ravi, { ...says(['ravi', 'm1']), reviewed: new Set(['a:m1']) })
+  assert.deepEqual(his.map(r => [r.status, r.reviewerKey, r.reviewerMemberId, r.reviewerMatched]), [['ALREADY_REVIEWED', 'member:m1', 'm1', true], ['READY', 'member:m1', 'm1', true]])
+  assert.match(his[1].message, /^Counts as Ravi Shah’s score\.$/)
+  assert.equal(sheet.reviewerQuestions(his, new Map([['ravi', 'm1']])).length, 1, 'an answer can still be changed')
+  // Someone else: kept as written, and never mixed up with the member, even with exactly the same name.
+  const other = classify(['s1@virginia.edu,Ravi Shah,,8', 's1@virginia.edu,Ravi Shah,ravi@virginia.edu,5'], { ...says(['ravi shah', null]), reviewed: new Set(['b:m1']) })
+  assert.deepEqual(other.map(r => [r.status, r.reviewerKey]), [['READY', 'name:ravi shah'], ['READY', 'member:m1']])
+  assert.deepEqual(statuses(classify(['s1@virginia.edu,Ravi Shah,,8'], { ...says(['ravi shah', null]), reviewed: new Set(['a:m1']) })), ['READY'], 'an outside reviewer isn’t dropped for a member’s review')
+  // One of two members with the same name; and the same person by nickname, by full name and by email is one reviewer.
+  assert.deepEqual(classify(['s1@virginia.edu,Sam Lee,,8'], says(['sam lee', 'm4'])).map(r => [r.status, r.reviewerKey]), [['READY', 'member:m4']])
+  assert.deepEqual(statuses(classify(['s1@virginia.edu,Ravi,,8', 's1@virginia.edu,Ravi Shah,,8', 's1@virginia.edu,R,ravi@virginia.edu,8'], says(['ravi', 'm1'], ['ravi shah', 'm1']))), ['READY', 'DUPLICATE', 'DUPLICATE'])
+  assert.deepEqual(statuses(classify(['s1@virginia.edu,Ravi,,8'], { ...says(['ravi', 'm1']), imported: new Set(['a:name:ravi']) })), ['ALREADY_IMPORTED'], 'added by name before')
+  // An answer for somebody the name can't be is no answer.
+  assert.deepEqual(statuses(classify(['s1@virginia.edu,Ravi,,8'], says(['ravi', 'm2']))), ['ASK_REVIEWER'])
+  // A computing ID typed under Reviewer is that member, and is never kept as a name.
+  assert.deepEqual(classify(['s1@virginia.edu,RS5RV,,8', 's1@virginia.edu,zz9zz,,8']).map(r => [r.status, r.reviewerKey, r.reviewerById]), [['READY', 'member:m1', true], ['READY', 'name:zz9zz', false]])
+  // No member IDs reach the browser, and each answer is part of what approve must find unchanged.
+  const sent = JSON.stringify(sheet.scoreSheetRows(his)); for (const hidden of ['"m1"', 'couldBe', 'reviewerById']) assert.ok(!sent.includes(hidden), hidden)
+  assert.notEqual(sheet.scoreSheetPlanKey(classify(ravi, says(['ravi', 'm1']))), sheet.scoreSheetPlanKey(classify(ravi, says(['ravi', null]))))
+  const src = read('actions/score-import.ts'), dialog = read('components/score-sheet-importer.tsx')
+  assert.match(src, /const memberToken = \(clubId: string, memberId: string\) => hash\(/)
+  assert.equal(src.match(/user\.id, rows, (true|false), data\.reviewers\);/g).length, 2, 'preview and approve use the same answers')
+  assert.match(dialog, /disabled=\{busy \|\| !preview\.summary\.ready \|\| !settled\}/, 'approve waits for every answer')
 })
 
 test('an email or computing ID means this season’s application; an earlier season’s needs its OutClass ID', () => {

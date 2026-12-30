@@ -95,10 +95,10 @@ export function convertScore(text: string, scale: ScoreScale): { original: numbe
   return score >= 1 && score <= 10 ? { original, score } : null
 }
 
-export type ScoreRowStatus = "READY" | "SKIPPED" | "NOT_FOUND" | "NOT_IN_ROUND" | "WRONG_ROUND" | "BAD_SCORE" | "DUPLICATE" | "ALREADY_IMPORTED" | "ALREADY_REVIEWED" | "NO_REVIEWER" | "EARLIER_SEASON"
+export type ScoreRowStatus = "READY" | "SKIPPED" | "NOT_FOUND" | "NOT_IN_ROUND" | "WRONG_ROUND" | "BAD_SCORE" | "DUPLICATE" | "ALREADY_IMPORTED" | "ALREADY_REVIEWED" | "NO_REVIEWER" | "EARLIER_SEASON" | "ASK_REVIEWER"
 export const scoreStatusLabels: Record<ScoreRowStatus, string> = {
   READY: "Will be added", SKIPPED: "Blank row", NOT_FOUND: "Applicant not found", NOT_IN_ROUND: "Not in this round", WRONG_ROUND: "Another round",
-  BAD_SCORE: "Score can’t be read", DUPLICATE: "Listed twice", ALREADY_IMPORTED: "Already imported", ALREADY_REVIEWED: "Reviewed in OutClass", NO_REVIEWER: "No reviewer", EARLIER_SEASON: "Earlier season",
+  BAD_SCORE: "Score can’t be read", DUPLICATE: "Listed twice", ALREADY_IMPORTED: "Already imported", ALREADY_REVIEWED: "Reviewed in OutClass", NO_REVIEWER: "No reviewer", EARLIER_SEASON: "Earlier season", ASK_REVIEWER: "Who is this?",
 }
 export type ScoreApplicant = {
   applicationId: string; inRound: boolean
@@ -116,8 +116,21 @@ export const currentApplicationFirst = (a: PersonApplication, b: PersonApplicati
   +!!a.recruitmentCycle?.archivedAt - +!!b.recruitmentCycle?.archivedAt || +(a.status === "REJECTED") - +(b.status === "REJECTED")
   || (b.submittedAt?.getTime() ?? 0) - (a.submittedAt?.getTime() ?? 0) || (a.id < b.id ? -1 : 1)
 export type ScoreReviewer = { memberId: string; name?: string }
+export type ScoreMember = { memberId: string; first: string; last: string }
+/** Who the leader says a reviewer written by name only is: a member's ID, or null for someone else. By reviewerNameKey. */
+export type ReviewerAnswers = ReadonlyMap<string, string | null>
 /** How two written names are compared: case and spacing don't matter. */
 export const reviewerNameKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 190)
+/** Members a reviewer written by name only could be: the same full name, a nickname with the same last name, "Ravi",
+ * "Ravi S." or "Shah, Ravi". Somebody with exactly that name is offered alone. Only a question for the leader, never a match by itself: an outside reviewer can share a name. */
+export function likelyMembers(written: string, members: readonly ScoreMember[]): ScoreMember[] {
+  const words = written.split(/[^\p{L}\p{M}'’]+/u).filter(Boolean)
+  if (written.includes("@") || !words.some(word => word.length > 1) || words.length > 8) return []
+  const exact = members.filter(m => reviewerNameKey(`${m.first} ${m.last}`) === reviewerNameKey(written))
+  return exact.length ? exact : members.filter(m => (m.first || m.last) && !signInNameDiffers(written, m))
+}
+/** A computing ID has a digit; a name doesn't. One typed under Reviewer is read as what it is when a member has it. */
+const typedComputingId = (reviewer: string) => /^[a-z]+\d[a-z0-9]*$/i.test(reviewer.trim()) ? reviewer.trim().toLowerCase() : null
 /** OutClass's own exports mark imported scores this way (lib/club-exports.ts). */
 const EXPORTED_IMPORT = /\(imported\)\s*$/i
 export type ScoreContext = {
@@ -133,6 +146,9 @@ export type ScoreContext = {
   reviewerByComputingId: ReadonlyMap<string, ScoreReviewer>
   /** Member IDs by reviewerNameKey, to notice a member written by name only. */
   membersByName?: ReadonlyMap<string, readonly string[]>
+  /** The club's members, to ask about a reviewer written by name only (likelyMembers). */
+  members?: readonly ScoreMember[]
+  answers?: ReviewerAnswers
   /** `${applicationId}:${reviewerKey}` already imported for this round. */
   imported: ReadonlySet<string>
   /** `${applicationId}:${memberId}` with a submitted OutClass review in this round. */
@@ -145,14 +161,19 @@ export type ScorePreviewRow = {
   original: number | null; score: number | null; hasNotes: boolean
   /** The applicant's name on the sheet doesn't fit the person its ID or email found. */
   checkName: boolean
-  /** A club member has this reviewer's name, but the row has no email or computing ID to match them by. */
+  /** This reviewer could be a club member, but the row has no email or computing ID to match them by and the leader
+   * hasn't said. Not added until they do. */
   checkReviewer: boolean
+  /** Whom to offer for this reviewer; empty when there is nothing to ask. Member IDs: never sent to the browser. */
+  couldBe: readonly string[]
+  /** The Reviewer cell held a computing ID: never kept as the reviewer's name. */
+  reviewerById: boolean
   applicationId: string | null; reviewerMemberId: string | null; reviewerKey: string | null
   finalThoughts: string | null; applicantQuestions: string | null; notes: string | null
 }
-export type ScoreSheetRow = Omit<ScorePreviewRow, "applicationId" | "reviewerMemberId" | "reviewerKey" | "finalThoughts" | "applicantQuestions" | "notes">
+export type ScoreSheetRow = Omit<ScorePreviewRow, "couldBe" | "reviewerById" | "applicationId" | "reviewerMemberId" | "reviewerKey" | "finalThoughts" | "applicantQuestions" | "notes">
 export const scoreSheetRows = (rows: readonly ScorePreviewRow[]): ScoreSheetRow[] =>
-  rows.map(({ applicationId: _a, reviewerMemberId: _m, reviewerKey: _k, finalThoughts: _f, applicantQuestions: _q, notes: _n, ...row }) => row)
+  rows.map(({ couldBe: _c, reviewerById: _b, applicationId: _a, reviewerMemberId: _m, reviewerKey: _k, finalThoughts: _f, applicantQuestions: _q, notes: _n, ...row }) => row)
 
 const clean = (text: string) => text.trim() || null
 export function classifyScoreSheet(rows: readonly ScoreInputRow[], ctx: ScoreContext): ScorePreviewRow[] {
@@ -162,7 +183,7 @@ export function classifyScoreSheet(rows: readonly ScoreInputRow[], ctx: ScoreCon
     const reviewer = row.reviewer || row.reviewerEmail || row.reviewerComputingId
     const interview = ctx.kind === "INTERVIEW"
     const notes = interview ? { finalThoughts: clean(row.finalThoughts), applicantQuestions: clean(row.applicantQuestions), notes: clean(row.notes) } : { finalThoughts: null, applicantQuestions: null, notes: null }
-    const base = { rowNumber: row.rowNumber, applicant, reviewer, reviewerMatched: false, original: null as number | null, score: null as number | null, checkName: false, checkReviewer: false,
+    const base = { rowNumber: row.rowNumber, applicant, reviewer, reviewerMatched: false, original: null as number | null, score: null as number | null, checkName: false, checkReviewer: false, couldBe: [] as readonly string[], reviewerById: false,
       hasNotes: !!(notes.finalThoughts || notes.applicantQuestions || notes.notes), applicationId: null as string | null, reviewerMemberId: null as string | null, reviewerKey: null as string | null, ...notes }
     const out = (status: ScoreRowStatus, message: string, extra: Partial<ScorePreviewRow> = {}): ScorePreviewRow => ({ ...base, status, message, ...extra })
     const ids = [row.outclassId, row.computingId, row.email].filter(Boolean)
@@ -179,37 +200,61 @@ export function classifyScoreSheet(rows: readonly ScoreInputRow[], ctx: ScoreCon
     if (app.earlierSeason && !byId) return out("EARLIER_SEASON", "This person’s application here is from an earlier season. To add a score to it anyway, use its OutClass ID.")
     if (!app.inRound) return out("NOT_IN_ROUND", "This applicant hasn’t reached this round.", { applicationId: app.applicationId })
     if (EXPORTED_IMPORT.test(row.reviewer)) return out("ALREADY_IMPORTED", "An OutClass export marks this score as already imported. To add it again, take “(imported)” off the name.", { applicationId: app.applicationId })
-    // Reviewer: a club member by email or computing ID, otherwise the name as written.
-    const member = (row.reviewerEmail ? ctx.reviewerByEmail.get(row.reviewerEmail.toLowerCase()) : undefined) ?? (row.reviewerComputingId ? ctx.reviewerByComputingId.get(row.reviewerComputingId.toLowerCase()) : undefined)
+    // Reviewer: a club member by email or computing ID, or the one the leader says a name is; otherwise the name as written.
+    const typedId = row.reviewerEmail || row.reviewerComputingId ? null : typedComputingId(row.reviewer), byTypedId = typedId ? ctx.reviewerByComputingId.get(typedId) : undefined
+    const matched = byTypedId ?? (row.reviewerEmail ? ctx.reviewerByEmail.get(row.reviewerEmail.toLowerCase()) : undefined) ?? (row.reviewerComputingId ? ctx.reviewerByComputingId.get(row.reviewerComputingId.toLowerCase()) : undefined)
       ?? (row.reviewer.includes("@") ? ctx.reviewerByEmail.get(row.reviewer.toLowerCase()) : undefined)
+    const couldBe = matched ? [] : likelyMembers(row.reviewer, ctx.members ?? []), writtenKey = reviewerNameKey(row.reviewer)
+    const given = couldBe.length ? ctx.answers?.get(writtenKey) : undefined, picked = given ? couldBe.find(m => m.memberId === given) : undefined
+    // An answer that no longer fits (that member left) is asked again.
+    const someoneElse = given === null, unanswered = couldBe.length > 0 && !someoneElse && !picked
+    const member: ScoreReviewer | undefined = matched ?? (picked ? { memberId: picked.memberId, name: `${picked.first} ${picked.last}`.trim() } : undefined)
     if (!member && !row.reviewer.trim()) return out("NO_REVIEWER", "Add who gave this score.", { applicationId: app.applicationId })
     // An email that isn't a member's is not kept: the score keeps a name only (a member's account can be deleted later).
     if (!member && row.reviewer.includes("@")) return out("NO_REVIEWER", "That email isn’t a club member’s. Write the reviewer’s name instead.", { applicationId: app.applicationId })
-    const reviewerKey = member ? `member:${member.memberId}` : `name:${reviewerNameKey(row.reviewer)}`
-    const who = { applicationId: app.applicationId, reviewerMemberId: member?.memberId ?? null, reviewerKey, reviewerMatched: !!member }
+    const reviewerKey = member ? `member:${member.memberId}` : `name:${writtenKey}`
+    const who = { applicationId: app.applicationId, reviewerMemberId: member?.memberId ?? null, reviewerKey, reviewerMatched: !!member, reviewerById: !!byTypedId, couldBe: couldBe.map(m => m.memberId) }
     const converted = convertScore(row.score, ctx.scale)
     const outOf = writtenScale(row.score)
     if (!converted && outOf !== null && outOf !== ctx.scale) return out("BAD_SCORE", `“${row.score}” is out of ${outOf}, but the sheet is set to out of ${ctx.scale}. Change what the sheet scores out of, or fix this score.`, who)
     if (!converted) return out("BAD_SCORE", row.score ? `“${row.score}” isn’t a score out of ${ctx.scale} that comes to 1–10 out of 10.` : "Add a score.", who)
     const scored = { ...who, original: converted.original, score: converted.score }
     // One reviewer, however this sheet or an earlier one wrote them: by email on one row, by name only on another.
-    const named = member ? [] : ctx.membersByName?.get(reviewerNameKey(row.reviewer)) ?? []
+    const named = member || someoneElse ? [] : ctx.membersByName?.get(writtenKey) ?? []
     const sameName = named.length === 1 ? named[0] : null
-    // Two members can share a name: matched by email or computing ID they stay two reviewers.
-    const ownName = member?.name && (ctx.membersByName?.get(reviewerNameKey(member.name)) ?? []).length < 2 ? reviewerNameKey(member.name) : null
-    const pairs = [reviewerKey, ...(ownName ? [`name:${ownName}`] : []), ...(sameName ? [`member:${sameName}`] : [])].map(key => `${app.applicationId}:${key}`)
+    // Two members can share a name: matched by email or computing ID they stay two reviewers. So do a member and the
+    // outside reviewer the leader says shares their name.
+    const ownName = member?.name && (ctx.membersByName?.get(reviewerNameKey(member.name)) ?? []).length < 2 && ctx.answers?.get(reviewerNameKey(member.name)) !== null ? reviewerNameKey(member.name) : null
+    const pairs = [reviewerKey, ...(ownName ? [`name:${ownName}`] : []), ...(picked && writtenKey !== ownName ? [`name:${writtenKey}`] : []), ...(sameName ? [`member:${sameName}`] : [])].map(key => `${app.applicationId}:${key}`)
     const first = pairs.map(pair => seen.get(pair)).find(Boolean)
     if (first) return out("DUPLICATE", `Same applicant and reviewer as row ${first}.`, scored)
     for (const pair of pairs) seen.set(pair, row.rowNumber)
     if (sameName && ctx.reviewed.has(`${app.applicationId}:${sameName}`)) return out("ALREADY_REVIEWED", "A member with this name already reviewed this applicant in OutClass; their own review counts. If this is someone else, write their name differently.", scored)
     if (member && ctx.reviewed.has(`${app.applicationId}:${member.memberId}`)) return out("ALREADY_REVIEWED", "This member already reviewed this applicant in OutClass; their own review counts.", scored)
     if (pairs.some(pair => ctx.imported.has(pair))) return out("ALREADY_IMPORTED", "A score from this reviewer was already imported for this applicant. To change it, remove the old one on the applicant’s review screen first.", scored)
-    const checkName = !ctx.blind && signInNameDiffers(row.applicant, app.name), checkReviewer = named.length > 0
+    const checkName = !ctx.blind && signInNameDiffers(row.applicant, app.name)
+    // Added as written, this score would count beside the member's own review; matched by a guess, it could drop a real
+    // outside reviewer's. So the leader says who it is.
+    if (unanswered) return out("ASK_REVIEWER", "This could be a club member. Say who it is above the list, then check the sheet again.", { ...scored, checkName, checkReviewer: true })
     return out("READY", [
       checkName ? `Check this row. The name doesn’t match the applicant with this ${byId ? "OutClass ID" : byComputing ? "computing ID" : "email"}.` : "",
-      checkReviewer ? "A club member has this name. Add their email or computing ID so it counts as their score." : member ? "" : "Not matched to a member: the name is kept as written.",
-    ].filter(Boolean).join(" "), { ...scored, checkName, checkReviewer })
+      picked ? `Counts as ${member!.name}’s score.` : member ? "" : "Not matched to a member: the name is kept as written.",
+    ].filter(Boolean).join(" "), { ...scored, checkName })
   })
+}
+
+export type ReviewerQuestion = { name: string; key: string; couldBe: readonly string[]; rows: number[] }
+/** One question per name on the sheet, answered or not, in the sheet's order. A name with no row left to add asks nothing. */
+export function reviewerQuestions(rows: readonly ScorePreviewRow[], answers: ReviewerAnswers = new Map()): ReviewerQuestion[] {
+  const byKey = new Map<string, ReviewerQuestion>()
+  for (const row of rows) {
+    const key = reviewerNameKey(row.reviewer)
+    if (!row.couldBe.length || !(row.checkReviewer || answers.has(key))) continue
+    const known = byKey.get(key)
+    if (known) known.rows.push(row.rowNumber)
+    else byKey.set(key, { name: row.reviewer, key, couldBe: row.couldBe, rows: [row.rowNumber] })
+  }
+  return [...byKey.values()]
 }
 
 export function scoreSheetSummary(rows: readonly ScorePreviewRow[]) {
