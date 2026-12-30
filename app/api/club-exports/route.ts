@@ -1,3 +1,4 @@
+import { AsyncResource } from "node:async_hooks"
 import { z } from "zod"
 import { prisma } from "@/utils/prisma"
 import { requireClubPermission } from "@/utils/auth"
@@ -43,7 +44,12 @@ function startedByOutClass(request: Request) {
 
 // One export at a time per server instance. An export holds a database connection while it builds its rows, and an
 // instance has two (lib/prisma-pool.ts): two exports at once left nobody else able to open or grade an applicant.
-const exportTurn = workspaceReadQueue(1, Infinity)
+// A waiting export is started by the one before it, so it is bound to its own request: support view-as is read from
+// that request's cookies when the audit log is written.
+const exportQueue = workspaceReadQueue(1, Infinity)
+function exportTurn<T>(run: () => Promise<T>, signal: AbortSignal) {
+  return exportQueue<T>(AsyncResource.bind(run), signal)
+}
 
 /** Too busy is not a refusal: say so, so the leader tries again instead of asking for access. */
 function exportFailed(error: unknown) {

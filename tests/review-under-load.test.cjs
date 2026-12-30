@@ -30,6 +30,16 @@ test('exports take turns on one server instance, wait for a connection, and skip
   assert.deepEqual([statuses[0], statuses[2]], [200, 200]); assert.equal(most, 1); assert.equal(runs, 2);
 });
 
+test('an export that waited its turn still runs as its own request, so support audit names the right administrator', async () => {
+  const { AsyncLocalStorage } = require('node:async_hooks'), who = new AsyncLocalStorage(), seen = [];
+  const GET = exportsRoute(async () => {
+    const before = who.getStore(); await new Promise(resolve => setTimeout(resolve, 5)); seen.push([before, who.getStore()]);
+    return { table: { header: ['A'], rows: [] }, sheets: [], clubName: 'Club', roundName: '', rounds: [] };
+  });
+  await Promise.all(['A', 'B', 'C'].map((name, i) => who.run(name, () => GET(request(i === 1 ? 'format=xlsx&kinds=roster' : 'kind=roster')))));
+  assert.deepEqual(seen, [['A', 'A'], ['B', 'B'], ['C', 'C']]);
+});
+
 test('a busy database answers an export with 503 and try again; a refusal stays 403, and neither blocks the next export', async () => {
   for (const query of ['kind=roster', 'format=xlsx&kinds=roster']) {
     let failure;
