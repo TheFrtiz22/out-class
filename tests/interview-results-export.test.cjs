@@ -30,6 +30,7 @@ function tx({ records = [], recused = [], panels = [], own = [] } = {}) {
     applicantRecusal: { findMany: async query => { calls.recusals = query; return recused.map(applicationId => ({ applicationId })) } },
     interviewPanelAssignment: { findMany: async query => { calls.panels = query; return panels } },
     evaluation: { findMany: async query => { calls.own = query; return own } },
+    importedScore: { findMany: async () => [] },
   }
 }
 

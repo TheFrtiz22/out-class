@@ -6,7 +6,7 @@ import {
   listImportedApplications as listAction, scoreImportedApplication as scoreAction,
   sendClaimEmails as sendAction, withdrawImportedApplication as withdrawAction,
 } from "@/actions/applicant-import"
-import { IMPORT_NOTE_CHARS, IMPORT_NOTE_WORDS } from "@/lib/applicant-import-sheet"
+import { IMPORT_NOTE_CHARS, IMPORT_NOTE_WORDS, closedApplicationsWarning } from "@/lib/applicant-import-sheet"
 import { wordCount } from "@/lib/student-applications"
 import { formatDateTime, formatShortDate } from "@/lib/time-format"
 import { useTimeZone } from "@/contexts/time-zone"
@@ -62,8 +62,14 @@ export function ImportedApplicants({ clubId }: { clubId: string }) {
     setNotice(notice); setError(failure || loadError)
     working.current = false; setBusy(false)
   }
-  const send = (ids: string[]) => run(async () => {
-    const r = await sendClaims({ clubId, importIds: ids })
+  /** Students can't submit while applications are closed, so sending then takes a second look. */
+  async function send(ids: string[]) {
+    const closed = list && closedApplicationsWarning(list.applications, timeZone)
+    if (closed && !(await confirm({ title: `Send ${plural(ids.length, "claim email")} while applications are closed?`, description: `${closed} The email says so too.`, confirmLabel: "Send anyway" }))) return
+    await deliver(ids, !!closed)
+  }
+  const deliver = (ids: string[], sendWhileClosed: boolean) => run(async () => {
+    const r = await sendClaims({ clubId, importIds: ids, ...(sendWhileClosed ? { sendWhileClosed } : {}) })
     setSelected(new Set())
     return [r.queued ? `${plural(r.queued, "claim email")} on the way.` : "No emails were sent.",
       r.skipped ? `${r.skipped} skipped (already sent in the last 15 minutes, sending, or no longer waiting).` : "",
@@ -78,6 +84,7 @@ export function ImportedApplicants({ clubId }: { clubId: string }) {
   const waiting = list.rows.filter(r => r.status === "PENDING"), claimed = list.rows.filter(r => r.status !== "PENDING")
   const rows = tab === "waiting" ? waiting : claimed
   const sendable = waiting.filter(r => r.emailStatus !== null && r.emailStatus !== "QUEUED")
+  const closed = list.canImport ? closedApplicationsWarning(list.applications, timeZone) : null
   const unsent = sendable.filter(r => !r.lastEmailSentAt).map(r => r.id)
 
   return <section className="space-y-4" aria-label="Imported applicants" aria-busy={busy} data-saving={busy} data-unsaved="false">
@@ -85,6 +92,7 @@ export function ImportedApplicants({ clubId }: { clubId: string }) {
       options={[{ value: "waiting", label: "Waiting to be claimed", count: waiting.length }, { value: "claimed", label: "Claimed", count: claimed.length }]} />
     {notice && <p role="status" className="text-sm">{notice}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {tab === "waiting" && closed && waiting.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm">{closed}</p>}
     {tab === "waiting" && list.canImport && waiting.length > 0 && <div className="flex flex-wrap items-center gap-2">
       <Button size="sm" disabled={busy || !selected.size} onClick={() => void send([...selected])}><Send aria-hidden="true" className="size-4" />Send claim emails{selected.size ? ` (${selected.size})` : ""}</Button>
       {unsent.length > 0 && <Button size="sm" variant="outline" disabled={busy} onClick={() => setSelected(new Set(unsent))}>Select everyone not emailed ({unsent.length})</Button>}

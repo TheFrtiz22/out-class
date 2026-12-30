@@ -8,6 +8,8 @@ export function FixtureBoundary({ children }) {
   const params = useSearchParams(), pathname = usePathname()
   const [role] = useState(() => params.get('role') || 'owner')
   const [oneClub] = useState(() => params.has('oneClub'))
+  // ?suspended=1: an administrator suspended the first club; the second stays open.
+  const [suspended] = useState(() => params.has('suspended'))
   // Optional club nickname (?shortName=MIIx) for the pill's short label; absent means the automatic abbreviation.
   const [shortName] = useState(() => params.get('shortName'))
   const [revoked, setRevoked] = useState(false)
@@ -17,9 +19,9 @@ export function FixtureBoundary({ children }) {
   useEffect(() => { const update = event => setCounts(event.detail); window.addEventListener('fixture:counts', update); return () => window.removeEventListener('fixture:counts', update) }, [])
   const value = useMemo(() => {
     const permissions = revoked ? [] : role === 'settings' ? ['club.settings'] : role === 'reviewer' ? ['applications.review'] : role === 'member' || role === 'student' ? [] : clubPermissions
-    return { role, pathname, counts, setCounts, user: { id: 'fixture-user', email: 'fixture@virginia.edu', profile: { firstName: 'Avery', lastName: 'Morgan', headshotUrl: photo ? '/images/landing/jordan-avery.jpg' : null }, memberships: clubs.map((club, index) => ({ id: `member-${club.id}`, clubId: club.id, club: index === 0 && shortName ? { ...club, shortName } : club, status: 'ACTIVE', interviewOffices: !revoked && role === 'president' && (!oneClub || index === 0) ? ['PRESIDENT'] : [], isOwner: !revoked && role === 'owner' && (!oneClub || index === 0), permissions: oneClub && index > 0 ? [] : permissions })).concat([{ id: 'ordinary-member', clubId: 'ordinary-club', club: { id: 'ordinary-club', name: 'Campus Arts Society', color: '#142d45' }, status: 'ACTIVE', isOwner: false, permissions: [], interviewOffices: [] }]) } }
-  }, [role, pathname, photo, counts, revoked, oneClub, shortName])
-  const stableUser = useMemo(() => value.user, [role, photo, revoked, oneClub, shortName])
+    return { role, pathname, counts, setCounts, user: { id: 'fixture-user', email: 'fixture@virginia.edu', profile: { firstName: 'Avery', lastName: 'Morgan', headshotUrl: photo ? '/images/landing/jordan-avery.jpg' : null }, memberships: clubs.map((club, index) => ({ id: `member-${club.id}`, clubId: club.id, club: index === 0 && (shortName || suspended) ? { ...club, ...(shortName ? { shortName } : {}), suspendedAt: suspended ? '2026-12-12T00:00:00.000Z' : null } : club, status: 'ACTIVE', interviewOffices: !revoked && role === 'president' && (!oneClub || index === 0) ? ['PRESIDENT'] : [], isOwner: !revoked && role === 'owner' && (!oneClub || index === 0), permissions: oneClub && index > 0 ? [] : permissions })).concat([{ id: 'ordinary-member', clubId: 'ordinary-club', club: { id: 'ordinary-club', name: 'Campus Arts Society', color: '#142d45' }, status: 'ACTIVE', isOwner: false, permissions: [], interviewOffices: [] }]) } }
+  }, [role, pathname, photo, counts, revoked, oneClub, shortName, suspended])
+  const stableUser = useMemo(() => value.user, [role, photo, revoked, oneClub, shortName, suspended])
   return <Context.Provider value={{ ...value, user: stableUser }}>{children}</Context.Provider>
 }
 export function useAuth() { const value = useContext(Context); return { user: value.user, role: value.role, loading: false, isImpersonating: false, activeClubId: clubs[0].id, refreshUser: async () => { window.fixtureIdentityRefreshes = (window.fixtureIdentityRefreshes || 0) + 1 } } }

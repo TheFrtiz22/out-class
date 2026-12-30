@@ -9,7 +9,7 @@ const clubId = '00000000-0000-4000-8000-000000000001'
 const row = { rowNumber: 2, status: 'READY', message: '', warnings: [], applicationId: 'a1', applicant: 'Ada Test', when: 'Mon, Feb 4, 6:00 PM EST – 6:30 PM', room: 'Room A', interviewers: ['Ivy Test'],
   plan: {}, expectedBookingId: null, expectedRoundId: null, expectedStatus: null }
 const pending = { id: 'import-1', filename: 'schedule.csv', uploadedBy: 'Manager Test', uploadedAt: '2030-02-01T15:00:00.000Z', rows: [row],
-  summary: { ready: 1, moves: 0, unchanged: 0, skipped: 0, problems: 0 }, planKey: 'plan-1', timezone: 'America/New_York', approvesPanels: false }
+  summary: { ready: 1, moves: 0, unchanged: 0, skipped: 0, problems: 0 }, planKey: 'plan-1', timezone: 'America/New_York', approvesPanels: false, leavesPanelsWaiting: true }
 
 function fixture() {
   const code = bundle(`import React from'react';import{createRoot}from'react-dom/client';import{InterviewManagementTabs}from'@/components/interview-management-tabs';import{InterviewSchedulerView}from'@/components/views/interview-scheduler-view';
@@ -114,7 +114,7 @@ test('interview schedule sheet without "Manage interview slots": the page, its s
     assert.deepEqual(page.errors, []); await page.close()
 
     // 5. What the server refuses stays hidden: the permission without identified applicants, and a club with the switch off.
-    for (const member of [{ permissions: ['interviews.import'], club }, { permissions: ['interviews.import', 'applicants.identify', 'data.export'], club: { features: {} } }]) {
+    for (const member of [{ permissions: ['interviews.import'], club }, { permissions: ['interviews.import', 'applicants.identify', 'data.export'], club: { features: { csvExport: false } } }]) {
       page = await open(browser, server, member, { pendingSchedule: pending, query: '?interviewTab=schedule' })
       await page.getByText('Question kits').waitFor()
       assert.equal(await page.getByRole('heading', { name: 'Interview schedule' }).count(), 0)

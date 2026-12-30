@@ -34,7 +34,7 @@ export type RankedReviewApi = {
 }
 type Round = { id: string; name: string; anonymousReview: boolean }
 type Snapshot = { roundId: string; data: Pipeline; settings: Settings; signature: string }
-type Row = { id: string; name: string; photo: string | null; anonymous: boolean; cycle: string; average: number | null; submitted: number; required: number; visible: boolean; status: string }
+type Row = { id: string; name: string; photo: string | null; anonymous: boolean; cycle: string; average: number | null; submitted: number; imported: number; required: number; visible: boolean; status: string }
 type ShownRow = Row & { rank?: number; band?: RankedBand | null }
 
 const selectStyle = "h-9 max-w-full rounded-md border border-border bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
@@ -51,7 +51,7 @@ function toRows(data: Pipeline, roundId: string): Row[] {
       name: profile ? `${profile.firstName} ${profile.lastName}`.trim() : app.student.email,
       photo: anonymous ? null : profilePhotoSource(profile?.headshotUrl) ?? null,
       cycle: anonymous ? RANKED_REVIEW_NO_CYCLE : rankedCycleKey(app.recruitmentCycleId),
-      visible: !!summary, average: summary?.average ?? null, submitted: summary?.submitted ?? 0, required: summary?.required ?? 0 }
+      visible: !!summary, average: summary?.average ?? null, submitted: summary?.submitted ?? 0, imported: summary?.imported ?? 0, required: summary?.required ?? 0 }
   })
 }
 const signatureOf = (data: Pipeline, settings: Settings, roundId: string) =>
@@ -245,7 +245,7 @@ const RankedRow = memo(function RankedRow({ row: r, tied, selected, voting, chec
     <button type="button" data-applicant-id={r.id} aria-current={selected ? "true" : undefined} className="oc-ranked-open" onClick={() => onSelect(r.id)}>
       <span className="oc-ranked-rank">{r.rank !== undefined ? <><span aria-hidden="true">{r.rank}</span><span className="sr-only">Rank {r.rank}{tied ? ", tied" : ""}</span>{tied && <span className="oc-ranked-tied" aria-hidden="true">Tied</span>}</> : <span aria-hidden="true">–</span>}</span>
       <ApplicantIdentity name={r.name} photo={r.photo} anonymous={r.anonymous} className="oc-ranked-identity"><span className="text-xs text-muted-foreground">{applicationStatusLabels[r.status as keyof typeof applicationStatusLabels] ?? r.status}</span></ApplicantIdentity>
-      <span className="oc-ranked-score">{!r.visible ? <span className="oc-ranked-hidden"><Lock aria-hidden="true" size={14} />Hidden until you review</span> : <><strong>{formatAverage(r.average)}{r.average !== null && <span className="text-muted-foreground"> / 10</span>}</strong><span className="text-xs text-muted-foreground">{r.average === null ? (r.required || r.submitted ? `${r.submitted} of ${r.required} reviews submitted` : "Not scored yet") : scoredEvaluationsLabel(r.submitted)}</span></>}</span>
+      <span className="oc-ranked-score">{!r.visible ? <span className="oc-ranked-hidden"><Lock aria-hidden="true" size={14} />Hidden until you review</span> : <><strong>{formatAverage(r.average)}{r.average !== null && <span className="text-muted-foreground"> / 10</span>}</strong><span className="text-xs text-muted-foreground">{r.average === null ? (r.required || r.submitted ? `${r.submitted} of ${r.required} reviews submitted` : "Not scored yet") : scoredEvaluationsLabel(r.submitted, r.imported)}</span></>}</span>
       {r.band && <span className="oc-ranked-band" data-band={r.band}>{rankedBandLabels[r.band]}</span>}
       <span className="sr-only"> · Open applicant review and interviewer feedback</span>
     </button>

@@ -3,7 +3,7 @@ import { Download } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/contexts/auth-context"
 import { useDemoMode } from "@/contexts/demo-context"
-import { isFeatureEnabled } from "@/lib/club-features"
+import { clubFeatureOn } from "@/lib/club-features"
 import { canExport, clubExportHref, type ClubExportKind } from "@/lib/club-exports-access"
 import type { ClubAccess } from "@/lib/permissions"
 
@@ -18,7 +18,7 @@ export function ClubExportLink({ clubId, kind, membership, label, filter, contex
   if (demo.isDemoEnabled || !user || !canExport(membership, kind)) return null
   // Display only; the switch is read from the signed-in account's own membership.
   const club = user.memberships.find(m => m.clubId === clubId)?.club
-  if (!isFeatureEnabled(club?.features, "csvExport")) return null
+  if (!clubFeatureOn(club, "csvExport")) return null
   return <Button asChild variant={variant} size={size}>
     <a href={clubExportHref(clubId, kind, filter)} download><Download aria-hidden="true" className="size-4" />{label}{context && <span className="sr-only"> · {context}</span>}</a>
   </Button>

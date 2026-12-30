@@ -65,7 +65,7 @@ test('frame Exit from the interview room asks before discarding unsaved evaluati
  const member={id:'m',clubId:'club',club:{name:'MII',color:'#123456'},permissions:['applications.review']};
  const code=ts.transpileModule(fs.readFileSync('components/views/interview-workspace-view.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
  const mod={exports:{}};
- const mocks={react,'@/components/shell/focus-frame-context':{useFocusFrame:d=>frames.push(d)},'@/contexts/auth-context':{useAuth:()=>({user:{id:'u',memberships:[member]},loading:false,activeClubId:'club',selectClub(){}})},'@/lib/application-state':{useApplicationState:()=>({leaderFocus:null})},'@/lib/permissions':{hasPermission:(m,p)=>m.permissions.includes(p)}};
+ const mocks={react,'@/components/shell/focus-frame-context':{useFocusFrame:d=>frames.push(d)},'@/contexts/auth-context':{useAuth:()=>({user:{id:'u',memberships:[member]},loading:false,activeClubId:'club',selectClub(){}})},'@/lib/application-state':{useApplicationState:()=>({leaderFocus:null})},'@/lib/permissions':{isClubSuspended:m=>!!m.club?.suspendedAt,hasPermission:(m,p)=>m.permissions.includes(p)}};
  const win={confirm:message=>{confirms.push(message);return win.answer}};
  new Function('require','module','exports','window',code)(n=>mocks[n]||(n.endsWith('.css')?{}:n==='@/components/ui/confirm-dialog'?{useConfirm:()=>async options=>win.confirm(options.title)}:n.startsWith('@/')?new Proxy({},{get:(_,k)=>k}):require(n)),mod,mod.exports,win);
  const render=(locked,saving)=>{frames.length=0;state=[locked,saving];mod.exports.InterviewWorkspaceView({onExit:()=>exits.push('exit'),scoped:true});return frames[0]};

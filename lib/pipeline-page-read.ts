@@ -10,7 +10,7 @@ import { restrictApplicationProfile, withoutHiddenProfileFilters, type ProfileFi
 // filter or sort observes them. Keep canonical JS collation/privacy semantics.
 const { round: _round, ...reviewMetadataSelect } = pipelineSummarySelect
 export const pipelinePageReviewMetadataSelect = reviewMetadataSelect
-const { evaluations: _evaluations, interviewAssignments: _assignments, ...metadataSelect } = reviewMetadataSelect
+const { evaluations: _evaluations, interviewAssignments: _assignments, importedScores: _importedScores, ...metadataSelect } = reviewMetadataSelect
 export const pipelinePageMetadataSelect = metadataSelect
 export function requiresCompleteReviewMetadata(query: PipelinePageQuery) {
   return query.review !== undefined || query.rating !== undefined || query.sort === "score"
@@ -25,7 +25,7 @@ export async function readPipelineMetadata(tx: AppTransactionClient, where: Pris
   const metadata = completeReviews
     ? await tx.application.findMany({ where, select: pipelinePageReviewMetadataSelect })
     : (await tx.application.findMany({ where, select: pipelinePageMetadataSelect }))
-      .map(app => ({ ...app, evaluations: [], interviewAssignments: [] }))
+      .map(app => ({ ...app, evaluations: [], interviewAssignments: [], importedScores: [] }))
   return metadata.map(app => {
     // Reuse the club's round read from this same snapshot, including archived
     // rounds. An absent round must never make anonymous applicants identified.

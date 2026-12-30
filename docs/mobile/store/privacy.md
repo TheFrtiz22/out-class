@@ -37,8 +37,8 @@ or payment data, precise device identifiers for tracking. No tracking, no ads, n
 - Data collected: Personal info (name, email, phone, other info), Photos (optional), Files and docs
   (optional), App activity (in-app actions), Device or other IDs (push token, optional).
 - All collected for App functionality; none for advertising. Encrypted in transit: yes (HTTPS).
-- Account deletion: in the app (Profile → Settings → Account & Security) and on the website at
-  `/settings/account` (the web URL Play asks for). Deletion is
+- Account deletion: in the app (Profile → Settings → Account & Security) and on the website. The web
+  URL Play asks for is https://www.out-class.net/delete-account (public, no sign-in needed). Deletion is
   scheduled, can be cancelled before it completes, and is completed by OutClass.
 
 ## Permissions the app requests, and when
@@ -46,6 +46,7 @@ or payment data, precise device identifiers for tracking. No tracking, no ads, n
 | --- | --- | --- |
 | Camera | First time the scanner or "Take photo" is opened | Scanner explains and offers Settings; photo library still works |
 | Photos | Choosing a profile photo (system picker) | Nothing else changes |
+| Not requested | Face ID, Reminders, microphone, Android system settings and draw-over-apps are blocked in `app.config.ts` | |
 | Notifications | Only from the Inbox "Push notifications" switch, never on launch | In-app inbox still works |
 | Calendar (add only) | "Add to Calendar" on an interview or event | The event is not added |
 

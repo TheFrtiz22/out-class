@@ -7,7 +7,8 @@ const fs = require('node:fs'), path = require('node:path'), ts = require('typesc
 const { randomUUID } = require('node:crypto');
 const databaseUrl = process.env.OUTCLASS_RECRUITMENT_TEST_DATABASE_URL;
 
-function loader(prisma, userId) {
+// sessionCheck: false lets anyone past the first permission check, to reach the one inside the transaction.
+function loader(prisma, userId, { sessionCheck = true } = {}) {
   const cache = {};
   const mocks = {
     '@/utils/prisma': { prisma },
@@ -16,7 +17,7 @@ function loader(prisma, userId) {
       requireAuth: async () => ({ user: { id: userId } }),
       requireClubPermission: async (clubId, permissions) => {
         const membership = await prisma.clubMember.findUnique({ where: { userId_clubId: { userId, clubId } } });
-        if (!membership || membership.status !== 'ACTIVE' || !permissions.every(p => membership.isOwner || membership.permissions.includes(p))) throw Error('Denied');
+        if (sessionCheck && (!membership || membership.status !== 'ACTIVE' || !permissions.every(p => membership.isOwner || membership.permissions.includes(p)))) throw Error('Denied');
         return { user: { id: userId }, membership };
       },
     },
@@ -53,7 +54,7 @@ test('native sign-in sheet: preview, mark present once, refuse who check-in woul
     await prisma.studentProfile.update({ where: { userId: old.id }, data: { graduatedAt: new Date(Date.now() - 30 * 24 * 3600000) } });
     const club = await prisma.club.create({ data: { name: `Sheet ${tag}`, slug: randomUUID(), tagline: '', description: '', color: '#fff', category: 'Other', features: { csvExport: true } } });
     await prisma.clubMember.create({ data: { clubId: club.id, userId: owner.id, isOwner: true, accessRole: 'OWNER' } });
-    await prisma.clubMember.create({ data: { clubId: club.id, userId: lead.id, accessRole: 'MEMBER', permissions: ['meetings.attendance'] } });
+    await prisma.clubMember.create({ data: { clubId: club.id, userId: lead.id, accessRole: 'MEMBER', permissions: ['attendance.import', 'meetings.attendance'] } });
     await prisma.clubMember.create({ data: { clubId: club.id, userId: plain.id, accessRole: 'MEMBER', permissions: ['meetings.manage'] } });
     await prisma.clubMember.create({ data: { clubId: club.id, userId: mia.id, accessRole: 'MEMBER' } });
     // Ann applied in an anonymous review round: the preview must not name her.
@@ -90,9 +91,14 @@ test('native sign-in sheet: preview, mark present once, refuse who check-in woul
     const sent = JSON.stringify(preview);
     for (const u of [mia, max, sam, ann, out, old]) assert.ok(!sent.includes(u.id), 'no account IDs');
     assert.ok(!/Anonymous|Test/.test(sent), 'no profile names or review status');
-    assert.deepEqual(preview.rows[3], { rowNumber: 5, status: 'READY', message: '', written: 'Ann' });
+    assert.deepEqual(preview.rows[3], { rowNumber: 5, status: 'READY', message: '', written: 'Ann', typedId: `ann${tag}`, checkName: false });
     assert.match(preview.planKey, /^[0-9a-f]{64}$/);
     assert.equal(await prisma.eventAttendance.count({ where: { eventId: info.id } }), 1, 'preview writes nothing');
+
+    // A name that isn't the account's is pointed out, without saying whose account it is, and can still be marked.
+    const typo = await call(leadActions.previewAttendanceSheet, args(info.id, { csv: `Winter sign-in,\nName,UVA Computing ID\nNobody Else,ann${tag}` }));
+    assert.deepEqual([typo.rows[0].rowNumber, typo.rows[0].status, typo.rows[0].checkName, typo.summary.checkNames], [3, 'READY', true, 1]);
+    assert.ok(!/"Ann|Test/.test(JSON.stringify(typo)), 'not whose account it is');
 
     // 2. A stale plan is refused without writing.
     await assert.rejects(call(leadActions.confirmAttendanceSheet, args(info.id, { planKey: '0'.repeat(64) })), /changed since the preview/);
@@ -144,4 +150,46 @@ test('native sign-in sheet: preview, mark present once, refuse who check-in woul
   } finally {
     await prisma.$disconnect();
   }
+});
+
+test('native sign-in sheet: meetings.attendance without attendance.import is refused and writes nothing', { skip: !databaseUrl, timeout: 60000 }, async () => {
+  const url = new URL(databaseUrl);
+  assert.ok(['127.0.0.1', 'localhost'].includes(url.hostname) && url.pathname === '/outclass_recruitment_test', 'Requires disposable local outclass_recruitment_test');
+  const { PrismaClient } = require('@prisma/client');
+  const prisma = new PrismaClient({ datasourceUrl: databaseUrl });
+  try {
+    assert.equal((await prisma.$queryRaw`SELECT current_database() AS name`)[0].name, 'outclass_recruitment_test');
+    const tag = randomUUID().slice(0, 8);
+    const person = async first => prisma.user.create({ data: { email: `${first.toLowerCase()}-${tag}@virginia.edu`,
+      studentProfile: { create: { firstName: first, lastName: 'Test', computingId: `${first.toLowerCase()}${tag}`, major: 'Economics', gradYear: 2028 } } } });
+    const [owner, taker, mia] = [await person('Owner'), await person('Taker'), await person('Mia')];
+    const club = await prisma.club.create({ data: { name: `Sheet ${tag}`, slug: randomUUID(), tagline: '', description: '', color: '#fff', category: 'Other', features: { csvExport: true } } });
+    await prisma.clubMember.create({ data: { clubId: club.id, userId: owner.id, isOwner: true, accessRole: 'OWNER' } });
+    const membership = await prisma.clubMember.create({ data: { clubId: club.id, userId: taker.id, accessRole: 'MEMBER', permissions: ['meetings.attendance'] } });
+    const meeting = await prisma.meeting.create({ data: { clubId: club.id, title: 'Info session', date: new Date(Date.now() - 3600000), location: 'Newcomb', isPublic: true, audience: 'RECRUITMENT' } });
+    const sheet = { clubId: club.id, meetingId: meeting.id, filename: 'sign-in.csv', csv: `Email\n${mia.email}` };
+    // A current plan from the owner, so only the missing permission can refuse the confirm.
+    const plan = await loader(prisma, owner.id)('actions/attendance-sheet.ts').previewAttendanceSheet(sheet);
+    assert.equal(plan.ok, true, plan.error);
+    assert.equal(plan.data.summary.ready, 1);
+    const confirm = { ...sheet, planKey: plan.data.planKey };
+    const written = async () => ({ present: await prisma.eventAttendance.count({ where: { eventId: meeting.id } }), audits: await prisma.auditLog.count({ where: { clubId: club.id } }) });
+    const before = await written();
+    assert.equal(before.present, 0);
+
+    const actions = loader(prisma, taker.id)('actions/attendance-sheet.ts');
+    await assert.rejects(actions.previewAttendanceSheet(sheet), /Denied/);
+    await assert.rejects(actions.confirmAttendanceSheet(confirm), /Denied/);
+    // The transaction checks the membership row itself and refuses too.
+    const inside = loader(prisma, taker.id, { sessionCheck: false })('actions/attendance-sheet.ts');
+    for (const refused of [await inside.previewAttendanceSheet(sheet), await inside.confirmAttendanceSheet(confirm)])
+      assert.deepEqual([refused.ok, refused.code], [false, 'FORBIDDEN']);
+    assert.deepEqual(await written(), before, 'nothing marked or audited');
+
+    // The same upload goes through once attendance.import is added: that permission alone was missing.
+    await prisma.clubMember.update({ where: { id: membership.id }, data: { permissions: ['meetings.attendance', 'attendance.import'] } });
+    const allowed = await actions.confirmAttendanceSheet(confirm);
+    assert.equal(allowed.ok, true, allowed.error);
+    assert.deepEqual(allowed.data, { marked: 1 });
+  } finally { await prisma.$disconnect(); }
 });

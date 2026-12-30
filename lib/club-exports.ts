@@ -21,7 +21,9 @@ import { publicChoice } from "@/lib/voting-room"
 import { ballotOutcome } from "@/lib/voting-engine"
 import { hasPermission } from "@/lib/permissions"
 import { applicationDecisionGroup, decisionGroups } from "@/lib/application-decisions"
-import { formatPhone, validPhone } from "@/lib/phone"
+import { formatPhone } from "@/lib/phone"
+import { releasedOfferPhone } from "@/lib/offer-phone"
+import { decisionEventKey } from "@/lib/decide"
 
 type Member = ClubAccess & { id: string; userId: string }
 /** Excel workbook only (lib/club-export-workbook.ts): the columns every applicant tab starts with, one
@@ -169,6 +171,39 @@ export async function decisionSheetExport(tx: AppTransactionClient, clubId: stri
   return { header: [...DECISION_SHEET_HEADER], hint: [...DECISION_SHEET_HINT], rows, applicants, shared: [1, 2, 3, 4, 5, 6] }
 }
 
+/**
+ * Imported reviewer scores or interview results (actions/score-import.ts) as export rows, under the same rules as the
+ * reviews beside them: never the reader's own application, nothing for an applicant they're recused from, and while the
+ * reader owes their own review in an applicant's current round, none of that applicant's. Blind rounds give the
+ * anonymous label and score only. The reviewer is marked "(imported)" and the time is when it was imported.
+ */
+async function importedScoreRows(tx: AppTransactionClient, clubId: string, member: Member, kind: "REVIEW" | "INTERVIEW", roundId?: string | null) {
+  const imported = await tx.importedScore.findMany({
+    where: { clubId, kind, ...(roundId ? { roundId } : {}), round: { clubId }, application: { clubId, studentId: { not: member.userId }, status: { not: "DRAFTING" } } },
+    select: { applicationId: true, score: true, reviewerName: true, importedAt: true, finalThoughts: true, applicantQuestions: true, notes: true,
+      round: { select: { name: true, order: true, anonymousReview: true } },
+      reviewerMember: { select: { clubId: true, user: { select: { studentProfile: { select: { firstName: true, lastName: true } } } } } },
+      application: { select: { roundId: true, round: { select: { anonymousReview: true } }, student: { select: { studentProfile: { select: { firstName: true, lastName: true, computingId: true } } } } } } },
+    orderBy: [{ round: { order: "asc" } }, { applicationId: "asc" }, { importedAt: "asc" }, { id: "asc" }],
+  })
+  if (!imported.length) return []
+  const applicationIds = [...new Set(imported.map(r => r.applicationId))]
+  const [recusals, panels, own] = await Promise.all([
+    tx.applicantRecusal.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, liftedAt: null }, select: { applicationId: true } }),
+    tx.interviewPanelAssignment.findMany({ where: { applicationId: { in: applicationIds }, memberId: member.id, revokedAt: null }, select: { applicationId: true, roundId: true } }),
+    tx.evaluation.findMany({ where: { applicationId: { in: applicationIds }, interviewerId: member.id, submittedAt: { not: null } }, select: { applicationId: true, roundId: true } }),
+  ])
+  const recused = new Set(recusals.map(r => r.applicationId)), key = (a: string, r: string | null) => `${a}:${r}`
+  const assigned = new Set(panels.map(a => key(a.applicationId, a.roundId))), submitted = new Set(own.map(e => key(e.applicationId, e.roundId)))
+  return imported.filter(r => !recused.has(r.applicationId) && !(assigned.has(key(r.applicationId, r.application.roundId)) && !submitted.has(key(r.applicationId, r.application.roundId)))).map(r => {
+    const hidden = r.round.anonymousReview || r.application.round.anonymousReview
+    const profile = r.application.student.studentProfile, p = r.reviewerMember?.clubId === clubId ? r.reviewerMember.user.studentProfile : null
+    return { hidden, cells: [r.applicationId, hidden ? "" : profile?.computingId ?? "", hidden ? anonymousApplicantLabel(r.applicationId) : profile?.firstName ?? "", hidden ? "" : profile?.lastName ?? "",
+      hidden && kind === "INTERVIEW" ? "Interview review" : r.round.name, `${p ? `${p.firstName} ${p.lastName}`.trim() : r.reviewerName} (imported)`, hidden ? "" : r.importedAt.toISOString(), formatScore(r.score)] as CsvCell[],
+      notes: [hidden ? "" : r.finalThoughts ?? "", hidden ? "" : r.applicantQuestions ?? "", hidden ? "" : r.notes ?? ""] as CsvCell[] }
+  })
+}
+
 export const INTERVIEW_RESULTS_HEADER = ["OutClass ID", "Computing ID", "First name", "Last name", "Round", "Interviewer", "Submitted", "Score", "Final thoughts", "Applicant’s questions", "Additional notes"] as const
 
 /**
@@ -202,7 +237,7 @@ export async function interviewResultsExport(tx: AppTransactionClient, clubId: s
   const recused = new Set(recusals.map(r => r.applicationId))
   const key = (applicationId: string, round: string | null) => `${applicationId}:${round}`
   const assigned = new Set(panels.map(a => key(a.applicationId, a.roundId))), submitted = new Set(own.map(e => key(e.applicationId, e.roundId)))
-  const rows = records.flatMap(r => {
+  const rows: CsvCell[][] = records.flatMap(r => {
     if (recused.has(r.applicationId)) return []
     // As on screen: owing their own review in the applicant's current round hides every peer's, from every round.
     const k = key(r.applicationId, r.application.roundId)
@@ -217,6 +252,7 @@ export async function interviewResultsExport(tx: AppTransactionClient, clubId: s
       anonymous ? "" : draft?.finalInterviewThoughts ?? "", anonymous ? "" : r.evaluation?.applicantQuestions ?? draft?.applicantQuestions ?? "",
       anonymous ? "" : r.evaluation?.notes ?? draft?.additionalNotes ?? draft?.overallReview ?? ""]]
   })
+  for (const r of await importedScoreRows(tx, clubId, member, "INTERVIEW", roundId)) rows.push([...r.cells, ...r.notes])
   return { header: [...INTERVIEW_RESULTS_HEADER], rows }
 }
 
@@ -446,17 +482,22 @@ export async function attendanceExport(tx: AppTransactionClient, clubId: string,
   }
 }
 
-/** RSVPs to the club's published campus events. RSVP intent is separate from check-in attendance. */
+/** RSVPs to the club's published campus events. RSVP intent is separate from check-in attendance.
+ * Imported RSVPs (actions/rsvp-sheet.ts) are included, with Source "Imported" and their import time. */
 export async function rsvpExport(tx: AppTransactionClient, clubId: string, eventId?: string | null): Promise<ExportTable> {
-  const records = await tx.eventRsvp.findMany({
-    where: { event: { clubId, publication: { isNot: null } }, ...(eventId ? { eventId } : {}) },
-    select: { createdAt: true, event: { select: { title: true, date: true } },
-      user: { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } }, applications: anonymousApplicantWhere(clubId) } } },
-    orderBy: [{ event: { date: "asc" } }, { createdAt: "asc" }],
-  })
+  const where = { event: { clubId, publication: { isNot: null } }, ...(eventId ? { eventId } : {}) }
+  const person = { select: { email: true, studentProfile: { select: { firstName: true, lastName: true } }, applications: anonymousApplicantWhere(clubId) } }
+  const [records, imported] = await Promise.all([
+    tx.eventRsvp.findMany({ where, select: { createdAt: true, event: { select: { title: true, date: true } }, user: person } }),
+    tx.importedEventRsvp.findMany({ where, select: { importedAt: true, event: { select: { title: true, date: true } }, user: person } }),
+  ])
+  const rows = [
+    ...records.map(r => ({ event: r.event, at: r.createdAt, user: r.user, source: "OutClass" })),
+    ...imported.map(r => ({ event: r.event, at: r.importedAt, user: r.user, source: "Imported" })),
+  ].sort((a, b) => +a.event.date - +b.event.date || a.event.title.localeCompare(b.event.title) || +a.at - +b.at)
   return {
-    header: ["Event", "Event date", "First name", "Last name", "Email", "RSVP at"],
-    rows: records.map(r => [r.event.title, r.event.date.toISOString().slice(0, 10), ...personCells(r.user), r.createdAt.toISOString()]),
+    header: ["Event", "Event date", "First name", "Last name", "Email", "RSVP at", "Source"],
+    rows: rows.map(r => [r.event.title, r.event.date.toISOString().slice(0, 10), ...personCells(r.user), r.at.toISOString(), r.source]),
   }
 }
 
@@ -499,13 +540,14 @@ export async function reviewerScoresExport(tx: AppTransactionClient, clubId: str
   // As on screen (lib/application-review-visibility.ts): a reader assigned to the applicant's current round who
   // hasn't submitted their own review there sees only their own reviews, from every round.
   const owesReview = (r: (typeof reviews)[number]) => assigned.has(key(r.applicationId, r.application.roundId)) && !submitted.has(key(r.applicationId, r.application.roundId))
-  const rows = reviews.filter(r => !recused.has(r.applicationId) && !(r.interviewerId !== member.id && owesReview(r))).map(r => {
+  const rows: CsvCell[][] = reviews.filter(r => !recused.has(r.applicationId) && !(r.interviewerId !== member.id && owesReview(r))).map(r => {
     const hidden = !!r.stableRound?.anonymousReview || r.application.round.anonymousReview
     const profile = r.application.student.studentProfile, reviewer = r.interviewer.user.studentProfile
     return [r.applicationId, hidden ? "" : profile?.computingId ?? "", hidden ? anonymousApplicantLabel(r.applicationId) : profile?.firstName ?? "", hidden ? "" : profile?.lastName ?? "",
       r.stableRound?.name ?? "", reviewer ? `${reviewer.firstName} ${reviewer.lastName}` : r.interviewer.user.email,
       hidden || !r.submittedAt ? "" : r.submittedAt.toISOString(), formatScore(r.score)]
   })
+  for (const r of await importedScoreRows(tx, clubId, member, "REVIEW", roundId)) rows.push(r.cells)
   return { header: [...REVIEWER_SCORES_HEADER], rows }
 }
 
@@ -518,8 +560,8 @@ const offerLabels: Record<string, string> = { PENDING: "Waiting for a reply", AC
  * when the student's decision notice was created (the marker every send writes, lib/decide.ts
  * decisionEventKey); a decision recorded but still scheduled shows "Not sent yet". Sent by is the
  * actor on that send's own audit row, not whoever finalized the decision. The phone number follows the applicant drawer's offer-call rule
- * (lib/pipeline-detail.ts offerPhone): accepted, identified, not the exporter's own application and
- * not one they're recused from. Blind rounds give the anonymous label only.
+ * (lib/offer-phone.ts): an acceptance that was sent and not withdrawn, identified, not the exporter's
+ * own application and not one they're recused from. Blind rounds give the anonymous label only.
  */
 export async function decisionsExport(tx: AppTransactionClient, clubId: string, member: Member, roundId?: string | null): Promise<ExportTable> {
   const [apps, rounds] = await Promise.all([
@@ -534,7 +576,7 @@ export async function decisionsExport(tx: AppTransactionClient, clubId: string, 
   const roundName = new Map(rounds.map(round => [round.id, round.name]))
   const ids = apps.map(app => app.id)
   const [notices, letters, recusals] = ids.length ? await Promise.all([
-    tx.userNotification.findMany({ where: { clubId, eventKey: { in: apps.map(app => `decision:${app.id}:${app.decisionVersion}`) } }, select: { eventKey: true, createdAt: true } }),
+    tx.userNotification.findMany({ where: { clubId, eventKey: { in: apps.map(decisionEventKey) } }, select: { eventKey: true, createdAt: true } }),
     tx.decisionLetter.findMany({ where: { clubId, applicationId: { in: ids } }, select: { id: true, applicationId: true, version: true } }),
     tx.applicantRecusal.findMany({ where: { clubId, memberId: member.id, liftedAt: null, applicationId: { in: ids } }, select: { applicationId: true } }),
   ]) : [[], [], []]
@@ -561,9 +603,8 @@ export async function decisionsExport(tx: AppTransactionClient, clubId: string, 
     .sort((a, b) => compareApplicants(a.view, b.view, "name", false)).map(({ app, view }) => {
       const identified = view.studentId === app.studentId
       const profile = view.student.studentProfile, computingId = identified ? app.student.studentProfile?.computingId ?? "" : ""
-      const sent = sentAt.get(`decision:${app.id}:${app.decisionVersion}`)
-      const phone = identified && app.status === "ACCEPTED" && app.studentId !== member.userId && !recused.has(app.id)
-        && hasPermission(member, "decisions.manage") && validPhone(app.student.studentProfile?.phone) ? formatPhone(app.student.studentProfile?.phone) : ""
+      const sent = sentAt.get(decisionEventKey(app))
+      const phone = formatPhone(releasedOfferPhone(app, app.student.studentProfile?.phone, member, { identified, recused: recused.has(app.id), sent: !!sent }))
       applicants.push(applicantCells(app.id, profile, computingId, view.student.email, roundName.get(app.roundId) ?? "", app.status))
       return [app.id, computingId, profile?.firstName ?? "", profile?.lastName ?? "", roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status),
         sent ? sent.toISOString() : "Not sent yet", identified ? sender.get(app.id) ?? "" : "", app.decisionVersion,

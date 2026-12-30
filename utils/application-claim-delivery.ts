@@ -32,7 +32,7 @@ export async function processApplicationClaimEmails(limit = 10, clubId?: string,
         WHERE i."emailStatus" = 'QUEUED' AND i."emailNextAttemptAt" <= now() ${clubId ? clubFilter(clubId) : emptyFilter}
         ORDER BY i."emailNextAttemptAt" LIMIT 1 FOR UPDATE OF i SKIP LOCKED`;
       if (!row) return null;
-      const current = await tx.importedApplication.findUniqueOrThrow({ where: { id: row.id }, include: { club: { select: { name: true, logoUrl: true, invitationEmailEnabled: true } } } });
+      const current = await tx.importedApplication.findUniqueOrThrow({ where: { id: row.id }, include: { club: { select: { name: true, logoUrl: true, invitationEmailEnabled: true, applicationOpen: true, applicationDeadline: true, applicationDeadlineTimezone: true } } } });
       const stop = async (reason: string, status: "NONE" | "FAILED") => {
         await tx.importedApplication.update({ where: { id: current.id }, data: { emailStatus: status, emailNextAttemptAt: null, emailRequestedById: null } });
         await tx.auditLog.create({ data: { actorId: current.emailRequestedById!, clubId: current.clubId, targetId: current.id, action: "club.applicant-import.email.not-sent", details: { reason } } });
@@ -45,16 +45,17 @@ export async function processApplicationClaimEmails(limit = 10, clubId?: string,
       if (!sender || sender.status !== "ACTIVE" || !hasPermission(sender, "applicants.import")) return stop("sender-lost-access", "FAILED");
       // An exact, index-friendly match on the lower-cased email (no pattern matching).
       const [match] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "User" WHERE lower("email") = ${current.email} LIMIT 1`;
-      const person = match ? await tx.user.findUnique({ where: { id: match.id }, select: { disabledAt: true, notificationPreferences: true } }) : null;
+      const person = match ? await tx.user.findUnique({ where: { id: match.id }, select: { disabledAt: true, notificationPreferences: true, timezone: true } }) : null;
       if (person?.disabledAt || (person && !optionalEmailAllowed(person.notificationPreferences ?? null, "INVITATION"))) return stop("recipient-opted-out", "FAILED");
       await tx.importedApplication.update({ where: { id: current.id }, data: { emailAttemptCount: { increment: 1 }, emailNextAttemptAt: new Date(Date.now() + LEASE_MS) } });
-      return { row: current } as const;
+      return { row: current, timeZone: person?.timezone ?? null } as const;
     });
     if (!leased) break;
     if ("stopped" in leased) { if (leased.status === "FAILED") failed++; else cancelled++; continue; }
-    const { row } = leased;
+    const { row, timeZone } = leased;
     try {
-      await sendApplicationClaimEmail({ recipient: row.email, importId: row.id, organizationName: row.club.name, organizationLogoUrl: row.club.logoUrl, deliveryKey: `${row.id}-${row.emailSendCount + 1}` });
+      await sendApplicationClaimEmail({ recipient: row.email, importId: row.id, organizationName: row.club.name, organizationLogoUrl: row.club.logoUrl,
+        applicationOpen: row.club.applicationOpen, applicationDeadline: row.club.applicationDeadline, timeZone: timeZone ?? row.club.applicationDeadlineTimezone, deliveryKey: `${row.id}-${row.emailSendCount + 1}` });
     } catch (error) {
       const code = error && typeof error === "object" && "responseCode" in error ? Number(error.responseCode) : 0;
       if (code === 530 || code === 535) {

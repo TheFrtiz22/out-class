@@ -57,7 +57,7 @@ export default function MeetingScreen() {
             {meeting.isError ? <Text variant="caption" accessibilityRole="alert" testID="meeting-refresh-failed">Couldn’t refresh this meeting. Showing what was last loaded.</Text> : null}
             <View style={{ gap: 8 }}>
               <Text variant="small">{data.club.name} · {data.audience === "MEMBERS" ? "Member meeting" : "Recruitment / Interest"}</Text>
-              <Text variant="display" accessibilityRole="header">{data.title}</Text>
+              <Text variant="title" accessibilityRole="header">{data.title}</Text>
               <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
                 <View style={{ marginTop: 2 }}><CalendarDays size={18} color={colors.foreground} /></View>
                 <Text variant="bodyStrong" style={{ flex: 1 }}>{easternRange(data.date, data.endDate)}</Text>

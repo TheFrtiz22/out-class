@@ -8,6 +8,7 @@ const {createClient}=require('@supabase/supabase-js');
 const {chromium,devices}=require('playwright');
 const {Actor,readConfig,randomUUID,confirmationMessage,actionSourceMatches}=require('./helpers/onboarding-e2e.cjs');
 const filename=process.env.OUTCLASS_ONBOARDING_E2E_CONFIG;
+function source(file){const ts=require('typescript'),mod={exports:{}};new Function('require','module','exports',ts.transpileModule(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(name=>name.startsWith('@/')?source(name.slice(2)+'.ts'):require(name),mod,mod.exports);return mod.exports;}
 
 test('signup privacy on real Next, Auth, SMTP and desktop/mobile browsers',{skip:!filename,timeout:90000},async t=>{
  const c=readConfig(filename),db=new PrismaClient({datasourceUrl:c.status.DB_URL});t.after(()=>db.$disconnect());
@@ -104,6 +105,9 @@ test('email-code confirmation through the server route on real Next and Supabase
  const signedIn=await new Actor(c).client.auth.signInWithPassword({email,password});assert.equal(signedIn.error,null,'The signup password signs in');
  const stored=(await service.auth.admin.getUserById(current.data.user.id)).data.user;
  assert.equal(stored.app_metadata.outclass_password_secured?.email,email,'The password state is recorded');
+ // The same check club invitations and imported applications use, on what real Auth stored: a new account's code counts.
+ assert.equal(stored.app_metadata.outclass_verified_email?.method,'email_code_v1','The entered code is recorded');
+ assert.equal(source('utils/verified-email-policy.ts').hasConfirmedUniversityEmail({user:{id:stored.id,email},supabaseUser:stored}),true,'A student who entered the code is not asked to confirm again');
  const again=await new Actor(c).request('/api/auth/confirm-email',{method:'POST',headers:{origin:new URL(c.appUrl).origin,'content-type':'application/json'},body:JSON.stringify({email,code:'000000'})});
  assert.equal(again.status,400,'A wrong code is refused');
 });

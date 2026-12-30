@@ -29,12 +29,16 @@ export type MobileOperation<Input = unknown, Output = unknown> = {
   public?: boolean;
   /** A larger JSON body than the default 512,000 characters (a long application draft). */
   maxBytes?: number;
+  /** The second sign-in step itself (lib/mobile-api/two-step.ts): reachable while the code is still
+   * pending, as the website's allowedWhileSecondFactorPending paths are, and not a product write, so
+   * maintenance mode never stops someone finishing sign-in or changing their own account security. */
+  secondFactor?: boolean;
 };
 
 /** Any registered operation, whatever its input and output types. */
-export type AnyMobileOperation = { method: "GET" | "POST"; input: z.ZodTypeAny; run: (input: never, request: Request) => Promise<unknown>; public?: boolean; maxBytes?: number };
+export type AnyMobileOperation = { method: "GET" | "POST"; input: z.ZodTypeAny; run: (input: never, request: Request) => Promise<unknown>; public?: boolean; maxBytes?: number; secondFactor?: boolean };
 
-export function operation<Schema extends z.ZodTypeAny, Output>(method: "GET" | "POST", input: Schema, run: (input: z.output<Schema>, request: Request) => Promise<Output>, options: { public?: boolean; maxBytes?: number } = {}): MobileOperation<z.output<Schema>, Output> {
+export function operation<Schema extends z.ZodTypeAny, Output>(method: "GET" | "POST", input: Schema, run: (input: z.output<Schema>, request: Request) => Promise<Output>, options: { public?: boolean; maxBytes?: number; secondFactor?: boolean } = {}): MobileOperation<z.output<Schema>, Output> {
   return { method, input, run, ...options };
 }
 
@@ -94,7 +98,13 @@ export async function handleMobileRequest(request: Request, name: string, operat
     try {
       if (token) {
         const state = await getSessionState();
-        if (state.secondFactorPending) return refusal(401, "TWO_STEP_REQUIRED", TWO_STEP_REQUIRED_MESSAGE);
+        if (state.secondFactorPending) {
+          if (!found.secondFactor || !state.pendingUser) return refusal(401, "TWO_STEP_REQUIRED", TWO_STEP_REQUIRED_MESSAGE);
+          // Only the code step: the operation itself refuses everything else while the code is pending.
+          const limit = rateLimiter.check(RATE_LIMITS.mobileApi, `user:${state.pendingUser.id}`);
+          if (!limit.ok) return refusal(429, "RATE_LIMITED", RATE_LIMIT_MESSAGE, rateLimitHeaders(limit.retryAfterSeconds));
+          return await execute();
+        }
         const { data: { user }, error } = state.identity;
         if (error && !providerAuthFailure(error)) {
           // An Auth outage, not a sign-out. Name and status only, so a recurring cause can be traced.
@@ -106,7 +116,7 @@ export async function handleMobileRequest(request: Request, name: string, operat
         if (!limit.ok) return refusal(429, "RATE_LIMITED", RATE_LIMIT_MESSAGE, rateLimitHeaders(limit.retryAfterSeconds));
         // Maintenance mode: every write is refused for non-admins, as for Server Actions (requireAuth also
         // checks; this covers an operation whose action authenticates another way).
-        if (found.method === "POST") await (await import("@/utils/site-settings")).assertSiteWritable(user.id);
+        if (found.method === "POST" && !found.secondFactor) await (await import("@/utils/site-settings")).assertSiteWritable(user.id);
       }
       return await execute();
     } catch (error) {

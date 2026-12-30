@@ -17,9 +17,9 @@ function FixtureApp() {
   const params = useSearchParams(), path = usePathname(), router = useRouter(), { user, role } = useAuth()
   const clubId = path.match(/\/club\/([^/]+)/)?.[1] || clubs[0].id
   const member = user.memberships.find(item => item.clubId === clubId) || user.memberships[0]
-  const platform = path.startsWith('/platform'), manager = platform || /^\/club\/[^/]+\/workspace/.test(path) && !['student', 'member'].includes(role)
+  const platform = path.startsWith('/platform'), manager = platform || /^\/club\/[^/]+\/workspace/.test(path) && !['student', 'member'].includes(role) && !member.club.suspendedAt
   const mode = !manager ? params.get('mode') || 'explore' : params.get('section') === 'recruitment' ? 'recruiting' : 'club'
-  const member_ = /^\/club\/[^/]+\/workspace/.test(path) && !manager
+  const member_ = /^\/club\/[^/]+\/workspace/.test(path) && !manager && !member.club.suspendedAt
   const sections = platform ? adminRailSections() : manager ? leaderRailSections(member, clubId, params.toString()) : member_ ? memberRailSections(clubId, member.club.name) : personalRailSections()
   const view = params.get('view') || 'overview'
   const title = view === 'inbox' ? 'Notifications' : view === 'student-profile' ? 'Your profile' : mode === 'recruiting' ? 'Recruitment' : 'Overview'

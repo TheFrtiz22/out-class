@@ -5,14 +5,16 @@ name: Disposable integration verification
 on:
   # Runs on every PR (no paths filter): its jobs are required status checks on
   # main, and GitHub never reports a filtered-out required check, which blocks
-  # docs- and config-only PRs forever.
+  # docs- and config-only PRs forever. The `changes` job picks the suites instead: the required
+  # ones always, the rest when the PR touches what they cover (.github/scripts/integration-scope.cjs).
   pull_request:
   # The merge queue tests each PR on top of everything queued ahead of it.
   merge_group:
-  # The heavy optional journeys skip PR pushes (see FULL_JOURNEYS below) and run here.
+  # Every suite runs in the merge queue, on main, by hand and nightly.
   push:
     branches: ["main"]
   workflow_dispatch:
+  # A failed nightly run opens or updates a GitHub issue (job `report-nightly-failure`).
   schedule:
     - cron: "17 5 * * *"
 
@@ -20,20 +22,42 @@ permissions:
   contents: read
 
 concurrency:
-  group: disposable-integration-${{ github.workflow }}-${{ github.ref }}
+  # The nightly run has its own group: queued behind a push to main, it could be dropped by the next push.
+  group: disposable-integration-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Choose integration suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.scope.outputs.native }}
+      applicant: ${{ steps.scope.outputs.applicant }}
+      browser: ${{ steps.scope.outputs.browser }}
+      storage: ${{ steps.scope.outputs.storage }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2 # A PR's merge commit and its base.
+          persist-credentials: false
+      - id: scope
+        env:
+          FULL_RUN: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        run: node .github/scripts/integration-scope.cjs
+
+  # Each job below runs even if `changes` fails: its outputs are then empty, which selects everything.
   native-postgres:
     name: Native PostgreSQL / ${{ matrix.suite }}
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        # security and transactions are required checks and always run; events, audiences and
-        # scheduler (not required) run in the merge queue, on main, nightly, or with full-ci.
-        suite: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && '["security","events","audiences","transactions","scheduler"]' || '["security","transactions"]') }}
+        # security and transactions are required checks and always run.
+        suite: ${{ fromJSON(needs.changes.outputs.native || '["security","events","audiences","transactions","scheduler"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -66,9 +90,10 @@ jobs:
 
   authenticated-next-supabase:
     name: Local Auth, settings and navigation
-    # Not a required check. Full sign-in journeys run in the merge queue, on main and nightly;
-    # on a PR only with the full-ci label, to keep the shared runner queue moving.
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    # Not a required check. The slowest suite (about 12 minutes): live voting, interviews, pipeline,
+    # club access, exports and sign-in journeys. On a PR, only when it touches one of those.
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.browser != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -115,15 +140,16 @@ jobs:
 
   applicant-workflow-regressions:
     name: Applicant workflow / ${{ matrix.suite }}
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         # shell: persistent workspace shell, header height/spacing, dashboard split and overview views.
-        # application-writing is a required check and always runs; dashboards and shell
-        # (not required) run in the merge queue, on main, nightly, or with the full-ci label.
-        suite: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && '["dashboards","application-writing","shell"]' || '["application-writing"]') }}
+        # application-writing is a required check and always runs.
+        suite: ${{ fromJSON(needs.changes.outputs.applicant || '["dashboards","application-writing","shell"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
@@ -160,8 +186,9 @@ jobs:
 
   local-storage:
     name: Private Storage and native PostgreSQL
-    # Not a required check: merge queue, main, nightly, or full-ci.
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    # Not a required check. Event flyers only: merge queue, main, nightly, or full-ci.
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.storage != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -187,3 +214,25 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node scripts/check-disposable-integration-coverage.cjs
+
+  report-nightly-failure:
+    name: Report a failed nightly run
+    needs: [changes, native-postgres, authenticated-next-supabase, applicant-workflow-regressions, local-storage, coverage-report]
+    # A job that hits its time limit counts as cancelled, so report that too.
+    if: ${{ always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # List this run's failed jobs.
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const report = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/nightly-failure-issue.cjs`)
+            await report.run({ github, context, core })

@@ -239,9 +239,13 @@ test('route handlers: every app/api write handler is guarded by the maintenance 
     'app/api/internal/graduation/route.ts': 'cron, bearer secret; off unless OUTCLASS_GRADUATION_JOB_ENABLED',
     'app/api/email/unsubscribe/route.ts': 'legal email opt-out (RFC 8058 one-click) must work during maintenance; signed token, optional email only',
     'app/api/csp-report/route.ts': 'browser CSP reports; logs a bounded summary, writes no data',
-    'app/api/mobile/v1/[operation]/route.ts': 'native app API; handleMobileRequest (utils/mobile-api.ts) calls assertSiteWritable after authentication for every POST (asserted below)',
+    'app/api/mobile/v1/[operation]/route.ts': 'native app API; handleMobileRequest (utils/mobile-api.ts) calls assertSiteWritable after authentication for every POST except the two-step sign-in operations, which, like app/api/auth/two-step, are not product writes (asserted below)',
   }
-  assert.match(fs.readFileSync('utils/mobile-api.ts', 'utf8'), /if \(found\.method === "POST"\) await \(await import\("@\/utils\/site-settings"\)\)\.assertSiteWritable\(user\.id\)/, 'the mobile API applies the maintenance check to writes')
+  assert.match(fs.readFileSync('utils/mobile-api.ts', 'utf8'), /if \(found\.method === "POST" && !found\.secondFactor\) await \(await import\("@\/utils\/site-settings"\)\)\.assertSiteWritable\(user\.id\)/, 'the mobile API applies the maintenance check to writes')
+  // Only the two-step sign-in operations are exempt, matching the website's app/api/auth/two-step route.
+  const secondFactorOps = [...fs.readFileSync('lib/mobile-api/operations.ts', 'utf8').matchAll(/^\s*"([^"]+)": operation\(.*\{ secondFactor: true \}\),$/gm)].map(match => match[1])
+  assert.deepEqual(secondFactorOps.sort(), ['auth.twoStep', 'auth.twoStep.status'])
+  assert.equal((fs.readFileSync('lib/mobile-api/operations.ts', 'utf8').match(/secondFactor/g) ?? []).length, 2, 'no other operation is marked')
   const routes = []
   const walk = dir => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = `${dir}/${e.name}`; if (e.isDirectory()) walk(f); else if (/^route\.tsx?$/.test(e.name)) routes.push(f) } }
   walk('app/api')

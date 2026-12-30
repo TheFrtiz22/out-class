@@ -155,7 +155,7 @@ test('highlights saved after a pass starts reach each applicant who has not come
  const util=load('utils/voting-slide-preparation.ts',{'@/utils/interview-access':access,'@/utils/additional-observations':observationMock({observationUsers:[],observations:[]})});
  const tx={$queryRaw:async()=>[],
   pipelineRound:{findFirst:async()=>({applicantDisplay:{},club:{profileFieldVisibility:{}}}),findMany:async()=>[{id:round1,name:'Round 1',order:0},{id:denied,name:'Private round',order:1}]},
-  evaluation:{findUnique:async()=>null,findMany:async()=>[{id:uuid(88),interviewerId:uuid(89),roundId:round1,score:8,submittedAt:new Date(),interviewer:{user:{studentProfile:{firstName:'Avery',lastName:'Panel'}}}}]},
+  importedScore:{findMany:async()=>[]},evaluation:{findUnique:async()=>null,findMany:async()=>[{id:uuid(88),interviewerId:uuid(89),roundId:round1,score:8,submittedAt:new Date(),interviewer:{user:{studentProfile:{firstName:'Avery',lastName:'Panel'}}}}]},
   interviewPanelAssignment:{findUnique:async()=>null,findMany:async()=>[]},interviewRecord:{findMany:async()=>[]},
   interviewResumeAnnotation:{findMany:async()=>[{id:annotation,anchor:{page:1,quote:'Treasurer, Economics Society, 2025'},document:{id:uuid(90),roundId:round1,round:{club:{profileFieldVisibility:{resume:resumeVisible}}}}}]},
   votingSlidePreparation:{findMany:async({where})=>[...prep.values()].filter(r=>where.applicationId.in.includes(r.applicationId)),findUnique:async({where})=>prep.get(where.sessionId_applicationId.applicationId)??null},

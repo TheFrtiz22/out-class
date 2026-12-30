@@ -366,7 +366,7 @@ for (const [name, school] of Object.entries(SCHOOLS)) {
     assert.notEqual((await flyer(mine.events[0].id)).status, 404)
     // RSVP and save: another school's event is unavailable; nothing is written.
     const writes = []
-    const tx = { ...w.prisma, $queryRaw: async () => [], eventRsvp: { findUnique: async () => null, create: async q => writes.push(q), deleteMany: async () => ({}), count: async () => 0 }, savedCampusEvent: { upsert: async q => writes.push(q) }, auditLog: { create: async () => {} } }
+    const tx = { ...w.prisma, $queryRaw: async () => [], eventRsvp: { findUnique: async () => null, create: async q => writes.push(q), deleteMany: async () => ({}), count: async () => 0 }, importedEventRsvp: { findUnique: async () => null, delete: async q => writes.push(q), count: async () => 0 }, savedCampusEvent: { upsert: async q => writes.push(q) }, auditLog: { create: async () => {} } }
     const { events } = modules(school, w, {
       '@/utils/club-write-transaction': { clubWriteTransaction: async fn => fn(tx), isWriteContention: () => false },
       '@/utils/prisma': { prisma: { ...w.prisma, $transaction: async fn => fn(tx) } },

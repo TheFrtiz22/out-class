@@ -72,9 +72,9 @@ export async function sendAccountDeletionEmail(input: { recipient: string; sched
 }
 
 /** "Your application is on OutClass" for an imported application (utils/application-claim-delivery.ts). */
-export async function sendApplicationClaimEmail(input: { recipient: string; importId: string; organizationName: string; organizationLogoUrl?: string | null; deliveryKey: string }) {
+export async function sendApplicationClaimEmail(input: { recipient: string; importId: string; organizationName: string; organizationLogoUrl?: string | null; applicationOpen: boolean; applicationDeadline: Date | null; timeZone?: string | null; deliveryKey: string }) {
   const config = invitationEmailConfig();
-  const message = applicationClaimEmail({ importId: input.importId, organizationName: input.organizationName, organizationLogoUrl: input.organizationLogoUrl, siteUrl: config.siteUrl });
+  const message = applicationClaimEmail({ applicationOpen: input.applicationOpen, applicationDeadline: input.applicationDeadline, timeZone: input.timeZone, importId: input.importId, organizationName: input.organizationName, organizationLogoUrl: input.organizationLogoUrl, siteUrl: config.siteUrl });
   const transport = nodemailer.createTransport({ host: config.host, port: config.port, secure: config.port === 465, requireTLS: config.port !== 465, auth: { user: config.user, pass: config.password }, connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 10000, disableFileAccess: true, disableUrlAccess: true });
   try {
     const info = await transport.sendMail({ from: { name: 'OutClass', address: config.from }, to: { address: z.string().email().parse(input.recipient), name: '' }, ...message, messageId: `<claim-${input.deliveryKey}@${new URL(config.siteUrl).hostname}>` });

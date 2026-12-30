@@ -106,7 +106,7 @@ test('each factual claim on the page is anchored in the code or text that makes 
     ['You can cancel within 14 days', 'components/settings/account-deletion.tsx', /You can cancel within 14 days\./],
     ['Decision letters and interview copies of your resumé that a club already holds stay with that club', 'components/settings/account-deletion.tsx', /Decision letters and interview copies of your resumé that a club already holds stay with that club’s records/],
     ['records of the terms you accepted', 'docs/account-deletion.md', /Terms\/Privacy acceptance records/],
-    ['test our access rules automatically on every proposed change', '.github/workflows/disposable-integrations.yml', /Runs on every PR[\s\S]*'\["security","transactions"\]'/],
+    ['test our access rules automatically on every proposed change', '.github/scripts/integration-scope.cjs', /const ALWAYS = \{ native: \["security", "transactions"\]/],
     ['attack-style tests against a disposable test copy', 'tests/attacker-pass-e2e.test.cjs', /attacker pass against the disposable local stack/],
   ]
   for (const [sentence, file, anchor] of claims) {

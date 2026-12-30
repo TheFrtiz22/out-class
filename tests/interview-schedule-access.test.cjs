@@ -34,7 +34,7 @@ test('the sheet needs "Upload and approve interview schedules" with identified a
 test('the sheet stays closed when the club switch is off, in demo data, and for people who are no longer current members', () => {
   const caps = ['interviews.import', 'applicants.identify', 'data.export']
   assert.deepEqual(access(member(caps, { club: { features: { csvExport: false } } })), none)
-  assert.deepEqual(access(member(caps, { club: { features: null } })), none)
+  assert.deepEqual(access(member(caps, { club: { features: null } })), access(member(caps)), 'never set: on, like every club')
   assert.deepEqual(access(member(caps, { club: undefined })), none, 'demo memberships carry no switches')
   assert.deepEqual(access(member(caps, { status: 'REMOVED' })), none)
   assert.deepEqual(access(member(caps, { alumniSince: '2026-05-20T00:00:00.000Z' })), none)
@@ -76,6 +76,6 @@ test('a member with only this permission reaches Interviews; without identified 
   assert.equal(managerNavigation(importOnly, clubId, 'recruiting').some(i => i.id === 'interviews'), false)
   assert.equal(recruitmentTools(importOnly).some(t => t.id === 'kits'), false)
   // With the club switch off the server refuses the sheet, so the permission alone opens nothing.
-  const off = member(['interviews.import', 'applicants.identify'], { club: { features: {} } })
+  const off = member(['interviews.import', 'applicants.identify'], { club: { features: { csvExport: false } } })
   assert.equal(managerNavigation(off, clubId, 'recruiting').some(i => i.id === 'interviews'), false)
 })

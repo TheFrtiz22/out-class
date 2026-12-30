@@ -28,7 +28,7 @@ function Apply() {
       tab
       extra={clubs ? (
         <Card padded={false} style={{ paddingHorizontal: 16 }}>
-          <Row testID="apply-my-clubs" leading={<Users size={22} color={colors.brandInk} />} title="My clubs" detail={clubs === 1 ? "1 club" : `${clubs} clubs`} trailing={<ChevronRight size={18} color={colors.mutedForeground} />} onPress={() => router.push("/my-clubs")} />
+          <Row testID="apply-my-clubs" leading={<Users size={22} color={colors.brandInk} />} title="My Clubs" detail={clubs === 1 ? "1 club" : `${clubs} clubs`} trailing={<ChevronRight size={18} color={colors.mutedForeground} />} onPress={() => router.push("/my-clubs")} />
         </Card>
       ) : null}
     />

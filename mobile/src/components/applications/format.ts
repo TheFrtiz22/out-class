@@ -23,7 +23,7 @@ export function formatDay(key: string, options: Intl.DateTimeFormatOptions) {
 export function shortDay(value: string | Date) {
   return new Date(value).toLocaleDateString("en-US", { timeZone: ZONE, weekday: "short", month: "short", day: "numeric" });
 }
-/** A plain date ("11/25/2026"), where the web uses toLocaleDateString(). */
+/** The day to answer an offer by: "Wednesday, November 25". */
 export function plainDate(value: string | Date) {
-  return new Date(value).toLocaleDateString("en-US", { timeZone: ZONE });
+  return new Date(value).toLocaleDateString("en-US", { timeZone: ZONE, weekday: "long", month: "long", day: "numeric" });
 }

@@ -157,14 +157,14 @@ Resource: `GET /api/club-exports` (applicants, roster, attendance, RSVPs). Uncha
 | Logged-out visitor | redirect/deny (`requireClubPermission`) | same | existing |
 | UI | link shown | note shown to capable leaders; nothing for others, demo, or before the account loads | `club-exports.test` (render) |
 ## 2026-11-12 · PROFILE-PHONE-1 · Applicant phone number (branch `profile/applicant-phone`)
-Resource: `StudentProfile.phone`. Written only by its owner (`upsertStudentProfile`, `updateStudentProfileSection` section `contact`; identity from the session). Read paths for other people: `listStagedDecisions` / `stageDecision` (view field `phone`) and pipeline detail (`offerPhone`, top level, outside the recruiter profile). `recruitmentProfile` omits it by type, so list, summary, voting, interview, search, roster, export and view-as projections cannot carry it.
+Resource: `StudentProfile.phone`. Written only by its owner (`upsertStudentProfile`, `updateStudentProfileSection` section `contact`; identity from the session). Read paths for other people (APPLICANT-CONTACT-SCOPE, one rule in `lib/offer-phone.ts`): pipeline detail (`offerPhone`, top level, outside the recruiter profile) and the Decisions export. Saved decisions carry no number. `recruitmentProfile` omits it by type, so list, summary, voting, interview, search, roster and view-as projections cannot carry it.
 | Actor | Read another student's phone | Test |
 |---|---|---|
-| Member with `decisions.manage` + `applicants.identify` (incl. owner), applicant ACCEPTED or staged ACCEPTED, identified round | allow | `applicant-phone.test` |
-| Same member, any other status or staged outcome | deny (null) | `applicant-phone.test` |
-| Same member, anonymous-review round; own application; recused from the applicant | deny (null) | `applicant-phone.test` |
-| Reviewer, interviewer, `decisions.view`, `recruitment.manage` without `decisions.manage`, removed or suspended member | deny (null; staged list refuses outright) | `applicant-phone.test` |
-| Leader of another club | deny (club-scoped reads; `requireClubPermission` + `authorizeClubTransaction`) | existing `authorization.test`, `profile-field-authz.test` |
+| Member with `decisions.manage` + `applicants.identify` (incl. owner), acceptance sent and not withdrawn, identified round | allow | `applicant-phone.test`, `offer-phone-native.test` |
+| Same member, any other status, a saved decision, an acceptance not sent yet, a reversed acceptance or a withdrawn offer | deny (null) | `applicant-phone.test`, `offer-phone-native.test` |
+| Same member, anonymous-review round; own application; recused from the applicant | deny (null) | `applicant-phone.test`, `offer-phone-native.test` |
+| Reviewer, interviewer, `decisions.view`, `recruitment.manage` without `decisions.manage`, removed or suspended member | deny (null; staged list refuses outright) | `applicant-phone.test`, `offer-phone-native.test` |
+| Leader of another club | deny (club-scoped reads; `requireClubPermission` + `authorizeClubTransaction`) | existing `authorization.test`, `profile-field-authz.test`; `offer-phone-native.test` |
 | Platform admin view-as | deny (explicit column select without phone) | `applicant-phone.test` (source) |
 | Browser roles via PostgREST | deny (no table privilege; unchanged by the migration) | `student-profile-phone-migration.test`, `test:migrations` |
 | Logged-out visitor | deny (`requireAuth`) | existing |
@@ -342,7 +342,7 @@ Resources: `actions/attendance-sheet.ts` (previewAttendanceSheet reads only; con
 | Non-member at a members-only meeting | "Can't attend", not marked (reveals only that a same-school account exists; accepted) | native |
 | Alumni account | "Can't attend", as `assertNotAlumni` at check-in | native |
 | Meeting ended over 14 days ago | refused (check-in's own window is 1 h before to 6 h after) | native |
-| Any preview | shows only what the sheet said: no profile names, membership or review status (an anonymous-review applicant looks like any student); no account IDs sent; plan key is a SHA-256 | `attendance-sheet.test`, native |
+| Any preview | shows only what the sheet said: no profile names (since Dec 28 a ready row says when the typed name doesn't fit the account, a yes or no compared on the server; the account's name is never sent), membership or review status (an anonymous-review applicant looks like any student); no account IDs sent; plan key is a SHA-256 | `attendance-sheet.test`, native |
 | Many uploads | every preview and confirm audited; 30 an hour per account, counted from audit rows | native |
 | Two uploads at once listing each other's leader | attendee rows locked FOR SHARE (CI caught a deadlock with FOR UPDATE): no deadlock; one marks, the other is told the sheet changed | native |
 | Already checked in / listed twice | not marked again (`skipDuplicates`, unique eventId+studentId) | native |
@@ -363,9 +363,12 @@ Resources: `actions/applicant-import.ts` (8 server actions), `utils/imported-app
 | Student already applied in OutClass | their application kept; import ALREADY_APPLIED, answers untouched | native |
 | Decision, interview, vote or offer on an unclaimed import | impossible: no Application row exists | design |
 | Withdrawn import | can't be claimed; queued email cancelled | native |
+| Column choices from the browser: another club's or an archived question, an unknown use, one question twice, or other choices than the preview showed | refused, nothing written | native, `applicant-import-sheet.test` |
+| Send while the club's applications are closed or past the deadline, without the leader's confirmation | refused, nothing queued; students still can't submit after the deadline | native, `applicant-import-browser.test` |
 | Claim step with an arbitrary user ID from the browser | not reachable: not exported from a "use server" module | `applicant-import-sheet.test` |
 | Account deletion | rows claimed by or emailed to the person become ERASED; club's score and note stay | `imported-applications-table`, `account-deletion` |
 | Account whose school email isn't mailbox-proven (autoconfirm, skipped verification) opens, starts or submits | refused ("Verify your UVA email"); a submit never claims | native, `applicant-import-sheet.test` |
+| Account that just signed up and entered its emailed code opens, starts or submits | allowed: the server records the code with the account (`lib/mailbox-proof.ts`); the same check guards club invitations | `email-confirmation.test` |
 | Reviewer lists an import of their own email | score, note and scorer hidden | native |
 | Score carried at claim | only with an active cycle, a non-blind round, a scorer who still reviews, and within limits; otherwise kept on the import (Claimed tab) and audited | native |
 | Recusal before claim | can't be known before the application exists; a carried note is an ordinary reviewer note (recused readers are still refused; moderators can remove it). Accepted | — |
@@ -388,5 +391,45 @@ Resources: `GET /api/club-exports?kind=reviewer-scores|decisions` (optional `rou
 | Interview-round and unsubmitted reviews | not in reviewer scores; written reviews are chosen by round type, since identified ones have an interview record | unit (query), native |
 | Decisions without decisions.manage | refused (403) | unit (canExport), route |
 | Another club's owner | refused (403) | native |
-| Phone number | only accepted, identified, not the reader's own application, not recused, with decision access (the drawer's offer-call rule) | unit, native |
+| Phone number | only an acceptance that was sent and not withdrawn, identified, not the reader's own application, not recused, with decision access (the drawer's offer-call rule) | unit, native |
 | Blind round decision | anonymous label only; no computing ID, sender or phone | unit |
+
+## 2026-12-27 · ROSTER-IMPORT-GATES · Member roster upload (branch `access/roster-import-gates`)
+Resources: `previewRosterImport`, `confirmRosterImport` (`actions/roster-import.ts`) and the unused `recordRosterImport` (`actions/club-onboarding.ts`). All need `members.import` + `members.manage` at request time and again under the club lock, then the club's `csvExport` switch. Uploader-only confirmation, club scoping and support audit unchanged.
+
+| Case | Result | Test |
+| --- | --- | --- |
+| Owner, switch on or never set | allowed | `roster-import.test` |
+| Admin or manager with `members.manage` only | refused, nothing written | `roster-import.test` |
+| `members.import` without `members.manage` | refused, nothing written | `roster-import.test` |
+| Member granted both by an owner | allowed | `roster-import.test` |
+| Permission removed, or switch turned off, between preview and confirm | confirm refused, no invitation created | `roster-import.test` |
+| Non-owner grants or removes `members.import`, or invites with it | refused | `authorization.test` |
+
+## 2026-12-28 · ATTENDANCE-REMOVE · Remove one attendance record (branch `meetings/remove-attendance`)
+Resources: `actions/meeting-attendance.ts` (`removeMeetingAttendance` deletes one EventAttendance row and writes one audit row, `meeting.attendance.remove`, in the same transaction). Needs `canRemoveAttendance`: `meetings.attendance` plus `meetings.manage` or `attendance.import`, checked under the club lock. No new table, grant or permission.
+
+| Case | Result | Test |
+| --- | --- | --- |
+| Owner; attendance + manage meetings; attendance + upload sign-in sheets | allowed | unit, native |
+| `meetings.attendance` only | sees the list, no Remove button; the action refuses | unit, native |
+| Any other single permission, former member, alumni | refused | unit |
+| Record of another meeting or another club | "no longer on the list", nothing deleted | native |
+| Two leaders at once, or a double press | one delete and one audit row; the other is told | unit, native |
+| Extra or malformed input | refused | unit |
+
+## 2026-12-29 · APP-REVIEW-1 · Store reviewer account (branch `auth/app-review-account`)
+
+Resource: every signed-in operation, through `requireAuth` (`utils/auth.ts`). One fixed non-school address is admitted on the native app's verified bearer requests while `OUTCLASS_APP_REVIEW=true`. No other gate changed. Test file: `tests/app-review-account.test.cjs`, unless named.
+
+| Actor | App (bearer) | Website (cookie) | Sign-up, code, recovery | Test |
+|---|---|---|---|---|
+| Reviewer, switch on | allow, as a student of its own school | deny | deny | "the reviewer signs in to the app…"; "sign-up, email codes…" |
+| Reviewer, switch off | deny | deny | deny | same |
+| Reviewer: unconfirmed, revoked session or disabled | deny | deny | deny | same |
+| Any other out-class.net or lookalike address | deny | deny | deny; the Auth trigger refuses it | "the switch admits no other address…"; "the Auth trigger…" |
+| Student (virginia.edu) | allow, unchanged | allow, unchanged | unchanged | same |
+| Reviewer listing another school's clubs and events | deny | deny | n/a | **inherited**: `tests/school-directory-scope.test.cjs` (scope comes from the account) |
+| Student listing the demo clubs | deny | deny | n/a | **inherited**, same |
+
+Untested cells: 0 new; 2 rows inherited.

@@ -8,7 +8,7 @@ import type { AppTransactionClient } from "@/utils/prisma";
 import type { requireAuth } from "@/utils/auth";
 import { verifiedSchoolIdentities } from "@/utils/school-identity";
 import { canGrantOnboardingRole, invitationPurpose, normalizeSchoolIdentifier, onboardingRolePermissions } from "@/lib/club-onboarding";
-import { hasPermission, isActiveMembership, type ClubPermission } from "@/lib/permissions";
+import { canDelegatePermission, isActiveMembership } from "@/lib/permissions";
 import { markClubClaimed } from "@/lib/profile-field-visibility";
 
 export async function recipientInvitation(tx: AppTransactionClient, invitationId: string, account: Awaited<ReturnType<typeof requireAuth>>, acceptedRetry = false) {
@@ -43,7 +43,7 @@ export async function acceptIdentityInvitationInTransaction(tx: AppTransactionCl
     } else {
       // An inviter who has since graduated no longer grants access (another leader can reissue).
       const inviter = await graduateClubAccessOrNull(tx, await tx.clubMember.findUnique({ where: { userId_clubId: { userId: invitation.invitedBy, clubId: invitation.clubId } } }));
-      if (inviter?.handOverOnly || !canGrantOnboardingRole(inviter, invitation.requestedRole) || invitation.permissions.some(p => !hasPermission(inviter, p as ClubPermission))) {
+      if (inviter?.handOverOnly || !canGrantOnboardingRole(inviter, invitation.requestedRole) || invitation.permissions.some(p => !canDelegatePermission(inviter, p))) {
         throw new ActionError("The inviter can no longer grant this access.");
       }
     }
