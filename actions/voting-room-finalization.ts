@@ -8,7 +8,7 @@ import { clubWriteTransaction,votingWriteLimits } from "@/utils/club-write-trans
 import { roomScope,finalizationPreviewInput,finalizeRoomInput } from "@/lib/voting-room";
 import { loadVotingRoom,requireRoomLeader,roomFingerprint,roomAuthority } from "@/utils/voting-room";
 import { votingFinalizationPlan } from "@/utils/voting-finalization";
-import { publishRecruitmentDecisions } from "@/utils/recruitment-offers";
+import { moveApplicationsToRounds, publishRecruitmentDecisions } from "@/utils/recruitment-offers";
 import { stagedIsStale } from "@/lib/staged-decisions";
 import { anonymousApplicantLabel } from "@/lib/anonymous-review";
 import { Prisma, type AppStatus } from "@prisma/client";
@@ -124,14 +124,8 @@ async function releaseStaged(tx:Tx,s:Room,entries:z.infer<typeof stagedRecord>[]
  if(refused.length)throw new ActionError(`Nothing was sent. Review ${refused.map(r=>`${r.label} (${r.reason})`).join("; ")}, then send the others from Decide › Send.`,"STALE");
  // Written in groups, not one applicant at a time: a room holds hundreds of applicants and is released in one
  // transaction. Support sessions are refused above, so audit rows can be written together.
- const moves=apply.filter(a=>a.item.targetRoundId),groups=new Map<string,typeof moves>();
- for(const move of moves){const key=`${move.item.targetRoundId}:${move.item.targetStatus}`;groups.set(key,[...(groups.get(key)??[]),move]);}
- for(const group of groups.values()){
-  // The Application notification trigger tells each applicant about the new round, as for any staged move.
-  const {targetRoundId,targetStatus}=group[0].item;
-  const moved=await tx.application.updateMany({where:{clubId:s.clubId,id:{in:group.map(a=>a.app.id)}},data:{roundId:targetRoundId!,status:targetStatus}});
-  if(moved.count!==group.length)throw new ActionError("Recruitment decisions changed while sending. Nothing was sent; refresh to see where they stand.","STALE");
- }
+ const moves=apply.filter(a=>a.item.targetRoundId);
+ await moveApplicationsToRounds(tx,s.clubId,moves.map(({app,item})=>({applicationId:app.id,roundId:item.targetRoundId!,status:item.targetStatus})));
  if(moves.length)await tx.auditLog.createMany({data:moves.map(({app,item})=>({clubId:s.clubId,actorId,targetId:app.id,action:"club.round.move",details:{sessionId:s.id,staged:item.id,previousRoundId:app.roundId,newRoundId:item.targetRoundId,previousStatus:app.status,status:item.targetStatus}}))});
  await publishRecruitmentDecisions(tx,s.clubId,apply.filter(a=>!a.item.targetRoundId).map(({app,item})=>({applicationId:app.id,roundId:app.roundId,expectedStatus:app.status,status:item.targetStatus})),actorId);
  if(apply.length&&(await tx.stagedDecision.deleteMany({where:{clubId:s.clubId,id:{in:apply.map(a=>a.item.id)}}})).count!==apply.length)throw new ActionError("Another leader sent or changed these decisions at the same time. Nothing was sent; refresh to see where they stand.","STALE");

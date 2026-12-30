@@ -184,7 +184,7 @@ test('server: staging needs decision access, refuses self and recused reviewers,
   const send = src.slice(src.indexOf('async function sendStagedDecisionsCommand'), src.indexOf('export async function sendStagedDecisions'))
   assert.match(src, /export async function sendStagedDecisions\([^)]*\) \{\n  return actionResult\(\(\) => sendStagedDecisionsCommand\(input\), "sendStagedDecisions"\)/, 'Send refusals reach the user (#292)')
   assert.doesNotMatch(send, /throw new Error\("/, 'every Send refusal is an ActionError, so production shows it, including the concurrent-send race')
-  for (const check of ['supportContext()', 'stagedIsStale(item, app)', 'publishRecruitmentDecision(tx,', 'hasPermission(member, "recruitment.manage")', 'tx.stagedDecision.deleteMany(', 'recused.has(app.id)', 'tx.auditLog.createMany(']) assert.ok(send.includes(check), check)
+  for (const check of ['supportContext()', 'stagedIsStale(item, app)', 'publishRecruitmentDecisions(tx,', 'moveApplicationsToRounds(tx,', 'hasPermission(member, "recruitment.manage")', 'tx.stagedDecision.deleteMany(', 'recused.has(app.id)', 'tx.auditLog.createMany(']) assert.ok(send.includes(check), check)
   assert.match(read('actions/evaluations.ts'), /boundedParse\(evaluateSchema, data\)/)
   assert.match(read('actions/evaluations.ts'), /validateRubricScores\(value, normalizeReviewRubric\(club\.reviewRubric\)\)/)
   const sql = read('prisma/migrations/20261111150000_review_rubric_staged_decisions/migration.sql')

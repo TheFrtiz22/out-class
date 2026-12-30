@@ -899,3 +899,9 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - Full walk-through, 500 applicants and 40 voters: 20,000 ballots stored, no failed vote or poll, Start 0.5 s, finalize 1.6 s, Send 0.7 s for 374 decisions.
 - Still slow late in a session on the 4-core test machine (every client shares it): the median slide load was 9.5 s at the last applicants, against 1.6 s at the first. Polls still read every ballot in the session.
 - Not verified: production or staging; the hosted Realtime inbox signal, which plain PostgreSQL does not have; Decide › Send at this size.
+
+## 2026-12-30 — Decide › Send in groups (`perf/decide-send-500`)
+
+- `tests/voting-room-scale-native.test.cjs` 8/8 on disposable PostgreSQL 16 with the production app role. The Decide part compares accept, reject, waitlist, hold, moves to two rounds and a second decision after a waitlist with one-at-a-time publishing. offer-phone, decision-release, decision-release-switch and voting-room native suites pass.
+- Related unit and browser tests, typecheck, lint and build pass. The complete suite runs in CI only.
+- Not verified: production or staging. An applicant with an offer already on record is still sent one at a time.
