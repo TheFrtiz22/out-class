@@ -32,10 +32,14 @@ let stop: (() => void) | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 const enqueue = (work: () => Promise<unknown>) => (queue = queue.then(work).catch(() => {}));
 
-/** Puts this account's saved answers in the cache. Call before anything reads it, then `keepSavingScreens`. */
-export async function restoreScreens(client: QueryClient, userId: string) {
+/**
+ * Puts this account's saved answers in the cache. Call before anything reads it, then `keepSavingScreens`.
+ * `current` is asked once storage has answered: by then another account may have signed in, and must get none of it.
+ */
+export async function restoreScreens(client: QueryClient, userId: string, current: () => boolean = () => true) {
   try {
     const rows = await AsyncStorage.multiGet(SAVED.map(operation => keyFor(userId, operation)));
+    if (!current()) return;
     rows.forEach(([, text], index) => {
       if (!text) return;
       try {

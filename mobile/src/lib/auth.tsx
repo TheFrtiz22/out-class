@@ -41,7 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const opened = (async () => {
       const stored = await storedSession();
       if (!stored || superseded) return false;
-      await restoreScreens(queryClient, stored.user.id);
+      await restoreScreens(queryClient, stored.user.id, () => !superseded);
       if (superseded) return false;
       userId.current = stored.user.id;
       keepSavingScreens(queryClient, stored.user.id);

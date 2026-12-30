@@ -99,6 +99,20 @@ describe("the session at launch", () => {
     await waitFor(async () => expect(await savedKeys()).toEqual([]));
   });
 
+  test("another account signing in while the saved screens are still being read gets none of them", async () => {
+    await secureStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    await keep("user-1", "me", me);
+    const rows = await AsyncStorage.multiGet([`${PREFIX}user-1:me`]);
+    let answer: (value: typeof rows) => void = () => {};
+    const read = jest.spyOn(AsyncStorage, "multiGet").mockImplementationOnce(() => new Promise(resolve => { answer = resolve as typeof answer; }));
+    const { result } = await renderHook(useAuth, { wrapper });
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await act(async () => { emit("SIGNED_IN", other); });
+    await act(async () => { answer(rows); });
+    expect(result.current.session?.user.id).toBe("user-2");
+    expect(client.getQueryData(["me", null])).toBeUndefined();
+  });
+
   test("Sign out deletes the saved screens", async () => {
     await secureStorage.setItem(SESSION_KEY, JSON.stringify(session));
     await keep("user-1", "me", me);
