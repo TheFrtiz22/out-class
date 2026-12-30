@@ -524,8 +524,9 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
   }
   useEffect(() => {
     if (!open) return;
-    let current = true;
+    let current = true, retry: ReturnType<typeof setTimeout> | undefined;
     const issue = async () => {
+      clearTimeout(retry);
       try {
         const value = await issueMeetingCheckIn(meeting.clubId, meeting.id);
         if (current) {
@@ -538,6 +539,9 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
           const message = userMessage(e, "Could not refresh QR code.");
           setError(message);
           setIssueError(message);
+          // A code lasts 90 s and the next refresh is 60 s away: try again soon, as the app does, so the
+          // screen never sits without a working code.
+          retry = setTimeout(() => void issue(), 5_000);
         }
       }
     };
@@ -546,6 +550,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
       clock = setInterval(() => setNow(Date.now()), 1000);
     return () => {
       current = false;
+      clearTimeout(retry);
       clearInterval(timer);
       clearInterval(clock);
     };

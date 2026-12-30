@@ -28,6 +28,10 @@ use the same path.
    hash and expiry, and that the issuer is still enabled and still holds the
    permission. `EventAttendance` is unique per `(eventId, studentId)`; repeat
    scans return the original timestamp.
+   When a full room scans at once the database can be briefly full. The server waits up to
+   5 s for a connection and then answers `WRITE_TIMEOUT`; the page (`lib/busy-retry.ts`) and
+   the app (`mobile/src/lib/scan.ts`) retry that on their own. A check-in does not call
+   `revalidatePath`: attendance is only read per request.
 4. **Close.** `closeMeetingCheckIn` deletes the meeting's tokens and revokes its
    short links, removing the raw token from storage; the `/q` link then shows
    "Check-In Closed".
