@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Dimensions, Keyboard, Platform, TextInput } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Dimensions, type HostInstance, Keyboard, type NativeScrollEvent, type NativeSyntheticEvent, Platform, type ScrollViewInstance, TextInput } from "react-native";
 
 /** Longer than the keyboard takes to arrive, so a field that called for it has focus by then. */
 const SETTLE_MS = 600;
@@ -40,4 +40,32 @@ export function useAndroidKeyboardInset(): number {
     return () => { show.remove(); hide.remove(); };
   }, []);
   return height;
+}
+
+/** Air between the field being typed in and the keyboard. */
+const FIELD_GAP = 14;
+
+/**
+ * iOS: spread onto a full-height form's ScrollView that has `automaticallyAdjustKeyboardInsets`. That prop scrolls until
+ * the text clears the keyboard, which leaves the field's own edge resting on it; this carries on to leave a gap. It works
+ * from the field's place in the form, so it lands on the same spot however far the native scroll has got.
+ */
+export function useFieldGap() {
+  const ref = useRef<ScrollViewInstance>(null);
+  const innerViewRef = useRef<HostInstance>(null);
+  const offset = useRef(0);
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    const show = Keyboard.addListener("keyboardWillShow", event => {
+      const field = TextInput.State.currentlyFocusedInput(), form = innerViewRef.current;
+      const { height, screenY } = event.endCoordinates;
+      if (!field || !form || !height) return;
+      field.measureLayout(form, (_x, y, _width, fieldHeight) => {
+        const target = y + fieldHeight + FIELD_GAP - screenY;
+        if (target > offset.current) ref.current?.scrollTo({ y: target, animated: true });
+      }, () => {});
+    });
+    return () => show.remove();
+  }, []);
+  return { ref, innerViewRef, scrollEventThrottle: 16, onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => { offset.current = event.nativeEvent.contentOffset.y; } };
 }

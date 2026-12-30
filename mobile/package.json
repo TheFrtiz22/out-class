@@ -72,5 +72,10 @@
     "test:render": "jest",
     "typecheck:tests": "tsc --noEmit -p __tests__"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "autolinking": {
+      "ios": { "buildFromSource": ["react-native-screens"] }
+    }
+  }
 }

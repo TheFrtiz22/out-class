@@ -2,7 +2,7 @@
 import { act, fireEvent, renderHook, screen } from "@testing-library/react-native";
 import { Dimensions, Keyboard, TextInput } from "react-native";
 import { clubLine } from "~/components/ui";
-import { useKeyboardShown } from "~/lib/keyboard";
+import { useFieldGap, useKeyboardShown } from "~/lib/keyboard";
 import { captureConsole, releaseConsole, renderRoute } from "./harness";
 
 beforeEach(captureConsole);
@@ -56,4 +56,19 @@ test("a navy club's line shows on dark cards and is untouched on light ones", ()
   expect(clubLine("#142d4e", false)).toBe("#142d4e");
   expect(clubLine("#142d4e", true)).not.toBe("#142d4e");
   expect(clubLine("#EAAA00", true).toLowerCase()).toBe("#eaaa00");
+});
+
+test("a form scrolls on until its field stands clear of the keyboard, and never back", async () => {
+  let show: (event: unknown) => void = () => {};
+  jest.spyOn(Keyboard, "addListener").mockImplementation(((_: string, listener: typeof show) => { show = listener; return { remove: () => {} }; }) as never);
+  jest.spyOn(TextInput.State, "currentlyFocusedInput").mockReturnValue({ measureLayout: (_: unknown, done: (...box: number[]) => void) => done(24, 600, 340, 48) } as never);
+  const { result } = await renderHook(() => useFieldGap());
+  const scrollTo = jest.fn();
+  result.current.ref.current = { scrollTo } as never;
+  result.current.innerViewRef.current = {} as never;
+  show({ endCoordinates: { height: 336, screenY: 538 } });
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 124, animated: true });
+  result.current.onScroll({ nativeEvent: { contentOffset: { y: 200 } } } as never);
+  show({ endCoordinates: { height: 336, screenY: 538 } });
+  expect(scrollTo).toHaveBeenCalledTimes(1);
 });

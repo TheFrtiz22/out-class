@@ -945,5 +945,6 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - Synthetic: the exported iOS bundle's module start-up run in V8 with native modules stubbed, up to the module code of Home and Explore. Before / after: 2,609 / 435 modules, 5,048 / 1,015 KB of code, 186 / 46 ms. It counts code run before the first render, not what rendering then loads, and Hermes on a phone will differ.
 - Field data, production, 24 hours, few samples: `me` 105 ms median and 1,328 ms at the 95th percentile; `home.view` 227 / 981; `applications.view` 231 / 1,471. The server is not what makes a warm open slow; the app used to show placeholders until these answered, and now shows the saved screens first.
 - From reading the Auth client, then covered by tests with it mocked: a session over an hour old was renewed over the network before the app opened, and offline that read as signed out.
-- Mobile suite 916/916, then 1 test added for a review finding (20/20 in the two suites it touches), both mobile typechecks and an iOS bundle export pass. The complete root suite runs in CI.
-- Not verified: a real device or simulator, so no launch time in seconds is claimed.
+- Mobile suite 919/919, both mobile typechecks and an iOS bundle export pass. The complete root suite runs in CI.
+- iPhone 18 Pro simulator (iOS 27.2), Release builds, signed out, 10 cold launches each, alternating: sign-in fully visible at a median 2.01 s before (1.91 to 2.08) and 2.02 s after (1.58 to 2.11), so no measurable difference.
+- Not verified: opening while signed in, and any real iPhone.

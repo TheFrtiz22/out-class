@@ -25,6 +25,10 @@ test('uploading scores: a corrected score is offered, never assumed; Excel’s p
       await page.goto(`http://127.0.0.1:${server.address().port}/`)
       const calls = () => page.evaluate(() => window.calls.map(c => c.slice(0, 3))), button = name => page.getByRole('button', { name, exact: true })
       const pick = buffer => page.locator('input[type=file]').setInputFiles({ name: 'scores.csv', mimeType: 'text/csv', buffer })
+      // No round is picked for the leader, and the sheet waits for one.
+      await page.getByText('Choose the round these scores are from first, then the sheet.').waitFor()
+      assert.equal(await page.getByLabel('Round').inputValue(), ''); assert.ok(await page.locator('input[type=file]').isDisabled())
+      await page.getByLabel('Round').selectOption('r1')
       // Saved by Excel as plain CSV: é and ’ in Windows' encoding.
       await pick(Buffer.from('Email Address,Applicant computing ID,Score,Favorite color,José\x92s\nlead@virginia.edu,ab1c,9,Blue,x\n', 'latin1'))
       await page.getByText('This file isn’t saved as UTF-8, so check that names with accents look right.').waitFor()
@@ -48,5 +52,21 @@ test('uploading scores: a corrected score is offered, never assumed; Excel’s p
       await page.getByRole('alertdialog').getByText('If it replaced earlier scores, those don’t come back; upload the earlier sheet again for them.', { exact: false }).waitFor()
       assert.deepEqual(errors, []); await page.close()
     }
+
+    // An interview sheet in a written-review round waits until the leader changes the round or says it belongs there.
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' }); page.setDefaultTimeout(10_000)
+    await page.goto(`http://127.0.0.1:${server.address().port}/`)
+    const pick = csv => page.locator('input[type=file]').setInputFiles({ name: 'scores.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) })
+    const approve = page.getByRole('button', { name: 'Approve and add 1 score', exact: true }), belongs = page.getByRole('button', { name: 'They belong in Written review', exact: true })
+    await page.getByLabel('Round').selectOption('r1'); await pick('Computing ID,Interviewer,Score,Final thoughts\nab1c,Dana Alum,9,Calm\n')
+    await page.getByText('This looks like interview results (“Interviewer”, “Final thoughts”), but Written review is a written-review round', { exact: false }).waitFor()
+    assert.ok(await approve.isDisabled()); await belongs.click()
+    await page.getByText('Only the scores go into Written review; the sheet’s notes are left out.').waitFor(); assert.ok(await approve.isEnabled())
+    // Asked again for another file, and not at all in the interview round or for an ordinary score sheet.
+    await pick('Computing ID,Interviewer,Score\nab1c,Dana Alum,9\n'); await belongs.waitFor(); assert.ok(await approve.isDisabled())
+    await page.getByLabel('Round').selectOption('r2'); await approve.waitFor(); assert.ok(await approve.isEnabled())
+    await page.getByLabel('Round').selectOption('r1'); await belongs.waitFor()
+    await pick('Computing ID,Reviewer,Score,Notes\nab1c,Dana Alum,9,Calm\n'); await approve.waitFor(); assert.ok(await approve.isEnabled()); assert.equal(await belongs.count(), 0)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await page.close()
   } finally { await browser?.close(); await new Promise(r => server.close(r)); fs.rmSync(tmp, { recursive: true, force: true }) }
 })
