@@ -37,6 +37,21 @@ export type CsvReadLimits = { maxBytes: number; maxRows: number; maxColumns: num
   /** For sheets with long written answers: a longer cell limit and a message naming the row (the header is row 1). */
   longCells?: { max: number; message: (row: number) => string } }
 
+/** What the wrong one of the two encodings below looks like: a capital with an accent after a small letter ("JosŽ"), a
+ * quote, dash or symbol inside a word, or an accented letter where an apostrophe goes ("Applicantís"). */
+const MISREAD = /(?<=\p{Ll})(?=[^\x00-\x7f])\p{Lu}|(?<=\p{L})(?=[^\x00-\x7f])\p{Lu}(?=\p{Ll})|[\u0080-\u009f]|(?<=\p{L})[‡†ƒˆ˜‰¸·˙˚˝˛ˇ˘¯◊Ωªº¶§¢¥®©¨´°±¬µ¿¡–](?=\p{L})|(?<=\p{L})‘|(?<=(?<!\p{L})[OD])Õ(?=\p{Lu})|(?<=\p{Ll})’(?!(?:s|t|d|m|ll|re|ve|all|er)(?!\p{L}))(?=\p{Ll})|(?<=\p{Ll})[íÕ](?=(?:s|t|d|m|ll|re|ve)(?!\p{L}))/gu
+/** A CSV file's text. Excel's plain "CSV (Comma delimited)" isn't UTF-8 but the computer's old encoding, Windows-1252, or
+ * Mac Roman on a Mac. Nothing in the file says which, so it is the one whose words look right; `legacy` tells the
+ * reader to check the names. */
+export function decodeCsv(bytes: ArrayBuffer | Uint8Array): { text: string; legacy: boolean } {
+  try { return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), legacy: false } }
+  catch {
+    const [windows, mac] = ["windows-1252", "macintosh"].map(encoding => new TextDecoder(encoding).decode(bytes))
+    const misread = (text: string) => text.match(MISREAD)?.length ?? 0
+    return { text: misread(mac) < misread(windows) ? mac : windows, legacy: true }
+  }
+}
+
 /** Strict comma-separated CSV reader for uploads, including escaped quotes and quoted newlines.
  * Returns every non-blank record, header first. Errors are user-facing ActionErrors. */
 export function parseCsvRecords(text: string, limits: CsvReadLimits): string[][] {
