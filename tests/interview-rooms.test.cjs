@@ -66,7 +66,7 @@ function apiHarness() {
   // The caller's live membership as the write transaction reads it; a test can revoke it after the pre-check.
   manager:{id:id(60),userId:id(6),clubId:id(1),status:'ACTIVE',permissions:['interviews.manage']}}
  const tx={
-  $queryRaw:async()=>[],
+  $queryRaw:async parts=>{if(/ FOR (UPDATE|SHARE)/.test(parts.join('?')))state.onLock?.();return []},
   user:{findUnique:async()=>({disabledAt:null})},
   studentProfile:{findUnique:async()=>({graduatedAt:null})},
   application:{findFirst:async({where})=>state.app && where.id===state.app.id && (!where.studentId||where.studentId===state.app.studentId)?state.app:null},
@@ -78,7 +78,7 @@ function apiHarness() {
   auditLog:{create:async({data})=>state.audit.push(data)},
   interviewBooking:{findUnique:async()=>state.existing,findMany:async()=>state.others,findFirst:async({where})=>state.existing?.id===where.id&&state.app.studentId===where.application.studentId?state.existing:null,delete:async({where})=>state.deleted.push(where.id),create:async({data})=>{if(state.failCreate)throw Error('Write failed');state.created.push(data);return{id:id(8),...data}}}
  }
- const load=loader({'@/utils/applicant-booking-notifications':{notifyApplicantBooking:async()=>{}},'@/utils/interview-booking':{interviewBookingCoverage:async()=>[{slotId:state.slot.id,bookable:true}]},'@/utils/auth':{requireAuth:async()=>({user:{id:id(6)}}),requireClubPermission:async()=>{if(!state.permission)throw Error('Denied');return{user:{id:id(6)},membership:{permissions:['interviews.manage']}}}},'@/utils/prisma':{prisma:{$transaction:async(fn,opts)=>{assert.ok(['Serializable','ReadCommitted'].includes(opts.isolationLevel));state.attempts++;if(state.retries-->0)throw{code:'P2034'};const before={created:[...state.created],deleted:[...state.deleted],audit:[...state.audit]};try{return await fn(tx)}catch(e){Object.assign(state,before);throw e}},interviewRoom:{findUnique:async()=>room}}},'next/cache':{revalidatePath(){}}})
+ const load=loader({'@/utils/applicant-booking-notifications':{notifyApplicantBooking:async()=>{}},'@/utils/interview-booking':{interviewBookingCoverage:async()=>[{slotId:state.slot.id,bookable:true}]},'@/utils/auth':{requireAuth:async()=>({user:{id:id(6)}}),requireClubPermission:async()=>{if(!state.permission)throw Error('Denied');return{user:{id:id(6)},membership:{permissions:['interviews.manage']}}}},'@/utils/prisma':{prisma:{$transaction:async(fn,opts)=>{if(state.poolFull)throw Object.assign(Error('Timed out fetching a new connection from the connection pool.'),{code:'P2024'});assert.ok(['Serializable','ReadCommitted'].includes(opts.isolationLevel));state.attempts++;if(state.retries-->0)throw{code:'P2034'};const before={created:[...state.created],deleted:[...state.deleted],audit:[...state.audit]};try{return await fn(tx)}catch(e){Object.assign(state,before);throw e}},interviewRoom:{findUnique:async()=>room}}},'next/cache':{revalidatePath(){}}})
  return {state,api:unwrapActions(load('actions/interview-rooms.ts'))}
 }
 test('booking rejects ownership, invitation, club, round, capacity, past time and paused rooms',async()=>{
@@ -95,6 +95,25 @@ test('booking is idempotent, retries serialization, and refuses cross-club stude
  await api.reserveInterview({applicationId:id(5),slotId:id(4)});assert.equal(state.created.length,1)
  const second=apiHarness();second.state.others=[{applicationId:id(90),slot:second.state.slot}]
  await assert.rejects(second.api.reserveInterview({applicationId:id(5),slotId:id(4)}),/already have an interview/)
+})
+test('a full time is refused before any lock, and a full connection pool reads as busy, not as a server error',async()=>{
+ const full=apiHarness();full.state.slot._count.bookings=1;let locks=0;full.state.onLock=()=>locks++
+ await assert.rejects(full.api.reserveInterview({applicationId:id(5),slotId:id(4)}),/just booked/)
+ assert.equal(locks,0,'nobody queues for a time that is already gone')
+ // Their own saved time stays an idempotent success even though it is full.
+ full.state.existing={id:id(8),slotId:id(4),slot:full.state.slot}
+ assert.equal((await full.api.reserveInterview({applicationId:id(5),slotId:id(4)})).id,id(8))
+ const busy=apiHarness();busy.state.poolFull=true
+ await assert.rejects(busy.api.reserveInterview({applicationId:id(5),slotId:id(4)}),e=>e.refused===true&&/Many people are scheduling/.test(e.message))
+ await assert.rejects(busy.api.getApplicantSchedule(id(5)),e=>e.refused===true&&/Many people are booking/.test(e.message))
+})
+test('published times are matched exactly, and a bad list publishes nothing',()=>{
+ const slot={id:id(4),startTime:new Date('2099-09-08T14:00Z'),endTime:new Date('2099-09-08T14:30Z'),capacity:1},place={id:id(3),duration:30,buffer:0}
+ const published=core.publishedBookingSlots([core.bookingSlotSnapshot(slot,place)])
+ assert.equal(published(slot,place),true)
+ for(const changed of [{...slot,id:id(9)},{...slot,capacity:2},{...slot,startTime:new Date('2099-09-08T13:00Z')}])assert.equal(published(changed,place),false)
+ assert.equal(published(slot,{...place,buffer:5}),false)
+ for(const bad of [null,{},[{id:id(4)}]])assert.equal(core.publishedBookingSlots(bad)(slot,place),false)
 })
 test('rescheduling replaces only on success, and cancellation checks ownership and start time',async()=>{
  const {api,state}=apiHarness();state.existing={id:id(8),slotId:id(9),slot:{...state.slot,startTime:new Date('2099-09-08T14:00Z')}};state.failCreate=true
