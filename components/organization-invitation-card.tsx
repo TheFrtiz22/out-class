@@ -69,7 +69,7 @@ export function OrganizationInvitationCard({ invitation, onChanged, allowDecline
           <h3 className={compact ? "break-words text-sm font-semibold text-primary" : "oc-card-heading break-words"}>{compact ? owner ? `You’ve been invited to claim ${invitation.club.name}` : `You’ve been invited to join ${invitation.club.name}` : invitation.club.name}</h3>
           <p className="text-sm leading-6 text-muted-foreground">{owner ? `You’re the designated administrator for ${invitation.club.name}.`
             : `${invitation.club.name} invited you as ${role}.`}</p>
-          {!compact && <p className="text-xs leading-5 text-muted-foreground">{owner ? "Claiming lets you manage members, roles, applications, recruiting, interviews, and organization settings." : "Accept to join this organization."}</p>}
+          {!compact && <p className="text-xs leading-5 text-muted-foreground">{owner ? "Claiming gives you full control of this club." : "Accept to join this organization."}</p>}
           {dismissed && <p className="text-xs font-medium text-muted-foreground">Hidden from your dashboard · still pending</p>}
         </div>
       </div>

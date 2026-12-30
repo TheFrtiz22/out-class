@@ -23,8 +23,8 @@ export function SetupVotersPanel({ data, onLetLeadersVote }: { data: SetupVoters
     {data.voterRoles.length > 0 && <ul className="vr-setup-voters" aria-label="Who can vote">{data.voterRoles.map(r => <li key={`${r.role}:${r.reason ?? ""}`} data-can-vote={r.canVote || undefined}>{voterRowLine(r)}</li>)}</ul>}
     {done > 0 && <p role="status">Voting is on for {pluralize(done, "leader")}.</p>}
     {data.leadersCantVote > 0 && (data.canLetLeadersVote
-      ? <div className="vr-setup-leaders"><p>Turn on voting for {leaders} in this club. Nothing else in their access changes, and you can turn it off for anyone in Members.</p><Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void enable()}>{busy ? "Turning on…" : "Let leaders vote"}</Button>{error && <p role="alert" className="vr-setup-error">{error}</p>}</div>
+      ? <div className="vr-setup-leaders"><p>Lets {leaders} vote in this club. Turn it off anytime in Members.</p><Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void enable()}>{busy ? "Turning on…" : "Let leaders vote"}</Button>{error && <p role="alert" className="vr-setup-error">{error}</p>}</div>
       : <p className="vr-setup-help">An owner can turn on voting for {leaders} here.</p>)}
-    <p className="vr-setup-help">Alumni and applicants can’t vote. Late arrivals vote from the applicant on screen onward.</p>
+    <p className="vr-setup-help">Alumni and applicants can’t vote.</p>
   </div>
 }

@@ -6,6 +6,13 @@
   padding: .5rem .75rem; font: inherit; font-size: var(--oc-text-small);
   line-height: var(--oc-leading-compact);
 }
+/* The arrow sits a clear 12px inside the edge on every native select, wherever it is used. */
+.oc-native-select, select:not([data-slot]):not([multiple]) {
+  appearance: none; padding-inline-end: 2.25rem; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256' fill='none' stroke='gray' stroke-width='22' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m208 96-80 80-80-80'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right .75rem center; background-size: 1rem;
+}
+.oc-native-select-field > select.oc-native-select { background-image: none; }
 .oc-native-select[data-density="compact"] { min-height: var(--oc-control-height-compact); }
 .oc-native-select:disabled { cursor: not-allowed; opacity: .5; }
 .oc-native-select[aria-invalid="true"] { border-color: var(--destructive); }
@@ -144,7 +151,7 @@ fieldset { min-inline-size: 0; }
     border-color: var(--oc-glass-pill-navy-edge); background: var(--oc-glass-pill-navy); color: var(--oc-glass-cream); box-shadow: var(--oc-glass-pill-navy-depth);
   }
   [data-button]:is([data-variant="outline"], [data-variant="secondary"], [data-variant="glass"]) {
-    border-color: var(--oc-glass-light-edge); background: var(--oc-glass-light-material); color: var(--primary); box-shadow: var(--oc-glass-light-depth);
+    border-color: var(--oc-control-edge); background: var(--oc-control-fill); color: var(--primary); box-shadow: var(--oc-control-depth);
   }
   [data-button][data-variant="ghost"] { background: transparent; color: inherit; }
   [data-button][data-variant="destructive"] { background: var(--destructive); color: var(--destructive-foreground); box-shadow: var(--oc-glass-pill-highlight); }
@@ -177,18 +184,18 @@ fieldset { min-inline-size: 0; }
   }
 }
 
-/* Segmented tabs: the workspace pill's 54px track and sliding navy indicator. The indicator is
+/* Segmented tabs: the workspace pill's track and sliding navy indicator. The indicator is
    positioned with :has() from the active trigger; without :has() the active trigger fills itself. */
 [data-slot="tabs-list"][data-variant="segmented"] {
   --segments: 2; --segment: 0;
   position: relative; isolation: isolate; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-  gap: 4px; height: 54px; min-height: 54px; max-width: 100%; padding: 4px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin;
-  border: 1px solid var(--oc-glass-light-edge); border-radius: var(--oc-radius-full);
-  background: var(--oc-glass-light-material); box-shadow: var(--oc-glass-light-depth);
+  gap: 2px; height: 42px; min-height: 42px; max-width: 100%; padding: 3px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin;
+  border: 1px solid var(--oc-control-edge); border-radius: var(--oc-radius-full);
+  background: var(--oc-control-fill); box-shadow: var(--oc-control-depth);
   -webkit-backdrop-filter: var(--oc-surface-glass-filter); backdrop-filter: var(--oc-surface-glass-filter);
 }
 [data-slot="tabs-list"][data-variant="segmented"] [data-slot="tabs-trigger"] {
-  min-width: 0; min-height: 44px; height: 44px; padding-inline: .875rem; border: 0; border-radius: var(--oc-radius-full); overflow: hidden; text-overflow: ellipsis;
+  min-width: 0; min-height: 34px; height: 34px; padding-inline: .875rem; border: 0; border-radius: var(--oc-radius-full); overflow: hidden; text-overflow: ellipsis;
   color: var(--primary); background: transparent; font-size: var(--oc-size-13); font-weight: 500;
   transition: color var(--oc-glass-quick) var(--oc-glass-ease);
 }
@@ -199,12 +206,12 @@ fieldset { min-inline-size: 0; }
 }
 @supports selector(:has(*)) {
   [data-slot="tabs-list"][data-variant="segmented"]::before {
-    content: ""; position: absolute; z-index: -1; top: 4px; bottom: 4px; left: 4px;
-    width: calc((100% - 8px - (var(--segments) - 1) * 4px) / var(--segments));
+    content: ""; position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 3px;
+    width: calc((100% - 6px - (var(--segments) - 1) * 2px) / var(--segments));
     border: 1px solid var(--oc-glass-pill-navy-edge); border-radius: var(--oc-radius-full);
     background: var(--oc-glass-pill-navy);
     box-shadow: var(--oc-glass-pill-navy-depth);
-    transform: translateX(calc(var(--segment) * (100% + 4px)));
+    transform: translateX(calc(var(--segment) * (100% + 2px)));
     transition: transform 420ms var(--oc-glass-ease), opacity var(--oc-glass-quick) ease;
   }
   [data-slot="tabs-list"][data-variant="segmented"]:not(:has([data-state="active"]))::before { opacity: 0; }
@@ -234,7 +241,7 @@ fieldset { min-inline-size: 0; }
    slides when the value changes. Until measured, the :has() indicator or the active trigger's own fill shows. */
 .oc-tabs-indicator { display: none; }
 [data-slot="tabs-list"][data-variant="segmented"][data-measured="true"] .oc-tabs-indicator {
-  display: block; position: absolute; z-index: -1; top: 4px; bottom: 4px; left: 0; width: var(--indicator-width, 0px);
+  display: block; position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 0; width: var(--indicator-width, 0px);
   border: 1px solid var(--oc-glass-pill-navy-edge); border-radius: var(--oc-radius-full); background: var(--oc-glass-pill-navy); box-shadow: var(--oc-glass-pill-navy-depth);
   transform: translateX(var(--indicator-x, 0px)); pointer-events: none;
   transition: transform 420ms var(--oc-glass-ease), width 420ms var(--oc-glass-ease);
@@ -268,7 +275,7 @@ fieldset { min-inline-size: 0; }
    including on phones. */
 [data-slot="tooltip-content"] { border: 1px solid var(--oc-glass-navy-edge); background: var(--oc-glass-navy-frosted-material); color: var(--oc-glass-cream); box-shadow: var(--oc-glass-navy-depth); }
 [data-slot="tooltip-content"] > svg, [data-slot="tooltip-content"] [class*="fill-foreground"] { background: var(--oc-glass-navy-solid); fill: var(--oc-glass-navy-solid); }
-.toaster [data-sonner-toast][data-type="default"], .toaster [data-sonner-toast]:not([data-type]) { border-color: var(--oc-glass-light-edge); box-shadow: var(--oc-glass-menu-depth); -webkit-backdrop-filter: var(--oc-glass-light-filter); backdrop-filter: var(--oc-glass-light-filter); }
+.toaster [data-sonner-toast][data-type="default"], .toaster [data-sonner-toast]:not([data-type]) { border-color: var(--oc-control-edge); box-shadow: var(--oc-glass-menu-depth); -webkit-backdrop-filter: var(--oc-glass-light-filter); backdrop-filter: var(--oc-glass-light-filter); }
 .oc-empty-state[data-tone="outlined"] { border: 1px solid var(--oc-surface-glass-edge); background: var(--oc-surface-glass); box-shadow: var(--oc-surface-glass-depth); }
 .oc-empty-state[data-tone="subtle"] { background: var(--oc-surface-glass-track); }
 
@@ -291,7 +298,7 @@ fieldset { min-inline-size: 0; }
   [data-variant="glass-navy"] :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; box-shadow: var(--focus-halo-outset) }
 
   [data-slot="switch"] {
-    position: relative; border: 1px solid var(--input); border-radius: var(--oc-radius-full); background: var(--oc-glass-light-material); box-shadow: var(--oc-glass-field-depth);
+    position: relative; border: 1px solid var(--input); border-radius: var(--oc-radius-full); background: var(--oc-control-fill); box-shadow: var(--oc-glass-field-depth);
     outline-offset: 2px; transition: background-color var(--oc-glass-quick) var(--oc-glass-ease), border-color var(--oc-glass-quick) var(--oc-glass-ease);
   }
   [data-slot="switch"]::after { content: ""; position: absolute; inset: min(0px, calc((100% - 2.75rem) / 2)); }
@@ -336,3 +343,15 @@ fieldset { min-inline-size: 0; }
    overlaps the space above, so a page that opens with breadcrumbs starts the same distance below the header as any other. */
 .oc-breadcrumbs ol { margin-block-start: calc((1lh - 2.75rem) / 2); }
 @media (prefers-reduced-motion: reduce) { .oc-breadcrumbs a { transition: none; } }
+
+/* Touch: segmented tabs grow to a 44px target. */
+@media (max-width: 767px), (pointer: coarse) {
+  [data-slot="tabs-list"][data-variant="segmented"] { height: 50px; min-height: 50px; }
+  [data-slot="tabs-list"][data-variant="segmented"] [data-slot="tabs-trigger"] { height: 44px; min-height: 44px; }
+}
+
+/* Every disclosure in the app opens with the same caret instead of the browser's triangle. */
+[data-product-shell] summary:not(.list-none, .inline-flex, .oc-faq-entry > *, .vr-more-actions > *, .oc-task-project > *) { list-style: none; }
+[data-product-shell] summary:not(.list-none, .inline-flex, .oc-faq-entry > *, .vr-more-actions > *, .oc-task-project > *)::-webkit-details-marker { display: none; }
+[data-product-shell] summary:not(.list-none, .inline-flex, .oc-faq-entry > *, .vr-more-actions > *, .oc-task-project > *)::before { content: ""; display: inline-block; width: .4rem; height: .4rem; margin: 0 .625rem .125rem .125rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+[data-product-shell] details[open] > summary:not(.list-none, .inline-flex, .oc-faq-entry > *, .vr-more-actions > *, .oc-task-project > *)::before { transform: rotate(45deg); }

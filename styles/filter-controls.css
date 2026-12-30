@@ -9,7 +9,7 @@
 .oc-segmented-control :is(button, a)[data-selected] .oc-segment-count { opacity: .9; }
 
 /* Navigating section tabs share the segmented track; links take the segment look. */
-.oc-section-tabs > a[data-segment] { position: relative; z-index: 1; display: inline-flex; flex: 1 0 auto; align-items: center; justify-content: center; min-width: max-content; min-height: 36px; padding: .375rem 1rem; border-radius: var(--oc-radius-full); color: var(--primary); font-size: var(--oc-text-small); font-weight: var(--oc-weight-medium); white-space: nowrap; text-decoration: none; transition: color var(--oc-glass-quick) var(--oc-glass-ease), background-color var(--oc-glass-quick) var(--oc-glass-ease); }
+.oc-section-tabs > a[data-segment] { position: relative; z-index: 1; display: inline-flex; flex: 1 0 auto; align-items: center; justify-content: center; min-width: max-content; min-height: 32px; padding: .25rem .875rem; border-radius: var(--oc-radius-full); color: var(--primary); font-size: var(--oc-text-small); font-weight: var(--oc-weight-medium); white-space: nowrap; text-decoration: none; transition: color var(--oc-glass-quick) var(--oc-glass-ease), background-color var(--oc-glass-quick) var(--oc-glass-ease); }
 .oc-section-tabs > a[data-selected] { color: var(--oc-glass-cream); background: var(--oc-glass-pill-navy); box-shadow: var(--oc-glass-pill-navy-depth); }
 .oc-section-tabs[data-measured="true"] > a[data-selected] { background: transparent; box-shadow: none; }
 .oc-section-tabs > a:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; box-shadow: var(--focus-halo-inset-4); }
@@ -18,8 +18,7 @@
 @media (max-width: 767px) { .oc-section-tabs { width: 100%; } }
 
 /* FilterChips' "+N more" sits in the track as one more chip. */
-.oc-segmented-control .oc-filter-chips-more { position: relative; z-index: 1; flex: 0 0 auto; min-height: 36px; padding: .375rem .875rem; border: 1px dashed var(--oc-glass-light-edge); border-radius: var(--oc-radius-full); color: var(--primary); font-size: var(--oc-text-small); font-weight: var(--oc-weight-semibold); white-space: nowrap; }
-.oc-segmented-control:not([data-size="compact"]) .oc-filter-chips-more { min-height: 44px; }
+.oc-segmented-control .oc-filter-chips-more { position: relative; z-index: 1; flex: 0 0 auto; min-height: 36px; padding: .375rem .875rem; border: 1px dashed var(--oc-control-edge); border-radius: var(--oc-radius-full); color: var(--primary); font-size: var(--oc-text-small); font-weight: var(--oc-weight-semibold); white-space: nowrap; }
 .oc-segmented-control .oc-filter-chips-more:hover { background: var(--oc-glass-hover-tint); }
 .oc-segmented-control .oc-filter-chips-more:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; box-shadow: var(--focus-halo-inset-4); }
 
@@ -31,8 +30,8 @@
 /* These restyle Radix wrappers that already carry Tailwind utilities (w-72 p-4, h-[1.15rem] w-8, px-3 h-10),
    so they stay unlayered to win over those utilities. */
 /* PillSelect: a pill trigger on the same track; the menu is the frosted overlay material. */
-[data-slot="select-trigger"].oc-pill-select-trigger { min-height: 46px; height: auto; gap: .5rem; padding: .5rem .875rem .5rem 1.125rem; border: 1px solid var(--oc-glass-light-edge); border-radius: var(--oc-radius-full); background: var(--oc-glass-light-material); box-shadow: var(--oc-glass-light-depth); color: var(--primary); font-weight: var(--oc-weight-medium); }
-[data-slot="select-trigger"].oc-pill-select-trigger[data-pill-size="compact"] { min-height: 40px; }
+[data-slot="select-trigger"].oc-pill-select-trigger { min-height: var(--oc-control-height); height: auto; gap: .375rem; padding: .375rem .75rem .375rem .875rem; border: 1px solid var(--oc-control-edge); border-radius: var(--oc-radius-full); background: var(--oc-control-fill); box-shadow: var(--oc-control-depth); color: var(--primary); font-weight: var(--oc-weight-medium); }
+[data-slot="select-trigger"].oc-pill-select-trigger[data-pill-size="compact"] { min-height: var(--oc-control-height); }
 [data-slot="select-trigger"].oc-pill-select-trigger[data-active] { border-color: var(--oc-glass-pill-navy-edge); background: var(--oc-glass-pill-navy); box-shadow: var(--oc-glass-pill-navy-depth); color: var(--oc-glass-cream); }
 [data-slot="select-trigger"].oc-pill-select-trigger[data-active] svg { color: var(--oc-glass-cream); opacity: .8; }
 [data-slot="select-trigger"].oc-pill-select-trigger:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -42,18 +41,18 @@
 [data-active] > .oc-pill-select-prefix { color: inherit; opacity: .78; }
 .oc-pill-select-content { max-height: min(22rem, var(--radix-select-content-available-height)); border-radius: var(--oc-radius-lg); }
 
-/* Toggle: the whole pill is the target; the switch inside is the navy pill when on. */
-.oc-toggle { display: inline-flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 46px; padding: .25rem .375rem .25rem 1.125rem; border: 1px solid var(--oc-glass-light-edge); border-radius: var(--oc-radius-full); background: var(--oc-glass-light-material); box-shadow: var(--oc-glass-light-depth); }
+/* Toggle: a label and its switch, no container. The switch is the navy pill when on; the label is part of the target. */
+.oc-toggle { display: inline-flex; align-items: center; justify-content: space-between; gap: .625rem; min-height: var(--oc-control-height); }
 .oc-toggle-text { display: grid; min-width: 0; }
 .oc-toggle-label { color: var(--primary); font-size: var(--oc-text-small); font-weight: var(--oc-weight-medium); cursor: pointer; }
 .oc-toggle-description { color: var(--muted-foreground); font-size: var(--oc-size-13); }
 .oc-toggle[data-disabled] { opacity: .5; }
-[data-slot="switch"].oc-toggle-switch { position: relative; width: 2.75rem; height: 1.625rem; padding: 2px; border-radius: var(--oc-radius-full); }
+[data-slot="switch"].oc-toggle-switch { position: relative; width: 2.25rem; height: 1.375rem; padding: 2px; border-radius: var(--oc-radius-full); }
 /* The phone rule that gives every product button a 44px minimum would turn these into circles; the Toggle pill
    and the clear button's ::after already give each a 44px target. */
 [data-slot="switch"].oc-toggle-switch, .oc-search-field .oc-search-field-clear { min-width: 0; min-height: 0; }
-.oc-toggle-switch [data-slot="switch-thumb"] { width: 1.25rem; height: 1.25rem; translate: 0 0; transition: translate var(--oc-glass-quick) var(--oc-glass-ease), background-color var(--oc-glass-quick) var(--oc-glass-ease); }
-.oc-toggle-switch [data-slot="switch-thumb"][data-state="checked"] { translate: 1.125rem 0; background: var(--oc-glass-cream); }
+.oc-toggle-switch [data-slot="switch-thumb"] { width: 1rem; height: 1rem; translate: 0 0; transition: translate var(--oc-glass-quick) var(--oc-glass-ease), background-color var(--oc-glass-quick) var(--oc-glass-ease); }
+.oc-toggle-switch [data-slot="switch-thumb"][data-state="checked"] { translate: .875rem 0; background: var(--oc-glass-cream); }
 [data-slot="switch"].oc-toggle-switch[data-state="checked"] { border-color: var(--oc-glass-pill-navy-edge); background: var(--oc-glass-pill-navy); box-shadow: var(--oc-glass-pill-navy-depth); }
 
 /* FilterPopover / bottom sheet: always inside the viewport, scrolls internally. */
@@ -66,21 +65,21 @@
 [data-slot="sheet-content"].oc-filter-sheet { max-height: 88dvh; gap: 0; padding: 1.75rem 1rem calc(1rem + env(safe-area-inset-bottom)); border-radius: var(--oc-radius-lg) var(--oc-radius-lg) 0 0; }
 .oc-filter-sheet .oc-filter-panel-body { padding-inline: 0; }
 .oc-filter-sheet .oc-filter-panel-footer { padding-inline: 0; }
-.oc-filter-field { display: grid; gap: .5rem; }
-.oc-filter-field-label { color: var(--muted-foreground); font-size: var(--oc-size-13); font-weight: var(--oc-weight-semibold); letter-spacing: .02em; text-transform: uppercase; }
+.oc-filter-field { display: grid; gap: .25rem; }
+.oc-filter-field-label { color: var(--muted-foreground); font-size: var(--oc-size-13); font-weight: var(--oc-weight-medium); }
 
 /* DateField: the DatePicker trigger as a pill on the segmented track. */
-.oc-date-picker-trigger[data-variant="pill"] { min-height: 46px; padding-inline: 1rem 1.125rem; border-color: var(--oc-glass-light-edge); border-radius: var(--oc-radius-full); background: var(--oc-glass-light-material); box-shadow: var(--oc-glass-light-depth); color: var(--primary); font-size: var(--oc-text-small); font-weight: var(--oc-weight-medium); }
+.oc-date-picker-trigger[data-variant="pill"] { min-height: var(--oc-control-height); padding-inline: .75rem .875rem; border-color: var(--oc-control-edge); border-radius: var(--oc-radius-full); background: var(--oc-control-fill); box-shadow: var(--oc-control-depth); color: var(--primary); font-size: var(--oc-text-small); font-weight: var(--oc-weight-medium); }
 .oc-date-picker-trigger[data-variant="pill"][data-empty="false"] { border-color: var(--oc-glass-pill-navy-edge); background: var(--oc-glass-pill-navy); box-shadow: var(--oc-glass-pill-navy-depth); color: var(--oc-glass-cream); }
 .oc-date-picker-trigger[data-variant="pill"][data-empty="false"] svg { color: var(--oc-glass-cream); }
 .oc-date-picker-trigger[data-variant="pill"][data-empty="false"]:focus-visible { outline-color: var(--ring); box-shadow: var(--focus-halo-outset); }
 
 @layer components {
   /* SearchField: the segmented track's material and height, fully rounded. */
-  .oc-search-field { position: relative; display: flex; align-items: center; min-width: 0; min-height: 46px; padding-inline: .875rem .375rem; border: 1px solid var(--oc-glass-light-edge); border-radius: var(--oc-radius-full); background: var(--oc-glass-light-material); box-shadow: var(--oc-glass-light-depth); color: var(--foreground); transition: box-shadow var(--oc-glass-quick) var(--oc-glass-ease), border-color var(--oc-glass-quick) var(--oc-glass-ease); }
+  .oc-search-field { position: relative; display: flex; align-items: center; min-width: 0; min-height: var(--oc-control-height); padding-inline: .75rem .375rem; border: 1px solid var(--oc-control-edge); border-radius: var(--oc-radius-full); background: var(--oc-control-fill); box-shadow: var(--oc-control-depth); color: var(--foreground); transition: box-shadow var(--oc-glass-quick) var(--oc-glass-ease), border-color var(--oc-glass-quick) var(--oc-glass-ease); }
   .oc-search-field:focus-within { border-color: var(--primary); outline: 2px solid var(--ring); outline-offset: 2px; }
   .oc-search-field-icon { width: 1rem; height: 1rem; flex: none; color: var(--muted-foreground); }
-  .oc-search-field-input { flex: 1; min-width: 0; height: 44px; padding-inline: .625rem .25rem; border: 0; background: transparent; color: inherit; font-size: var(--oc-text-small); outline: none; }
+  .oc-search-field-input { flex: 1; min-width: 0; height: calc(var(--oc-control-height) - 2px); padding-inline: .5rem .25rem; border: 0; background: transparent; color: inherit; font-size: var(--oc-text-small); outline: none; }
   .oc-search-field-input::placeholder { color: var(--muted-foreground); }
   .oc-search-field-input::-webkit-search-cancel-button { appearance: none; }
   .oc-search-field-clear { position: relative; display: inline-grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: var(--oc-radius-full); color: var(--muted-foreground); }
@@ -97,7 +96,7 @@
   .oc-range-slider-label { color: var(--foreground); font-size: var(--oc-text-small); font-weight: var(--oc-weight-medium); }
   .oc-range-slider-value, .oc-range-slider-input { min-width: 4.5rem; min-height: 2rem; padding: .25rem .75rem; border-radius: var(--oc-radius-full); font-size: var(--oc-text-small); font-variant-numeric: tabular-nums; text-align: center; }
   .oc-range-slider-value { border: 1px solid var(--oc-glass-pill-navy-edge); background: var(--oc-glass-pill-navy); box-shadow: var(--oc-glass-pill-navy-depth); color: var(--oc-glass-cream); font-weight: var(--oc-weight-semibold); cursor: text; }
-  .oc-range-slider[data-empty] .oc-range-slider-value { border-color: var(--oc-glass-light-edge); background: var(--oc-glass-light-material); box-shadow: var(--oc-glass-light-depth); color: var(--muted-foreground); font-weight: var(--oc-weight-medium); }
+  .oc-range-slider[data-empty] .oc-range-slider-value { border-color: var(--oc-control-edge); background: var(--oc-control-fill); box-shadow: var(--oc-control-depth); color: var(--muted-foreground); font-weight: var(--oc-weight-medium); }
   .oc-range-slider-value:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; box-shadow: var(--focus-halo-outset); }
   .oc-range-slider[data-empty] .oc-range-slider-value:focus-visible { outline-color: var(--ring); box-shadow: var(--focus-halo-outset); }
   .oc-range-slider-input { width: 6.5rem; border: 1px solid var(--primary); background: var(--card); color: var(--foreground); box-shadow: var(--oc-glass-field-depth); outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -130,7 +129,7 @@
   .oc-stepper-marker { display: inline-grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; border: 1.5px solid var(--border); border-radius: var(--oc-radius-full); background: var(--card); font-size: var(--oc-text-caption); font-weight: var(--oc-weight-semibold); font-variant-numeric: tabular-nums; }
   .oc-stepper-marker svg { width: .875rem; height: .875rem; }
   .oc-stepper li[data-complete] .oc-stepper-marker { border-color: var(--primary); color: var(--primary); }
-  .oc-stepper-step[aria-current="step"] .oc-stepper-marker { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
+  .oc-stepper li .oc-stepper-step[aria-current="step"] .oc-stepper-marker { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
   .oc-stepper-badge { display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; padding-inline: .375rem; border-radius: var(--oc-radius-full); background: var(--muted); color: var(--muted-foreground); font-size: var(--oc-text-caption); font-weight: var(--oc-weight-semibold); font-variant-numeric: tabular-nums; }
   .oc-stepper-step[aria-current="step"] .oc-stepper-badge { background: var(--primary); color: var(--primary-foreground); }
   @media (max-width: 640px) {
@@ -138,8 +137,8 @@
     .oc-stepper li:not([data-active]) .oc-stepper-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .oc-stepper li:not([data-active]) .oc-stepper-step { padding-inline-end: .25rem; }
   }
-  .oc-stepper-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding-top: 1rem; border-top: 1px solid var(--border); }
-  .oc-stepper-nav > :last-child { margin-inline-start: auto; }
+  .oc-stepper-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+  .oc-stepper-nav > :last-child:not(:first-child) { margin-inline-start: auto; }
 
   /* Count tiles (Home → Team tasks): a number over its label, each a link to the filtered list. */
   .oc-count-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 0; padding: 0; list-style: none; }
@@ -175,12 +174,12 @@
 }
 
 /* A free-text filter field (e.g. Location) on the pill track. Unlayered: Input carries Tailwind utilities. */
-[data-slot="input"].oc-pill-input { min-height: 46px; padding-inline: 1.125rem; border-color: var(--oc-glass-light-edge); border-radius: var(--oc-radius-full); background: var(--oc-glass-light-material); box-shadow: var(--oc-glass-light-depth); }
+[data-slot="input"].oc-pill-input { min-height: var(--oc-control-height); padding-inline: .875rem; border-color: var(--oc-control-edge); border-radius: var(--oc-radius-full); background: var(--oc-control-fill); box-shadow: var(--oc-control-depth); }
 [data-slot="input"].oc-pill-input:focus-visible { border-color: var(--primary); outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (forced-colors: active) { [data-slot="input"].oc-pill-input { border: 1px solid CanvasText; } }
 
 /* Icon-only view switch (List / Kanban / Ranked): square segments, never stretched to full width. */
-.oc-segmented-control.oc-view-switch button { min-width: 44px; padding-inline: .625rem; }
+.oc-segmented-control.oc-view-switch button { min-width: 40px; padding-inline: .5rem; }
 .oc-segmented-control.oc-view-switch .oc-segment-icon { margin-inline-end: 0; }
 .oc-segmented-control.oc-view-switch .oc-segment-icon svg { width: 1.125rem; height: 1.125rem; }
 @media (max-width: 767px) { .oc-segmented-control.oc-view-switch { width: fit-content; } }
@@ -243,3 +242,10 @@
 /* Public profile: while a draft recovery choice is pending the fields are locked, but saved values must still read as
    values, not as placeholders or empty inputs (UI audit item 12). The bar above explains the lock. */
 .oc-profile-fieldset:disabled :is(input, textarea, select, button[role="combobox"]) { opacity: 1; color: var(--foreground); background-color: var(--muted); cursor: not-allowed; }
+
+/* Touch: every filter control grows to the 44px target; a mouse gets the compact height. */
+@media (max-width: 767px), (pointer: coarse) {
+  [data-slot="select-trigger"].oc-pill-select-trigger, .oc-toggle, .oc-date-picker-trigger[data-variant="pill"], .oc-search-field, [data-slot="input"].oc-pill-input { min-height: 44px; }
+  .oc-search-field .oc-search-field-input { height: 42px; }
+  .oc-section-tabs > a[data-segment], .oc-segmented-control .oc-filter-chips-more, .oc-segmented-control.oc-view-switch button { min-height: 44px; }
+}

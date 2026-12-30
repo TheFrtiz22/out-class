@@ -116,7 +116,7 @@ test('a club\'s custom rejection letter stands in until it edits "didn\'t advanc
   assert.equal(s.letters[0].decision, 'REJECTED')
 
   const editor = fs.readFileSync('components/communications/template-editor.tsx', 'utf8')
-  assert.match(editor, /notAdvancedUsesRejection\(templates\)\?"Until you edit this, applicants who don't advance get your rejection letter\."/)
+  assert.match(editor, /notAdvancedUsesRejection\(templates\)\?"Uses your rejection letter until you edit this\."/)
 })
 
 test('a round from another club gives no round name and is treated as a final rejection', async () => {

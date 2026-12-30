@@ -137,7 +137,7 @@ test('#24 the application deadline is shown and entered in the editor\'s saved t
   assert.match(src, /const localDate = \(date: Date \| string \| null, zone: string\) => deadlineInputValue\(date, zone\)/)
   assert.match(src, /const due = deadline \? resolveDeadline\(deadline, zone\) : null;/, 'a skipped or repeated time is refused before saving')
   assert.match(src, /deadline: due\?\.at \? due\.at\.toISOString\(\) : null,/, 'the typed wall time is sent as one UTC instant')
-  assert.match(src, /Deadline \(optional, \{wallTimeZoneName\(deadline, zone\)\}\)/, 'the field names the zone it is typed in')
+  assert.match(src, /Deadline <span[^>]*>\(\{wallTimeZoneName\(deadline, zone\)\}\)/, 'the field names the zone it is typed in')
   assert.doesNotMatch(src, /getTimezoneOffset|your local time/)
 })
 

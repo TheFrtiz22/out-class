@@ -86,7 +86,7 @@ export function ReviewGrading({ clubId, app, roundName, rubric, memberId, reason
   return <section className="oc-review-grading" aria-labelledby="grading-heading" data-autosave-editor="true" onBlur={canEvaluate ? save.onBlur : undefined} data-unsaved={canEvaluate && JSON.stringify(draft) !== base || undefined}>
     <div className="flex items-baseline justify-between gap-2"><h3 id="grading-heading" className="oc-review-panel-heading">Grade</h3>{canEvaluate && <AutosaveStatus save={save} />}</div>
     {!canEvaluate && (onAssignSelf && !submittedHere
-      ? <div className="flex flex-wrap items-center gap-2"><p className="text-xs text-muted-foreground" data-assign-self-hint>You’re not on this applicant’s panel yet. Assign yourself to grade them.</p><Button type="button" variant="outline" size="sm" disabled={assigning || disabled} onClick={() => void assignSelf()}>{assigning ? "Assigning…" : "Assign me"}</Button></div>
+      ? <div className="flex flex-wrap items-center gap-2"><p className="text-xs text-muted-foreground" data-assign-self-hint>Assign yourself to grade this applicant.</p><Button type="button" variant="outline" size="sm" disabled={assigning || disabled} onClick={() => void assignSelf()}>{assigning ? "Assigning…" : "Assign me"}</Button></div>
       : <p className="text-xs text-muted-foreground">{reason}</p>)}
     <div className="oc-review-categories">
       {entries.map(item => <div key={item.id} className="oc-review-category">
@@ -110,13 +110,13 @@ export function ReviewGrading({ clubId, app, roundName, rubric, memberId, reason
       </div>
       {canEvaluate && rubric.categories.length > 1 && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => set(draft.override ? { override: false } : { override: true, overall: computed === null ? "" : String(computed) })}>{draft.override ? "Use average" : "Edit"}</Button>}
     </div>}
-    {stored !== null && overall !== null && Math.abs(stored - overall) > 0.001 && <p className="text-xs text-muted-foreground">Ratings record this as {stored.toFixed(1)} (scores are kept in half points from 1 to 10).</p>}
+    {stored !== null && overall !== null && Math.abs(stored - overall) > 0.001 && <p className="text-xs text-muted-foreground">Saved as {stored.toFixed(1)} (half points, 1 to 10).</p>}
     {overallInvalid && <p role="alert" className="text-control text-destructive">Enter an overall score from 0 to 10.</p>}
     <Label htmlFor="grade-notes" className="text-xs text-muted-foreground">Comment (optional)</Label>
     <Textarea id="grade-notes" rows={3} className="min-h-20 resize-y" value={draft.notes} disabled={!canEvaluate || busy || !save.ready || save.recovery != null} onChange={event => set({ notes: event.target.value })} />
     {canEvaluate && <div className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" disabled={!ready} onClick={() => void submit()}>{busy ? "Submitting…" : "Submit grade"}</Button>
-      <span className="text-xs text-muted-foreground">Updates the Rating column. Submitted grades can’t be changed.</span>
+      <span className="text-xs text-muted-foreground">You can’t change a grade after you submit it.</span>
     </div>}
     {message && <p role="status" className="text-xs">{message}</p>}
   </section>

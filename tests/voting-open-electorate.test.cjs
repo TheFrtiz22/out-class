@@ -108,7 +108,7 @@ test('the setup page shows the open-electorate text instead of a voter picker',(
  assert.doesNotMatch(src+panel,/Search voters|Select all voters|Clear voters|E-board|setVoters|voterSearch|participantIds/);
  // Who can vote is listed by role in tests/voting-leaders-vote.test.cjs.
  assert.match(panel,/<strong>\{pluralize\(data\.joinableVoterCount, "member"\)\}<\/strong> can join with the join QR and vote, including people who arrive late\./);
- assert.match(panel,/Alumni and applicants can’t vote\. Late arrivals vote from the applicant on screen onward\./);
+ assert.match(panel,/Alumni and applicants can’t vote\./);
  assert.match(src,/\{pluralize\(applicants\.length,"applicant"\)\} · \{pluralize\(data\.joinableVoterCount,"member"\)\} can vote · \{target\?`target \$\{target\}`:'no target'\}/);
  assert.match(fs.readFileSync('components/live-voting/room-view.tsx','utf8'),/\{room\.participation\.voted\} of \{room\.participation\.eligible\} in the room voted/);
 });

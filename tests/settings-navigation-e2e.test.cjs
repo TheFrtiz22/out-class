@@ -152,7 +152,7 @@ test('settings and authenticated navigation across roles, saves, history and res
     assert.ok(!(await studentPage.getByRole('navigation', { name: 'Personal settings', exact: true }).textContent()).includes('Organization settings'));
     await open(studentPage, `/club/${first.id}/workspace?section=settings&setting=application`);
     await studentPage.getByRole('alert').filter({ hasText: 'This section isn’t available' }).waitFor();
-    assert.equal(await studentPage.getByRole('button', { name: 'Publish application changes' }).count(), 0);
+    assert.equal(await studentPage.getByRole('button', { name: 'Publish' }).count(), 0);
     await assert.rejects(call(student, 'club-settings', 'getApplicationSettings', first.id));
   });
   const leaderPage = await session(leader);
@@ -160,8 +160,8 @@ test('settings and authenticated navigation across roles, saves, history and res
     await open(leaderPage, `/club/${first.id}/workspace?section=settings&setting=application`);
     const openApplications = leaderPage.getByLabel('Applications open', { exact: true });
     await openApplications.uncheck();
-    await leaderPage.getByRole('button', { name: 'Publish application changes', exact: true }).click();
-    await leaderPage.getByText('Application settings saved. Students now see this configuration.', { exact: true }).waitFor();
+    await leaderPage.getByRole('button', { name: 'Publish', exact: true }).click();
+    await leaderPage.getByText('Published. Students see these questions now.', { exact: true }).waitFor();
     assert.equal((await db.club.findUniqueOrThrow({ where: { id: first.id } })).applicationOpen, false);
     assert.equal((await db.club.findUniqueOrThrow({ where: { id: second.id } })).applicationOpen, true);
     await leaderPage.locator('header [data-workspace-kind="leader"] a[aria-haspopup="menu"]').click();

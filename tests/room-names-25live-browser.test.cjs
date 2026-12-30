@@ -16,7 +16,7 @@ test('browser: 25Live notice, post-save reminder, inline rename (Enter/Escape/bl
   await page.getByRole('button',{name:'Add interview times',exact:true}).click()
   const dialog=page.getByRole('dialog');await dialog.getByRole('textbox',{name:'Where',exact:true}).fill('Synthetic Hall A')
   await dialog.getByRole('button',{name:'Save times & continue',exact:true}).click()
-  const reminder=page.getByRole('status').filter({hasText:'Saved in OutClass. Don’t forget to book this room on 25Live.'});await reminder.waitFor()
+  const reminder=page.getByRole('status').filter({hasText:'Saved. Now book the room on 25Live.'});await reminder.waitFor()
   assert.equal(await reminder.getByRole('link',{name:/Book on 25Live/}).getAttribute('href'),'https://25live.collegenet.com/pro/virginia#!/home/dash')
 
   const roomId=f.state().interviewRooms.find(r=>r.name==='Synthetic Hall A').id,room=()=>f.state().interviewRooms.find(r=>r.id===roomId)

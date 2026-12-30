@@ -31,7 +31,7 @@ export function AdditionalObservations({clubId,applicationId,onSaved,embedded=fa
  }
  return <section aria-label="Additional observations" className={embedded?"space-y-3":"space-y-3 border-t pt-3"}>
   <header className={`flex items-center gap-2 ${embedded?"justify-end":"justify-between"}`}>{!embedded&&<h3 className="text-sm font-medium">Additional observations</h3>}{rows&&!open&&<Button ref={addControl} size="sm" variant="ghost" onClick={e=>edit(null,e.currentTarget)}>Add observation</Button>}</header>
-  {!embedded&&<p className="text-xs text-muted-foreground">Share specific firsthand observations from an interaction. Keep these separate from interview evaluations.</p>}
+  {!embedded&&<p className="text-xs text-muted-foreground">Add what you saw firsthand. Keep interview scores in the interview.</p>}
   {error&&embedded&&!open&&<p role="alert" className="text-sm text-muted-foreground">Couldn’t load observations · <Button size="sm" variant="ghost" className="h-auto px-1 py-0" onClick={()=>setRefresh(v=>v+1)}>Retry</Button></p>}
   {error&&!(embedded&&!open)&&<p role="alert" className="text-sm text-destructive">{error} {open?<><Button type="button" size="sm" variant="ghost" disabled={busy||count>50} onClick={()=>void save(pending.current?.remove??false)}>Retry save</Button><Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>setRefresh(v=>v+1)}>Reload observations</Button></>:<Button size="sm" variant="ghost" onClick={()=>setRefresh(v=>v+1)}>Retry</Button>}</p>}
   {!rows&&!error&&<LoadingState label="Loading observations…" layout="rows" rows={2} />}
@@ -42,7 +42,7 @@ export function AdditionalObservations({clubId,applicationId,onSaved,embedded=fa
    <p id={`${id}-count`} aria-live="polite" className={`text-control ${count>50?'text-destructive':'text-muted-foreground'}`}>{count} / 50 words</p>
    <label className="block text-sm">Interaction context · Optional<input className="mt-1 block w-full rounded border bg-background p-2" value={context} disabled={busy} maxLength={160} onChange={e=>setContext(e.target.value)} placeholder="Club event or conversation"/></label>
    {moderating&&<label className="block text-sm">Moderation reason<input className="mt-1 block w-full rounded border bg-background p-2" required maxLength={500} value={reason} disabled={busy} onChange={e=>setReason(e.target.value)}/></label>}
-   <p id={`${id}-sharing`} className="text-xs text-muted-foreground">Saving shares this observation with authorized applicant reviewers. Locked voting presentations retain their recorded version.</p>
+   <p id={`${id}-sharing`} className="text-xs text-muted-foreground">Reviewers can see this once you save.</p>
    <div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy||!body.trim()||count>50||moderating&&!reason.trim()}>{busy?'Saving…':editing?'Save shared observation':'Save and share'}</Button>{editing&&<Button type="button" variant="outline" size="sm" disabled={busy||moderating&&!reason.trim()} onClick={()=>void save(true)}>Remove observation</Button>}<Button type="button" variant="ghost" size="sm" disabled={busy} onClick={close}>Cancel</Button></div>
   </form>}
  </section>;

@@ -19,7 +19,7 @@ import { ActionWorkflow } from "@/components/product/action-workflow";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { flushEditors } from "@/lib/autosave-navigation";
 import { meetingIsUpcoming } from "@/lib/meeting-presentation";
-import { CalendarClock, CalendarDays, MapPin, ArrowRight, Plus } from "@/components/icons";
+import { CalendarClock, ArrowRight, Plus } from "@/components/icons";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRevalidate } from "@/hooks/use-revalidate";
 import { useDemoMode } from "@/contexts/demo-context";
@@ -47,6 +47,7 @@ import { PillSelect } from "@/components/ui/pill-select";
 import { Toggle } from "@/components/ui/toggle";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { DateChip } from "@/components/product/dashboard/dashboard";
 import { PageHeader } from "@/components/ui/page-header";
 // The planner (heatmap and its reads) loads only when a leader opens it.
 const MeetingTimePlanner = dynamic(() => import("@/components/availability/meeting-time-planner").then(module => module.MeetingTimePlanner), { loading: () => <LoadingState label="Loading member availability…" layout="calendar" calendarView="week" /> });
@@ -89,13 +90,13 @@ export function MeetingList({ clubId, clubIds, filters, embedded = false, initia
   return <section className="oc-workspace-stack max-w-[var(--oc-content-width)]">
     {!embedded && <PageHeader title="Club meetings" action={clubId ? <Link className="text-sm underline" href="/meetings">All available meetings</Link> : undefined} />}
     {notice && <p role="status" className="text-sm">{notice}</p>}
-    <div className="oc-meeting-toolbar flex flex-wrap items-center gap-3 border-b pb-4">
+    <div className="oc-meeting-toolbar flex flex-wrap items-center gap-3">
       <div role="toolbar" aria-label="Meeting filters" className="flex flex-wrap items-center gap-3">
         {filters}
         <Toggle label="Show past" checked={period === "past"} onCheckedChange={past => setPeriod(past ? "past" : "upcoming")} />
         <PillSelect label="Audience" prefix="Audience" size="compact" active={audience !== "ALL"} value={audience} onChange={value => setAudience(value as typeof audience)} options={[{ value: "ALL", label: "All" }, { value: "RECRUITMENT", label: "Recruitment / Interest" }, { value: "MEMBERS", label: "Members" }]} />
       </div>
-      {!personalOnly && clubId && hasPermission(member, "meetings.manage") && <div className="ms-auto flex flex-wrap items-center gap-2"><ActionWorkflow presentation="sheet" title="Find a meeting time" description="See when your active members are free, from the weekly availability they’ve saved." trigger={<><CalendarClock size={16} aria-hidden="true" />Find a meeting time</>}><MeetingTimePlanner clubId={clubId} /></ActionWorkflow><MeetingCreateAction clubId={clubId} initialOpen={openCreate} onSaved={() => { setPeriod("upcoming"); setAudience("ALL"); setNotice("Meeting created."); setRefresh(v => v + 1) }} /></div>}
+      {!personalOnly && clubId && hasPermission(member, "meetings.manage") && <div className="ms-auto flex flex-wrap items-center gap-2"><ActionWorkflow presentation="sheet" title="Find a meeting time" description="See when members are free." trigger={<><CalendarClock size={16} aria-hidden="true" />Find a meeting time</>}><MeetingTimePlanner clubId={clubId} /></ActionWorkflow><MeetingCreateAction clubId={clubId} initialOpen={openCreate} onSaved={() => { setPeriod("upcoming"); setAudience("ALL"); setNotice("Meeting created."); setRefresh(v => v + 1) }} /></div>}
     </div>
 
     {loading && <LoadingState label="Loading meetings…" layout="schedule" rows={3} />}
@@ -104,10 +105,14 @@ export function MeetingList({ clubId, clubIds, filters, embedded = false, initia
       // Unfiltered: no audience to blame, so the empty state doesn't name one.
       ? <EmptyState tone="outlined" density="compact" align="start" title={`No ${period} meetings`} description={period === "upcoming" ? "Nothing is scheduled yet." : "No meetings have happened yet."} />
       : <EmptyState tone="outlined" density="compact" align="start" title={`No ${period} meetings for this audience`} description={period === "upcoming" ? "Nothing is scheduled for this audience yet." : "No meetings for this audience have happened yet."} />)}
-    <ul className="oc-meeting-list grid gap-2">{visible.map(meeting => <li key={meeting.id} className="min-w-0">
-      <button type="button" onClick={() => setActiveId(meeting.id)} className="oc-content-panel group flex w-full text-left gap-3 hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:px-5 sm:py-4"><CalendarDays aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" /><div className="min-w-0 flex-1"><p className="text-xs text-muted-foreground">{!clubId && `${meeting.club.name} · `}{meeting.audience === "MEMBERS" ? "Members" : "Recruitment / Interest"}{meeting.recap?.trim() ? " · Recap available" : ""}</p><h3 className="oc-card-heading mt-1 break-words">{meeting.title}</h3><p className="mt-1.5 flex flex-wrap items-start gap-x-4 gap-y-1 text-sm"><span>{formatDateTime(meeting.date, timeZone, { day: "weekday", zone: "short" })}{meeting.endDate && ` – ${formatDateTime(meeting.endDate, timeZone, { day: "weekday", zone: "short" })}`}</span><span className="flex min-w-0 items-start gap-1.5 break-words text-muted-foreground"><MapPin aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />{meeting.location}</span></p><span className="sr-only">Open agenda, resources and attendance</span></div><ArrowRight aria-hidden="true" className="mt-1 size-4 shrink-0" /></button>
+    {!!visible.length && <ul className="oc-meeting-list">{visible.map(meeting => <li key={meeting.id}>
+      <button type="button" onClick={() => setActiveId(meeting.id)} className="oc-meeting-row">
+        <DateChip at={new Date(meeting.date)} timeZone={timeZone} />
+        <div className="min-w-0"><h3 className="break-words">{meeting.title}</h3><p className="oc-meeting-meta"><span>{formatDateTime(meeting.date, timeZone, { day: "weekday", zone: "short" })}{meeting.endDate && ` – ${formatDateTime(meeting.endDate, timeZone, { day: "weekday", zone: "short" })}`}</span><span>{meeting.location}</span><span>{!clubId && `${meeting.club.name} · `}{meeting.audience === "MEMBERS" ? "Members" : "Recruitment / Interest"}{meeting.recap?.trim() ? " · Recap available" : ""}</span></p><span className="sr-only">Open agenda, resources and attendance</span></div>
+      </button>
       {!personalOnly && hasPermission(user?.memberships.find(m => m.clubId === meeting.clubId), "meetings.attendance") && <MeetingAttendanceState key={`${meeting.id}:${refresh}`} meeting={meeting} polling={pollingId === meeting.id} onOpen={setPollingId} />}
-    </li>)}</ul>
+      <ArrowRight aria-hidden="true" className="oc-meeting-arrow size-4" />
+    </li>)}</ul>}
     <Sheet open={!!activeId} onOpenChange={open => { if (!open && !document.querySelector('[data-saving="true"]')) void flushEditors().then(() => setActiveId(null)).catch(() => {}) }}><SheetContent className="oc-workspace-drawer w-full overflow-y-auto sm:max-w-[var(--oc-reading-width)]"><SheetTitle className="sr-only">Meeting details</SheetTitle><SheetDescription className="sr-only">Agenda, resources, and attendance.</SheetDescription>{activeId && <MeetingDetail id={activeId} onUpdated={() => { setRefresh(value => value + 1); setNotice("Meeting updated.") }} />}</SheetContent></Sheet>
   </section>;
 }
@@ -115,7 +120,7 @@ export function MeetingCreateAction({ clubId, onSaved, initialOpen = false }: { 
   const [notice, setNotice] = useState("");
   // `?new=1` (Club home "New meeting") opens the form directly.
   const [open, setOpen] = useState(initialOpen);
-  return <div className="space-y-2"><ActionWorkflow showCloseAction={false} title={TERMS.newMeeting} description="Choose a time, place, and audience. Add an agenda or resources when you’re ready." trigger={<><Plus size={16} aria-hidden="true" />{TERMS.newMeeting}</>} variant="default" open={open} onOpenChange={setOpen}>{done => <MeetingEditor clubId={clubId} onCancel={done} onSaved={() => { done(); setNotice("Meeting created."); onSaved?.() }} />}</ActionWorkflow>{!onSaved && notice && <p role="status" className="text-xs">{notice}</p>}</div>;
+  return <div className="space-y-2"><ActionWorkflow showCloseAction={false} title={TERMS.newMeeting} trigger={<><Plus size={16} aria-hidden="true" />{TERMS.newMeeting}</>} variant="default" open={open} onOpenChange={setOpen}>{done => <MeetingEditor clubId={clubId} onCancel={done} onSaved={() => { done(); setNotice("Meeting created."); onSaved?.() }} />}</ActionWorkflow>{!onSaved && notice && <p role="status" className="text-xs">{notice}</p>}</div>;
 }
 
 /** Fetch the existing permission-checked roster only on request; list browsing does not fan out roster queries.
@@ -144,7 +149,7 @@ function MeetingAttendanceState({ meeting, polling, onOpen }: { meeting: Meeting
   }, [opened, polling, load, start, end]);
   useRevalidate(load, { enabled: opened, scopes: ["meetings"] });
   const check = () => { onOpen(meeting.id); void load() };
-  return <div className="mt-2 flex flex-wrap items-center gap-3 px-1 text-xs text-muted-foreground"><span role="status">{count === null ? failed ? "Attendance unavailable." : opened ? "Loading attendance…" : "" : `${count} recorded check-in${count === 1 ? "" : "s"}${failed ? " · Couldn’t update" : polling && live() ? " · updating live" : ""}`}</span>{(!opened || failed && count === null) && <Button size="sm" variant="ghost" disabled={busy} onClick={check}>{busy ? "Loading…" : failed ? "Try again" : "Check attendance"}</Button>}</div>;
+  return <div className="oc-meeting-attendance"><span role="status">{count === null ? failed ? "Attendance unavailable." : opened ? "Loading attendance…" : "" : `${count} recorded check-in${count === 1 ? "" : "s"}${failed ? " · Couldn’t update" : polling && live() ? " · updating live" : ""}`}</span>{(!opened || failed && count === null) && <Button size="sm" variant="ghost" disabled={busy} onClick={check}>{busy ? "Loading…" : failed ? "Try again" : "Check attendance"}</Button>}</div>;
 }
 
 function MeetingEditor({
@@ -286,7 +291,7 @@ function MeetingEditor({
         <section hidden={tab !== "resources"} className="space-y-3">
           <h3 className="oc-card-heading ">Slides, files, and links</h3>
           <p className="text-xs text-muted-foreground">
-            For member-only files, also restrict sharing with your file provider.
+            For private files, limit sharing in Drive or wherever the file lives.
           </p>
           {resources.map((r, i) => (
             <div key={r.id} className="space-y-2 border-l pl-3">
@@ -508,7 +513,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
   }, [meeting.clubId, meeting.id, refresh]);
   async function remove(row: (typeof rows)[number]) {
     if (removingId || !(await confirm({ title: `Remove ${row.name} from attendance?`, confirmLabel: "Remove", tone: "danger", key: `attendance-${row.id}`,
-      description: `${row.email} will no longer count as present at ${meeting.title}. You can add them back only while check-in or sign-in sheet uploads are open for this meeting.` }))) return;
+      description: `${row.email} won’t count as present at ${meeting.title}. You can add them back only while check-in is open.` }))) return;
     setRemovingId(row.id); setRemoval(null);
     try {
       await removeMeetingAttendance({ clubId: meeting.clubId, meetingId: meeting.id, attendanceId: row.id });
@@ -568,7 +573,7 @@ function MeetingAttendance({ meeting, member }: { meeting: Meeting; member: Para
         </p>
       )}
       <p className="text-sm text-muted-foreground">
-        Attendees must sign in. Closing revokes all current codes.
+        People sign in to check in. Closing turns off the code.
       </p>
       <Button
         variant="outline"

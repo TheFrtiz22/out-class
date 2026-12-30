@@ -16,7 +16,7 @@ test('a mistyped or stale workspace link says the page does not exist, not that 
   assert.match(workspace, /<Link href=\{recoveryPage\?\.href \?\? clubWorkspaceHref\(clubId, "overview"\)\}/)
   assert.doesNotMatch(workspace, /clubWorkspaceHref\(clubId, mode === "recruiting" \? "recruitment" : "overview"\)/)
   // Missing permission keeps its own message.
-  assert.match(workspace, /<p role="alert">This section isn’t available with your current access\.<\/p>\)/)
+  assert.match(workspace, /<p role="alert">You don’t have access to this section\.<\/p>\)/)
 })
 
 test('every page id the navigation can link to is a known workspace page', () => {

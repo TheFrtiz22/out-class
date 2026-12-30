@@ -33,9 +33,9 @@ export function ApplicationStatusDetail({ application: app, notice, onBack, onRe
       {!decision && app.round?.name && <p className="mt-2 text-sm text-muted-foreground">Current club round · {app.round.name}</p>}
       <p className="mt-3 text-sm leading-6 text-muted-foreground"><InstructionsText text={applicationNextStep(app.status)} href={decisionLetterHref(app)} /></p>
       {!!app.decisionLetters?.length && <Button asChild className="mt-4"><Link href={`/applications/${encodeURIComponent(app.id)}/decision`}>View Decision</Link></Button>}
-      {!app.decisionLetters?.length && decision && <p className="mt-2 text-xs text-muted-foreground">Formal letter unavailable for this historical decision.</p>}
+      {!app.decisionLetters?.length && decision && <p className="mt-2 text-xs text-muted-foreground">No letter for this decision.</p>}
       {!app.decisionLetters?.length && (app.status === "ACCEPTED" || app.recruitmentOffer) && <RecruitmentOffer application={app} onChanged={onRefresh} onMyClubs={onMyClubs} />}
-      {app.status === "WAITLISTED" && !app.decisionLetters?.length && <p className="mt-2 text-sm text-muted-foreground">No decision date has been provided on OutClass.</p>}
+      {app.status === "WAITLISTED" && !app.decisionLetters?.length && <p className="mt-2 text-sm text-muted-foreground">No decision date yet.</p>}
       <div className="mt-5"><ApplicationStatusProgress application={app} /></div>
     </section>
     {app.status === "INTERVIEWING" && <section aria-label="Interview scheduling"><ApplicantBooking key={app.id} applicationId={app.id} onChanged={onBookingChanged} heading /></section>}

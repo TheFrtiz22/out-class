@@ -29,7 +29,7 @@ export function AccountDeletion({ email, passwordAccount, pending: initial, warn
     if (passwordAccount && turnstileRequired && !turnstileToken) { setError(TURNSTILE_PENDING); return }
     const ok = await confirm({
       title: "Delete your OutClass account?",
-      description: "Your account will be deleted in 14 days. You can cancel any time before then from this page.",
+      description: "We delete your account in 14 days. You can cancel here before then.",
       confirmLabel: "Delete account",
       tone: "danger",
     })
@@ -61,7 +61,7 @@ export function AccountDeletion({ email, passwordAccount, pending: initial, warn
     <h2 id="delete-account-heading" className="oc-section-heading">Delete account</h2>
     {pending ? <>
       <p className="text-sm leading-6">Your account is scheduled for deletion on <strong><ViewerTime value={pending.scheduledFor} kind="date" /></strong>.</p>
-      {!pending.emailSent && <p role="status" className="text-sm">We couldn’t send the confirmation email. Your request is saved, and you can cancel here until that date.</p>}
+      {!pending.emailSent && <p role="status" className="text-sm">Request saved, but we couldn’t email you. You can cancel here until then.</p>}
       <Button variant="outline" disabled={busy} onClick={() => void cancel()}>{busy ? "Cancelling…" : "Cancel deletion"}</Button>
     </> : <>
       <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-muted-foreground">

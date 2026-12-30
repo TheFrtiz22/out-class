@@ -96,14 +96,14 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
   if (!open.length) return <p className="text-sm">There are no rounds to add scores to yet.</p>
   return <section className="space-y-4" aria-label="Upload scores" aria-busy={busy} data-saving={busy} data-unsaved="false">
     {added === null && <>
-      <p className="text-sm text-muted-foreground">Upload reviewer scores or interview results kept in another spreadsheet, one row per applicant and reviewer. The Reviewer scores and Interview results exports have the right columns. Imported scores count in the round’s average and are marked imported; members who review in OutClass still review as usual.</p>
+      <p className="text-sm text-muted-foreground">Upload a CSV with one row per applicant and reviewer. Scores count in the round’s average, marked imported.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm"><span>Round</span>
           <NativeSelect value={roundId} disabled={busy} onChange={e => change({ roundId: e.target.value, scale })}>{open.map(r => <option key={r.id} value={r.id}>{r.name}{r.anonymousReview ? " (blind)" : ""}</option>)}</NativeSelect></label>
         <label className="space-y-1 text-sm"><span>The sheet scores out of</span>
           <NativeSelect value={String(scale)} disabled={busy} onChange={e => change({ roundId, scale: Number(e.target.value) as ScoreScale })}>{SCORE_SCALES.map(s => <option key={s} value={s}>{s}</option>)}</NativeSelect></label>
       </div>
-      {round && <p className="text-xs text-muted-foreground">{interview ? "An interview round: Final thoughts, Applicant’s questions and Additional notes columns come in too, seen only by those who see other interviewers’ notes." : "A written-review round: only the score comes in; notes columns are ignored."}{round.anonymousReview ? " This round is blind, so applicants are matched by OutClass ID only." : ""}{scale !== 10 ? ` Scores are converted to /10 (for example, ${scale === 5 ? "4 of 5 becomes 8" : "80 of 100 becomes 8"}).` : ""}</p>}
+      {round && <p className="text-xs text-muted-foreground">{interview ? "Final thoughts, Applicant’s questions and Additional notes come in too." : "Only the score comes in. Notes are ignored."}{round.anonymousReview ? " This round is blind, so applicants are matched by OutClass ID only." : ""}{scale !== 10 ? ` Scores are converted to /10 (for example, ${scale === 5 ? "4 of 5 becomes 8" : "80 of 100 becomes 8"}).` : ""}</p>}
       <label className="block space-y-2"><span className="text-sm">Choose the sheet (CSV)</span>
         <Input type="file" accept=".csv,text/csv" disabled={busy || !roundId} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void load(file, { roundId, scale }, NO_ANSWERS, false) }} /></label>
     </>}
@@ -160,7 +160,7 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
     </>}
     {added !== null && <div role="status" className="space-y-1 rounded-xl border bg-muted/30 p-4">
       <p className="font-medium">{added.replaced ? `${added.added ? `${plural(added.added, "score")} added and ${added.replaced}` : plural(added.replaced, "score")} replaced in` : `${plural(added.added, "score")} added to`} {preview?.round ?? "the round"}</p>
-      <p className="text-sm text-muted-foreground">They count in each applicant’s round average, marked imported. To take one off, open the applicant’s review and look under Imported scores.</p>
+      <p className="text-sm text-muted-foreground">To remove one, open the applicant’s review and look under Imported scores.</p>
       <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void undo()}>Undo this upload</Button>
     </div>}
   </section>

@@ -254,7 +254,7 @@ test('View submitted responses from the status page opens the answers, and a lat
  // The app shell answers the focus request by showing the tracker with the club focused.
  h.setScope('all');h.render();await h.flush();h.shared.focusApplicationClubId='club-Interview';h.render();await h.flush();
  assert.equal(detail(),undefined,'the submitted answers show, not the status again');
- assert.ok(JSON.stringify(nodes(h.render()).filter(n=>typeof n.props?.children==='string').map(n=>n.props.children)).includes('read-only after submission'),'the answers view is open, not the list');
+ assert.ok(JSON.stringify(nodes(h.render()).filter(n=>typeof n.props?.children==='string').map(n=>n.props.children)).includes('You can’t edit answers after you submit'),'the answers view is open, not the list');
 })
 
 test('an opened application lives in the URL: the list pushes ?applicationId, Back closes it, and a link reopens it',async()=>{

@@ -7,8 +7,8 @@ import type { ClubAccess } from "@/lib/permissions";
 import { calendarType } from "@/lib/club-calendar";
 
 /**
- * Club Calendar: meetings and the club's public (Corkboard) events in one place, each under its own heading with
- * "Jump to" links; an old `type=` link scrolls to that section. It replaces the separate Meetings and Events pages; old
+ * Club Calendar: meetings and the club's public (Corkboard) events in one place, each under its own heading;
+ * an old `type=` link scrolls to that section. It replaces the separate Meetings and Events pages; old
  * `section=meetings|events` links normalize to `section=calendar&type=…` (lib/workspace-routes).
  * Events need meetings.manage, as before; members without it see their meetings and no filter.
  */
@@ -25,7 +25,6 @@ export function ClubCalendar({ clubId, clubName, canManage, canSeeAttendees, mem
   // Demo lists the club's public events from the presentation store (lib/demo/campus-events.ts).
   const events = <ClubEvents clubId={clubId} clubName={clubName} canSeeAttendees={canSeeAttendees} membership={membership} />;
   return <div className="oc-workspace-stack">
-    <nav aria-label="Calendar sections" className="oc-jump-links"><span>Jump to:</span><a href="#calendar-meetings">Meetings</a><span aria-hidden="true">·</span><a href="#calendar-events">Events</a></nav>
     <section id="calendar-meetings" aria-labelledby="calendar-meetings-heading" className="oc-workspace-stack oc-calendar-section"><h2 id="calendar-meetings-heading" className="oc-section-heading">Meetings</h2>{meetings}</section>
     <div id="calendar-events" className="oc-calendar-section">{events}</div>
   </div>;
