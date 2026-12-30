@@ -187,6 +187,48 @@ test('native score sheet: preview, approve once, counts in the average, never do
     await assert.rejects(call(leadActions.confirmScoreSheet, args({ ...wrongScale, planKey: checked.planKey })), /changed since the preview/, 'approve needs the same answer');
     assert.deepEqual((await call(leadActions.previewScoreSheet, args({ ...wrongScale, scale: 10 }))).rows.map(r => [r.status, r.score]), [['READY', 4], ['READY', 8]]);
 
+    // 8b4. A corrected sheet: the difference is shown, nothing changes until the leader chooses it, and then the new score
+    // takes the old one's place with its note kept. Two leaders at once, or a change since the preview: only one wins.
+    const oldSheet = { scale: 10, csv: ['Email,Reviewer,Reviewer email,Score,Final thoughts', `mia-${tag}@virginia.edu,Dana Alum,,7,Solid`, `nia-${tag}@virginia.edu,Rev,rev-${tag}@virginia.edu,5,`].join('\n') };
+    const miaScores = async () => (await prisma.importedScore.findMany({ where: { applicationId: miaApp.id, reviewerKey: 'name:dana alum' } })).map(r => [r.score, r.finalThoughts, r.reviewerName]);
+    const firstTime = await call(leadActions.previewScoreSheet, args(oldSheet));
+    assert.deepEqual(firstTime.rows.map(r => r.status), ['READY', 'ALREADY_REVIEWED']);
+    assert.deepEqual(await call(leadActions.confirmScoreSheet, args({ ...oldSheet, planKey: firstTime.planKey })), { added: 1 });
+    const fixed = { scale: 10, csv: ['Email,Reviewer,Score,Final thoughts', `mia-${tag}@virginia.edu,Dana Alum,9,`, `mia-${tag}@virginia.edu,Eli Alum,6,`].join('\n') };
+    const noticed = await call(leadActions.previewScoreSheet, args(fixed));
+    assert.deepEqual(noticed.rows.map(r => [r.status, r.earlierScore, r.score]), [['CHANGED', 7, 9], ['READY', null, 6]]);
+    const chosen = await call(leadActions.previewScoreSheet, args({ ...fixed, replaceChanged: true }));
+    assert.deepEqual(chosen.rows.map(r => r.status), ['REPLACE', 'READY']);
+    const danaRow = await prisma.importedScore.findFirstOrThrow({ where: { applicationId: miaApp.id, reviewerKey: 'name:dana alum' } });
+    assert.ok(!JSON.stringify(chosen).includes(danaRow.id), 'the earlier score’s ID stays on the server');
+    await assert.rejects(call(leadActions.confirmScoreSheet, args({ ...fixed, planKey: chosen.planKey })), /changed since the preview/, 'approve needs the same choice');
+    await assert.rejects(call(loader(prisma, plain.id)('actions/score-import.ts').confirmScoreSheet, args({ ...fixed, replaceChanged: true, planKey: chosen.planKey })), /interview leadership/);
+    assert.deepEqual(await miaScores(), [[7, 'Solid', 'Dana Alum']], 'nothing changed yet');
+    const both = await Promise.allSettled([1, 2].map(() => call(leadActions.confirmScoreSheet, args({ ...fixed, replaceChanged: true, planKey: chosen.planKey }))));
+    assert.deepEqual(both.filter(r => r.status === 'fulfilled').map(r => r.value), [{ added: 1, replaced: 1 }]);
+    assert.match(both.find(r => r.status === 'rejected').reason.message, /changed since the preview/);
+    assert.deepEqual(await miaScores(), [[9, 'Solid', 'Dana Alum']]);
+    const logged = await prisma.auditLog.findMany({ where: { clubId: club.id, action: 'recruitment.scores.import-replace' } });
+    assert.deepEqual(logged.map(l => [l.targetId, l.actorId, l.details.importedScoreId, l.details.from, l.details.to]), [[miaApp.id, lead.id, danaRow.id, 7, 9]]);
+    assert.ok(!JSON.stringify(logged).includes('Solid'), 'no note text in the log');
+    // Undo takes off what this file put there; the earlier sheet brings the earlier score back.
+    assert.deepEqual(await call(leadActions.undoScoreSheet, { clubId: club.id, roundId: interview.id, csv: fixed.csv }), { removed: 2 });
+    const again = await call(leadActions.previewScoreSheet, args(oldSheet));
+    assert.equal(again.rows[0].status, 'READY');
+    assert.deepEqual(await call(leadActions.confirmScoreSheet, args({ ...oldSheet, planKey: again.planKey })), { added: 1 });
+    assert.deepEqual(await call(leadActions.undoScoreSheet, { clubId: club.id, roundId: interview.id, csv: oldSheet.csv }), { removed: 1 });
+
+    // 8b5. A form the reviewers filled in: its own Email Address says who scored, never who applied.
+    const uma = await person('Uma'), umaApp = await prisma.application.create({ data: { clubId: club.id, studentId: uma.id, roundId: interview.id, status: 'IN_REVIEW', submittedAt: new Date() } });
+    const form = { scale: 10, csv: ['Timestamp,Email Address,Applicant computing ID,Overall rating', `x,rev-${tag}@virginia.edu,uma${tag},8`, `x,lead-${tag}@virginia.edu,uma${tag},6`].join('\n') };
+    const filled = await call(leadActions.previewScoreSheet, args(form));
+    assert.deepEqual([filled.email, filled.rows.map(r => [r.status, r.reviewerMatched])], [{ heading: 'Email Address', use: 'reviewer' }, [['READY', true], ['READY', true]]]);
+    assert.deepEqual(await call(leadActions.confirmScoreSheet, args({ ...form, planKey: filled.planKey })), { added: 2 });
+    assert.deepEqual((await prisma.importedScore.findMany({ where: { applicationId: umaApp.id }, orderBy: { score: 'desc' } })).map(r => [r.reviewerMemberId, r.score]), [[revM.id, 8], [leadM.id, 6]]);
+    assert.deepEqual(await call(leadActions.undoScoreSheet, { clubId: club.id, roundId: interview.id, csv: form.csv }), { removed: 2 });
+    const onlyNames = await call(leadActions.previewScoreSheet, args({ scale: 10, csv: ['Email Address,Applicant,Your name,Score', `rev-${tag}@virginia.edu,Uma Test,Rev,8`].join('\n') }));
+    assert.deepEqual([onlyNames.email, onlyNames.rows[0].status], [{ heading: 'Email Address', use: 'only' }, 'NOT_FOUND']);
+
     // Stepped away from someone's current application: an older one of theirs never takes the score instead.
     const benOld = await prisma.application.create({ data: { clubId: club.id, studentId: ben.id, roundId: interview.id, status: 'REJECTED', submittedAt: new Date('2025-09-01') } });
     const away = await call(leadActions.previewScoreSheet, args({ csv: ['OutClass ID,Email,Reviewer,Score', `,ben-${tag}@virginia.edu,Alex,4`, `${benApp.id},,Alex,4`].join('\n') }));
@@ -201,7 +243,7 @@ test('native score sheet: preview, approve once, counts in the average, never do
     assert.deepEqual(await call(leadActions.undoScoreSheet, undo), { removed: 4 });
     assert.deepEqual(await call(leadActions.undoScoreSheet, undo), { removed: 0 });
     assert.equal(await prisma.importedScore.count({ where: { clubId: club.id } }), others);
-    assert.equal(await prisma.auditLog.count({ where: { clubId: club.id, action: 'recruitment.scores.sheet-undo' } }), 2);
+    assert.equal(await prisma.auditLog.count({ where: { clubId: club.id, action: 'recruitment.scores.sheet-undo' } }), 5);
 
     // 9. A round holding imported scores can't be deleted, and the application takes its scores with it.
     await assert.rejects(prisma.pipelineRound.delete({ where: { id: interview.id } }));

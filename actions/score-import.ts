@@ -13,8 +13,8 @@ import { boundedParse } from "@/lib/bounded-input";
 import { SCORE_IMPORT_PERMISSIONS } from "@/lib/permissions";
 import { interviewCapabilities } from "@/lib/interview-access";
 import {
-  SCORE_SHEET_MAX_BYTES, SCORE_SHEET_NOTE_MAX, classifyScoreSheet, currentApplicationFirst, holdForScale, parseScoreSheet, reviewerNameKey, reviewerQuestions, rowsAboveScale, scoreKindForRound, scoreSheetPlanKey, scoreSheetRows, scoreSheetSummary,
-  type ScoreApplicant, type ScoreInputRow, type ScoreMember, type ScoreReviewer, type ScoreScale, type ScoreSheetRow, writtenReviewerName,
+  SCORE_SHEET_MAX_BYTES, SCORE_SHEET_NOTE_MAX, classifyScoreSheet, currentApplicationFirst, holdForScale, looksLikeReviewersOwnEmail, readScoreSheet, reviewerNameKey, reviewerQuestions, rowsAboveScale, scoreKindForRound, scoreSheetPlanKey, scoreSheetRows, scoreSheetSummary, unclearEmailUse,
+  type EarlierScore, type ScoreApplicant, type ScoreInputRow, type ScoreMember, type ScoreReviewer, type ScoreScale, type ScoreSheetRow, writtenReviewerName,
 } from "@/lib/score-sheet";
 
 /**
@@ -23,7 +23,9 @@ import {
  * other reviewers' scores (interview leadership, the same people as the Reviewer scores export), in clubs with
  * the csvExport switch on. Preview reads only. Approve classifies the same file again with the round and each
  * matched application locked shared, refuses if anything changed since the preview, and adds one ImportedScore
- * per ready row. It only adds; it never writes or changes an Evaluation. Each applicant must have an application
+ * per ready row. A score that differs from the one already imported for the same reviewer, applicant and round is shown
+ * beside it, and takes its place only when the leader chooses that; the audit log keeps both numbers. It never writes or
+ * changes an Evaluation, and a member's own review still wins over either. Each applicant must have an application
  * in this club that has reached the round; blind rounds match by OutClass ID only. The preview shows back what
  * the sheet said, whether the reviewer matched a member (yes or no), and the converted score; never account IDs.
  * An email or computing ID finds a person's current application, never one from an archived season. Each ready
@@ -31,17 +33,20 @@ import {
  * a member (the same or a similar name) is never added until the leader says who it is: a member, whose own review
  * then counts instead, or someone else, kept as written. The question names those members; it carries no IDs.
  * A sheet with scores above the picked scale adds nothing until the leader changes the scale or says it is right.
+ * A form's own "Email Address" is read as the reviewer's when the rows show it is (unclearEmailUse), and the preview says so.
  * An upload can be undone as a whole (same file, same round) or one score at a time.
  * Every preview, approve and removal is audited, and each account may run RATE_LIMIT uploads an hour.
  */
 const RATE_LIMIT = 30, HOUR = 3_600_000;
-const AUDIT = "recruitment.scores.sheet-import", PREVIEW_AUDIT = "recruitment.scores.sheet-preview", REMOVE_AUDIT = "recruitment.scores.import-remove", UNDO_AUDIT = "recruitment.scores.sheet-undo";
+const AUDIT = "recruitment.scores.sheet-import", PREVIEW_AUDIT = "recruitment.scores.sheet-preview", REMOVE_AUDIT = "recruitment.scores.import-remove", UNDO_AUDIT = "recruitment.scores.sheet-undo", REPLACE_AUDIT = "recruitment.scores.import-replace";
 const caps = SCORE_IMPORT_PERMISSIONS;
 const input = z.object({
   clubId: z.string().uuid(), roundId: z.string().uuid(),
   scale: z.union([z.literal(5), z.literal(10), z.literal(100)]),
   /** The leader says the scale is right although some scores are above it; those rows are left out. */
   scaleChecked: z.boolean().optional(),
+  /** The leader chose to replace earlier scores that differ from this sheet's. */
+  replaceChanged: z.boolean().optional(),
   filename: z.string().trim().min(1).max(255).regex(/\.csv$/i, "Choose a CSV file."),
   csv: z.string().max(SCORE_SHEET_MAX_BYTES),
   /** Who a reviewer written by name only is: a member by memberToken, or null for someone else. */
@@ -56,9 +61,11 @@ export type ScoreSheetPreview = { round: string; kind: "REVIEW" | "INTERVIEW"; s
   fromThisSheet: number;
   /** Rows with a score above the picked scale. Nothing is ready until the scale is changed or checked. */
   aboveScale: number[];
+  /** A plain email column: whose the rows show it is, or that it looks like the reviewers' own while nothing else names the applicant. */
+  email: { heading: string; use: "applicant" | "reviewer" | "neither" | "only" } | null;
   /** Reviewers written by name only who could be members, with whom to offer; `answer` is what this preview used. */
   askReviewers: { name: string; rows: number[]; options: { member: string; label: string }[]; answer: string | null | undefined }[] };
-export type ScoreSheetResult = { added: number };
+export type ScoreSheetResult = { added: number; replaced?: number };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 /** Stands for a member in the browser, so no ID leaves the server. Only a member the name could be is ever accepted. */
 const memberToken = (clubId: string, memberId: string) => hash(`score-reviewer:${clubId}:${memberId}`).slice(0, 32);
@@ -84,7 +91,7 @@ const notOwnOrRecused = (userId: string, memberId: string) => ({ studentId: { no
 const thisSheet = (clubId: string, roundId: string, fileHash: string, userId: string, memberId: string) =>
   ({ clubId, roundId, fileHash, application: { clubId, ...notOwnOrRecused(userId, memberId) } });
 
-async function classify(tx: AppTransactionClient, clubId: string, roundId: string, scale: ScoreScale, userId: string, rows: ScoreInputRow[], lock: boolean, said: z.infer<typeof input>["reviewers"] = []) {
+async function classify(tx: AppTransactionClient, clubId: string, roundId: string, { scale, replace }: { scale: ScoreScale; replace?: boolean }, userId: string, rows: ScoreInputRow[], lock: boolean, said: z.infer<typeof input>["reviewers"] = []) {
   const member = await authorize(tx, clubId, userId, lock);
   if (lock) await tx.$queryRaw`SELECT id FROM "PipelineRound" WHERE id=${roundId} AND "clubId"=${clubId} FOR SHARE`;
   const round = await tx.pipelineRound.findFirst({ where: { id: roundId, clubId, archivedAt: null }, select: { id: true, name: true, order: true, type: true, anonymousReview: true } });
@@ -92,7 +99,7 @@ async function classify(tx: AppTransactionClient, clubId: string, roundId: strin
   const kind = scoreKindForRound(round.type), blind = round.anonymousReview;
   const lower = (values: string[]) => [...new Set(values.map(v => v.trim().toLowerCase()).filter(Boolean))];
   const appIds = lower(rows.map(r => r.outclassId)).filter(id => z.string().uuid().safeParse(id).success);
-  const computingIds = blind ? [] : lower(rows.map(r => r.computingId)), emails = blind ? [] : lower(rows.map(r => r.email));
+  const computingIds = blind ? [] : lower(rows.map(r => r.computingId)), emails = blind ? [] : lower(rows.flatMap(r => [r.email, r.unclearEmail]));
   const or = [
     ...(appIds.length ? [{ id: { in: appIds } }] : []),
     ...(computingIds.length ? [{ student: { studentProfile: { is: { computingId: { in: computingIds, mode: "insensitive" as const } } } } }] : []),
@@ -143,31 +150,34 @@ async function classify(tx: AppTransactionClient, clubId: string, roundId: strin
   }
   const ids = apps.map(a => a.id);
   const [imported, reviewed] = ids.length ? await Promise.all([
-    tx.importedScore.findMany({ where: { clubId, roundId, applicationId: { in: ids } }, select: { applicationId: true, reviewerKey: true } }),
+    tx.importedScore.findMany({ where: { clubId, roundId, applicationId: { in: ids } }, select: { id: true, applicationId: true, reviewerKey: true, reviewerMemberId: true, score: true, finalThoughts: true, applicantQuestions: true, notes: true } }),
     tx.evaluation.findMany({ where: { roundId, applicationId: { in: ids }, submittedAt: { not: null }, interviewer: { clubId } }, select: { applicationId: true, interviewerId: true } }),
   ]) : [[], []];
-  const preview = classifyScoreSheet(rows, { roundName: round.name, scale, kind, blind, byOutclassId, byComputingId, byEmail, reviewerByEmail, reviewerByComputingId, membersByName, members: people, answers,
-    imported: new Set(imported.map(r => `${r.applicationId}:${r.reviewerKey}`)), reviewed: new Set(reviewed.map(r => `${r.applicationId}:${r.interviewerId}`)) });
+  const earlier = new Map<string, EarlierScore>(imported.map(r => [`${r.applicationId}:${r.reviewerKey}`, r]));
+  const matching = { blind, byOutclassId, byComputingId, byEmail, reviewerByEmail, members: people };
+  const preview = classifyScoreSheet(rows, { ...matching, roundName: round.name, scale, kind, reviewerByComputingId, membersByName, answers,
+    imported: new Set(earlier.keys()), earlier, replace, reviewed: new Set(reviewed.map(r => `${r.applicationId}:${r.interviewerId}`)) });
   const asked = reviewerQuestions(preview, answers).map(({ name, key, couldBe, rows: on }) => {
     const options = couldBe.flatMap(id => people.filter(p => p.memberId === id)).map(p => ({ ...p, full: `${p.first} ${p.last}`.trim() }));
     // The computing ID only tells two members with the same name apart.
     return { name, rows: on, answer: answers.has(key) ? (id => id ? memberToken(clubId, id) : null)(answers.get(key)) : undefined,
       options: options.map(p => ({ member: memberToken(clubId, p.memberId), label: options.filter(o => o.full === p.full).length > 1 && p.computingId ? `${p.full} (${p.computingId})` : p.full })) };
   });
-  return { round, kind, blind, preview, member, asked };
+  return { round, kind, blind, preview, member, asked, emailUse: unclearEmailUse(rows, matching), onlyReviewers: looksLikeReviewersOwnEmail(rows, matching) };
 }
 
 async function previewScoreSheetCommand(raw: unknown): Promise<ScoreSheetPreview> {
   const data = boundedParse(input, raw);
   const { user } = await requireClubPermission(data.clubId, [...caps]);
-  const rows = parseScoreSheet(data.csv);
   await assertUnderRateLimit(user.id);
+  const { rows, unclearEmail, onlyEmail } = readScoreSheet(data.csv);
   await auditSupportAction("platform.impersonation.score-sheet.preview", data.clubId);
   const result = await prisma.$transaction(async tx => {
-    const { round, kind, blind, preview: classified, member, asked } = await classify(tx, data.clubId, data.roundId, data.scale, user.id, rows, false, data.reviewers);
+    const { round, kind, blind, preview: classified, member, asked, emailUse, onlyReviewers } = await classify(tx, data.clubId, data.roundId, { scale: data.scale, replace: data.replaceChanged }, user.id, rows, false, data.reviewers);
     const aboveScale = rowsAboveScale(rows, data.scale), preview = data.scaleChecked ? classified : holdForScale(classified, aboveScale);
     const fromThisSheet = await tx.importedScore.count({ where: thisSheet(data.clubId, round.id, hash(data.csv), user.id, member.id) });
-    return { roundId: round.id, preview: { fromThisSheet, aboveScale, askReviewers: asked, round: round.name, kind, scale: data.scale, blind, rows: scoreSheetRows(preview), summary: scoreSheetSummary(preview), planKey: hash(scoreSheetPlanKey(preview)) } };
+    const email: ScoreSheetPreview["email"] = unclearEmail && emailUse ? { heading: unclearEmail, use: emailUse } : onlyEmail && onlyReviewers ? { heading: onlyEmail, use: "only" } : null;
+    return { roundId: round.id, preview: { email, fromThisSheet, aboveScale, askReviewers: asked, round: round.name, kind, scale: data.scale, blind, rows: scoreSheetRows(preview), summary: scoreSheetSummary(preview), planKey: hash(scoreSheetPlanKey(preview)) } };
   }, { timeout: 20000 });
   await prisma.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: result.roundId, action: PREVIEW_AUDIT,
     details: { fileHash: hash(data.csv), filename: data.filename, scale: data.scale, rows: result.preview.rows.length, ...result.preview.summary } } });
@@ -177,17 +187,25 @@ async function previewScoreSheetCommand(raw: unknown): Promise<ScoreSheetPreview
 async function confirmScoreSheetCommand(raw: unknown): Promise<ScoreSheetResult> {
   const data = boundedParse(confirmInput, raw);
   const { user } = await requireClubPermission(data.clubId, [...caps]);
-  const rows = parseScoreSheet(data.csv);
   await assertUnderRateLimit(user.id);
+  const { rows } = readScoreSheet(data.csv);
   await auditSupportAction("platform.impersonation.score-sheet.confirm", data.clubId);
   const fileHash = hash(data.csv);
   const result = await prisma.$transaction(async tx => {
-    const { round, kind, preview: classified } = await classify(tx, data.clubId, data.roundId, data.scale, user.id, rows, true, data.reviewers);
+    const { round, kind, preview: classified } = await classify(tx, data.clubId, data.roundId, { scale: data.scale, replace: data.replaceChanged }, user.id, rows, true, data.reviewers);
     const preview = data.scaleChecked ? classified : holdForScale(classified, rowsAboveScale(rows, data.scale));
     if (hash(scoreSheetPlanKey(preview)) !== data.planKey) throw new ActionError("Some scores, reviews or applicants changed since the preview. Nothing was added; check the sheet again.", "STALE");
-    const ready = preview.filter(r => r.status === "READY");
+    const replacing = preview.filter(r => r.status === "REPLACE"), ready = preview.filter(r => r.status === "READY" || r.status === "REPLACE");
     if (!ready.length) throw new ActionError("No row on the sheet is ready to add.", "INVALID");
     const byRow = new Map(rows.map(r => [r.rowNumber, r]));
+    // Each corrected score takes the place of the one the preview showed. If someone else changed one of those meanwhile,
+    // nothing is saved.
+    if (replacing.length) {
+      const { count } = await tx.importedScore.deleteMany({ where: { clubId: data.clubId, roundId: round.id, id: { in: replacing.map(r => r.replaces!) } } });
+      if (count !== replacing.length) throw new ActionError("Some of the earlier scores changed since the preview. Nothing was saved; check the sheet again.", "STALE");
+      await tx.auditLog.createMany({ data: replacing.map(r => ({ actorId: user.id, clubId: data.clubId, targetId: r.applicationId!, action: REPLACE_AUDIT,
+        details: { importedScoreId: r.replaces, roundId: round.id, from: r.earlierScore, to: r.score, fileHash } })) });
+    }
     const added = await tx.importedScore.createMany({ skipDuplicates: true, data: ready.map(r => ({
       clubId: data.clubId, applicationId: r.applicationId!, roundId: round.id, kind,
       reviewerMemberId: r.reviewerMemberId, reviewerName: writtenReviewerName(r.reviewerById ? "" : byRow.get(r.rowNumber)?.reviewer ?? ""), reviewerKey: r.reviewerKey!,
@@ -197,8 +215,8 @@ async function confirmScoreSheetCommand(raw: unknown): Promise<ScoreSheetResult>
     })) });
     const summary = scoreSheetSummary(preview);
     await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: round.id, action: AUDIT,
-      details: { fileHash, filename: data.filename, scale: data.scale, kind, rows: preview.length, added: added.count, unmatched: summary.unmatched, already: summary.already, problems: summary.problems } } });
-    return { added: added.count };
+      details: { fileHash, filename: data.filename, scale: data.scale, kind, rows: preview.length, added: added.count - replacing.length, replaced: replacing.length, unmatched: summary.unmatched, already: summary.already, problems: summary.problems } } });
+    return { added: added.count - replacing.length, ...(replacing.length ? { replaced: replacing.length } : {}) };
   }, { maxWait: 5_000, timeout: 30_000 });
   revalidatePath("/", "layout");
   return result;
