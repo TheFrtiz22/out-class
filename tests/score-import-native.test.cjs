@@ -177,6 +177,16 @@ test('native score sheet: preview, approve once, counts in the average, never do
     assert.deepEqual(await niaScore(), [4, 2, 1], 'his own 2 and the outside 6, not the imported 8 as well');
     assert.deepEqual(await call(leadActions.undoScoreSheet, { clubId: club.id, roundId: interview.id, csv: namesCsv }), { removed: 2 });
 
+    // 8b3. A 10-point sheet read as out of 5: nothing is added, on the server too, until the leader says the scale is right.
+    const wrongScale = { csv: ['Email,Reviewer,Score', `nia-${tag}@virginia.edu,Dana Alum,4`, `mia-${tag}@virginia.edu,Dana Alum,8`].join('\n') };
+    const heldBack = await call(leadActions.previewScoreSheet, args(wrongScale));
+    assert.deepEqual([heldBack.rows.map(r => r.status), heldBack.summary.ready, heldBack.aboveScale], [['CHECK_SCALE', 'BAD_SCORE'], 0, [3]]);
+    await assert.rejects(call(leadActions.confirmScoreSheet, args({ ...wrongScale, planKey: heldBack.planKey })), /No row on the sheet is ready/);
+    const checked = await call(leadActions.previewScoreSheet, args({ ...wrongScale, scaleChecked: true }));
+    assert.deepEqual(checked.rows.map(r => [r.status, r.score]), [['READY', 8], ['BAD_SCORE', null]]);
+    await assert.rejects(call(leadActions.confirmScoreSheet, args({ ...wrongScale, planKey: checked.planKey })), /changed since the preview/, 'approve needs the same answer');
+    assert.deepEqual((await call(leadActions.previewScoreSheet, args({ ...wrongScale, scale: 10 }))).rows.map(r => [r.status, r.score]), [['READY', 4], ['READY', 8]]);
+
     // Stepped away from someone's current application: an older one of theirs never takes the score instead.
     const benOld = await prisma.application.create({ data: { clubId: club.id, studentId: ben.id, roundId: interview.id, status: 'REJECTED', submittedAt: new Date('2025-09-01') } });
     const away = await call(leadActions.previewScoreSheet, args({ csv: ['OutClass ID,Email,Reviewer,Score', `,ben-${tag}@virginia.edu,Alex,4`, `${benApp.id},,Alex,4`].join('\n') }));

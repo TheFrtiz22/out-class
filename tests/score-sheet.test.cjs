@@ -115,6 +115,21 @@ test('a score that says what it is out of must match the picked scale; a sheet w
   assert.match(read('components/score-sheet-importer.tsx'), /looksOutOfFive\(preview\.scale, preview\.summary\.highest\) && <p role="status"/)
 })
 
+test('a sheet with scores above the picked scale adds nothing until the scale is changed or checked', () => {
+  const lines = ['Email,Reviewer,Score', 's1@virginia.edu,Alex,4', 's2@virginia.edu,Alex,8', 's2@virginia.edu,Kim,3', 'x@virginia.edu,Alex,9'], rows = parse(lines)
+  const held = scale => sheet.holdForScale(sheet.classifyScoreSheet(rows, ctx({ scale })), sheet.rowsAboveScale(rows, scale))
+  assert.deepEqual(sheet.rowsAboveScale(rows, 5), [3, 5], 'also on a row refused for another reason')
+  assert.deepEqual(statuses(held(5)), ['CHECK_SCALE', 'BAD_SCORE', 'CHECK_SCALE', 'NOT_FOUND'], 'a 10-point sheet never adds its 4 and 3 as 8 and 6')
+  assert.equal(sheet.scoreSheetSummary(held(5)).ready, 0); assert.equal(sheet.scoreSheetPlanKey(held(5)), '[]', 'so approve has nothing to add')
+  assert.deepEqual(statuses(held(10)), ['READY', 'READY', 'READY', 'NOT_FOUND'])
+  const above = (score, scale) => sheet.rowsAboveScale(parse(['Email,Reviewer,Score', `s1@virginia.edu,Alex,${score}`]), scale).length
+  assert.deepEqual([above('88', 10), above('85%', 10), above('5', 5), above('5.0', 5), above('100', 100), above('8/10', 5), above('eleven', 10), above('', 10)], [1, 1, 0, 0, 0, 0, 0, 0])
+  const src = read('actions/score-import.ts'), dialog = read('components/score-sheet-importer.tsx')
+  assert.equal(src.match(/data\.scaleChecked \? classified : holdForScale\(classified, /g).length, 2, 'preview and approve both hold')
+  assert.match(dialog, /setScaleChecked\(checked\)/); assert.match(dialog, /scaleChecked && next\.scale === scale\) \}/, 'another scale is a new question')
+  assert.match(dialog, /NO_ANSWERS, false\) \}\}/, 'so is another sheet')
+})
+
 test('an exported sheet comes back without counting anyone twice: reviewer emails, “(imported)” rows and members written by name', () => {
   const exports = load('lib/club-exports.ts')
   for (const header of [exports.REVIEWER_SCORES_HEADER, exports.INTERVIEW_RESULTS_HEADER]) assert.match(header.at(-1), /er email$/, 'the reviewer’s email is in both exports')

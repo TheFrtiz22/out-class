@@ -95,10 +95,10 @@ export function convertScore(text: string, scale: ScoreScale): { original: numbe
   return score >= 1 && score <= 10 ? { original, score } : null
 }
 
-export type ScoreRowStatus = "READY" | "SKIPPED" | "NOT_FOUND" | "NOT_IN_ROUND" | "WRONG_ROUND" | "BAD_SCORE" | "DUPLICATE" | "ALREADY_IMPORTED" | "ALREADY_REVIEWED" | "NO_REVIEWER" | "EARLIER_SEASON" | "ASK_REVIEWER"
+export type ScoreRowStatus = "READY" | "SKIPPED" | "NOT_FOUND" | "NOT_IN_ROUND" | "WRONG_ROUND" | "BAD_SCORE" | "DUPLICATE" | "ALREADY_IMPORTED" | "ALREADY_REVIEWED" | "NO_REVIEWER" | "EARLIER_SEASON" | "ASK_REVIEWER" | "CHECK_SCALE"
 export const scoreStatusLabels: Record<ScoreRowStatus, string> = {
   READY: "Will be added", SKIPPED: "Blank row", NOT_FOUND: "Applicant not found", NOT_IN_ROUND: "Not in this round", WRONG_ROUND: "Another round",
-  BAD_SCORE: "Score can’t be read", DUPLICATE: "Listed twice", ALREADY_IMPORTED: "Already imported", ALREADY_REVIEWED: "Reviewed in OutClass", NO_REVIEWER: "No reviewer", EARLIER_SEASON: "Earlier season", ASK_REVIEWER: "Who is this?",
+  BAD_SCORE: "Score can’t be read", DUPLICATE: "Listed twice", ALREADY_IMPORTED: "Already imported", ALREADY_REVIEWED: "Reviewed in OutClass", NO_REVIEWER: "No reviewer", EARLIER_SEASON: "Earlier season", ASK_REVIEWER: "Who is this?", CHECK_SCALE: "Check the scale first",
 }
 export type ScoreApplicant = {
   applicationId: string; inRound: boolean
@@ -265,6 +265,14 @@ export function scoreSheetSummary(rows: readonly ScorePreviewRow[]) {
     checkNames: rows.filter(r => r.checkName).length, checkReviewers: rows.filter(r => r.checkReviewer).length,
     highest: originals.length ? Math.max(...originals) : null }
 }
+/** Rows with a plain number above the picked scale, whatever else is wrong with them. A score that says what it is out of
+ * ("8/10") is explained on its own row instead. */
+export const rowsAboveScale = (rows: readonly ScoreInputRow[], scale: ScoreScale): number[] =>
+  rows.filter(r => { const text = r.score.replace(/%$/, "").trim(); return /^\d+(\.\d+)?$/.test(text) && Number(text) > scale }).map(r => r.rowNumber)
+/** A sheet with scores above the picked scale was probably scored out of something else, and then its lower scores
+ * would come out too high. None is ready to add until the leader changes the scale or says it is right. */
+export const holdForScale = (preview: readonly ScorePreviewRow[], aboveScale: readonly number[]): ScorePreviewRow[] =>
+  preview.map(r => aboveScale.length && r.status === "READY" ? { ...r, status: "CHECK_SCALE", message: "Nothing is added until you say what the sheet scores out of." } : r)
 /** A sheet read as out of 10 with nothing above 5 was probably scored out of 5. */
 export const looksOutOfFive = (scale: ScoreScale, highest: number | null) => scale === 10 && highest !== null && highest <= 5
 /** What approve must find unchanged: exactly what it will add, notes included (hashed by the action before it reaches the browser). */
