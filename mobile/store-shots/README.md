@@ -10,5 +10,7 @@ app's API calls and sign-in from `content.ts`: no database, no real club or stud
 3. Set the clock to 9:41 with a full battery (`xcrun simctl status_bar <device> override`, or Android's demo mode).
 4. `maestro --device <device> test store-shots/capture.yaml`, from the folder the pictures should go in.
 
-Sizes: 6.9-inch iPhone (1320 x 2868), 13-inch iPad (2064 x 2752) and an Android phone (1080 x 2424).
+5. `node store-shots/compose.cjs <raw folder> <output folder>` adds the captions and makes the Google Play banner.
+
+Raw sizes: 6.9-inch iPhone (1320 x 2868), 13-inch iPad (2064 x 2752) and an Android phone (1080 x 2424).
 `__tests__/render/store-shots.test.tsx` fails when a screen starts reading something `content.ts` does not have.
