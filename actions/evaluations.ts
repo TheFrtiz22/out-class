@@ -1,4 +1,5 @@
 ﻿"use server";
+import { reviewTransactionLimits } from "@/lib/review-transaction-limits";
 import { profilePhotoSource } from "@/lib/profile-photo";
 import { z } from "zod";
 import { boundedParse } from "@/lib/bounded-input";
@@ -49,7 +50,7 @@ async function submitEvaluationCommand(data: z.infer<typeof evaluateSchema>) {
     const value = await tx.evaluation.upsert({ where: { applicationId_interviewerId_roundId: key }, create: { ...key, round: app.round.name, score: input.score, notes: input.notes, submittedAt: new Date(), ...(rubricScores ? { rubricScores } : {}) }, update: { score: input.score, notes: input.notes?.trim() ? input.notes : undefined, submittedAt: new Date(), ...(rubricScores ? { rubricScores } : {}) } });
     await tx.auditLog.create({ data: { actorId: user.id, clubId: input.clubId, targetId: value.id, action: "evaluation.submit" } });
     return { ...value, notes: null, applicantQuestions: null, submittedAt: null, createdAt: new Date(0) };
-  });
+  }, reviewTransactionLimits);
   if (anonymousResult) return { success: true, evaluation: anonymousResult };
   const roundId = await prisma.$transaction(async tx => {
     const app = await tx.application.findFirst({ where: { id: input.applicationId, clubId: input.clubId }, select: { roundId: true } });
@@ -59,7 +60,7 @@ async function submitEvaluationCommand(data: z.infer<typeof evaluateSchema>) {
     if (!input.roundId && round.name !== input.roundName) throw new Error("Provide the stable round ID.");
     await checkedRubric(tx, input.clubId, input.score, input.rubricScores);
     return round.id;
-  });
+  }, reviewTransactionLimits);
   const scope = { clubId: input.clubId, applicationId: input.applicationId, roundId };
   const session = passOn(await openInterviewSession(scope));
   if (session.completedAt) throw new Error("Submitted evaluation is immutable.");
@@ -81,5 +82,5 @@ async function getEvaluationsCommand(clubId: string, applicationId: string) {
     const evaluations = await tx.evaluation.findMany({ where: { applicationId, roundId: { not: null }, stableRound: { clubId, anonymousReview: false }, submittedAt: { not: null }, ...(!leadership ? { interviewerId: member.id, stableRound: { clubId, anonymousReview: false, interviewAssignments: { some: { applicationId, memberId: member.id, revokedAt: null } } } } : {}) },
       include: { interviewer: { select: { id: true, user: { select: { studentProfile: { select: { firstName: true, lastName: true, headshotUrl: true } } } } } } }, orderBy: [{ submittedAt: "desc" }, { id: "desc" }] });
     return { evaluations: evaluations.map(e => ({ ...e, interviewer: { ...e.interviewer, user: { ...e.interviewer.user, studentProfile: e.interviewer.user.studentProfile ? { ...e.interviewer.user.studentProfile, headshotUrl: profilePhotoSource(e.interviewer.user.studentProfile.headshotUrl, { clubId, applicationId, mode: "evaluation" }) ?? null } : null } } })) };
-  });
+  }, reviewTransactionLimits);
 }
