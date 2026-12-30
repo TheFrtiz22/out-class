@@ -897,3 +897,11 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - `test:migrations` (117 migrations, 100 tables), lint (0 errors, 16 warnings), typecheck and production build pass. The full suite was run in parts on this machine; every failure was a test stub or inventory that did not know the new chat code, and each was re-run and passes. CI runs it whole.
 - Delay, local only: PostgreSQL 16 with a Realtime stand-in, send plus read 33 to 97 ms; real components in Chromium with 150 ms requests, shown in about 160 ms by signal and 103 to 752 ms on fallback reads.
 - Not verified: Supabase Realtime delivery and the delay on staging or production; two real people in a room.
+
+## 2026-12-30 — Voting room at 500 applicants (`perf/voting-500`)
+
+- `tests/voting-room-scale-native.test.cjs` 7/7 on a disposable PostgreSQL 16 with the production app role: equal statement counts for small and large rooms, snapshots equal to the one-applicant read, and batch-published applicants equal to single-published ones (status, offer, letter, notices, emails, audit). voting-room, decision-release, decision-release-switch, interview-collaboration, mock-recruiting-cycle, voting-ballot-race and voting-leaders native suites pass.
+- Voting, decision, offer and observation unit tests: 424 pass, 19 skipped (need a database). 11 voting browser tests pass. Typecheck, lint, test:migrations and build pass. The complete suite runs in CI only.
+- Full walk-through, 500 applicants and 40 voters: 20,000 ballots stored, no failed vote or poll, Start 0.5 s, finalize 1.6 s, Send 0.7 s for 374 decisions.
+- Still slow late in a session on the 4-core test machine (every client shares it): the median slide load was 9.5 s at the last applicants, against 1.6 s at the first. Polls still read every ballot in the session.
+- Not verified: production or staging; the hosted Realtime inbox signal, which plain PostgreSQL does not have; Decide › Send at this size.
