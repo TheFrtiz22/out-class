@@ -9,6 +9,8 @@ export type CollaborationView = {
   selection: { question: KitQuestion; by: string; memberId: string } | null;
   participants: { id: string; name: string }[];
   invitation: { id: string; sender: string; candidate: string } | null;
+  /** Temporary interviewer-only chat. Absent during support sessions. */
+  chat?: import("@/lib/interview-chat").InterviewChatView | null;
   simulated?: boolean;
   timing?: import("@/lib/interview-session-timing").InterviewTiming | null;
   /** Shared room countdown: server timestamps plus the server clock at read time. The device adds `clockOffsetMs`. */

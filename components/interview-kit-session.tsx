@@ -32,6 +32,7 @@ import type { KitQuestion } from "@/lib/interview-kits";
 // Demo-only simulation helpers load on demand so live interview sessions do not ship the demo store.
 const demoCollaboration = () => import("@/lib/demo/interview-collaboration");
 import { InterviewTimer } from "@/components/interview-timer";
+import { InterviewRoomChat } from "@/components/interview-room-chat";
 import { EarlierRounds, RoundScore } from "@/components/interview-review-references";
 import { Panel } from "@/components/ui/panel";
 export function InterviewKitSession({
@@ -599,7 +600,8 @@ export function InterviewKitSession({
       if (mounted.current) setNextBusy(false);
     }
   }
-  const simulation = collaboration.view?.simulated ? <><p>Alex is simulated. This does not demonstrate real multi-user behavior.</p><Button type="button" variant="ghost" onClick={async () => { (await demoCollaboration()).simulateDemoInterviewSelection({ clubId, applicationId, roundId }); void collaboration.refresh(); }}>Simulate question selection</Button><Button type="button" variant="ghost" onClick={async () => { const simulation = await demoCollaboration(); try { simulation.simulateDemoInterviewAdvance({ clubId, applicationId, roundId }); void collaboration.refresh(); } catch { setCollaborationMessage("No sample candidates left."); } }}>Simulate next-candidate invitation</Button></> : null;
+  const simulation = collaboration.view?.simulated ? <><p>Alex is simulated. This does not demonstrate real multi-user behavior.</p><Button type="button" variant="ghost" onClick={async () => { (await demoCollaboration()).simulateDemoInterviewSelection({ clubId, applicationId, roundId }); void collaboration.refresh(); }}>Simulate question selection</Button><Button type="button" variant="ghost" onClick={async () => { (await demoCollaboration()).simulateDemoInterviewChat({ clubId, applicationId, roundId }); void collaboration.refresh(); }}>Simulate chat message</Button><Button type="button" variant="ghost" onClick={async () => { const simulation = await demoCollaboration(); try { simulation.simulateDemoInterviewAdvance({ clubId, applicationId, roundId }); void collaboration.refresh(); } catch { setCollaborationMessage("No sample candidates left."); } }}>Simulate next-candidate invitation</Button></> : null;
+  const chat = <InterviewRoomChat key={session.id} scope={{ clubId, applicationId, roundId }} chat={collaboration.chat.view} beginRead={collaboration.chat.begin} onChat={collaboration.chat.apply} onAccessRevoked={widgetAccessRevoked} />;
   return <form ref={formRef} id="interview-evaluation" className="oc-focused-interview min-w-0" data-unsaved={dirty || !!newQuestion.trim()} data-saving={saving} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onSubmit={e => { e.preventDefault(); }}>
     {room && <div className="oc-room-topbar">
       <div className="oc-room-title"><span className="oc-room-badge" aria-hidden="true">{room.badge}</span><span className="oc-room-title-text"><span className="sr-only">{room.club} · </span>{room.round || room.club}</span></div>
@@ -610,6 +612,7 @@ export function InterviewKitSession({
           {collaboration.view ? <><span className="oc-room-avatars" aria-hidden="true">{collaboration.view.participants.slice(0, 4).map(p => <Avatar key={p.id} className="oc-room-avatar" title={p.name}><AvatarFallback>{participantInitials(p.name)}</AvatarFallback></Avatar>)}</span><span className="sr-only">{collaboration.view.participants.map(p => p.name).join(", ")}</span><span>In this room</span></> : <span>Connecting to panel…</span>}
           {collaboration.error && <span role="status">{collaboration.error} <Button type="button" variant="ghost" size="sm" onClick={() => void collaboration.refresh()}>Retry connection</Button></span>}
         </div>
+        {chat}
         {onExitRoom && <Button type="button" variant="outline" className="oc-room-exit" onClick={onExitRoom}><X aria-hidden="true" />Exit</Button>}
       </div>
     </div>}
@@ -625,6 +628,7 @@ export function InterviewKitSession({
     {!room && <div className="oc-room-collaboration" aria-label="Room participants">
       <span>{collaboration.view ? `${collaboration.view.participants.map(p => p.name).join(" · ")} · In this room` : "Connecting to panel…"}</span>
       {collaboration.error && <span role="status">{collaboration.error} <Button type="button" variant="ghost" onClick={() => void collaboration.refresh()}>Retry connection</Button></span>}
+      {chat}
       {simulation && <details><summary>Demo collaboration simulation</summary>{simulation}</details>}
     </div>}
     <div className="oc-interview-columns grid items-start">
