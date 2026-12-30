@@ -10,7 +10,7 @@ site's Privacy Policy.
 | --- | --- | --- | --- | --- |
 | Email address | Sign-in | Yes | Account, app functionality | No (Supabase is the processor for authentication) |
 | Name, pronouns, major, class year, GPA and test scores if entered, LinkedIn URL, bio | Profile | Yes | App functionality (applications to clubs the student chooses) | Shown to the clubs the student applies to |
-| Phone number | Profile (required to apply) | Yes | App functionality (clubs call with offers) | Shown to the clubs the student applies to |
+| Phone number | Profile (required to apply) | Yes | App functionality (clubs call with offers) | Shown only to a club that accepts the student, and only to the members who manage its decisions |
 | Photo (headshot) | Camera or photo library, only when the student adds one | Yes | App functionality | Shown to the clubs the student applies to |
 | Resume and task files | Document picker, only when the student uploads | Yes | App functionality | Shown to the clubs the student applies to |
 | Application answers, interview bookings, RSVPs, attendance, votes | User actions | Yes | App functionality | Visible to that club's authorized leaders |
