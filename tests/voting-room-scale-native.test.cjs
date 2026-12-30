@@ -92,6 +92,30 @@ test('native large voting room: constant statements, same records as one-at-a-ti
   assert.equal(await db.votingBallot.count({where:{sessionId:r.scope.sessionId,passNumber:2}}),1);
  });
 
+ await t.test('a viewer’s room and slide read no other member’s earlier ballot, and every viewer sees the same room',async()=>{
+  const rooms=load('utils/voting-room.ts',mocks),r=small;
+  // The full read of every ballot stays the reference for what each viewer may see.
+  const same=async(x,label)=>{for(const m of await db.clubMember.findMany({where:{id:{in:x.members.map(m=>m.id)}}}))await db.$transaction(async tx=>{
+   const full=await rooms.loadVotingRoom(tx,x.club.id,x.scope.sessionId),viewer=await rooms.loadVotingRoomForViewer(tx,x.club.id,x.scope.sessionId,m.id);
+   const a=rooms.projectVotingRoom(full.s,m,false),b=rooms.projectVotingRoom(viewer.s,m,false);assert.deepEqual(b,a,label);
+   // Earlier applicants hold only this member's own ballot; the applicant on screen holds all of them.
+   for(const p of viewer.s.passes)for(const c of p.candidates)if(p.number!==viewer.s.currentPass||c.applicationId!==viewer.s.activeApplicationId)assert.ok(c.ballots.every(v=>v.memberId===m.id),label);
+  });};
+  await same(large,'first pass, voting open');await same(r,'second pass, voting open');
+  const s=await r.read(),slide=await counted(()=>r.voters[0].getLiveVotingPresentation({...r.scope,applicationId:s.currentApplicantId}));
+  assert.equal(slide.value.sections.find(x=>x.field==='name').items.length,1);
+  assert.ok(!slide.sql.some(q=>q.includes('"VotingBallot"')),'a slide reads no ballot');
+  const selects=(sql,table)=>sql.filter(q=>q.startsWith('SELECT')&&q.includes(`FROM "public"."${table}"`));
+  for(const table of ['VotingCandidate','VotingPassCandidate'])assert.ok(selects(slide.sql,table).length&&selects(slide.sql,table).every(q=>q.includes(`"${table}"."applicationId" =`)),`a slide reads only its own ${table}`);
+  const poll=await counted(()=>r.voters[0].getLiveVotingRoom(r.scope)),ballots=selects(poll.sql,'VotingBallot');
+  assert.equal(ballots.length,2);assert.ok(ballots.every(q=>q.includes('GROUP BY')||q.includes('"VotingBallot"."memberId" =')),'a room read counts earlier ballots in the database');
+  const first=poll.value.history.find(p=>p.number===1).candidates.find(c=>c.applicationId===s.currentApplicantId);
+  assert.deepEqual(first.totals,{ACCEPT:0,HOLD:1,REJECT:1});assert.deepEqual(first.ownBallot,{choice:'HOLD',revision:1});
+  ok(await r.command('CLOSE_VOTING'));await same(r,'voting closed');
+  ok(await r.command('CONFIRM',{choice:'ACCEPT',reason:'Synthetic'}));await same(r,'decided, still on screen');
+  ok(await r.command('ADVANCE'));assert.equal((await r.read()).currentApplicantId,null);await same(r,'nobody on screen');
+ });
+
  /** Decide every applicant without a vote (Pass, Do not pass, alternating), end and finalize. */
  async function finalized(size,kind){
   const r=await room(size,['name']);ok(await r.command('START'));

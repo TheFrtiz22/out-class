@@ -331,6 +331,7 @@ test("14. Authentication and authorization are strictly preserved during check-i
 
   const meetingsAction = unwrapActions(load("actions/meetings.ts", {
     "@/utils/prisma": { prisma: mockPrisma },
+    "@/utils/club-write-transaction": { isWriteContention: () => false, isConnectionPressure: () => false },
     "@/utils/graduation": { alumniRefusal: async () => null, assertNotAlumni: async () => {} }, "@/utils/auth": {
       requireAuth: async () => {
         if (!authenticatedUser) throw new Error("Authentication required.");
