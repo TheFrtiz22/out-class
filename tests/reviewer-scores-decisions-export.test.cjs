@@ -57,9 +57,9 @@ test('reviewer scores: one row per submitted written review, reviewer and overal
   const out = await reviewerScoresExport(t, 'club', leader, 'r1')
   assert.deepEqual(out.header, [...REVIEWER_SCORES_HEADER])
   assert.deepEqual(out.rows, [
-    [id(1), 'ab1c', 'Ada', 'Lee1', 'Written review', 'Ivy Chen', '2027-01-20T15:00:00.000Z', '7.5'],
-    [id(2), 'ab2c', 'Ada', 'Lee2', 'Written review', 'ian@virginia.edu', '2027-01-20T15:00:00.000Z', '6'],
-    [id(3), 'ab3c', 'Ada', 'Lee3', 'Written review', 'Ivy Chen', '2027-01-20T15:00:00.000Z', '7.5'],
+    [id(1), 'ab1c', 'Ada', 'Lee1', 'Written review', 'Ivy Chen', '2027-01-20T15:00:00.000Z', '7.5', 'ivy@virginia.edu'],
+    [id(2), 'ab2c', 'Ada', 'Lee2', 'Written review', 'ian@virginia.edu', '2027-01-20T15:00:00.000Z', '6', 'ian@virginia.edu'],
+    [id(3), 'ab3c', 'Ada', 'Lee3', 'Written review', 'Ivy Chen', '2027-01-20T15:00:00.000Z', '7.5', 'ivy@virginia.edu'],
   ])
   const where = t.calls.reviews.where
   assert.deepEqual([where.submittedAt, where.roundId, where.stableRound, where.interviewer, where.application.clubId, where.application.studentId],
@@ -68,6 +68,16 @@ test('reviewer scores: one row per submitted written review, reviewer and overal
   assert.deepEqual((await reviewerScoresExport(scoresTx({ reviews: [] }), 'club', leader, undefined)).rows, [])
   const all = scoresTx(); await reviewerScoresExport(all, 'club', leader)
   assert.deepEqual(all.calls.reviews.where.roundId, { not: null }, 'without a round filter: every round, never legacy unrounded rows')
+})
+
+test('reviewer scores: an imported score is left out once its matched member has reviewed the applicant themselves', async () => {
+  const imported = (n, reviewerMemberId, name) => ({ applicationId: id(n), roundId: 'r1', score: 6, reviewerName: name, reviewerMemberId, importedAt: new Date('2027-01-22T15:00:00Z'), finalThoughts: null, applicantQuestions: null, notes: null,
+    round: { name: 'Written review', order: 0, anonymousReview: false }, reviewerMember: reviewerMemberId ? { clubId: 'club', user: { email: 'ivy@virginia.edu', studentProfile: { firstName: 'Ivy', lastName: 'Chen' } } } : null, application: review(n).application })
+  const t = scoresTx({ reviews: [review(1)] }), base = t.evaluation.findMany
+  t.importedScore = { findMany: async () => [imported(1, 'm-ivy', 'Ivy'), imported(1, null, 'Priya Alum'), imported(2, 'm-ivy', 'Ivy')] }
+  t.evaluation.findMany = async query => query.where.interviewerId?.in ? [{ applicationId: id(1), roundId: 'r1', interviewerId: 'm-ivy' }] : base(query)
+  const { rows } = await reviewerScoresExport(t, 'club', leader, 'r1')
+  assert.deepEqual(rows.map(r => [r[0], r[5], r[7], r[8]]), [[id(1), 'Ivy Chen', '7.5', 'ivy@virginia.edu'], [id(1), 'Priya Alum (imported)', '6', ''], [id(2), 'Ivy Chen (imported)', '6', 'ivy@virginia.edu']])
 })
 
 test('reviewer scores: blind rounds show label, reviewer and score only; recusal and unsubmitted own review hide peers', async () => {

@@ -2,36 +2,41 @@
 import { useRef, useState } from "react"
 import { UserFacingError, browserRefusal, unwrapped } from "@/lib/action-result"
 import { userMessage } from "@/lib/user-message"
-import { previewScoreSheet as previewAction, confirmScoreSheet as confirmAction } from "@/actions/score-import"
-import { SCORE_SCALES, SCORE_SHEET_MAX_BYTES, parseScoreSheet, scoreKindForRound, scoreStatusLabels, type ScoreScale } from "@/lib/score-sheet"
+import { previewScoreSheet as previewAction, confirmScoreSheet as confirmAction, undoScoreSheet as undoAction } from "@/actions/score-import"
+import { SCORE_SCALES, SCORE_SHEET_MAX_BYTES, looksOutOfFive, parseScoreSheet, scoreKindForRound, scoreStatusLabels, type ScoreScale } from "@/lib/score-sheet"
 import { formatScore } from "@/lib/interview-review-summary"
 import { onboardingTable } from "@/lib/onboarding-presentation"
 import { Button } from "@/components/ui/button"
+import { useConfirm } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { NativeSelect } from "@/components/ui/native-select"
 
-const previewScoreSheet = unwrapped(previewAction), confirmScoreSheet = unwrapped(confirmAction)
+const previewScoreSheet = unwrapped(previewAction), confirmScoreSheet = unwrapped(confirmAction), undoScoreSheet = unwrapped(undoAction)
 type Preview = Awaited<ReturnType<typeof previewScoreSheet>>
 type Round = { id: string; name: string; type: string; anonymousReview: boolean; archivedAt?: string | Date | null }
 const PAGE = 50
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+const rowList = (numbers: number[]) => `${numbers.length === 1 ? "row" : "rows"} ${numbers.slice(0, 10).join(", ")}${numbers.length > 10 ? ` and ${numbers.length - 10} more` : ""}`
 
 /** Pick the round and the sheet's scale → upload → check → add, in one place. Only adds imported scores: they
  * count in the round average, labelled imported, and never stand in for a member's own review. Nothing here is
- * ever unsaved (the sheet stays on the leader's computer). */
+ * ever unsaved (the sheet stays on the leader's computer). A whole upload can be undone here, right after adding it
+ * or later by choosing the same file again. */
 export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: { clubId: string; rounds: readonly Round[]; filterRoundId?: string | null; onAdded?: () => void }) {
   const open = rounds.filter(r => !r.archivedAt)
   const [roundId, setRoundId] = useState(open.some(r => r.id === filterRoundId) ? filterRoundId! : open[0]?.id ?? "")
   const [scale, setScale] = useState<ScoreScale>(10)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [added, setAdded] = useState<number | null>(null)
+  const [removed, setRemoved] = useState<number | null>(null)
+  const confirmDialog = useConfirm()
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [page, setPage] = useState(0)
   const working = useRef(false), upload = useRef<{ file: File; csv: string } | null>(null)
   const round = open.find(r => r.id === roundId), interview = round ? scoreKindForRound(round.type) === "INTERVIEW" : false
 
   async function load(file?: File, next: { roundId: string; scale: ScoreScale } = { roundId, scale }) {
     if (working.current || !file || !next.roundId) return
-    working.current = true; setBusy(true); setError(""); setPreview(null); setAdded(null); setPage(0)
+    working.current = true; setBusy(true); setError(""); setPreview(null); setAdded(null); setRemoved(null); setPage(0)
     try {
       if (!/\.csv$/i.test(file.name)) throw new UserFacingError("Choose a CSV file. In Google Sheets: File › Download › Comma-separated values.")
       if (file.size > SCORE_SHEET_MAX_BYTES) throw new UserFacingError("The sheet must be 1 MB or smaller.")
@@ -58,6 +63,21 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
     } finally { working.current = false; setBusy(false) }
   }
 
+  async function undo() {
+    if (working.current || !upload.current || !round) return
+    if (!(await confirmDialog({ title: "Undo this upload?", description: `Every score that came from ${upload.current.file.name} is taken off ${round.name}. Members’ own reviews stay.`, confirmLabel: "Undo upload", tone: "danger" }))) return
+    if (working.current || !upload.current) return
+    working.current = true; setBusy(true); setError("")
+    try {
+      const taken = (await undoScoreSheet({ clubId, roundId, csv: upload.current.csv })).removed
+      onAdded?.()
+      working.current = false
+      await load(upload.current.file)
+      setRemoved(taken)
+    } catch (e) { setError(userMessage(e, "Couldn't undo the upload. Try again.")) }
+    finally { working.current = false; setBusy(false) }
+  }
+
   const rows = preview?.rows ?? [], pages = Math.ceil(rows.length / PAGE)
   if (!open.length) return <p className="text-sm">There are no rounds to add scores to yet.</p>
   return <section className="space-y-4" aria-label="Upload scores" aria-busy={busy} data-saving={busy} data-unsaved="false">
@@ -77,6 +97,11 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {preview && added === null && <>
       <p role="status" className="text-sm">{preview.summary.ready} to add{preview.summary.unmatched ? ` (${preview.summary.unmatched} with a reviewer not matched to a member)` : ""} · {preview.summary.already} already in OutClass · {preview.summary.problems} need attention</p>
+      {removed !== null && <p role="status" className="text-sm">{removed ? `${plural(removed, "score")} from this sheet taken off ${preview.round}.` : `Nothing from this sheet is in ${preview.round}.`}</p>}
+      {preview.fromThisSheet > 0 && <p className="text-sm">{plural(preview.fromThisSheet, "score")} from this same sheet {preview.fromThisSheet === 1 ? "is" : "are"} already in {preview.round}. <Button type="button" variant="link" size="sm" className="h-auto p-0" disabled={busy} onClick={() => void undo()}>Undo that upload</Button></p>}
+      {looksOutOfFive(preview.scale, preview.summary.highest) && <p role="status" className="text-sm text-destructive">No score on this sheet is above 5. If it scores out of 5, change “The sheet scores out of” to 5 first, or every score will be halved.</p>}
+      {preview.summary.checkNames > 0 && <p role="status" className="text-sm text-destructive">Check {rowList(rows.filter(r => r.checkName).map(r => r.rowNumber))} before you add them. The applicant’s name doesn’t match the person with that ID or email, so the score may go to someone else. If it’s a nickname, go ahead.</p>}
+      {preview.summary.checkReviewers > 0 && <p role="status" className="text-sm text-destructive">On {rowList(rows.filter(r => r.checkReviewer).map(r => r.rowNumber))} the reviewer has a club member’s name but no email or computing ID. Add a Reviewer email column, or this score will count beside the member’s own review.</p>}
       <div className="min-w-0 overflow-hidden rounded-xl border"><table className={onboardingTable.table}>
         <caption className="sr-only">Score sheet preview</caption>
         <thead className={onboardingTable.head}><tr>{["Row", "Applicant", "Reviewer", "Score", "Status"].map(label => <th key={label} scope="col" className={label === "Row" ? "w-14 whitespace-nowrap p-2" : "p-2"}>{label}</th>)}</tr></thead>
@@ -93,7 +118,8 @@ export function ScoreSheetImporter({ clubId, rounds, filterRoundId, onAdded }: {
     </>}
     {added !== null && <div role="status" className="space-y-1 rounded-xl border bg-muted/30 p-4">
       <p className="font-medium">{plural(added, "score")} added to {preview?.round ?? "the round"}</p>
-      <p className="text-sm text-muted-foreground">They count in each applicant’s round average, marked imported. You can remove one from the applicant’s round score.</p>
+      <p className="text-sm text-muted-foreground">They count in each applicant’s round average, marked imported. To take one off, open the applicant’s review and look under Imported scores.</p>
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void undo()}>Undo this upload</Button>
     </div>}
   </section>
 }

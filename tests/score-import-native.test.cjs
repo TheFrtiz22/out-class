@@ -134,6 +134,32 @@ test('native score sheet: preview, approve once, counts in the average, never do
     assert.deepEqual(await call(leadActions.removeImportedScore, { clubId: club.id, importedScoreId: ownRow.id }), { removed: false }, 'can’t take a score off their own application');
     await prisma.importedScore.delete({ where: { id: ownRow.id } });
 
+    // 8b. Someone who applied last season too: an email means this season's application, whichever was written last.
+    const lastSeason = await prisma.recruitmentCycle.create({ data: { clubId: club.id, name: 'Last season', archivedAt: new Date() } });
+    const thisSeason = await prisma.recruitmentCycle.create({ data: { clubId: club.id, name: 'This season' } });
+    const [ora, pat] = await Promise.all(['Ora', 'Pat'].map(person));
+    const oraNow = await prisma.application.create({ data: { clubId: club.id, studentId: ora.id, roundId: interview.id, status: 'IN_REVIEW', submittedAt: new Date(), recruitmentCycleId: thisSeason.id } });
+    const old = student => prisma.application.create({ data: { clubId: club.id, studentId: student.id, roundId: interview.id, status: 'REJECTED', submittedAt: new Date('2025-09-01'), recruitmentCycleId: lastSeason.id } });
+    const [oraOld, patOld] = [await old(ora), await old(pat)];
+    const seasonCsv = ['OutClass ID,Email,Name,Reviewer,Score', `,ora-${tag}@virginia.edu,Ora Test,Alex,4`, `,pat-${tag}@virginia.edu,Pat Test,Alex,4`, `${patOld.id},,Pat Test,Sam,4`, `,ora-${tag}@virginia.edu,Cara Diaz,Kim,3`, `,ora-${tag}@virginia.edu,Ora Test,Rev Test,2`].join('\n');
+    const seasons = await call(leadActions.previewScoreSheet, args({ csv: seasonCsv }));
+    assert.deepEqual(seasons.rows.map(r => [r.status, r.checkName, r.checkReviewer]), [['READY', false, false], ['EARLIER_SEASON', false, false], ['READY', false, false], ['READY', true, false], ['READY', false, true]]);
+    assert.ok(![oraNow.id, oraOld.id, revM.id].some(id => JSON.stringify(seasons).includes(id)));
+    assert.equal(seasons.fromThisSheet, 0);
+    assert.deepEqual(await call(leadActions.confirmScoreSheet, args({ csv: seasonCsv, planKey: seasons.planKey })), { added: 4 });
+    assert.deepEqual([await prisma.importedScore.count({ where: { applicationId: oraNow.id } }), await prisma.importedScore.count({ where: { applicationId: oraOld.id } })], [3, 0]);
+
+    // 8c. The whole upload can be undone by the same people, and only what that file added to that round.
+    const others = await prisma.importedScore.count({ where: { clubId: club.id } }) - 4;
+    assert.equal((await call(leadActions.previewScoreSheet, args({ csv: seasonCsv }))).fromThisSheet, 4);
+    const undo = { clubId: club.id, roundId: interview.id, csv: seasonCsv };
+    await assert.rejects(call(loader(prisma, plain.id)('actions/score-import.ts').undoScoreSheet, undo), /interview leadership/);
+    assert.deepEqual(await call(leadActions.undoScoreSheet, { ...undo, roundId: review.id }), { removed: 0 }, 'another round’s scores stay');
+    assert.deepEqual(await call(leadActions.undoScoreSheet, undo), { removed: 4 });
+    assert.deepEqual(await call(leadActions.undoScoreSheet, undo), { removed: 0 });
+    assert.equal(await prisma.importedScore.count({ where: { clubId: club.id } }), others);
+    assert.equal(await prisma.auditLog.count({ where: { clubId: club.id, action: 'recruitment.scores.sheet-undo' } }), 1);
+
     // 9. A round holding imported scores can't be deleted, and the application takes its scores with it.
     await assert.rejects(prisma.pipelineRound.delete({ where: { id: interview.id } }));
     // (Mia's and Ben's applications hold submitted member reviews, which are immutable; the uploader's own holds none.)
