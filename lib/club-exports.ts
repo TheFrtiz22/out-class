@@ -21,7 +21,9 @@ import { publicChoice } from "@/lib/voting-room"
 import { ballotOutcome } from "@/lib/voting-engine"
 import { hasPermission } from "@/lib/permissions"
 import { applicationDecisionGroup, decisionGroups } from "@/lib/application-decisions"
-import { formatPhone, validPhone } from "@/lib/phone"
+import { formatPhone } from "@/lib/phone"
+import { releasedOfferPhone } from "@/lib/offer-phone"
+import { decisionEventKey } from "@/lib/decide"
 
 type Member = ClubAccess & { id: string; userId: string }
 /** Excel workbook only (lib/club-export-workbook.ts): the columns every applicant tab starts with, one
@@ -558,8 +560,8 @@ const offerLabels: Record<string, string> = { PENDING: "Waiting for a reply", AC
  * when the student's decision notice was created (the marker every send writes, lib/decide.ts
  * decisionEventKey); a decision recorded but still scheduled shows "Not sent yet". Sent by is the
  * actor on that send's own audit row, not whoever finalized the decision. The phone number follows the applicant drawer's offer-call rule
- * (lib/pipeline-detail.ts offerPhone): accepted, identified, not the exporter's own application and
- * not one they're recused from. Blind rounds give the anonymous label only.
+ * (lib/offer-phone.ts): an acceptance that was sent and not withdrawn, identified, not the exporter's
+ * own application and not one they're recused from. Blind rounds give the anonymous label only.
  */
 export async function decisionsExport(tx: AppTransactionClient, clubId: string, member: Member, roundId?: string | null): Promise<ExportTable> {
   const [apps, rounds] = await Promise.all([
@@ -574,7 +576,7 @@ export async function decisionsExport(tx: AppTransactionClient, clubId: string, 
   const roundName = new Map(rounds.map(round => [round.id, round.name]))
   const ids = apps.map(app => app.id)
   const [notices, letters, recusals] = ids.length ? await Promise.all([
-    tx.userNotification.findMany({ where: { clubId, eventKey: { in: apps.map(app => `decision:${app.id}:${app.decisionVersion}`) } }, select: { eventKey: true, createdAt: true } }),
+    tx.userNotification.findMany({ where: { clubId, eventKey: { in: apps.map(decisionEventKey) } }, select: { eventKey: true, createdAt: true } }),
     tx.decisionLetter.findMany({ where: { clubId, applicationId: { in: ids } }, select: { id: true, applicationId: true, version: true } }),
     tx.applicantRecusal.findMany({ where: { clubId, memberId: member.id, liftedAt: null, applicationId: { in: ids } }, select: { applicationId: true } }),
   ]) : [[], [], []]
@@ -601,9 +603,8 @@ export async function decisionsExport(tx: AppTransactionClient, clubId: string, 
     .sort((a, b) => compareApplicants(a.view, b.view, "name", false)).map(({ app, view }) => {
       const identified = view.studentId === app.studentId
       const profile = view.student.studentProfile, computingId = identified ? app.student.studentProfile?.computingId ?? "" : ""
-      const sent = sentAt.get(`decision:${app.id}:${app.decisionVersion}`)
-      const phone = identified && app.status === "ACCEPTED" && app.studentId !== member.userId && !recused.has(app.id)
-        && hasPermission(member, "decisions.manage") && validPhone(app.student.studentProfile?.phone) ? formatPhone(app.student.studentProfile?.phone) : ""
+      const sent = sentAt.get(decisionEventKey(app))
+      const phone = formatPhone(releasedOfferPhone(app, app.student.studentProfile?.phone, member, { identified, recused: recused.has(app.id), sent: !!sent }))
       applicants.push(applicantCells(app.id, profile, computingId, view.student.email, roundName.get(app.roundId) ?? "", app.status))
       return [app.id, computingId, profile?.firstName ?? "", profile?.lastName ?? "", roundName.get(app.roundId) ?? "", applicationStatusLabel(app.status),
         sent ? sent.toISOString() : "Not sent yet", identified ? sender.get(app.id) ?? "" : "", app.decisionVersion,

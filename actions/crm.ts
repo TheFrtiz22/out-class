@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readPipelinePage } from "@/lib/pipeline-page-read";
 import { pipelineSummarySelect, pipelineSummaryProjection } from "@/lib/pipeline-summary";
 import { pipelineDetailInclude, pipelineDetailProjection } from "@/lib/pipeline-detail";
+import { offerPhoneEligible, sentDecisionIds } from "@/lib/offer-phone";
 import { rankedReviewSelect, rankedReviewProjection } from "@/lib/ranked-review-read";
 import { loadPriorApplications, mayShowPriorApplications, mayShowPriorOutcome, type PriorApplication } from "@/lib/prior-applications";
 import { readPipelineSelection } from "@/lib/pipeline-selection-read";
@@ -89,9 +90,11 @@ async function loadPipelineDetails(tx: AppTransactionClient, where: Prisma.Appli
   const clubId = applications[0]?.clubId;
   const withHistory = applications.filter(raw => raw.clubId === clubId && mayShowPriorApplications(membership, raw, recused.has(raw.id)));
   const prior = clubId && withHistory.length ? await loadPriorApplications(tx, clubId, withHistory, { outcome: mayShowPriorOutcome(membership) }) : new Map<string, PriorApplication[]>();
+  // Offer calls: only an acceptance that was sent carries the number, so the send is read in this same snapshot.
+  const sent = clubId ? await sentDecisionIds(tx, clubId, applications.filter(raw => offerPhoneEligible(raw, membership, { identified: !raw.round.anonymousReview, recused: recused.has(raw.id) }))) : new Set<string>();
   return applications.map(raw => {
     // The club's profile field choice is applied on the server: hidden values never leave it.
-    const projected = restrictApplicationProfile(pipelineDetailProjection(raw, membership, prior.get(raw.id) ?? []), profileFields);
+    const projected = restrictApplicationProfile(pipelineDetailProjection(raw, membership, prior.get(raw.id) ?? [], { sent: sent.has(raw.id), recused: recused.has(raw.id) }), profileFields);
     return recused.has(raw.id) ? { ...projected, evaluations: [], answers: [], roundScore: null, priorApplications: [], offerPhone: null, canEvaluate: false, recused: true } : projected;
   });
 }
