@@ -182,10 +182,21 @@ export const answers: Record<string, unknown> = {
   "tasks.workspace": (input: { clubId?: string } | undefined) => ({ clubId: input?.clubId ?? ids.film, manage: false, memberId: uuid(202), tasks: [] }),
   "voting.rooms": [], "voting.room": votingRoom, "voting.presentation": presentation, "voting.summary": { revision: 1, rounds: [], labels: [] },
   "voting.joinInfo": { status: "JOINED", meeting: { name: "New member vote", plannedAt: null, location: null } },
-  "leader.pipelinePage": { rounds: [], applications: [], page: { total: 0, baseTotal: 0, next: null }, profileFields: { major: false, academicYear: false, photo: false } },
-  "leader.overview": { operations: { rounds: [] } },
+  "leader.pipelinePage": {
+    rounds: [], profileFields: { major: false, academicYear: false, photo: false }, page: { total: 24, baseTotal: 24, next: null },
+    applications: [["Maya", "Lin"], ["Owen", "Brooks"], ["Priya", "Shah"]].map(([firstName, lastName], index) => ({
+      id: uuid(800 + index), studentId: uuid(810 + index), roundId: ids.round, status: "SUBMITTED",
+      student: { email: `student${index + 1}@example.edu`, studentProfile: { firstName, lastName, major: null, academicYear: null, headshotUrl: null } },
+      roundScore: { average: null, submitted: 0, required: 2, provisional: false },
+    })),
+  },
+  "leader.overview": { operations: {
+    rounds: [{ id: ids.round, name: "Written application", count: 24, pending: 6 }],
+    bookings: [{ id: uuid(820), candidate: "Maya Lin", slot: { startTime: iso(6, 16), location: "Student Center, Room 110" } }],
+    votes: [{ id: uuid(830), mode: "LIVE", state: "DRAFT", joinOpenedAt: null, round: { name: "Trip leaders" } }],
+  } },
   "leader.interviewRooms": [] satisfies InterviewEntry[],
-  "leader.announcements": [],
+  "leader.announcements": [{ id: uuid(840), title: "Sunrise hike: bring layers", body: "It will be cold at the top.", audience: "MEMBERS", publishedAt: iso(-1, 11), _count: { notifications: 139 } }],
   "availability.mine": { document: { accountId: ids.user, revision: 1, schedule: { timezone: "America/New_York", weekly: [[], [], [], [], [], [], []], weeklySubmitted: true, exceptions: {} } }, rounds: [] },
 };
 

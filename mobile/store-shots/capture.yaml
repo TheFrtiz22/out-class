@@ -40,6 +40,14 @@ appId: net.outclass.app
       visible: "Not Now"
     commands:
       - tapOn: "Not Now"
+# Maestro cannot see that prompt on iPad, so there "Not Now" is tapped by position. Only with -e DEVICE=ipad.
+- runFlow:
+    when:
+      true: ${typeof DEVICE !== "undefined" && DEVICE === "ipad"}
+    commands:
+      - tapOn:
+          point: "43%,57%"
+      - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
       id: "home-screen"
@@ -67,6 +75,17 @@ appId: net.outclass.app
       id: "explore-count"
     timeout: 30000
 - waitForAnimationToEnd
+# The iPad shows the list and a club side by side, so open one there.
+- runFlow:
+    when:
+      true: ${typeof DEVICE !== "undefined" && DEVICE === "ipad"}
+    commands:
+      - tapOn:
+          id: "explore-club-1"
+      - extendedWaitUntil:
+          visible: "Start application"
+          timeout: 30000
+      - waitForAnimationToEnd
 - takeScreenshot: 02-explore
 - openLink: "outclass://club/00000000-0000-4000-8000-000000000014"
 - runFlow:
