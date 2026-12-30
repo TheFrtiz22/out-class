@@ -19,7 +19,7 @@ export const LETTER_C = "M1128 340C1119 353 1106 366 1086 363C1020 341 950 326 8
 
 /** The splash image's width in app.config.ts. The two marks have to land on the same pixels. */
 const MARK = 96;
-const OPEN_MS = 520;
+const OPEN_MS = 420;
 
 function Letter({ d }: { d: string }) {
   return (
@@ -40,9 +40,9 @@ export function LaunchCurtain({ open }: { open: boolean }) {
   const reduceMotion = useReducedMotion();
   useEffect(() => {
     if (!open) return;
-    progress.value = withTiming(1, { duration: reduceMotion ? 200 : OPEN_MS, easing: Easing.bezier(0.3, 0, 0.2, 1) }, finished => { if (finished) runOnJS(setGone)(true); });
+    progress.value = withTiming(1, { duration: reduceMotion ? 200 : OPEN_MS, easing: Easing.bezier(0.2, 0, 0, 1) }, finished => { if (finished) runOnJS(setGone)(true); });
   }, [open, progress, reduceMotion]);
-  const canvas = useAnimatedStyle(() => ({ opacity: interpolate(progress.value, [0.25, 1], [1, 0], "clamp") }));
+  const canvas = useAnimatedStyle(() => ({ opacity: interpolate(progress.value, [0, 0.8], [1, 0], "clamp") }));
   const mark = useAnimatedStyle(() => ({ opacity: interpolate(progress.value, [0.25, 0.7], [1, 0], "clamp") }));
   const travel = reduceMotion ? 0 : 30;
   const o = useAnimatedStyle(() => ({ transform: [{ translateX: -travel * progress.value }, { translateY: -travel * 0.6 * progress.value }] }));
