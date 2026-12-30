@@ -102,13 +102,14 @@ test('native large voting room: constant statements, same records as one-at-a-ti
  }
  /** Everything one release writes about an applicant, without generated IDs or times. */
  async function record(a){
-  const app=await db.application.findUnique({where:{id:a.id},include:{recruitmentOffer:true,decisionLetters:true}}),offer=app.recruitmentOffer,letters=app.decisionLetters;
-  const known=[a.id,offer?.id,...letters.map(l=>l.id)].filter(Boolean),names=new Map([[a.id,'APP'],...(offer?[[offer.id,'OFFER']]:[]),...letters.map(l=>[l.id,'LETTER'])]);
+  const app=await db.application.findUnique({where:{id:a.id},include:{recruitmentOffer:true,decisionLetters:{orderBy:{version:'asc'}}}}),offer=app.recruitmentOffer,letters=app.decisionLetters;
+  const known=[a.id,offer?.id,...letters.map(l=>l.id)].filter(Boolean),names=new Map([[a.id,'APP'],...(offer?[[offer.id,'OFFER']]:[]),...letters.map(l=>[l.id,`LETTER${l.version}`])]);
   const clean=v=>{let text=JSON.stringify(v);for(const [id,name] of names)text=text.replaceAll(id,name);return JSON.parse(text);};
   const audits=await db.auditLog.findMany({where:{clubId:a.clubId,targetId:{in:known}},select:{actorId:true,action:true,targetId:true,details:true}});
   const notices=await db.userNotification.findMany({where:{userId:a.studentId},select:{type:true,title:true,body:true,href:true,eventKey:true}});
   const outbox=await db.notificationEmailOutbox.findMany({where:{notification:{userId:a.studentId}},select:{status:true}});
-  const sorted=list=>list.map(x=>JSON.stringify(x)).sort();
+  // Sorted once the generated ids are replaced, so the order never depends on them.
+  const sorted=list=>list.map(x=>JSON.stringify(clean(x))).sort();
   return clean({status:app.status,version:app.decisionVersion,round:app.roundId,
    offer:offer&&{email:offer.email===`scale-${a.studentId}@demo.invalid`,school:offer.schoolId,role:offer.requestedRole,purpose:offer.purpose,source:offer.authoritySource,permissions:offer.permissions,status:offer.status,by:offer.invitedBy,days:Math.round((+offer.expiresAt-Date.now())/86400000)},
    letters:letters.map(l=>({version:l.version,decision:l.decision,content:Object.fromEntries(Object.entries(l.content).map(([k,v])=>[k,typeof v==='string'?v.replace(/Applicant \d+/g,'Applicant N').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g,'TIME'):v]))})),
