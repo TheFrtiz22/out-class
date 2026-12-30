@@ -33,7 +33,9 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 /** The signed-in session's token and whose it is. */
 async function currentSession(): Promise<{ token: string; userId: string } | null> {
-  const { data } = await within(supabase.auth.getSession(), TIMEOUT_MS.GET);
+  const { data, error } = await within(supabase.auth.getSession(), TIMEOUT_MS.GET);
+  // An expired session that couldn't be renewed because Auth can't be reached: a connection problem, not a sign-out.
+  if (!data.session && error?.name === "AuthRetryableFetchError") throw new ApiError(0, "OFFLINE", OFFLINE_MESSAGE);
   return data.session ? { token: data.session.access_token, userId: data.session.user.id } : null;
 }
 async function accessToken(): Promise<string | null> {

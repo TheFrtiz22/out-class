@@ -1,4 +1,3 @@
-import { SourceSans3_400Regular, SourceSans3_500Medium, SourceSans3_600SemiBold, SourceSans3_700Bold } from "@expo-google-fonts/source-sans-3";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationTheme, useGlobalSearchParams, usePathname, useRouter, useSegments } from "expo-router";
@@ -16,7 +15,10 @@ import { hideDevToolsButton } from "~/lib/dev-tools";
 import { openRoute, resolveHref } from "~/lib/links";
 import { pendingLinkFor } from "~/lib/pending-link";
 import { isTwoStepRequired } from "~/lib/two-step";
+// Also sets how a notification that arrives while the app is open is shown, so it runs at launch.
+import "~/lib/push";
 import { notificationPath } from "~/lib/push";
+import { usePrefetchScreens } from "~/lib/prefetch";
 import { createQueryClient, useApiQuery } from "~/lib/query";
 import { reportError, startReporting } from "~/lib/report";
 import { ThemeProvider, useTheme } from "~/lib/theme";
@@ -111,7 +113,7 @@ export function Navigation() {
     }
     // The code step stays until the account reads again with the verified session (going offline there
     // keeps it, rather than dropping into tabs that would only refuse; reconnecting reads `me` again).
-    else if (onTwoStep && !me.data) return;
+    else if (onTwoStep && (!me.data || me.isError)) return;
     else if (needsProfile) { if (!onProfile) router.replace("/complete-profile"); }
     // Wait for `me` before leaving, so a new account never flashes the tabs on its way to its profile.
     else if ((onAuth || onProfile || onTwoStep) && (me.data || me.isError)) {
@@ -134,6 +136,7 @@ export function Navigation() {
   useEffect(() => { SystemUI.setBackgroundColorAsync(colors.background).catch(() => {}); }, [colors.background]);
   // The session object changes on every token refresh; these effects care only whether someone is signed in.
   const signedIn = !!session;
+  usePrefetchScreens(signedIn, segments[0] === "(tabs)" && !!me.data?.profile);
   // A tapped push opens the screen for the path it carries (the same mapping as the Inbox), once.
   const lastResponse = Notifications.useLastNotificationResponse();
   const handledResponse = useRef<string | null>(null);
@@ -192,10 +195,14 @@ export function Navigation() {
 
 export default function RootLayout() {
   const [queryClient] = useState(createQueryClient);
+  // Built into store builds (app.config.ts), where this is true on the first render; Expo Go loads them here.
   const [fontsLoaded, fontError] = useFonts({
     "LibreCaslonText-Regular": require("../../assets/fonts/LibreCaslonText-Regular.ttf"),
     "LibreCaslonText-SemiBold": require("../../assets/fonts/LibreCaslonText-SemiBold.ttf"),
-    SourceSans3_400Regular, SourceSans3_500Medium, SourceSans3_600SemiBold, SourceSans3_700Bold,
+    "SourceSans3-Regular": require("../../assets/fonts/SourceSans3-Regular.ttf"),
+    "SourceSans3-Medium": require("../../assets/fonts/SourceSans3-Medium.ttf"),
+    "SourceSans3-SemiBold": require("../../assets/fonts/SourceSans3-SemiBold.ttf"),
+    "SourceSans3-Bold": require("../../assets/fonts/SourceSans3-Bold.ttf"),
   });
   // Fonts that fail fall back to the system faces; fonts that never answer must not hold the launch either.
   const [fontWaitOver, setFontWaitOver] = useState(false);

@@ -939,3 +939,11 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - Text contrast is checked in both schemes on every surface (4.5:1 for text, 3:1 for outlines and the focus ring).
 - Looked at in a browser with made-up data at 320, 402, 466 × 678 (closed Duo), 951 × 669 and 669 × 951 (open Duo) and both iPad orientations.
 - Not verified: a real device or simulator, so Liquid Glass, blur, and the closed Duo's real side insets are still to be seen. The Duo runs older-SDK builds letterboxed; the store build needs Xcode 27.1.
+
+## 2026-12-30 — Mobile app opening speed (`mobile/faster-loading`)
+
+- Synthetic: the exported iOS bundle's module start-up run in V8 with native modules stubbed, up to the module code of Home and Explore. Before / after: 2,609 / 435 modules, 5,048 / 1,015 KB of code, 186 / 46 ms. It counts code run before the first render, not what rendering then loads, and Hermes on a phone will differ.
+- Field data, production, 24 hours, few samples: `me` 105 ms median and 1,328 ms at the 95th percentile; `home.view` 227 / 981; `applications.view` 231 / 1,471. The server is not what makes a warm open slow; the app used to show placeholders until these answered, and now shows the saved screens first.
+- From reading the Auth client, then covered by tests with it mocked: a session over an hour old was renewed over the network before the app opened, and offline that read as signed out.
+- Mobile suite 912/912, both mobile typechecks and an iOS bundle export pass. The complete root suite runs in CI.
+- Not verified: a real device or simulator, so no launch time in seconds is claimed.

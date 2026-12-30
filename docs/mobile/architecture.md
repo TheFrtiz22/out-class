@@ -99,6 +99,14 @@ order and counts and never re-counts.
   names, Phosphor).
 - Private data: leader-private data stays in memory (`src/lib/private-memory.ts`, query scope
   `"leader"`), cleared on sign-out, account change and after 5 minutes in the background.
+- Opening fast: the app opens on the session stored on the phone (`src/lib/stored-session.ts`) without
+  waiting for Auth to renew it, and on the last answers behind the main tabs
+  (`src/lib/saved-screens.ts`), then asks the server for current ones. Only the reads listed there are
+  written to the phone: the person's own account, Home, applications, calendar and saved lists, and the
+  public directory. They are per account and per build, unused after 7 days, and deleted on sign-out,
+  account change or a session Auth refuses. Never add a leader-private read to that list.
+  Modules load when first used (`metro.config.js` inlineRequires), so a module that must act at launch is
+  imported for its side effect in `src/app/_layout.tsx`. Fonts are built into the app (`app.config.ts`).
 
 ## Local development
 

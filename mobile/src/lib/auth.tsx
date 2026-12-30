@@ -5,7 +5,9 @@ import { AppState } from "react-native";
 import { clearDeviceDrafts } from "~/lib/autosave";
 import { clearPrivateMemory } from "~/lib/private-memory";
 import { unregisterPushBeforeSignOut, unregisterPushLocally } from "~/lib/push";
+import { clearSavedScreens, keepSavingScreens, restoreScreens } from "~/lib/saved-screens";
 import { missingConfigMessage, signInFailure, type SignInFailure } from "~/lib/sign-in-error";
+import { storedSession } from "~/lib/stored-session";
 import { supabase } from "~/lib/supabase";
 
 type AuthValue = {
@@ -23,6 +25,9 @@ const BACKGROUND_TIMEOUT_MS = 5 * 60 * 1000;
 /** Sign out is done on this device within this long, however bad the connection. */
 const SIGN_OUT_DEADLINE_MS = 5000;
 
+/** Auth could not be reached or was down, which says nothing about whether the session is still good. */
+export const isUnreachable = (error: unknown) => (error as { name?: string } | null)?.name === "AuthRetryableFetchError";
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const queryClient = useQueryClient();
@@ -30,12 +35,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signingOut = useRef(false);
 
   useEffect(() => {
+    // Once Auth reports a change (a sign-in, a refresh, a sign-out), what was read at launch no longer counts.
+    let superseded = false;
+    // The app opens on the session and screens saved on this phone, without waiting for the network.
+    const opened = (async () => {
+      const stored = await storedSession();
+      if (!stored || superseded) return false;
+      await restoreScreens(queryClient, stored.user.id);
+      if (superseded) return false;
+      userId.current = stored.user.id;
+      keepSavingScreens(queryClient, stored.user.id);
+      setSession(stored);
+      return true;
+    })();
+    const confirm = async (current: Session | null, unreachable: boolean) => {
+      const provisional = await opened;
+      // Offline, a session due for renewal can't be renewed. The person is still signed in; requests say they're offline.
+      if (superseded || (!current && provisional && unreachable)) return;
+      if ((current?.user.id ?? null) !== userId.current && provisional) { queryClient.clear(); clearPrivateMemory(); }
+      userId.current = current?.user.id ?? null;
+      if (current) keepSavingScreens(queryClient, current.user.id); else void clearSavedScreens();
+      setSession(current);
+    };
     // A session that can't be read (an unreadable key-store entry) reads as signed out, never as loading forever.
-    supabase.auth.getSession().then(({ data }) => { userId.current = data.session?.user.id ?? null; setSession(data.session); }, () => { userId.current = null; setSession(null); });
+    supabase.auth.getSession().then(({ data, error }) => confirm(data.session, isUnreachable(error)), () => confirm(null, true));
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      // The session at launch, which `confirm` handles. Offline it is reported as none.
+      if (event === "INITIAL_SESSION") return;
+      superseded = true;
       const nextId = next?.user.id ?? null;
       // A different account (or none) must never see the previous account's cached data.
-      if (nextId !== userId.current) { queryClient.clear(); clearPrivateMemory(); }
+      if (nextId !== userId.current) { queryClient.clear(); clearPrivateMemory(); void clearSavedScreens(); }
+      if (nextId) keepSavingScreens(queryClient, nextId);
       // Signed out without Sign out (a revoked or expired session): what signOut() cleans up goes too.
       if (event === "SIGNED_OUT" && !signingOut.current) {
         unregisterPushLocally().catch(() => {});
@@ -88,6 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await Promise.race([remote, deadline]).catch(() => supabase.auth.signOut({ scope: "local" }));
       queryClient.clear();
       clearPrivateMemory();
+      await clearSavedScreens();
       // Unsaved application answers kept on this device for offline recovery go with the account.
       await clearDeviceDrafts().catch(() => {});
     } finally {
