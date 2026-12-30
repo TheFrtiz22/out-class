@@ -43,9 +43,26 @@ async function loadRoomWithBallots(tx: AppTransactionClient, clubId: string, ses
   }
   return { ...room, passes: room.passes.map(pass => ({ ...pass, candidates: pass.candidates.map(entry => ({ ...entry, ballots: byEntry.get(`${pass.number}:${entry.applicationId}`) ?? [] })) })) };
 }
+const lockVotingSession = (tx: AppTransactionClient, clubId: string, sessionId: string) => tx.$queryRaw`SELECT id FROM "VotingSession" WHERE id=${sessionId} AND "clubId"=${clubId} FOR UPDATE`;
 export async function loadVotingRoom(tx: AppTransactionClient, clubId: string, sessionId: string, write = false) {
-  if (write) await tx.$queryRaw`SELECT id FROM "VotingSession" WHERE id=${sessionId} AND "clubId"=${clubId} FOR UPDATE`;
-  const s = await loadRoomWithBallots(tx, clubId, sessionId);
+  if (write) await lockVotingSession(tx, clubId, sessionId);
+  return votingScope(tx, clubId, await loadRoomWithBallots(tx, clubId, sessionId), write);
+}
+/**
+ * The locked room as casting one ballot needs it: `candidates` and `passes` hold only the applicant and pass voted on,
+ * and `ballots` only this member's own. Ballots in one session wait for each other on the session row, so loading every
+ * earlier ballot here made each vote slower as a large session went on. Never use it for outcomes, tallies or a projection.
+ */
+export async function loadVotingRoomForBallot(tx: AppTransactionClient, clubId: string, sessionId: string, entry: { passNumber: number; applicationId: string; memberId: string }) {
+  await lockVotingSession(tx, clubId, sessionId);
+  const { passNumber: number, applicationId, memberId } = entry;
+  const s: LiveRoom | null = await tx.votingSession.findFirst({ where: { id: sessionId, clubId, mode: "LIVE" }, include: {
+    participants: true, candidates: { where: { applicationId } },
+    passes: { where: { number }, include: { candidates: { where: { applicationId }, include: { ballots: { where: { memberId }, select: roomBallotSelect } } } } },
+  } });
+  return votingScope(tx, clubId, s, true);
+}
+async function votingScope(tx: AppTransactionClient, clubId: string, s: LiveRoom | null, write: boolean) {
   if (!s) throw Error("Voting room unavailable.");
   const round = await tx.pipelineRound.findFirst({ where: { id: s.roundId, clubId } });
   const cycle = s.cycleId ? await tx.recruitmentCycle.findFirst({ where: { id: s.cycleId, clubId } }) : null;
