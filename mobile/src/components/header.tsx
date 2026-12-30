@@ -1,5 +1,5 @@
 import { useCanDismiss, useIsFocused, useRouter } from "expo-router";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -13,6 +13,8 @@ import { fonts, useTheme } from "~/lib/theme";
 import type { HomeView } from "~/lib/types";
 
 export const HEADER_HEIGHT = 56;
+/** How far below the title the canvas takes to dissolve. It ends above where a screen's content starts. */
+const FADE_HEIGHT = 20;
 /** A fitted title never drops below 10pt (half of 20pt), which a 45-character name needs on a 320pt-wide phone. */
 const TITLE_MIN_SCALE = 0.5;
 /** Top inset a screen's scroll content needs to clear the floating header. */
@@ -57,7 +59,7 @@ export function Header({ title, back, root, actions, scanner = !back, fitTitle, 
   const large = !goBack;
   return (
     <>
-      <HeaderFade height={insets.top + HEADER_HEIGHT + 18} color={colors.background} />
+      <HeaderFade solid={insets.top + HEADER_HEIGHT - 4} color={colors.background} />
       <View pointerEvents="box-none" style={{ position: "absolute", top: insets.top + 4, left: gutters.left, right: right ?? gutters.right, zIndex: 20, height: HEADER_HEIGHT, flexDirection: "row", alignItems: "center", gap: 10 }}>
         {goBack ? <HeaderCapsule><IconButton icon={ArrowLeft} label="Back" testID="header-back" onPress={goBack} /></HeaderCapsule> : null}
         {/* The header has a fixed height, so the title scales less than body text and shrinks or truncates rather than clips. */}
@@ -88,22 +90,29 @@ export function HeaderTools({ vertical }: { vertical?: boolean }) {
   );
 }
 
-/** The canvas over the status area and title, dissolving at its lower edge into whatever scrolls beneath. */
-function HeaderFade({ height, color }: { height: number; color: string }) {
+/**
+ * The canvas behind the status area and title, solid so nothing shows through the words, then dissolving below them
+ * into whatever scrolls beneath. The gradient is drawn at its measured width: one sized by percentage kept its old
+ * width after an iPad turned, and stopped partway across.
+ */
+function HeaderFade({ solid, color }: { solid: number; color: string }) {
   const id = `fade${useId().replace(/\W/g, "")}`;
+  const [width, setWidth] = useState(0);
   return (
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", top: 0, left: 0, right: 0, height, zIndex: 18 }}>
-      <Svg width="100%" height="100%">
-        <Defs>
-          <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={color} stopOpacity={1} />
-            <Stop offset="0.68" stopColor={color} stopOpacity={0.96} />
-            <Stop offset="0.86" stopColor={color} stopOpacity={0.6} />
-            <Stop offset="1" stopColor={color} stopOpacity={0} />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#${id})`} />
-      </Svg>
+    <View testID="header-fade" onLayout={event => setWidth(Math.ceil(event.nativeEvent.layout.width))} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 18 }}>
+      <View style={{ height: solid, backgroundColor: color }} />
+      {width ? (
+        <Svg key={width} width={width} height={FADE_HEIGHT}>
+          <Defs>
+            <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={color} stopOpacity={1} />
+              <Stop offset="0.5" stopColor={color} stopOpacity={0.55} />
+              <Stop offset="1" stopColor={color} stopOpacity={0} />
+            </LinearGradient>
+          </Defs>
+          <Rect width={width} height={FADE_HEIGHT} fill={`url(#${id})`} />
+        </Svg>
+      ) : null}
     </View>
   );
 }

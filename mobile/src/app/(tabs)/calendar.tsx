@@ -12,7 +12,7 @@ import { useRefetchOnFocus } from "~/components/inbox/use-refetch-on-focus";
 import { CalendarFeedSheet } from "~/components/profile/calendar-feed-sheet";
 import { Sheet } from "~/components/sheet";
 import { Text } from "~/components/text";
-import { Button, Chip, type ChipTone, clubColor, useDockClearance, EmptyState, ErrorState, IconButton, Press, Segmented, SkeletonRows, StaleNote, TARGET, Toggle, usePullControl, useScreenGutters } from "~/components/ui";
+import { Button, Chip, type ChipTone, clubLine, useDockClearance, EmptyState, ErrorState, IconButton, Press, Segmented, SkeletonRows, StaleNote, TARGET, Toggle, usePullControl, useScreenGutters } from "~/components/ui";
 import { ApiError, errorMessage } from "~/lib/api";
 import { addDays, addToCalendar, easternDateKey, easternTime, formatDateKey } from "~/lib/eastern";
 import { haptics } from "~/lib/haptics";
@@ -56,7 +56,7 @@ function agendaGroups(events: AgendaEvent[], now: number, includePast: boolean) 
 }
 
 function EventRow({ event, first, last, onPress }: { event: AgendaEvent; first: boolean; last: boolean; onPress: () => void }) {
-  const { colors, radius } = useTheme();
+  const { colors, radius, dark } = useTheme();
   const status = event.response === "declined" ? " · Declined" : event.response === "confirmed" ? " · Confirmed" : "";
   return (
     <Press large testID={`calendar-event-${event.id.split("-")[0]}`} onPress={onPress}
@@ -67,7 +67,7 @@ function EventRow({ event, first, last, onPress }: { event: AgendaEvent; first: 
         <Text variant="caption" style={{ marginTop: 2 }}>{formatDateKey(event.date, { month: "short", day: "numeric" })}</Text>
       </View>
       {/* The club's colour, so whose event it is reads down the list before any word does. */}
-      <View style={{ width: 4, alignSelf: "stretch", borderRadius: 2, backgroundColor: clubColor(event.color) }} />
+      <View style={{ width: 4, alignSelf: "stretch", borderRadius: 2, backgroundColor: clubLine(event.color, dark) }} />
       <View style={{ flex: 1, gap: 4 }}>
         {/* "Other" says nothing a reader can use, so an ordinary event starts at its name. */}
         {event.type !== "Other" || status ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
