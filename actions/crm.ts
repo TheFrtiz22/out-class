@@ -3,7 +3,8 @@ import type { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { readPipelinePage } from "@/lib/pipeline-page-read";
 import { pipelineSummarySelect, pipelineSummaryProjection } from "@/lib/pipeline-summary";
-import { pipelineDetailInclude, pipelineDetailProjection } from "@/lib/pipeline-detail";
+import { pipelineDetailInclude, pipelineDetailProjection, pipelineRowInclude, pipelineRowProjection, pipelineRowSource } from "@/lib/pipeline-detail";
+import { reviewTransactionLimits } from "@/lib/review-transaction-limits";
 import { offerPhoneEligible, sentDecisionIds } from "@/lib/offer-phone";
 import { rankedReviewSelect, rankedReviewProjection } from "@/lib/ranked-review-read";
 import { loadPriorApplications, mayShowPriorApplications, mayShowPriorOutcome, type PriorApplication } from "@/lib/prior-applications";
@@ -54,7 +55,7 @@ export async function getClubPipelinePage(clubId: string, input: PipelinePageQue
     // Scope binding only. Both ranking and bounded hydration share this fresh
     // guarded Repeatable Read snapshot; the cursor never grants authority.
     const scope = createHash("sha256").update(JSON.stringify([clubId, membership, rounds, [...roundPrivacy], pipelineSelectionKey(query)])).digest("hex");
-    return readPipelinePage(tx, where, membership, rounds, query, scope, ids => loadPipelineDetails(tx, { ...where, id: { in: ids } }, membership, profileFields), roundPrivacy, profileFields);
+    return readPipelinePage(tx, where, membership, rounds, query, scope, ids => loadPipelineRows(tx, { ...where, id: { in: ids } }, membership, profileFields), roundPrivacy, profileFields);
   });
   return { ...pipeline.applications, rounds: pipeline.rounds, genderCounts: pipeline.genderCounts, profileFields: pipeline.profileFields, rubric: pipeline.rubric };
 }
@@ -82,7 +83,17 @@ export async function getClubPipelineSelection(clubId: string, input: PipelinePa
 }
 
 async function loadPipelineDetails(tx: AppTransactionClient, where: Prisma.ApplicationWhereInput, membership: PipelineMembership, profileFields: ProfileFieldVisibility) {
-  const applications = await tx.application.findMany({ where, include: pipelineDetailInclude });
+  return projectPipelineDetails(tx, await tx.application.findMany({ where, include: pipelineDetailInclude }), membership, profileFields);
+}
+
+/** The rows of one Applicants page: the detail projection without written content (essays, bio, experience,
+ * appointments), which the list never shows. The review reads that per applicant, on opening. */
+async function loadPipelineRows(tx: AppTransactionClient, where: Prisma.ApplicationWhereInput, membership: PipelineMembership, profileFields: ProfileFieldVisibility) {
+  const applications = await tx.application.findMany({ where, include: pipelineRowInclude });
+  return (await projectPipelineDetails(tx, applications.map(pipelineRowSource), membership, profileFields)).map(pipelineRowProjection);
+}
+
+async function projectPipelineDetails(tx: AppTransactionClient, applications: Prisma.ApplicationGetPayload<{ include: typeof pipelineDetailInclude }>[], membership: PipelineMembership, profileFields: ProfileFieldVisibility) {
   // A member who stepped out of an applicant cannot evaluate them; the server also refuses.
   // They also stop seeing other reviewers' scores, answers and history; the row and marker stay.
   const recused = new Set((applications.length ? await tx.applicantRecusal.findMany({ where: { memberId: membership.id, liftedAt: null, applicationId: { in: applications.map(app => app.id) } }, select: { applicationId: true } }) : []).map(r => r.applicationId));
@@ -165,7 +176,7 @@ async function readPipeline<T>(clubId: string, input: z.infer<typeof pipelineFil
       rubric,
     };
     return { pipeline, membership };
-  }, { isolationLevel: "RepeatableRead" });
+  }, { isolationLevel: "RepeatableRead", ...reviewTransactionLimits });
   } catch (error) {
     // Never serialize the exception, query, identifiers, or applicant content.
     const rawCode = error && typeof error === "object" && "code" in error ? error.code : null;

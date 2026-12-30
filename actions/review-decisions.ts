@@ -1,4 +1,5 @@
 "use server";
+import { reviewTransactionLimits } from "@/lib/review-transaction-limits";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
@@ -80,7 +81,7 @@ export async function listStagedDecisions(clubId: string) {
     const rows = await tx.stagedDecision.findMany({ where: { clubId }, select: viewSelect, orderBy: { createdAt: "asc" }, take: 5000 });
     const names = await roundNames(tx, clubId);
     return rows.map(row => view(row, member.id, names));
-  });
+  }, reviewTransactionLimits);
 }
 
 const stageInput = z.object({

@@ -1,4 +1,5 @@
 'use server';
+import { reviewTransactionLimits } from "@/lib/review-transaction-limits";
 import {prisma} from '@/utils/prisma';
 import {requireClubPermission} from '@/utils/auth';
 import {clubWriteTransaction} from '@/utils/club-write-transaction';
@@ -6,7 +7,7 @@ import {observationScope,observationSave,observationChange} from '@/lib/addition
 import {authorizeObservation,listObservations} from '@/utils/additional-observations';
 export async function getAdditionalObservations(input:unknown){
  const d=observationScope.parse(input),{user}=await requireClubPermission(d.clubId,['applications.review','applicants.identify']);
- return prisma.$transaction(tx=>listObservations(tx,d,user.id,true));
+ return prisma.$transaction(tx=>listObservations(tx,d,user.id,true),reviewTransactionLimits);
 }
 export async function saveAdditionalObservation(input:unknown){
  const d=observationSave.parse(input),{user}=await requireClubPermission(d.clubId,['applications.review','applicants.identify']);

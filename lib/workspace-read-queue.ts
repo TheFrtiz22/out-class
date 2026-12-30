@@ -1,4 +1,4 @@
-// Browser-local backpressure only; no responses, identities or grants are cached.
+// Backpressure only (in the browser, and for club exports on the server); no responses, identities or grants are cached.
 export function workspaceReadQueue(limit = 3, capacity = 24) {
   let active = 0
   const waiting: (() => void)[] = []

@@ -14,6 +14,9 @@ import { csvFilename, toCsv, type CsvCell } from "@/lib/csv"
 import { normalizeProfileFieldVisibility } from "@/lib/profile-field-visibility"
 import { auditSupportAction } from "@/utils/support-audit"
 import { RATE_LIMITS, rateLimitedResponse, limitRequest } from "@/lib/rate-limit"
+import { reviewTransactionLimits } from "@/lib/review-transaction-limits"
+import { isConnectionPressure, isWriteContention } from "@/lib/write-contention"
+import { workspaceReadQueue } from "@/lib/workspace-read-queue"
 import { clubHasFeature } from "@/utils/club-features"
 
 const query = z.object({ clubId: z.string().uuid(), kind: z.enum(clubExportKinds), roundId: z.string().uuid().optional(), eventId: z.string().uuid().optional(), sessionId: z.string().uuid().optional() }).strict()
@@ -36,6 +39,17 @@ const privateHeaders = { "Cache-Control": "private, no-store", "X-Content-Type-O
 function startedByOutClass(request: Request) {
   const site = request.headers.get("sec-fetch-site")
   return site === null || site === "same-origin" || site === "none"
+}
+
+// One export at a time per server instance. An export holds a database connection while it builds its rows, and an
+// instance has two (lib/prisma-pool.ts): two exports at once left nobody else able to open or grade an applicant.
+const exportTurn = workspaceReadQueue(1, Infinity)
+
+/** Too busy is not a refusal: say so, so the leader tries again instead of asking for access. */
+function exportFailed(error: unknown) {
+  return isConnectionPressure(error) || isWriteContention(error)
+    ? new Response("OutClass is busy right now. Wait a moment, then download this again.", { status: 503, headers: { ...privateHeaders, "Retry-After": "5" } })
+    : new Response("Export unavailable", { status: 403, headers: privateHeaders })
 }
 
 type Member = Awaited<ReturnType<typeof authorizeClubTransaction>>
@@ -82,7 +96,7 @@ async function workbook(request: Request, params: URLSearchParams) {
     const { user } = await requireClubPermission(clubId, needed, { allowSuspendedRead: true })
     const limited = await exportRateLimited(request, user.id)
     if (limited) return limited
-    const { sheets, clubName, rounds } = await prisma.$transaction(async tx => {
+    const { sheets, clubName, rounds } = await exportTurn(() => prisma.$transaction(async tx => {
       const member = await authorizeClubTransaction(tx, clubId, user.id, needed, { readOnly: true, allowSuspendedRead: true })
       if (!kinds.every(kind => clubExportPermissions[kind].every(p => hasPermission(member, p)))) throw new Error("Export permission")
       if (!(await clubHasFeature(tx, clubId, "csvExport"))) throw new ExportFeatureOff()
@@ -99,7 +113,7 @@ async function workbook(request: Request, params: URLSearchParams) {
       await tx.auditLog.create({ data: { actorId: user.id, action: "club.export.workbook", targetId: clubId, clubId,
         details: { kinds, rows: Object.fromEntries(sheets.map(s => [s.kind, s.table.rows.length])), ...(roundId ? { roundId } : {}) } } })
       return { sheets, clubName: club.name, rounds }
-    }, { isolationLevel: "RepeatableRead", timeout: 20000 })
+    }, { isolationLevel: "RepeatableRead", ...reviewTransactionLimits }), request.signal)
     await auditSupportAction("platform.impersonation.club-export.workbook", clubId)
     // Dates and times in the workbook are the reader's (User.timezone), as on screen.
     const timeZone = resolveTimeZone((user as { timezone?: unknown }).timezone)
@@ -111,7 +125,7 @@ async function workbook(request: Request, params: URLSearchParams) {
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error && String(error.digest).startsWith("NEXT_REDIRECT")) throw error
     if (error instanceof ExportFeatureOff) return new Response("CSV export is not enabled for this club.", { status: 403, headers: privateHeaders })
-    return new Response("Export unavailable", { status: 403, headers: privateHeaders })
+    return exportFailed(error)
   }
 }
 
@@ -127,7 +141,7 @@ export async function GET(request: Request) {
     const { user } = await requireClubPermission(clubId, clubExportPermissions[kind], { allowSuspendedRead: true })
     const limited = await exportRateLimited(request, user.id)
     if (limited) return limited
-    const { table, clubName, roundName } = await prisma.$transaction(async tx => {
+    const { table, clubName, roundName } = await exportTurn(() => prisma.$transaction(async tx => {
       // Re-check inside the snapshot so a revoked leader cannot export.
       const member = await authorizeClubTransaction(tx, clubId, user.id, clubExportPermissions[kind], { readOnly: true, allowSuspendedRead: true })
       // Pilot switch (default off), read on the server in the same snapshot; suspension does not affect it.
@@ -142,7 +156,7 @@ export async function GET(request: Request) {
       // to this club, so another club's round id names nothing.
       const round = kind === "decision-sheet" && roundId ? await tx.pipelineRound.findFirst({ where: { id: roundId, clubId }, select: { name: true } }) : null
       return { table, clubName: club.name, roundName: round?.name ?? "" }
-    }, { isolationLevel: "RepeatableRead", timeout: 20000 })
+    }, { isolationLevel: "RepeatableRead", ...reviewTransactionLimits }), request.signal)
     // Under support view-as, also record the real administrator, as the resumé route does.
     await auditSupportAction(`platform.impersonation.club-export.${kind}`, clubId)
     return new Response(toCsv(table.header, withHint(table)), { headers: { ...privateHeaders,
@@ -150,6 +164,6 @@ export async function GET(request: Request) {
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error && String(error.digest).startsWith("NEXT_REDIRECT")) throw error
     if (error instanceof ExportFeatureOff) return new Response("CSV export is not enabled for this club.", { status: 403, headers: privateHeaders })
-    return new Response("Export unavailable", { status: 403, headers: privateHeaders })
+    return exportFailed(error)
   }
 }

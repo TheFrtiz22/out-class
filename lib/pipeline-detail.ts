@@ -22,7 +22,25 @@ export const pipelineDetailInclude = {
   answers: { include: { question: true }, orderBy: [{ question: { order: "asc" } }, { id: "asc" }] },
   bookings: { include: { slot: true }, orderBy: [{ slot: { startTime: "asc" } }, { id: "asc" }] },
 } satisfies Prisma.ApplicationInclude;
-export function pipelineDetailProjection(raw: Prisma.ApplicationGetPayload<{ include: typeof pipelineDetailInclude }>, membership: ClubAccess & { id: string; userId: string }, priorApplications: readonly PriorApplication[] = [], release: { sent: boolean; recused: boolean } = { sent: false, recused: false }) {
+type PipelineDetail = Prisma.ApplicationGetPayload<{ include: typeof pipelineDetailInclude }>;
+const { answers: _answers, bookings: _bookings, student: _student, ...rowInclude } = pipelineDetailInclude;
+/** One Applicants page (up to 100 rows): no essays, bio, experience or appointments are read. */
+export const pipelineRowInclude = { ...rowInclude, student: { include: { studentProfile: { omit: { bio: true } } } } } satisfies Prisma.ApplicationInclude;
+/** Gives a row the detail shape, so both go through the one privacy projection below. */
+export function pipelineRowSource(raw: Prisma.ApplicationGetPayload<{ include: typeof pipelineRowInclude }>): PipelineDetail {
+  const profile = raw.student.studentProfile;
+  return { ...raw, answers: [], bookings: [], student: { ...raw.student, studentProfile: profile ? { ...profile, bio: null, experiences: [] } : null } };
+}
+/** Leaves the unread fields out of the row, so nothing can mistake "not read" for "none". */
+export function pipelineRowProjection(app: ReturnType<typeof pipelineDetailProjection>) {
+  const { answers: _a, bookings: _b, anonymousReviewText: _text, student, ...row } = app;
+  if (!student.studentProfile) return { ...row, student: { ...student, studentProfile: null } };
+  const { bio: _bio, experiences: _experiences, ...studentProfile } = student.studentProfile;
+  return { ...row, student: { ...student, studentProfile } };
+}
+export type PipelineRow = ReturnType<typeof pipelineRowProjection>;
+
+export function pipelineDetailProjection(raw: PipelineDetail, membership: ClubAccess & { id: string; userId: string }, priorApplications: readonly PriorApplication[] = [], release: { sent: boolean; recused: boolean } = { sent: false, recused: false }) {
         const { caps, ownSubmitted, assigned, roundScore, evaluations } = applicationReviewVisibility(raw, membership);
         const safe = { ...raw }; delete (safe as Partial<typeof raw>).interviewAssignments;
         // Imported scores reach the browser only through roundScore, under its visibility check.
