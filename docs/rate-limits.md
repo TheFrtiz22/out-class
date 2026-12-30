@@ -71,6 +71,7 @@ These limits apply only to requests that come through this route. A client can a
 ### Not covered in the app
 
 - **Signup code resend.** `supabase.auth.resend` and the email-code sign-in are called from the browser directly to Supabase Auth, so the app never handles them. They are bounded by Supabase's auth rate limits and by Turnstile or captcha. Owner: review **Authentication → Rate Limits** (email sent, OTP, verify) and enable Bot and Abuse Protection.
+- **Signup and Supabase's per-address limits.** `registerStudent` calls Supabase Auth from the server. When the request has a valid address and `SUPABASE_SECRET_KEY` is a `sb_secret_` key, it calls Auth with that key and sends the student's address as `sb-forwarded-for` (`forwardedAuthClient`), so Auth's per-address sign-up limit counts each student, not the server. Supabase skips its captcha check on secret-key calls, so OutClass runs Turnstile siteverify itself on that call even when `TURNSTILE_AUTH_ENFORCED_BY_SUPABASE` is `1`. Hosted projects honor the header only with **Authentication → Rate Limits → IP address forwarding** on; until then Auth counts the server's address, as before. `tests/signup-address-e2e.test.cjs` checks this against local Auth.
 - **Other authenticated server actions** are not limited individually. They require a session, and the Firewall rule on server-action POSTs below covers them.
 
 ## Vercel Firewall rules (global)

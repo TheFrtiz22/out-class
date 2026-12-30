@@ -9,7 +9,7 @@ import { requireClubPermission } from "@/utils/auth";
 import { interviewCapabilities } from "@/lib/interview-access";
 import { hasPermission } from "@/lib/permissions";
 import { votingDisplaySchema, readVotingDisplay } from "@/lib/voting-presentation";
-import { loadVotingRoom, roomAuthority } from "@/utils/voting-room";
+import { loadVotingRoomForSlide, roomAuthority } from "@/utils/voting-room";
 import { VotingPresentationChanged } from "@/lib/voting-room";
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization";
 import { assertNotRecused } from "@/lib/recusal";
@@ -45,14 +45,14 @@ export async function getApplicantDisplay(input: z.infer<typeof scope>) {
       config=data.previewConfig;
     }
     if(data.sessionId){
-      const voting = await tx.votingSession.findFirst({where:{id:data.sessionId,clubId:data.clubId},include:{participants:true,candidates:true}});
+      const voting = await tx.votingSession.findFirst({where:{id:data.sessionId,clubId:data.clubId},include:{participants:true,candidates:{where:{applicationId:app.id}}}});
       if(!voting || !voting.candidates.some(c=>c.applicationId===app.id) || (voting.mode!=="LIVE"&&!hasPermission(reviewer,"decisions.manage")&&!hasPermission(reviewer,"decisions.view")&&!(hasPermission(reviewer,"decisions.vote")&&voting.participants.some(p=>p.memberId===membership.id)))) throw Error("Voting presentation unavailable.");
       if(voting.mode === "LIVE") {
         const member=await authorizeClubTransaction(tx,data.clubId,user.id,["applications.review"],{readOnly:true});
         // The initial general-display lookup preceded the club lock. Reload its
         // privacy/field context under that lock before returning LIVE content.
         ({app,member:reviewer}=await authorized(tx,data,member.id,user.id,false));
-        const {s,round}=await loadVotingRoom(tx,data.clubId,voting.id);
+        const {s,round}=await loadVotingRoomForSlide(tx,data.clubId,voting.id,app.id);
         const role=roomAuthority(s,member,round.anonymousReview);
         if(app.roundId!==s.roundId||app.recruitmentCycleId!==s.cycleId)throw Error("Voting presentation changed. Reload the page to continue.");
         if(!role.leader&&s.activeApplicationId!==app.id)throw new VotingPresentationChanged();

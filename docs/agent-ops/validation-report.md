@@ -923,3 +923,11 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - `tests/voting-room-scale-native.test.cjs` 8/8 on disposable PostgreSQL 16 with the production app role. The Decide part compares accept, reject, waitlist, hold, moves to two rounds and a second decision after a waitlist with one-at-a-time publishing. offer-phone, decision-release, decision-release-switch and voting-room native suites pass.
 - Related unit and browser tests, typecheck, lint and build pass. The complete suite runs in CI only.
 - Not verified: production or staging. An applicant with an offer already on record is still sent one at a time.
+
+## 2026-12-30 — Late voting slides (`voting/late-slide-reads`)
+
+- 500 applicants, 40 voters, applicant 498 with voting open (19,899 ballots), local PostgreSQL 16, about 2.5 ms per query, 4-core machine shared by the database and every client. Medians before / after: one slide alone 680 / 344 ms (server CPU 446 / 91 ms); one room refresh alone 317 / 204 ms (221 / 82 ms); 40 slides at once 4.7 / 0.8 s; 40 slides at once while everyone polls 7.4 / 1.1 s. The remaining quiet slide time is about 100 short statements one after another, not session size.
+- The room and slide responses of all 41 people, read by the code before and after on the same session, are byte-identical (read time and its signature left out).
+- `voting-room-scale-native` has a new part: the viewer read projects exactly what the full read does, for every member, with voting open, closed, decided, in a second pass and with nobody on screen; a slide touches no ballot. It and six other voting, decision and interview native suites pass. The "Decide › Send: fixed statements" part is off by one statement now and then on a busy machine; the same failure was reproduced on main without this change.
+- 1,112 related unit tests pass, 16 skipped (need a database). 48 voting browser tests pass. Typecheck, lint, test:migrations and build pass. The complete suite runs in CI only.
+- Not verified: production or staging.

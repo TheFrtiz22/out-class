@@ -85,8 +85,9 @@ export async function loadPanelPlanningScene(tx: AppTransactionClient, scope: Sc
     // A user's own applicant booking is always busy, even in a session being restaffed.
     for (const booking of applicantBookings) add(booking.application.studentId, booking.slot.startTime, booking.slot.endTime, booking.slot.room?.buffer ?? 0)
   }
-  const partsCache = new Map<string, ReturnType<typeof localParts>>()
-  const parts = (time: number | Date, zone: string) => { const key = `${zone}:${+time}`; let value = partsCache.get(key); if (!value) { value = localParts(time, zone); partsCache.set(key, value) } return value }
+  // Every interviewer is checked against the same minutes, so each is converted once per time zone.
+  const partsCache = new Map<string, Map<number, ReturnType<typeof localParts>>>()
+  const parts = (time: number | Date, zone: string) => { let zoned = partsCache.get(zone); if (!zoned) partsCache.set(zone, zoned = new Map()); let value = zoned.get(+time); if (!value) zoned.set(+time, value = localParts(time, zone)); return value }
   const members: PanelMember[] = pool.members.map(m => {
     const commitments = [...(committed.get(m.userId)?.values() ?? [])], allowedSlotIds: string[] = [], blocks: Record<string, string[]> = {}
     if (m.eligible && m.evidenceAccess) for (const s of sessions) {

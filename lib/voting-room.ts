@@ -74,7 +74,7 @@ export function roomOutcomes(s: { candidates: { applicationId: string }[]; passe
     return { applicationId: c.applicationId, passNumber: pass?.number ?? 0, outcome: publicChoice(entry?.confirmedDecision ?? null) };
   });
 }
-export function roomTally(entry: RoomEntry) { return { ACCEPT: entry.ballots.filter(b => b.decision === "PASS").length, HOLD: entry.ballots.filter(b => b.decision === "HOLD").length, REJECT: entry.ballots.filter(b => b.decision === "NOT_PASS").length }; }
+export function roomTally(entry: { ballots: readonly { decision: string }[] }) { return { ACCEPT: entry.ballots.filter(b => b.decision === "PASS").length, HOLD: entry.ballots.filter(b => b.decision === "HOLD").length, REJECT: entry.ballots.filter(b => b.decision === "NOT_PASS").length }; }
 export function recommendedOutcome(entry: RoomEntry, _count?: number) {
   const choice=leadingBallotChoice(roomTally(entry));return choice?storedChoice[choice]:null;
 }

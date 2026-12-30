@@ -4,7 +4,8 @@ import { formatDateTime } from "@/lib/time-format";
 import { userMessage } from "@/lib/user-message"
 import { PageHeader } from "@/components/ui/page-header";
 import { LoadingState } from "@/components/ui/loading-state"
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { busyRetryClass, isBusyRetryAborted, retryWhileBusy, SignInChangedError } from "@/lib/busy-retry";
 import { useAuth } from "@/contexts/auth-context";
 import { ALUMNI_REFUSALS, isAlumniProfile } from "@/lib/graduation";
 import { useDemoMode } from "@/contexts/demo-mode";
@@ -22,16 +23,21 @@ async function getMeeting(demo: boolean, id: string) {
 async function checkInMeeting(demo: boolean, id: string, token: string) {
   return demo ? (await demoWorkspace()).checkInMeeting(id, token) : checkInLive(id, token);
 }
+const online = () => navigator.onLine;
+/** A code lasts 90 seconds, so retrying a busy server for longer than this cannot succeed. */
+const RETRY_FOR_MS = 60_000;
 import type { CheckInResult } from "@/lib/meetings";
 import { Button } from "@/components/ui/button";
 export function MeetingCheckIn() {
-  const { user, loading } = useAuth(),
+  const { user, loading, currentSessionUserId } = useAuth(),
     demo = useDemoMode(), timeZone = useTimeZone();
   const [id, setId] = useState(""),
     [token, setToken] = useState(""),
     [title, setTitle] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
+    [ready, setReady] = useState(false),
+    [retrying, setRetrying] = useState(false),
     [result, setResult] = useState<CheckInResult | null>(null);
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -46,18 +52,29 @@ export function MeetingCheckIn() {
     if (url.hash)
       window.history.replaceState(null, "", url.pathname + url.search);
   }, []);
+  const page = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = (page.current = new AbortController());
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     let current = true;
+    const controller = new AbortController();
     if (user && id)
-      getMeeting(demo.isDemoEnabled, id)
+      retryWhileBusy(() => getMeeting(demo.isDemoEnabled, id), { signal: controller.signal, deadline: Date.now() + RETRY_FOR_MS, online })
         .then((m) => {
-          if (current) setTitle(m.title);
+          if (current) { setTitle(m.title); setReady(true); }
         })
         .catch((e) => {
-          if (current) setError(userMessage(e, "Meeting unavailable or access denied. Check the link or ask the club for a new one."));
+          if (!current || isBusyRetryAborted(e)) return;
+          // Only the title is missing when the server was busy: checking in still works, and reloading
+          // would lose the code. A refusal keeps the button off.
+          if (busyRetryClass(e, online()) !== "final") setReady(true);
+          else setError(userMessage(e, "Meeting unavailable or access denied. Check the link or ask the club for a new one."));
         });
     return () => {
       current = false;
+      controller.abort();
     };
   }, [user?.id, id]);
   return (
@@ -107,23 +124,31 @@ export function MeetingCheckIn() {
         <>
           <p>{title || "Confirm your attendance at this meeting."}</p>
           <Button
-            disabled={busy || !title}
+            disabled={busy || !ready}
             onClick={async () => {
               setBusy(true);
               setError("");
               try {
-                setResult(await checkInMeeting(demo.isDemoEnabled, id, token));
+                setResult(await retryWhileBusy(() => checkInMeeting(demo.isDemoEnabled, id, token), {
+                  signal: page.current?.signal, deadline: Date.now() + RETRY_FOR_MS, online, onRetry: () => setRetrying(true),
+                  // Never sent as another account that signed in (another tab) while this one was waiting.
+                  canSend: () => { const current = currentSessionUserId(); return current === undefined || current === user.id; },
+                }));
               } catch (e) {
+                if (isBusyRetryAborted(e)) return;
+                if (e instanceof SignInChangedError) return setError("Your sign-in changed, so you weren’t checked in. Scan the current code again.");
                 setError(
                   userMessage(e, "Check-in failed. Please try again."),
                 );
               } finally {
                 setBusy(false);
+                setRetrying(false);
               }
             }}
           >
             {busy ? "Checking in…" : "Check in"}
           </Button>
+          {retrying && <p role="status" className="text-sm text-muted-foreground">Busy right now. Still trying, so keep this page open.</p>}
         </>
       )}
       {error && <p role="alert">{error}</p>}
