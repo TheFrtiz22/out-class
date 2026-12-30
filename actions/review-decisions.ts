@@ -16,7 +16,6 @@ import { resolveStagedTarget, stagedIsStale, stagedOutcomes, type StagedDecision
 import { anonymousApplicantLabel } from "@/lib/anonymous-review";
 import { ActionError, actionResult } from "@/lib/action-result";
 import { assertDecisionReleaseEnabled } from "@/lib/decision-release";
-import { validPhone } from "@/lib/phone";
 
 /**
  * Review grading categories and staged decisions (lib/review-rubric.ts, lib/staged-decisions.ts).
@@ -51,7 +50,8 @@ export async function saveReviewRubric(input: z.input<typeof rubricInput>) {
 
 type ViewRow = { id: string; applicationId: string; outcome: string; targetStatus: string; targetRoundId: string | null; expectedStatus: string; expectedRoundId: string; stagedById: string; createdAt: Date
   stagedBy: { user: { studentProfile: { firstName: string; lastName: string } | null } }
-  application: { status: string; roundId: string; round: { name: string; anonymousReview: boolean }; student: { studentProfile: { firstName: string; lastName: string; phone: string | null } | null } } }
+  application: { status: string; roundId: string; round: { name: string; anonymousReview: boolean }; student: { studentProfile: { firstName: string; lastName: string } | null } } }
+/** A saved decision has not been sent, so it carries no contact details: the number comes with a sent acceptance (lib/offer-phone.ts). */
 function view(row: ViewRow, memberId: string, roundNames: ReadonlyMap<string, string>): StagedDecisionView {
   const profile = row.stagedBy.user.studentProfile, applicant = row.application.student.studentProfile;
   return {
@@ -62,15 +62,13 @@ function view(row: ViewRow, memberId: string, roundNames: ReadonlyMap<string, st
     expectedStatus: row.expectedStatus as StagedDecisionView["expectedStatus"], expectedRoundId: row.expectedRoundId,
     // The same check sendStagedDecisions skips on, so Decide never offers a decision that would not be sent.
     stale: stagedIsStale(row, row.application),
-    // Offer calls: the number accompanies an acceptance only, never an anonymous-review round. Callers hold decideCaps.
-    phone: row.targetStatus === "ACCEPTED" && !row.application.round.anonymousReview && validPhone(applicant?.phone) ? applicant.phone : null,
     stagedBy: profile ? `${profile.firstName} ${profile.lastName}` : "Club reviewer", stagedByMe: row.stagedById === memberId, createdAt: row.createdAt.toISOString(),
   };
 }
 const name = { select: { firstName: true, lastName: true } } as const;
 const viewSelect = { id: true, applicationId: true, outcome: true, targetStatus: true, targetRoundId: true, expectedStatus: true, expectedRoundId: true, stagedById: true, createdAt: true,
   stagedBy: { select: { user: { select: { studentProfile: name } } } },
-  application: { select: { status: true, roundId: true, round: { select: { name: true, anonymousReview: true } }, student: { select: { studentProfile: { select: { ...name.select, phone: true } } } } } } } as const;
+  application: { select: { status: true, roundId: true, round: { select: { name: true, anonymousReview: true } }, student: { select: { studentProfile: name } } } } } as const;
 const roundNames = async (tx: AppTransactionClient, clubId: string) => new Map((await tx.pipelineRound.findMany({ where: { clubId }, select: { id: true, name: true } })).map(round => [round.id, round.name]));
 
 /** Every staged decision in the club (one per application). Decision managers only. */

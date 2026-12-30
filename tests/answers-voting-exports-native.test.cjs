@@ -165,6 +165,8 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
     await prisma.studentProfile.update({ where: { userId: ada.id }, data: { phone: '+14345550123' } });
     await prisma.application.update({ where: { id: appAda.id }, data: { status: 'ACCEPTED', decisionVersion: 1 } });
     await prisma.application.update({ where: { id: appCal.id }, data: { status: 'REJECTED', decisionVersion: 1 } });
+    // The offer every published acceptance creates (utils/recruitment-offers.ts); the phone number follows it.
+    await prisma.clubInvitation.create({ data: { applicationId: appAda.id, clubId: clubA.id, email: ada.email, invitedBy: leader.id, requestedRole: 'MEMBER', purpose: 'MEMBERSHIP', authoritySource: 'CLUB_MEMBER', permissions: [], expiresAt: new Date(Date.now() + 30 * 86400000) } });
     for (const app of [appAda, appCal]) await prisma.auditLog.create({ data: { actorId: voters[1].userId, clubId: clubA.id, targetId: app.id, action: 'recruitment.decision.published', details: { previousStatus: 'IN_REVIEW', status: app === appAda ? 'ACCEPTED' : 'REJECTED' } } });
     const adaLetter = await prisma.decisionLetter.create({ data: { applicationId: appAda.id, clubId: clubA.id, version: 1, decision: 'ACCEPTED', content: {} } });
     await prisma.auditLog.create({ data: { actorId: leader.id, clubId: clubA.id, targetId: adaLetter.id, action: 'recruitment.notification.created', details: { applicationId: appAda.id, version: 1 } } });
@@ -172,7 +174,7 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
     const [decisionsHeader, ...decisionRows] = await read(`clubId=${clubA.id}&kind=decisions`);
     assert.deepEqual(decisionsHeader, ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Decision', 'Sent', 'Sent by', 'Decision version', 'Formal letter', 'Offer', 'Phone']);
     const ada1 = decisionRows.find(r => r[0] === appAda.id), cal1 = decisionRows.find(r => r[0] === appCal.id);
-    assert.deepEqual(ada1, [appAda.id, `ada${tag}`, 'Ada', 'Test', 'Application', 'Accepted', '2030-02-10T22:00:00.000Z', 'Leader Test', '1', 'Yes', '', '(434) 555-0123']);
+    assert.deepEqual(ada1, [appAda.id, `ada${tag}`, 'Ada', 'Test', 'Application', 'Accepted', '2030-02-10T22:00:00.000Z', 'Leader Test', '1', 'Yes', 'Waiting for a reply', '(434) 555-0123']);
     assert.deepEqual(cal1.slice(5), ['Not selected', 'Not sent yet', '', '1', 'No', '', '']);
     assert.equal(decisionRows.length, 2, 'only applicants with a decision');
     assert.equal((await loader(prisma, other.id)('app/api/club-exports/route.ts').GET(new Request(`https://out-class.net/api/club-exports?clubId=${clubA.id}&kind=decisions`))).status, 403, 'another club’s owner gets nothing');
