@@ -377,6 +377,24 @@ describe("scanner and short links", () => {
     await expect(redeemShortLink("abc123")).resolves.toMatchObject({ kind: "check-in", outcome: { status: "already-checked-in" } });
   });
 
+  test("a busy server is tried again quietly, and a refusal is not", async () => {
+    const random = jest.spyOn(Math, "random").mockReturnValue(0);
+    try {
+      let resolves = 0, attempts = 0;
+      const target = `/check-in?meetingId=${ids.meeting}#token=${"a".repeat(64)}`;
+      apiState.overrides = {
+        "shortLinks.resolve": () => { if (++resolves === 1) throw new ApiError(500, "UNAVAILABLE", "Something went wrong."); return { status: "valid", target }; },
+        "meetings.checkIn": () => { if (++attempts === 1) throw new ApiError(422, "WRITE_TIMEOUT", "This is taking longer than usual."); return { status: "checked-in", checkedInAt: new Date().toISOString() }; },
+      };
+      await expect(redeemShortLink("abc123")).resolves.toMatchObject({ kind: "check-in", outcome: { status: "checked-in" } });
+      expect([resolves, attempts]).toEqual([2, 2]);
+      let refusals = 0;
+      apiState.overrides = { "shortLinks.resolve": () => ({ status: "valid", target }), "meetings.checkIn": () => { refusals++; throw new ApiError(422, "CLOSED", "This code has expired."); } };
+      await expect(redeemShortLink("abc123")).resolves.toMatchObject({ kind: "check-in-refused" });
+      expect(refusals).toBe(1);
+    } finally { random.mockRestore(); }
+  });
+
   test("a malformed /q deep link is answered on the phone without asking the server", async () => {
     await renderRoute(require("~/app/q/[code]").default, { params: { code: "<script>" } });
     expect(screen.getByText("This code isn't available")).toBeTruthy();

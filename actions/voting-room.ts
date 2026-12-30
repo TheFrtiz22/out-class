@@ -13,7 +13,7 @@ import { authorizeClubTransaction } from "@/lib/club-transaction-authorization";
 import { hasPermission, activeMemberWhere } from "@/lib/permissions";
 import { ROUND_SESSION_OPEN_MESSAGE, createRoomSchema, roomScope, roomCommandSchema, roomBallotSchema, uniqueSelection, roomOutcomes, storedChoice, recommendedOutcome,roomPresentationSchema,roomDisplayConfig, roomCommandResultSchema, VotingPresentationChanged, isOpenElectorate, OPEN_ELECTORATE, MAX_ROOM_VOTERS, type OwnApplicationPresentation } from "@/lib/voting-room";
 import { supportContext } from "@/utils/support-audit";
-import { loadVotingRoom, loadVotingRoomForBallot, requireRoomLeader, roomAuthority, projectVotingRoom, undoableDecision, roomFingerprint, signRoomView, verifyRoomView, onRoomRoster, roomRosterIds, type LiveRoom } from "@/utils/voting-room";
+import { loadVotingRoom, loadVotingRoomForBallot, loadVotingRoomForSlide, loadVotingRoomForViewer, requireRoomLeader, roomAuthority, projectVotingRoom, undoableDecision, roomFingerprint, signRoomView, verifyRoomView, onRoomRoster, roomRosterIds, type LiveRoom } from "@/utils/voting-room";
 import { getApplicantDisplay } from "@/actions/applicant-intelligence";
 import { z } from "zod";
 import { votingSelectedHighlight,votingSelectedEvidence } from "@/utils/voting-room-presentation";
@@ -130,7 +130,7 @@ export async function getLiveVotingRoom(input:unknown) {
     // Database clock at this read's start, before the room loads: bounds the leader's ballot-only drift check.
     const clock=await tx.$queryRaw<{now:Date}[]>`SELECT now() AS now`;
     const viewedAt=(clock?.[0]?.now?new Date(clock[0].now):new Date()).toISOString();
-    const {s,round,cycle}=await loadVotingRoom(tx,d.clubId,d.sessionId);
+    const {s,round,cycle}=await loadVotingRoomForViewer(tx,d.clubId,d.sessionId,m.id);
     const later=await tx.pipelineRound.count({where:{clubId:d.clubId,archivedAt:null,order:{gt:round.order}}});
     // Names belong to the already-authorized round and cycle.
     const nextRound=later?(await tx.pipelineRound.findMany({where:{clubId:d.clubId,archivedAt:null,order:{gt:round.order}},orderBy:{order:"asc"},select:{name:true,order:true},take:1})).filter(r=>r.order>round.order).sort((a,b)=>a.order-b.order)[0]??null:null;
@@ -204,7 +204,7 @@ async function readLivePresentation(input:unknown) {
   const display=await getApplicantDisplay({clubId:d.clubId,sessionId:d.sessionId,applicationId:d.applicationId}),{user}=await requireClubPermission(d.clubId,["applications.review"]);
   const result=await prisma.$transaction(async tx=>{
     const m=await authorizeClubTransaction(tx,d.clubId,user.id,["applications.review"],{readOnly:true});
-    const {s,round}=await loadVotingRoom(tx,d.clubId,d.sessionId);const role=roomAuthority(s,m,round.anonymousReview);
+    const {s,round}=await loadVotingRoomForSlide(tx,d.clubId,d.sessionId,d.applicationId);const role=roomAuthority(s,m,round.anonymousReview);
     const app=await tx.application.findFirst({where:{id:d.applicationId,clubId:d.clubId,roundId:s.roundId,recruitmentCycleId:s.cycleId,status:{not:"DRAFTING"}},include:{club:{select:{profileFieldVisibility:true}},student:{select:{studentProfile:{select:{scholarStatus:true}}}}}});
     if(app&&s.candidates.some(c=>c.applicationId===app.id)&&!role.leader&&s.activeApplicationId!==app.id)throw new VotingPresentationChanged();
     if(!app||!s.candidates.some(c=>c.applicationId===app.id)||display.anonymous!==round.anonymousReview)throw Error("Presentation changed. Reload the page to continue.");
