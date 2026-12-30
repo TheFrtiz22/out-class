@@ -147,6 +147,38 @@ test('native large voting room: constant statements, same records as one-at-a-ti
   assert.equal((await db.clubInvitation.findUnique({where:{applicationId:r.apps[0].id}})).status,'REVOKED');
   await assert.rejects(db.$transaction(tx=>offers.publishRecruitmentDecisions(tx,r.club.id,[{...items[1],expectedStatus:'IN_REVIEW',status:'REJECTED'}],r.staff[0].id)),/Application changed/);
  });
+ await t.test('Decide › Send: fixed statements, the same records as one-at-a-time, and changed, own or recused applicants are skipped',async()=>{
+  const decide=load('actions/review-decisions.ts',mocks),offers=load('utils/recruitment-offers.ts',mocks);
+  const stage=async(r,plan)=>{await db.stagedDecision.createMany({data:r.apps.map((a,i)=>({clubId:r.club.id,applicationId:a.id,expectedStatus:'INTERVIEWING',expectedRoundId:r.round.id,stagedById:r.members[0].id,...plan(i,r)}))});};
+  const send=async r=>{actor=r.staff[0].id;return ok(await decide.sendStagedDecisions({clubId:r.club.id,applicationIds:r.apps.map(a=>a.id),confirmed:true})).data;};
+  const plan=(i,r)=>[{outcome:'ACCEPT',targetStatus:'ACCEPTED'},{outcome:'REJECT',targetStatus:'REJECTED'},{outcome:'WAITLIST',targetStatus:'WAITLISTED'},{outcome:'ROUND',targetStatus:'INTERVIEWING',targetRoundId:r.next.id},{outcome:'HOLD',targetStatus:'IN_REVIEW'},{outcome:'ROUND',targetStatus:'INTERVIEWING',targetRoundId:r.third.id}][i%6];
+  const sized=async size=>{const r=await room(size,['name']);r.third=await db.pipelineRound.create({data:{clubId:r.club.id,name:'Third',type:'INTERVIEW',order:2}});return r;};
+  const a=await sized(6),b=await sized(12);await stage(a,plan);await stage(b,plan);
+  const x=await counted(()=>send(a)),y=await counted(()=>send(b));assert.deepEqual(x.value,{sent:6,stale:[]});assert.deepEqual(y.value,{sent:12,stale:[]});assert.equal(y.count,x.count,'Send statements do not grow with applicants');
+  assert.equal(await db.stagedDecision.count({where:{clubId:b.club.id}}),0);assert.deepEqual(await send(b),{sent:0,stale:[]},'a second Send releases nothing');
+  // The same decisions made one at a time, the way Send published them before.
+  const c=await sized(6);
+  await db.$transaction(async tx=>{for(const i of [0,1,2,4])await offers.publishRecruitmentDecision(tx,{clubId:c.club.id,applicationId:c.apps[i].id,status:plan(i,c).targetStatus,expectedStatus:'INTERVIEWING',roundId:c.round.id},c.staff[0].id);for(const i of [3,5])await tx.application.update({where:{id:c.apps[i].id},data:{roundId:plan(i,c).targetRoundId,status:'INTERVIEWING'}});});
+  const same=async(r,i)=>{const {round,audits,...rest}=await record(r.apps[i]),names=[[r.round.id,'ROUND'],[r.next.id,'NEXT'],[r.third.id,'THIRD'],[r.staff[0].id,'LEADER'],[r.club.id,'CLUB']];let text=JSON.stringify({round,audits:audits.filter(v=>!v.includes('staged.sent')),rest});for(const [id,name] of names)text=text.replaceAll(id,name);return JSON.parse(text);};
+  for(let i=0;i<12;i++)assert.deepEqual(await same(b,i),await same(c,i%6),`applicant ${i}`);
+  assert.equal(await db.auditLog.count({where:{clubId:b.club.id,action:'recruitment.decision.staged.sent'}}),12);
+  const moves=await db.auditLog.findMany({where:{clubId:b.club.id,action:'club.round.move'}});assert.equal(moves.length,4);
+  for(const m of moves){const {staged,...details}=m.details;assert.ok(staged);assert.deepEqual(details,{previousRoundId:b.round.id,newRoundId:plan(b.apps.findIndex(v=>v.id===m.targetId),b).targetRoundId,previousStatus:'INTERVIEWING',status:'INTERVIEWING'});}
+  // A waitlisted applicant decided again gets a second letter, exactly as one at a time.
+  for(const r of [b,c])await db.stagedDecision.create({data:{clubId:r.club.id,applicationId:r.apps[2].id,expectedStatus:'WAITLISTED',expectedRoundId:r.round.id,stagedById:r.members[0].id,outcome:'ACCEPT',targetStatus:'ACCEPTED'}});
+  assert.equal((await send(b)).sent,1);await db.$transaction(tx=>offers.publishRecruitmentDecision(tx,{clubId:c.club.id,applicationId:c.apps[2].id,status:'ACCEPTED',expectedStatus:'WAITLISTED',roundId:c.round.id},c.staff[0].id));
+  const again=await same(b,2);assert.equal(again.rest.version,2);assert.equal(again.rest.letters.length,2);assert.deepEqual(again,await same(c,2));
+  // Unlike a voting room, Decide sends the rest and leaves these saved.
+  const d=await sized(5);await stage(d,()=>plan(1,d));
+  await db.application.update({where:{id:d.apps[0].id},data:{status:'WAITLISTED'}});await db.application.update({where:{id:d.apps[1].id},data:{studentId:d.staff[0].id}});await db.applicantRecusal.create({data:{applicationId:d.apps[2].id,memberId:d.members[0].id,clubId:d.club.id,createdById:d.staff[0].id}});
+  const partial=await send(d);assert.equal(partial.sent,2);assert.deepEqual(new Map(partial.stale.map(v=>[v.applicationId,v.reason])),new Map([[d.apps[0].id,'changed since the decision was staged'],[d.apps[1].id,'is your own application'],[d.apps[2].id,'you have stepped out of reviewing this applicant']]));
+  assert.equal(await db.stagedDecision.count({where:{clubId:d.club.id}}),3);assert.equal(await db.decisionLetter.count({where:{clubId:d.club.id}}),2);
+  // Without recruitment management, or once the target round is archived, a round move is skipped and stays saved.
+  const e=await sized(2);await stage(e,i=>plan(i?1:3,e));await db.clubMember.update({where:{id:e.members[0].id},data:{permissions:caps.filter(p=>p!=='recruitment.manage')}});
+  const limited=await send(e);assert.equal(limited.sent,1);assert.match(limited.stale[0].reason,/recruitment management/);
+  await db.clubMember.update({where:{id:e.members[0].id},data:{permissions:caps}});await db.pipelineRound.update({where:{id:e.next.id},data:{archivedAt:new Date()}});
+  const archived=await send(e);assert.equal(archived.sent,0);assert.match(archived.stale[0].reason,/no longer active/);assert.equal((await db.application.findUnique({where:{id:e.apps[0].id}})).roundId,e.round.id);assert.equal(await db.stagedDecision.count({where:{clubId:e.club.id}}),1);
+ });
  await t.test('one applicant the sender stepped out of, the sender’s own application, or one changed since, still stops the whole Send',async()=>{
   const r=await finalized(4,'ADMISSION'),recusal=await db.applicantRecusal.create({data:{applicationId:r.apps[1].id,memberId:r.members[0].id,clubId:r.club.id,createdById:r.staff[0].id}});
   const refused=await r.send();assert.equal(refused.ok,false);assert.match(refused.error,/stepped out/);

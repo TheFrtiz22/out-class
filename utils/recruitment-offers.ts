@@ -96,6 +96,23 @@ export async function publishRecruitmentDecisions(tx: AppTransactionClient, club
   if (batch.length) await publishDecisionCommunications(tx, clubId, batch.map(b => b.app.id), actorId);
 }
 
+/**
+ * Round moves for many applicants of one club, one statement per target round and status. The Application
+ * notification trigger tells each applicant, as for any move. Caller holds the Application row locks, has checked
+ * each target round and writes the audit events.
+ */
+export async function moveApplicationsToRounds(tx: AppTransactionClient, clubId: string, moves: { applicationId: string; roundId: string; status: AppStatus }[]) {
+  const groups = new Map<string, typeof moves>();
+  for (const move of moves) {
+    const key = `${move.roundId}:${move.status}`, group = groups.get(key);
+    if (group) group.push(move); else groups.set(key, [move]);
+  }
+  for (const group of groups.values()) {
+    const moved = await tx.application.updateMany({ where: { clubId, id: { in: group.map(move => move.applicationId) } }, data: { roundId: group[0].roundId, status: group[0].status } });
+    if (moved.count !== group.length) throw new ActionError("Recruitment decisions changed while sending. Nothing was sent; refresh to see where they stand.", "STALE");
+  }
+}
+
 /** Recipient comes exclusively from the linked application, never email or client input. */
 export async function respondToRecruitmentOffer(tx: AppTransactionClient, applicationId: string, userId: string, response: "ACCEPT" | "DECLINE") {
   const hint = await tx.application.findFirst({ where: { id: applicationId, studentId: userId } });
