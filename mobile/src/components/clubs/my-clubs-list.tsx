@@ -52,12 +52,12 @@ export function MyClubsList({ tab = false }: { tab?: boolean }) {
             )}
         {tab && decided ? (
           <Card padded={false} style={{ paddingHorizontal: 16 }}>
-            <Row testID="my-clubs-applications" leading={<FilePenLine size={22} color={colors.brandInk} />} title="Applications" detail="Your decisions and past applications" trailing={<ChevronRight size={18} color={colors.mutedForeground} />} onPress={() => router.push("/applications")} />
+            <Row testID="my-clubs-applications" leading={<FilePenLine size={22} color={colors.mutedForeground} />} title="Applications" detail="Your decisions and past applications" trailing={<ChevronRight size={18} color={colors.mutedForeground} />} onPress={() => router.push("/applications")} />
           </Card>
         ) : null}
         {tab ? (
           <Card padded={false} style={{ paddingHorizontal: 16 }}>
-            <Row testID="my-clubs-explore" leading={<Compass size={22} color={colors.brandInk} />} title="Apply to another club" detail="Browse clubs that are recruiting" trailing={<ChevronRight size={18} color={colors.mutedForeground} />} onPress={() => router.navigate("/explore")} />
+            <Row testID="my-clubs-explore" leading={<Compass size={22} color={colors.mutedForeground} />} title="Apply to another club" detail="Browse clubs that are recruiting" trailing={<ChevronRight size={18} color={colors.mutedForeground} />} onPress={() => router.navigate("/explore")} />
           </Card>
         ) : null}
       </ScreenScroll>

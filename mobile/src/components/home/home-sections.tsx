@@ -1,4 +1,3 @@
-import { resolveTheme } from "@outclass/shared/tokens";
 import { Image } from "expo-image";
 import { useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -11,6 +10,7 @@ import { Card, Chip, ClubMark, Divider, Press, RoleBadge, SectionHeader, TARGET,
 import { config } from "~/lib/config";
 import { addDays, eastern, easternDateKey, toInstant } from "~/lib/eastern";
 import { type HomeHero, applicationDue } from "~/lib/home-priority";
+import { useLayoutClass } from "~/lib/layout";
 import { useApiQuery } from "~/lib/query";
 import { useTheme } from "~/lib/theme";
 import type { CalendarEvent, HomeApplication, Me, Membership, StudentApplication, TaskNotification } from "~/lib/types";
@@ -47,17 +47,19 @@ function Heading({ title, action, onAction, testID, right }: { title: string; ac
 
 // ---- Hero ---------------------------------------------------------------------------------------
 
+const MONOGRAM = require("../../../assets/brand/16-monogram-ivory.svg");
+
 /**
- * The one thing that needs the person most, in a card drawn in the opposite scheme (cream on the dark
- * app, navy on the light one) so it stands out from everything under it.
+ * The one thing that needs the person most, on OutClass navy in both schemes, with the monogram pressed faintly into
+ * the corner like a bookplate. It is the only navy panel in the content, so it stands out from everything under it.
  */
 export function HomeHeroCard({ hero, now, onOpen, eventRoute, eventAction, taskRoute }: {
   hero: HomeHero; now: Date; onOpen: (route: Route) => void;
   eventRoute: (event: CalendarEvent) => Route; eventAction: (route: Route) => string; taskRoute: (task: TaskNotification) => Route;
 }) {
-  const { dark, radius } = useTheme();
-  const inverse = resolveTheme(dark ? "light" : "dark").colors;
-  const accent = inverse.brandInk;
+  const { colors, radius } = useTheme();
+  // On a wide screen a full-width button is a stripe, not a target: the actions keep their own size there.
+  const wide = useLayoutClass() === "regular";
   let eyebrow = "", corner = "", title = "", detail = "", segments: { done: number; total: number } | null = null;
   let primary: { label: string; route: Route }, secondary: { label: string; route: Route } | null = null;
   if (hero.kind === "application") {
@@ -102,19 +104,20 @@ export function HomeHeroCard({ hero, now, onOpen, eventRoute, eventAction, taskR
   }
   return (
     <View testID="home-hero" accessibilityLabel={`${eyebrow}. ${title}${detail ? `. ${detail}` : ""}`}
-      style={{ backgroundColor: inverse.card, borderRadius: radius.lg + 4, padding: 20, gap: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: inverse.border }}>
+      style={{ backgroundColor: colors.rail, borderRadius: radius.xl2, padding: wide ? 28 : 20, gap: wide ? 16 : 14, overflow: "hidden" }}>
+      <Image source={MONOGRAM} accessible={false} contentFit="contain" style={{ position: "absolute", right: -34, top: -26, width: 230, height: 230, opacity: 0.06 }} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text variant="eyebrow" color={accent} style={{ flex: 1 }} numberOfLines={1}>{eyebrow}</Text>
-        {corner ? <Text variant="small" color={inverse.mutedForeground}>{corner}</Text> : null}
+        <Text variant="eyebrow" color={colors.schoolAccentOnDark} style={{ flex: 1 }} numberOfLines={1}>{eyebrow}</Text>
+        {corner ? <Text variant="small" color={colors.railMuted}>{corner}</Text> : null}
       </View>
       <View style={{ gap: 4 }}>
-        <Text variant="title" color={inverse.foreground} numberOfLines={3}>{title}</Text>
-        {detail ? <Text variant="body" color={inverse.mutedForeground} numberOfLines={2}>{detail}</Text> : null}
+        <Text variant="title" color={colors.railText} numberOfLines={3}>{title}</Text>
+        {detail ? <Text variant="body" color={colors.railMuted} numberOfLines={2}>{detail}</Text> : null}
       </View>
-      {segments ? <Progress done={segments.done} total={segments.total} filled={inverse.foreground} empty={inverse.border} /> : null}
+      {segments ? <Progress done={segments.done} total={segments.total} filled={colors.schoolAccentOnDark} empty={colors.railRule} /> : null}
       <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
-        <HeroButton testID="home-hero-primary" label={primary.label} onPress={() => onOpen(primary.route)} background={inverse.primary} color={inverse.primaryForeground} border={inverse.primary} grow />
-        {secondary ? <HeroButton testID="home-hero-secondary" label={secondary.label} onPress={() => onOpen(secondary!.route)} background="transparent" color={inverse.foreground} border={inverse.border} /> : null}
+        <HeroButton testID="home-hero-primary" label={primary.label} onPress={() => onOpen(primary.route)} background={colors.railText} color={colors.schoolPrimary} border={colors.railText} grow={!wide} />
+        {secondary ? <HeroButton testID="home-hero-secondary" label={secondary.label} onPress={() => onOpen(secondary!.route)} background="transparent" color={colors.railText} border={colors.railRule} /> : null}
       </View>
     </View>
   );
@@ -124,7 +127,7 @@ function HeroButton({ label, onPress, background, color, border, grow, testID }:
   const { radius } = useTheme();
   return (
     <Press testID={testID} onPress={onPress} accessibilityLabel={label}
-      style={{ flexGrow: grow ? 1 : 0, minHeight: TARGET + 8, paddingHorizontal: 20, borderRadius: radius.full, backgroundColor: background, borderWidth: 1, borderColor: border, alignItems: "center", justifyContent: "center" }}>
+      style={{ flexGrow: grow ? 1 : 0, minHeight: TARGET + 8, paddingHorizontal: 22, borderRadius: radius.full, backgroundColor: background, borderWidth: 1, borderColor: border, alignItems: "center", justifyContent: "center" }}>
       <Text variant="button" color={color} numberOfLines={1}>{label}</Text>
     </Press>
   );

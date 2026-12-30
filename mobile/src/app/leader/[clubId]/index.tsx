@@ -36,7 +36,7 @@ export default function LeaderHub() {
   const upcoming = (meetings.data ?? []).filter(meeting => +new Date(meeting.date) > now && !attendanceOpen(meeting, now)).sort((a, b) => +new Date(a.date) - +new Date(b.date))[0];
 
   const tool = (Icon: IconComponent, title: string, detail: string, onPress: () => void, testID: string) => (
-    <Row testID={testID} leading={<Icon size={24} color={colors.brandInk} />} title={title} detail={detail} trailing={<ChevronRight size={18} color={colors.mutedForeground} />} onPress={onPress} />
+    <Row testID={testID} leading={<Icon size={24} color={colors.mutedForeground} />} title={title} detail={detail} trailing={<ChevronRight size={18} color={colors.mutedForeground} />} onPress={onPress} />
   );
   const run = tools ? ([
     ["voting", tools.voting && tool(Gavel, "Live voting", "Host or join a voting room", () => router.push({ pathname: "/leader/[clubId]/voting", params: { clubId } } as never), "leader-voting")],
@@ -70,7 +70,7 @@ export default function LeaderHub() {
           )) : (
             <Card padded={!upcoming} style={upcoming ? { paddingHorizontal: 16, paddingBottom: 12 } : { gap: 4 }}>
               {upcoming ? (
-                <Row testID="leader-next-meeting" leading={<CalendarDays size={22} color={colors.brandInk} />} title={`Next: ${upcoming.title}`} detail={easternShortDateTime(upcoming.date)} trailing={<ChevronRight size={18} color={colors.mutedForeground} />}
+                <Row testID="leader-next-meeting" leading={<CalendarDays size={22} color={colors.mutedForeground} />} title={`Next: ${upcoming.title}`} detail={easternShortDateTime(upcoming.date)} trailing={<ChevronRight size={18} color={colors.mutedForeground} />}
                   onPress={() => router.push({ pathname: "/meeting/[id]", params: { id: upcoming.id } } as never)} />
               ) : <Text variant="bodyStrong">No meeting is open for check-in</Text>}
               <Text variant="small">Attendance opens one hour before a meeting and closes six hours after its end.</Text>

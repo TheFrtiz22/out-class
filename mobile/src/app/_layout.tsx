@@ -37,8 +37,8 @@ const LAUNCH_WAIT_MS = 6000;
 // The fallback's own colours (the light and dark canvas, ink and primary of lib/theme), so it draws even
 // when the theme, fonts or any provider is what failed.
 const FALLBACK = {
-  light: { background: "#f6f5f1", title: "#232d4b", body: "#52606d", button: "#232d4b", buttonText: "#ffffff" },
-  dark: { background: "#0f1c2b", title: "#f6f5f1", body: "#b0c1cc", button: "#f6f5f1", buttonText: "#232d4b" },
+  light: { background: "#e8e5dc", title: "#232d4b", body: "#4c5661", button: "#232d4b", buttonText: "#ffffff" },
+  dark: { background: "#121213", title: "#f4f2ec", body: "#b3b1ab", button: "#f4f2ec", buttonText: "#232d4b" },
 };
 
 /** The last line of defence: a calm screen and a way back, never a white screen. It depends on no provider. */

@@ -107,7 +107,7 @@ export default function MyClub() {
                     <View key={meeting.id}>
                       {index ? <Divider /> : null}
                       <Press large testID="my-club-meeting" onPress={() => router.push({ pathname: "/meeting/[id]", params: { id: meeting.id } } as never)} accessibilityLabel={`${meeting.title}. ${easternDateTime(meeting.date)}. ${meeting.location}`} accessibilityHint="Open agenda, resources and attendance" style={{ flexDirection: "row", gap: 12, paddingVertical: 14, alignItems: "center" }}>
-                        <CalendarDays size={22} color={colors.brandInk} />
+                        <CalendarDays size={22} color={colors.mutedForeground} />
                         <View style={{ flex: 1, gap: 3 }}>
                           <Text variant="caption">{meeting.audience === "MEMBERS" ? "Members" : "Recruitment / Interest"}{meeting.recap?.trim() ? " · Recap available" : ""}</Text>
                           <Text variant="bodyStrong">{meeting.title}</Text>

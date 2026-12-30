@@ -90,7 +90,7 @@ function socials(m: NonNullable<PublicMarketing>) {
   ].filter((item): item is { label: string; url: string; icon: IconComponent } => !!item.url);
 }
 
-/** Identity block (MarketingProfile): cover, logo, name, one-line description, category, club-reported figures, action, links. */
+/** Identity block (MarketingProfile): cover (the club's own colour, deepening to one corner), logo, name, one-line description, category, club-reported figures, action, links. */
 export function ClubIdentity({ club, action }: { club: PublicClub; action: ReactNode }) {
   const { colors, radius } = useTheme();
   const m = marketingOf(club);
@@ -102,7 +102,7 @@ export function ClubIdentity({ club, action }: { club: PublicClub; action: React
     <Card padded={false} style={{ overflow: "hidden" }}>
       <View style={{ height: 112, backgroundColor: accent }}>
         <Svg width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
-          <Defs><LinearGradient id="cover" x1="0" y1="0" x2="1" y2="0.6"><Stop offset="0" stopColor={accent} /><Stop offset="1" stopColor={colors.input} /></LinearGradient></Defs>
+          <Defs><LinearGradient id="cover" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#000000" stopOpacity={0} /><Stop offset="1" stopColor="#000000" stopOpacity={0.3} /></LinearGradient></Defs>
           <Rect width="100" height="100" fill="url(#cover)" />
         </Svg>
         {banner ? <Image source={{ uri: banner }} accessible={false} contentFit="cover" transition={150} style={StyleSheet.absoluteFill} /> : null}
@@ -332,7 +332,7 @@ export function ClubEventsSection({ events, onOpen }: { events: PublicClubEvent[
             <View key={event.id}>
               {index ? <Divider /> : null}
               <Press large testID={`club-event-${index}`} accessibilityRole="link" accessibilityLabel={`${event.title}, ${when}${event.location ? `, ${event.location}` : ""}`} onPress={() => onOpen(event)} style={{ flexDirection: "row", gap: 12, paddingVertical: 12 }}>
-                <View style={{ marginTop: 2 }}><CalendarDays size={18} color={colors.brandInk} /></View>
+                <View style={{ marginTop: 2 }}><CalendarDays size={18} color={colors.mutedForeground} /></View>
                 <View style={{ flex: 1, gap: 3 }}>
                   <Text variant="bodyStrong">{event.title}</Text>
                   <Text variant="small">{when}</Text>

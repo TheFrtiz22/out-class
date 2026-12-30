@@ -932,3 +932,10 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - `voting-room-scale-native` has a new part: the viewer read projects exactly what the full read does, for every member, with voting open, closed, decided, in a second pass and with nobody on screen; a slide touches no ballot. It and six other voting, decision and interview native suites pass. The "Decide › Send: fixed statements" part is off by one statement now and then on a busy machine; the same failure was reproduced on main without this change.
 - 1,112 related unit tests pass, 16 skipped (need a database). 48 voting browser tests pass. Typecheck, lint, test:migrations and build pass. The complete suite runs in CI only.
 - Not verified: production or staging.
+
+## 2026-12-30 — Mobile app redesign (`mobile/redesign-ui`)
+
+- Mobile suite 894/894, both mobile typechecks, `styles/tokens.css` unchanged from the generator, 120/120 of the root tests that read `mobile/`, `packages/shared` or `.claude`, and an iOS bundle export pass. The complete root suite runs in CI.
+- Text contrast is checked in both schemes on every surface (4.5:1 for text, 3:1 for outlines and the focus ring).
+- Looked at in a browser with made-up data at 320, 402, 466 × 678 (closed Duo), 951 × 669 and 669 × 951 (open Duo) and both iPad orientations.
+- Not verified: a real device or simulator, so Liquid Glass, blur, and the closed Duo's real side insets are still to be seen. The Duo runs older-SDK builds letterboxed; the store build needs Xcode 27.1.

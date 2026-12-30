@@ -1,6 +1,6 @@
 import { useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, ScrollView, View, useWindowDimensions } from "react-native";
+import { FlatList, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CLUB_CARD_GAP, ClubCard, ClubCardSkeleton, clubCardHeight } from "~/components/explore/club-card";
 import { type DirectoryFilters, categoryIcon, clubRecruitment, emptyDirectoryFilters, filterDirectory, rankedCategories, recruitmentOptions } from "~/components/explore/directory";
@@ -10,10 +10,11 @@ import { FieldLabel, FilterChip, SearchField, useDebounced, useNotice } from "~/
 import { Header, useHeaderInset } from "~/components/header";
 import { useRefetchOnFocus } from "~/components/inbox/use-refetch-on-focus";
 import { Bookmark, CalendarDays, Compass, SlidersHorizontal, Users, X } from "~/components/icons";
+import type { IconComponent } from "~/components/icon-factory";
 import { OptionPicker, type PickerOption } from "~/components/option-picker";
 import { Sheet } from "~/components/sheet";
 import { Text } from "~/components/text";
-import { Button, DOCK_CLEARANCE, EmptyState, ErrorState, IconButton, Press, StaleNote, usePullControl, useScreenGutters } from "~/components/ui";
+import { Button, Card, useDockClearance, EmptyState, ErrorState, IconButton, Press, StaleNote, usePullControl, useScreenGutters } from "~/components/ui";
 import { ClubPageView } from "~/components/explore/club-page-view";
 import { useLayoutClass } from "~/lib/layout";
 import { ApiError, errorMessage } from "~/lib/api";
@@ -54,6 +55,7 @@ export default function Explore() {
   // beside an email. Compact: a club opens as its own screen.
   const layout = useLayoutClass();
   const regular = layout === "regular";
+  const clearance = useDockClearance();
   const gutters = useScreenGutters();
   const [selected, setSelected] = useState<string | null>(null);
   // Folding with a club open keeps it open: compact shows it as its own screen (Apple: keep state between displays).
@@ -114,10 +116,6 @@ export default function Explore() {
   const header = (
     <View style={{ gap: 14, paddingBottom: 12 }}>
       {directory.isRefetchError && !failed ? <StaleNote /> : null}
-      <View style={{ flexDirection: "row", gap: 10 }}>
-        <View style={{ flex: 1 }}><Button full variant="secondary" icon={CalendarDays} label="Events" testID="explore-events" onPress={() => router.push("/events")} /></View>
-        <View style={{ flex: 1 }}><Button full variant="secondary" icon={Bookmark} label="Saved clubs" testID="explore-saved" onPress={() => router.push("/saved-clubs")} /></View>
-      </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <SearchField testID="explore-search" label="Search clubs, interests, or keywords" placeholder="Search clubs or interests" value={query} onChangeText={setQuery} />
         <View>
@@ -125,10 +123,15 @@ export default function Explore() {
         </View>
       </View>
       {clubs && categories.length > 0 ? (
-        <OptionPicker label="Browse categories" testID="explore-category" sheetTitle="All categories" moreLabel="All categories" searchPlaceholder="Search categories" inline={4} deselectTo="all" alphabetical
+        <OptionPicker label="Browse categories" testID="explore-category" sheetTitle="All categories" moreLabel="All categories" searchPlaceholder="Search categories" inline={2} deselectTo="all" alphabetical
           value={categoryOptions.find(option => option.value.toLowerCase() === choices.category.toLowerCase())?.value ?? choices.category}
           options={categoryOptions} onChange={category => change("category", category)} />
       ) : null}
+      <Card padded={false} style={{ flexDirection: "row" }}>
+        <Doorway icon={CalendarDays} label="Events" testID="explore-events" onPress={() => router.push("/events")} />
+        <View style={{ width: StyleSheet.hairlineWidth, marginVertical: 12, backgroundColor: colors.border }} />
+        <Doorway icon={Bookmark} label="Saved clubs" testID="explore-saved" onPress={() => router.push("/saved-clubs")} />
+      </Card>
       {active.length > 0 ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
           <Text variant="small">Filters applied</Text>
@@ -179,7 +182,7 @@ export default function Explore() {
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         style={{ flex: 1, backgroundColor: colors.background }}
-        contentContainerStyle={{ paddingTop: top + theme.space.control, ...(regular ? { paddingLeft: gutters.left, paddingRight: 16 } : gutters.padding), paddingBottom: insets.bottom + DOCK_CLEARANCE }}
+        contentContainerStyle={{ paddingTop: top + theme.space.control, ...(regular ? { paddingLeft: gutters.left, paddingRight: 16 } : gutters.padding), paddingBottom: insets.bottom + clearance }}
         contentInsetAdjustmentBehavior="never"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -187,10 +190,10 @@ export default function Explore() {
         maxToRenderPerBatch={8}
         windowSize={9}
         removeClippedSubviews
-        scrollIndicatorInsets={{ top, bottom: DOCK_CLEARANCE }}
+        scrollIndicatorInsets={{ top, bottom: clearance }}
         refreshControl={pullControl}
       />
-      <Header title="Explore" />
+      <Header title="Explore" right={regular ? 16 : undefined} />
       {notice.element}
     </View>
   );
@@ -203,7 +206,7 @@ export default function Explore() {
         {regular ? (
           <View testID="explore-detail" style={{ flex: 1, borderLeftWidth: 1, borderLeftColor: colors.border }}>
             {selected ? <ClubPageView key={selected} id={selected} pane /> : (
-              <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: gutters.right, paddingBottom: DOCK_CLEARANCE }}>
+              <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: gutters.right, paddingBottom: clearance }}>
                 <EmptyState icon={Compass} title="Choose a club" body="Its page opens here, beside the list." />
               </View>
             )}
@@ -245,5 +248,16 @@ export default function Explore() {
         </View>
       </Sheet>
     </View>
+  );
+}
+
+/** One half of the card that leads out of the directory: Events, or the clubs already saved. */
+function Doorway({ icon: Icon, label, onPress, testID }: { icon: IconComponent; label: string; onPress: () => void; testID: string }) {
+  const { colors } = useTheme();
+  return (
+    <Press large testID={testID} accessibilityLabel={label} onPress={onPress} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52, paddingHorizontal: 16 }}>
+      <Icon size={20} color={colors.mutedForeground} />
+      <Text variant="smallStrong" numberOfLines={1} style={{ flex: 1 }}>{label}</Text>
+    </Press>
   );
 }
