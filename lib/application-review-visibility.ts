@@ -10,7 +10,7 @@ type Viewer = ClubAccess & { id: string; userId: string };
 export function applicationReviewVisibility<T extends Review>(app: {
   studentId: string; roundId: string; evaluations: T[]; interviewAssignments: Assignment[];
   /** Imported scores (actions/score-import.ts): counted in the round average, seen only where the average is. */
-  importedScores?: { id: string; roundId: string; score: number }[];
+  importedScores?: { id: string; roundId: string; score: number; reviewerMemberId?: string | null }[];
 }, membership: Viewer) {
   const caps = interviewCapabilities(membership);
   const assignments = app.interviewAssignments || [];

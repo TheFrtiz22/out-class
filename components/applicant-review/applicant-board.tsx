@@ -8,12 +8,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { MoreHorizontal, ShieldCheck } from "@/components/icons"
 import { boardColumnFor, boardColumns, boardDrop, type BoardColumn, type BoardColumnId } from "@/lib/applicant-board"
 import { advanceLabel, canStage, stagedLabel, type StageRound } from "@/lib/staged-decisions"
-import { formatAverage } from "@/lib/interview-review-summary"
+import { formatAverage, reviewProgressLabel } from "@/lib/interview-review-summary"
 import { springDuration, springEasing } from "@/lib/spring"
 import type { StagedDecisions } from "@/hooks/use-staged-decisions"
 import { scholarSummary } from "@/lib/scholar-status"
 
-type BoardApp = { id: string; status: string; roundId: string; studentId: string; student: { email?: string; studentProfile?: { firstName: string; lastName: string; academicYear?: string | null; scholarStatus?: unknown } | null }; roundScore?: { average: number | null; submitted: number; required: number } | null }
+type BoardApp = { id: string; status: string; roundId: string; studentId: string; student: { email?: string; studentProfile?: { firstName: string; lastName: string; academicYear?: string | null; scholarStatus?: unknown } | null }; roundScore?: { average: number | null; submitted: number; required: number; imported?: number } | null }
 
 /** ←/→ jump a lifted card to the neighbouring column (Space lifts and drops, Esc cancels). */
 const columnKeys: KeyboardCoordinateGetter = (event, { context: { droppableRects, droppableContainers, collisionRect, over } }) => {
@@ -137,7 +137,7 @@ function CardBody({ app, rounds, staged, name, overlay = false, showScholar = fa
       <p className="oc-board-card-meta">
         <span>{[app.student.studentProfile?.academicYear, round].filter(Boolean).join(" · ") || "—"}</span>
         {score?.average != null && <span className="oc-score-badge" title={`Average ${formatAverage(score.average)} of 10`}>{formatAverage(score.average)}</span>}
-        {score && <span className="flex-none" title={`${score.submitted} of ${score.required} reviews submitted`}>{score.submitted}/{score.required}</span>}
+        {score && <span className="flex-none" title={reviewProgressLabel(score)}>{score.submitted - (score.imported ?? 0)}/{score.required}{score.imported ? ` · ${score.imported} imported` : ""}</span>}
       </p>
       {scholar && <p className="oc-board-card-meta" data-scholar=""><span className="min-w-0 truncate" title={scholar}>{scholar}</span></p>}
       {pending && <span className="sr-only">Staged: {stagedLabel(pending, rounds)}. Sent from Decide › Send.</span>}

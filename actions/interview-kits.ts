@@ -21,6 +21,7 @@ import { approvedBookingPanel, collaborationAccess } from "@/utils/interview-col
 import { interviewTiming } from "@/lib/interview-session-timing";
 import { interviewHistoryWindow, previousApplicantScores } from "@/lib/interview-score-history";
 import { importedPairKey, importedScoresByPair } from "@/lib/imported-scores";
+import { importedScoreEntries } from "@/utils/imported-score-entries";
 import { canReadRoundScore, snapshotSubmittedQuestions, submittedQuestionsSchema, submittedScoreSummary, type ListRoundScore } from "@/lib/interview-review-summary";
 import { canDiscoverInterviewSetup, type InterviewSetupRounds } from "@/lib/interview-setup";
 import { CLUB_SUSPENDED_MESSAGE } from "@/lib/club-suspension";
@@ -172,20 +173,31 @@ async function getInterviewRoundScoreCommand(input: unknown) {
     const summary = submittedScoreSummary(evaluations, assignments.filter(a => interviewCapabilities(a.member).participate).map(a => a.memberId), imported);
     // Individual imported scores, like members' individual scores, only for interview leadership; others see the average.
     if (!imported.length || !access.caps.readClosing) return summary;
-    // Each imported score, labelled: who (the matched member, or the name as written), the score as on the sheet,
-    // and for interview results their notes, which only interview leadership reads (as other interviewers' notes).
-    const rows = await tx.importedScore.findMany({ where: { id: { in: imported.map(r => r.id) }, clubId: data.clubId },
-      select: { id: true, kind: true, score: true, originalScore: true, scale: true, reviewerName: true, importedAt: true, finalThoughts: true, applicantQuestions: true, notes: true,
-        reviewerMember: { select: { clubId: true, user: { select: { studentProfile: { select: { firstName: true, lastName: true } } } } } } }, orderBy: [{ importedAt: "asc" }, { id: "asc" }] });
-    const importedEntries: ImportedScoreEntry[] = rows.map(r => {
-      const p = r.reviewerMember?.clubId === data.clubId ? r.reviewerMember.user.studentProfile : null;
-      return { id: r.id, reviewer: p ? `${p.firstName} ${p.lastName}`.trim() : r.reviewerName, matched: !!p, score: r.score, originalScore: r.originalScore, scale: r.scale, importedAt: r.importedAt.toISOString(),
-        ...(r.kind === "INTERVIEW" ? { finalThoughts: r.finalThoughts, applicantQuestions: r.applicantQuestions, notes: r.notes } : {}) };
-    });
+    // Each imported score, labelled, with its notes unless this review is anonymous (as members' closing text).
+    const importedEntries = await importedScoreEntries(tx, data, { id: { in: imported.map(r => r.id) } }, !access.anonymous);
     return { ...summary, importedEntries, canRemoveImported: SCORE_IMPORT_PERMISSIONS.every(permission => hasPermission(access.member, permission)) };
   }, interviewTransactionOptions);
 }
-export type ImportedScoreEntry = { id: string; reviewer: string; matched: boolean; score: number; originalScore: number; scale: number; importedAt: string; finalThoughts?: string | null; applicantQuestions?: string | null; notes?: string | null };
+/**
+ * Every imported score on one applicant, for the review screen's Imported scores section, where a mistake can be
+ * removed. Interview leadership only, under the rule for the round's score: never their own application, nor one
+ * they stepped away from, and nothing while they owe their own review in the applicant's current round. An
+ * identified applicant's rows come from identified rounds; an anonymous one shows the current round only.
+ */
+async function getImportedScoresCommand(input: unknown) {
+  const data = scope.parse(input); const { user } = await requireAuth({ verifyEmail: true });
+  return prisma.$transaction(async tx => {
+    const access = await authorizeInterview(tx, data, user.id, "closingReview", "share");
+    const key = { applicationId: data.applicationId, roundId: access.app.roundId };
+    const [own, assignment] = [await tx.evaluation.findUnique({ where: { applicationId_interviewerId_roundId: { ...key, interviewerId: access.member.id } }, select: { submittedAt: true } }),
+      await tx.interviewPanelAssignment.findUnique({ where: { applicationId_roundId_memberId: { ...key, memberId: access.member.id } }, select: { revokedAt: true } })];
+    if (!access.caps.readClosing || !canReadRoundScore({ readClosing: true, currentRound: true, assigned: !!assignment && !assignment.revokedAt, ownSubmitted: !!own?.submittedAt }))
+      throw new ActionError("Submit your own review before viewing round scores.");
+    const anonymous = access.anonymous || access.app.round.anonymousReview;
+    const entries = await importedScoreEntries(tx, data, anonymous ? { roundId: access.app.roundId } : { round: { clubId: data.clubId, anonymousReview: false } }, !anonymous);
+    return { entries, canRemove: SCORE_IMPORT_PERMISSIONS.every(permission => hasPermission(access.member, permission)) };
+  }, interviewTransactionOptions);
+}
 /** Round scores for one list page, batched (three queries per page, not per row) and gated
  * exactly like getInterviewRoundScore for a leadership viewer: recused applicants and a
  * current-round panel seat without the viewer's own submitted review get null. */
@@ -344,6 +356,9 @@ export async function getEarlierInterviewReviews(...args: Parameters<typeof getE
   return interviewActionResult(() => getEarlierInterviewReviewsCommand(...args), "getEarlierInterviewReviews")
 }
 
+export async function getImportedScores(...args: Parameters<typeof getImportedScoresCommand>) {
+  return interviewActionResult(() => getImportedScoresCommand(...args), "getImportedScores")
+}
 export async function getInterviewRoundScore(...args: Parameters<typeof getInterviewRoundScoreCommand>) {
   return interviewActionResult(() => getInterviewRoundScoreCommand(...args), "getInterviewRoundScore")
 }

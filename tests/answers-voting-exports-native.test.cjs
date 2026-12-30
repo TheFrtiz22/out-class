@@ -118,8 +118,8 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
     assert.equal(refusedResults.status, 403, 'an owner without an interview office has no interview rights');
     await prisma.clubMember.update({ where: { id: leaderMember.id }, data: { interviewOffices: ['PRESIDENT'] } });
     const [resultsHeader, ...resultRows] = await read(`clubId=${clubA.id}&kind=interview-results&roundId=${interviewRound.id}`);
-    assert.deepEqual(resultsHeader, ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Interviewer', 'Submitted', 'Score', 'Final thoughts', 'Applicant’s questions', 'Additional notes']);
-    assert.deepEqual(resultRows, [[appAda.id, `ada${tag}`, 'Ada', 'Test', 'Interview', 'Votera Test', '2030-02-04T23:40:00.000Z', '8.5', 'Sharp on =markets', 'Asked about mentoring', 'Strong fit']]);
+    assert.deepEqual(resultsHeader, ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Interviewer', 'Submitted', 'Score', 'Final thoughts', 'Applicant’s questions', 'Additional notes', 'Interviewer email']);
+    assert.deepEqual(resultRows, [[appAda.id, `ada${tag}`, 'Ada', 'Test', 'Interview', 'Votera Test', '2030-02-04T23:40:00.000Z', '8.5', 'Sharp on =markets', 'Asked about mentoring', 'Strong fit', `votera-${tag}@virginia.edu`]]);
     assert.doesNotMatch(JSON.stringify(resultRows), /Unsubmitted draft|Draft-only text/);
     assert.equal(await prisma.auditLog.count({ where: { clubId: clubA.id, action: 'club.export.interview-results' } }), 1, 'the refused attempt wrote no audit row');
 
@@ -152,8 +152,8 @@ test('native answers and voting-results exports: privacy rules, counts only, clu
     await prisma.evaluation.create({ data: { applicationId: appBea.id, interviewerId: voters[2].id, roundId: blind.id, round: 'Blind essays', score: 6, notes: 'Mentions her fund', submittedAt: new Date('2030-01-21T15:00:00Z') } });
     await prisma.evaluation.create({ data: { applicationId: appCal.id, interviewerId: voters[2].id, roundId: r1.id, round: 'Application', score: 3, notes: 'Unsubmitted' } });
     const [scoresHeader, ...scoreRows] = await read(`clubId=${clubA.id}&kind=reviewer-scores`);
-    assert.deepEqual(scoresHeader, ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Reviewer', 'Submitted', 'Overall score']);
-    assert.deepEqual(scoreRows[0], [appCal.id, `cal${tag}`, 'Cal', 'Test', 'Application', 'Voterb Test', '2030-01-20T15:00:00.000Z', '7.5']);
+    assert.deepEqual(scoresHeader, ['OutClass ID', 'Computing ID', 'First name', 'Last name', 'Round', 'Reviewer', 'Submitted', 'Overall score', 'Reviewer email']);
+    assert.deepEqual(scoreRows[0], [appCal.id, `cal${tag}`, 'Cal', 'Test', 'Application', 'Voterb Test', '2030-01-20T15:00:00.000Z', '7.5', `voterb-${tag}@virginia.edu`]);
     assert.equal(scoreRows.length, 2, 'the interview-round review and the unsubmitted one are left out');
     assert.deepEqual([scoreRows[1][0], scoreRows[1][1], scoreRows[1][4], scoreRows[1][5], scoreRows[1][6], scoreRows[1][7]], [appBea.id, '', 'Blind essays', 'Voterc Test', '', '6']);
     assert.doesNotMatch(JSON.stringify(scoreRows), /Bea|Mentions her fund|Unsubmitted|Strong fit|Clear writing/, 'no notes, no blind names');

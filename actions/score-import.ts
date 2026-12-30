@@ -12,7 +12,7 @@ import { ActionError, actionResult } from "@/lib/action-result";
 import { SCORE_IMPORT_PERMISSIONS } from "@/lib/permissions";
 import { interviewCapabilities } from "@/lib/interview-access";
 import {
-  SCORE_SHEET_MAX_BYTES, classifyScoreSheet, parseScoreSheet, scoreKindForRound, scoreSheetPlanKey, scoreSheetRows, scoreSheetSummary,
+  SCORE_SHEET_MAX_BYTES, classifyScoreSheet, currentApplicationFirst, parseScoreSheet, reviewerNameKey, scoreKindForRound, scoreSheetPlanKey, scoreSheetRows, scoreSheetSummary,
   type ScoreApplicant, type ScoreInputRow, type ScoreReviewer, type ScoreScale, type ScoreSheetRow, writtenReviewerName,
 } from "@/lib/score-sheet";
 
@@ -25,10 +25,13 @@ import {
  * per ready row. It only adds; it never writes or changes an Evaluation. Each applicant must have an application
  * in this club that has reached the round; blind rounds match by OutClass ID only. The preview shows back what
  * the sheet said, whether the reviewer matched a member (yes or no), and the converted score; never account IDs.
+ * An email or computing ID finds a person's current application, never one from an archived season. Each ready
+ * row is checked for a name that doesn't fit, or a member written by name only; the answer is only yes or no.
+ * An upload can be undone as a whole (same file, same round) or one score at a time.
  * Every preview, approve and removal is audited, and each account may run RATE_LIMIT uploads an hour.
  */
 const RATE_LIMIT = 30, HOUR = 3_600_000;
-const AUDIT = "recruitment.scores.sheet-import", PREVIEW_AUDIT = "recruitment.scores.sheet-preview", REMOVE_AUDIT = "recruitment.scores.import-remove";
+const AUDIT = "recruitment.scores.sheet-import", PREVIEW_AUDIT = "recruitment.scores.sheet-preview", REMOVE_AUDIT = "recruitment.scores.import-remove", UNDO_AUDIT = "recruitment.scores.sheet-undo";
 const caps = SCORE_IMPORT_PERMISSIONS;
 const input = z.object({
   clubId: z.string().uuid(), roundId: z.string().uuid(),
@@ -37,9 +40,12 @@ const input = z.object({
   csv: z.string().max(SCORE_SHEET_MAX_BYTES),
 }).strict();
 const confirmInput = input.extend({ planKey: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
+const undoInput = z.object({ clubId: z.string().uuid(), roundId: z.string().uuid(), csv: z.string().max(SCORE_SHEET_MAX_BYTES) }).strict();
 const removeInput = z.object({ clubId: z.string().uuid(), importedScoreId: z.string().uuid() }).strict();
 
-export type ScoreSheetPreview = { round: string; kind: "REVIEW" | "INTERVIEW"; scale: ScoreScale; blind: boolean; rows: ScoreSheetRow[]; summary: ReturnType<typeof scoreSheetSummary>; planKey: string };
+export type ScoreSheetPreview = { round: string; kind: "REVIEW" | "INTERVIEW"; scale: ScoreScale; blind: boolean; rows: ScoreSheetRow[]; summary: ReturnType<typeof scoreSheetSummary>; planKey: string;
+  /** Scores now in this round that came from this same file, so the upload can be undone. */
+  fromThisSheet: number };
 export type ScoreSheetResult = { added: number };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -60,6 +66,10 @@ async function authorize(tx: AppTransactionClient, clubId: string, userId: strin
 // As for members' own reviews: never the uploader's own application, nor one they are recused from. Such rows read as not found.
 const notOwnOrRecused = (userId: string, memberId: string) => ({ studentId: { not: userId }, recusals: { none: { memberId, liftedAt: null } } });
 
+/** What one file added to one round, except on the reader's own application or one they stepped away from. */
+const thisSheet = (clubId: string, roundId: string, fileHash: string, userId: string, memberId: string) =>
+  ({ clubId, roundId, fileHash, application: { clubId, ...notOwnOrRecused(userId, memberId) } });
+
 async function classify(tx: AppTransactionClient, clubId: string, roundId: string, scale: ScoreScale, userId: string, rows: ScoreInputRow[], lock: boolean) {
   const member = await authorize(tx, clubId, userId, lock);
   if (lock) await tx.$queryRaw`SELECT id FROM "PipelineRound" WHERE id=${roundId} AND "clubId"=${clubId} FOR SHARE`;
@@ -74,39 +84,49 @@ async function classify(tx: AppTransactionClient, clubId: string, roundId: strin
     ...(computingIds.length ? [{ student: { studentProfile: { is: { computingId: { in: computingIds, mode: "insensitive" as const } } } } }] : []),
     ...(emails.length ? [{ student: { email: { in: emails, mode: "insensitive" as const } } }] : []),
   ];
-  const apps = or.length ? await tx.application.findMany({ where: { clubId, status: { not: "DRAFTING" }, OR: or, ...notOwnOrRecused(userId, member.id) },
-    select: { id: true, round: { select: { order: true, clubId: true } }, student: { select: { email: true, studentProfile: { select: { computingId: true } } } } } }) : [];
+  // Never the uploader's own application. One they stepped away from is read only so that an older application of the
+  // same person can't take its place; it is never matched, and its rows read as not found.
+  const found = or.length ? await tx.application.findMany({ where: { clubId, status: { not: "DRAFTING" }, OR: or, studentId: { not: userId } },
+    select: { id: true, studentId: true, recusals: { where: { memberId: member.id, liftedAt: null }, select: { id: true } }, status: true, submittedAt: true, recruitmentCycle: { select: { archivedAt: true } }, round: { select: { order: true, clubId: true, anonymousReview: true } },
+      student: { select: { email: true, studentProfile: { select: { computingId: true, firstName: true, lastName: true } } } } } }) : [];
+  const steppedAway = new Set(found.filter(a => a.recusals.length).map(a => a.id)), apps = found.filter(a => !steppedAway.has(a.id));
   // Approve holds each matched application shared, so none is deleted or moved mid-upload.
   const lockIds = apps.map(a => a.id).sort();
   if (lock && lockIds.length) await tx.$queryRaw`SELECT id FROM "Application" WHERE id=ANY(${lockIds}::text[]) ORDER BY id FOR SHARE`;
   const byOutclassId = new Map<string, ScoreApplicant>(), byComputingId = new Map<string, ScoreApplicant>(), byEmail = new Map<string, ScoreApplicant>();
-  for (const a of apps) {
+  const taken = new Set<string>();
+  for (const a of [...found].sort(currentApplicationFirst)) {
+    const profile = a.student.studentProfile, computingId = profile?.computingId?.toLowerCase(), email = a.student.email.toLowerCase();
     // Reached the round: its current round is this one or later. Same club by the query.
-    const person: ScoreApplicant = { applicationId: a.id, inRound: a.round.clubId === clubId && a.round.order >= round.order };
-    byOutclassId.set(a.id.toLowerCase(), person);
-    if (!blind) {
-      byEmail.set(a.student.email.toLowerCase(), person);
-      if (a.student.studentProfile?.computingId) byComputingId.set(a.student.studentProfile.computingId.toLowerCase(), person);
-    }
+    const person: ScoreApplicant = { applicationId: a.id, inRound: a.round.clubId === clubId && a.round.order >= round.order, personId: a.studentId, earlierSeason: !!a.recruitmentCycle?.archivedAt,
+      // Names are compared only where this leader reads the applicant's name.
+      name: profile && !blind && !a.round.anonymousReview ? { first: profile.firstName, last: profile.lastName } : null };
+    if (!steppedAway.has(a.id)) byOutclassId.set(a.id.toLowerCase(), person);
+    // Current application first, so an earlier season's never takes its place.
+    if (blind || taken.has(a.studentId)) continue;
+    taken.add(a.studentId);
+    if (steppedAway.has(a.id)) continue;
+    byEmail.set(email, person);
+    if (computingId) byComputingId.set(computingId, person);
   }
-  // Reviewers: this club's members, by sign-in email or computing ID.
-  const reviewerEmails = lower(rows.flatMap(r => [r.reviewerEmail, r.reviewer.includes("@") ? r.reviewer : ""])), reviewerIds = lower(rows.map(r => r.reviewerComputingId));
-  const memberOr = [...(reviewerEmails.length ? [{ user: { email: { in: reviewerEmails, mode: "insensitive" as const } } }] : []),
-    ...(reviewerIds.length ? [{ user: { studentProfile: { is: { computingId: { in: reviewerIds, mode: "insensitive" as const } } } } }] : [])];
-  const members = memberOr.length ? await tx.clubMember.findMany({ where: { clubId, OR: memberOr }, select: { id: true, user: { select: { email: true, studentProfile: { select: { computingId: true } } } } } }) : [];
-  const reviewerByEmail = new Map<string, ScoreReviewer>(), reviewerByComputingId = new Map<string, ScoreReviewer>();
+  // Reviewers: this club's members, by sign-in email or computing ID. Their names only tell a leader that a reviewer
+  // written by name alone is probably a member.
+  const members = await tx.clubMember.findMany({ where: { clubId }, select: { id: true, user: { select: { email: true, studentProfile: { select: { computingId: true, firstName: true, lastName: true } } } } } });
+  const reviewerByEmail = new Map<string, ScoreReviewer>(), reviewerByComputingId = new Map<string, ScoreReviewer>(), membersByName = new Map<string, string[]>();
   for (const m of members) {
-    reviewerByEmail.set(m.user.email.toLowerCase(), { memberId: m.id });
-    if (m.user.studentProfile?.computingId) reviewerByComputingId.set(m.user.studentProfile.computingId.toLowerCase(), { memberId: m.id });
+    const profile = m.user.studentProfile, name = profile ? `${profile.firstName} ${profile.lastName}`.trim() : "", reviewer: ScoreReviewer = { memberId: m.id, ...(name ? { name } : {}) };
+    reviewerByEmail.set(m.user.email.toLowerCase(), reviewer);
+    if (profile?.computingId) reviewerByComputingId.set(profile.computingId.toLowerCase(), reviewer);
+    if (name) membersByName.set(reviewerNameKey(name), [...(membersByName.get(reviewerNameKey(name)) ?? []), m.id]);
   }
   const ids = apps.map(a => a.id);
   const [imported, reviewed] = ids.length ? await Promise.all([
     tx.importedScore.findMany({ where: { clubId, roundId, applicationId: { in: ids } }, select: { applicationId: true, reviewerKey: true } }),
     tx.evaluation.findMany({ where: { roundId, applicationId: { in: ids }, submittedAt: { not: null }, interviewer: { clubId } }, select: { applicationId: true, interviewerId: true } }),
   ]) : [[], []];
-  const preview = classifyScoreSheet(rows, { roundName: round.name, scale, kind, blind, byOutclassId, byComputingId, byEmail, reviewerByEmail, reviewerByComputingId,
+  const preview = classifyScoreSheet(rows, { roundName: round.name, scale, kind, blind, byOutclassId, byComputingId, byEmail, reviewerByEmail, reviewerByComputingId, membersByName,
     imported: new Set(imported.map(r => `${r.applicationId}:${r.reviewerKey}`)), reviewed: new Set(reviewed.map(r => `${r.applicationId}:${r.interviewerId}`)) });
-  return { round, kind, blind, preview };
+  return { round, kind, blind, preview, member };
 }
 
 async function previewScoreSheetCommand(raw: unknown): Promise<ScoreSheetPreview> {
@@ -116,8 +136,9 @@ async function previewScoreSheetCommand(raw: unknown): Promise<ScoreSheetPreview
   await assertUnderRateLimit(user.id);
   await auditSupportAction("platform.impersonation.score-sheet.preview", data.clubId);
   const result = await prisma.$transaction(async tx => {
-    const { round, kind, blind, preview } = await classify(tx, data.clubId, data.roundId, data.scale, user.id, rows, false);
-    return { roundId: round.id, preview: { round: round.name, kind, scale: data.scale, blind, rows: scoreSheetRows(preview), summary: scoreSheetSummary(preview), planKey: hash(scoreSheetPlanKey(preview)) } };
+    const { round, kind, blind, preview, member } = await classify(tx, data.clubId, data.roundId, data.scale, user.id, rows, false);
+    const fromThisSheet = await tx.importedScore.count({ where: thisSheet(data.clubId, round.id, hash(data.csv), user.id, member.id) });
+    return { roundId: round.id, preview: { fromThisSheet, round: round.name, kind, scale: data.scale, blind, rows: scoreSheetRows(preview), summary: scoreSheetSummary(preview), planKey: hash(scoreSheetPlanKey(preview)) } };
   }, { timeout: 20000 });
   await prisma.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: result.roundId, action: PREVIEW_AUDIT,
     details: { fileHash: hash(data.csv), filename: data.filename, scale: data.scale, rows: result.preview.rows.length, ...result.preview.summary } } });
@@ -171,11 +192,31 @@ async function removeImportedScoreCommand(raw: unknown): Promise<{ removed: bool
   return { removed };
 }
 
+/** Takes off everything one file added to a round: the whole upload was a mistake. Same people as the upload; the file
+ * itself says which upload, so nothing else can be removed this way. */
+async function undoScoreSheetCommand(raw: unknown): Promise<{ removed: number }> {
+  const data = undoInput.parse(raw);
+  const { user } = await requireClubPermission(data.clubId, [...caps]);
+  await auditSupportAction("platform.impersonation.score-sheet.undo", data.clubId);
+  const fileHash = hash(data.csv);
+  const removed = await prisma.$transaction(async tx => {
+    const member = await authorize(tx, data.clubId, user.id, true);
+    const { count } = await tx.importedScore.deleteMany({ where: thisSheet(data.clubId, data.roundId, fileHash, user.id, member.id) });
+    if (count) await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: data.roundId, action: UNDO_AUDIT, details: { fileHash, removed: count } } });
+    return count;
+  }, { maxWait: 5_000, timeout: 15_000 });
+  if (removed) revalidatePath("/", "layout");
+  return { removed };
+}
+
 export async function previewScoreSheet(raw: unknown) {
   return actionResult(() => previewScoreSheetCommand(raw), "previewScoreSheet");
 }
 export async function confirmScoreSheet(raw: unknown) {
   return actionResult(() => confirmScoreSheetCommand(raw), "confirmScoreSheet");
+}
+export async function undoScoreSheet(raw: unknown) {
+  return actionResult(() => undoScoreSheetCommand(raw), "undoScoreSheet");
 }
 export async function removeImportedScore(raw: unknown) {
   return actionResult(() => removeImportedScoreCommand(raw), "removeImportedScore");
