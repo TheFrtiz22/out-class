@@ -16,11 +16,13 @@ Demo Mode uses the same adapter surface, fictional local state and explicitly la
 
 ## Interviewer chat
 
-Panelists in the same room can message each other. The applicant never can: reads travel inside `getInterviewCollaboration` and sends go through `sendInterviewChatMessage`, both behind `collaborationSession` (current panel assignment, approved booked room, not the applicant, not recused, not a blind round). Support sessions get no chat. There is no browser database or realtime access; messages arrive with the three-second room poll.
+Panelists in the same room can message each other. The applicant never can: reads and sends go through `getInterviewChat`, `sendInterviewChatMessage` and the room poll, all behind `collaborationSession` (current panel assignment, approved booked room, not the applicant, not recused, not a blind round). Support sessions get no chat.
+
+Messages are meant to show within a second. After a message is stored, the server sends each other interviewer in the room an empty signal on their own private Supabase Realtime topic (`interview-chat:<userId>:<sessionId>`), and their browser reads the chat through `/api/interview-chat`. The signal never carries text, because Realtime keeps broadcasts for days. A user can join only topics with their own id, and browsers cannot publish on them. If live signals are not connected and someone else is in the room, a visible tab re-reads 600 ms after each answer instead, and the three-second room poll still carries the chat. `/api/interview-chat` is a route because Next runs a page's Server Actions one at a time, which would hold a message behind the poll and note autosaves.
 
 Chat is temporary. `InterviewChatMessage` rows are deleted when the last person leaves, or when everyone on the current panel who opened the interview has submitted. Tabs closed without leaving are covered by the minute cron (`/api/internal/scheduled-communications`), which deletes chats in rooms nobody has been seen in for 10 minutes; a viewer who returns after that never sees leftovers. Nothing is copied to reviews, exports, audit logs or browser storage. Rows that existed when a database backup ran remain in that backup until it expires. Limits: 1,000 characters per message, 10 messages per 10 seconds per person, newest 200 per room. Demo chat lives in the tab's memory only.
 
-Migration `20261229160000_interview_room_chat` (one new table, nothing existing changed) must be applied before this code is deployed, because the room poll reads the table.
+Migration `20261229160000_interview_room_chat` (one new table, one signal function and two policies on `realtime.messages`; nothing existing changed) must be applied before this code is deployed, because the room poll reads the table.
 
 ## Database change
 

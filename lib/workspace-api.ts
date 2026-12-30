@@ -32,7 +32,7 @@ import * as interviewGrants from "@/actions/organization-members"
 import * as interviewKits from "@/actions/interview-kits"
 import * as collaboration from "@/actions/interview-collaboration"
 import * as interviewTimer from "@/actions/interview-timer"
-import * as interviewChat from "@/actions/interview-chat"
+import { fetchInterviewChat, postInterviewChatMessage } from "@/lib/interview-chat-client"
 import * as meetingsApi from "@/actions/meetings"
 import * as meetingAttendanceApi from "@/actions/meeting-attendance"
 import * as apps from "@/actions/applications"
@@ -149,7 +149,8 @@ export const dismissInterviewInvitation = adapt(collaboration.dismissInterviewIn
 export const prepareInterviewAdvance = adapt(collaboration.prepareInterviewAdvance, "prepareInterviewAdvance")
 export const confirmInterviewAdvance = adapt(collaboration.confirmInterviewAdvance, "confirmInterviewAdvance")
 export const controlInterviewTimer = adapt(interviewTimer.controlInterviewTimer, "controlInterviewTimer")
-export const sendInterviewChatMessage = adapt(interviewChat.sendInterviewChatMessage, "sendInterviewChatMessage")
+export const sendInterviewChatMessage = adapt(postInterviewChatMessage, "sendInterviewChatMessage")
+export const getInterviewChat = adapt(fetchInterviewChat, "getInterviewChat")
 export const saveInterviewKit = adapt(interviewKits.saveInterviewKit, "saveInterviewKit")
 export const openInterviewSession = adapt(interviewKits.openInterviewSession, "openInterviewSession")
 export const saveInterviewSession = adapt(interviewKits.saveInterviewSession, "saveInterviewSession")

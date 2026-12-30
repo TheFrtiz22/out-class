@@ -43,12 +43,35 @@ test('the applicant, outsiders, recused and removed panelists can neither read n
  await assert.rejects(h.read('panel'),REVOKED);await assert.rejects(h.send('panel','hi'),REVOKED);assert.equal(await h.stored(),1);
  }finally{await h.db.close();}
 });
+test('sending answers with the chat; the chat-only read matches the room poll and refuses the same people',async()=>{
+ const h=await setup();try{
+ const mine=(await h.read('panel')).chat;await h.read('peer');assert.match(mine.channel,new RegExp(`^interview-chat:${h.ids.panel}:`),'each viewer gets only their own signal topic');
+ assert.deepEqual((await h.send('peer','hello')).messages.map(m=>m.body),['hello']);
+ const only=who=>{h.as(h.ids[who]);return h.chat.getInterviewChat(h.scope);};
+ assert.deepEqual(await only('panel'),(await h.read('panel')).chat);for(const who of ['student','owner','scheduler'])await assert.rejects(only(who),REVOKED);
+ }finally{await h.db.close();}
+});
+test('a support session sees no chat, cannot send, and does not keep an emptied room open',async()=>{
+ const h=await setup();try{
+ await h.read('panel');await h.send('panel','one');await h.db.query(`UPDATE "InterviewPresence" SET "seenAt"="seenAt"-interval '11 minutes'`);
+ h.as(h.ids.peer);h.support(true);assert.equal((await h.rooms.getInterviewCollaboration({...h.scope,clientId:randomUUID()})).chat,null);assert.equal(await h.chat.getInterviewChat(h.scope),null);
+ await assert.rejects(h.send('peer','hi'),/support sessions/);h.support(false);
+ assert.deepEqual((await h.read('peer')).chat.messages,[]);assert.equal(await h.stored(),0);
+ }finally{await h.db.close();}
+});
+test('a panelist who stepped out does not hold a finished chat open; leaving a finished interview clears it at once',async()=>{
+ const h=await setup();try{
+ await h.read('panel');await h.read('peer');await h.send('panel','one');await h.finish('panel');
+ await h.db.query('INSERT INTO "ApplicantRecusal"(id,"clubId","applicationId","memberId","createdById") VALUES ($1,$2,$3,$4,$5)',[randomUUID(),h.ids.club,h.ids.app,h.ids.peerMember,h.ids.owner]);
+ await h.leave('panel');assert.equal(await h.stored(),0,'the stepped-out panelist was still marked present');assert.equal((await h.read('panel')).chat.open,false);
+ }finally{await h.db.close();}
+});
 test('one person leaving keeps the chat; the last person leaving deletes it',async()=>{
  const h=await setup();try{
  await h.read('panel');await h.read('peer');await h.send('panel','one');
  await h.leave('peer');assert.equal(await h.stored(),1);
  await h.leave('panel');assert.equal(await h.stored(),0);
- assert.deepEqual((await h.read('panel')).chat,{open:true,messages:[]});
+ assert.deepEqual((await h.read('panel')).chat.messages,[]);
  }finally{await h.db.close();}
 });
 test('a background tab polling once a minute keeps the chat for everyone',async()=>{
@@ -62,7 +85,7 @@ test('the chat clears once everyone who opened the interview has submitted, and 
  const h=await setup();try{
  await h.read('panel');await h.read('peer');await h.send('panel','one');await h.finish('panel');
  assert.deepEqual([(await h.read('panel')).chat.open,await h.stored()],[true,1],'one reviewer is still working');await h.send('panel','still here');
- await h.finish('peer');assert.deepEqual((await h.read('panel')).chat,{open:false,messages:[]});assert.equal(await h.stored(),0);
+ await h.finish('peer');const done=(await h.read('panel')).chat;assert.deepEqual([done.open,done.messages],[false,[]]);assert.equal(await h.stored(),0);
  await assert.rejects(h.send('peer','late'),/chat has closed/);assert.equal(await h.stored(),0);
  }finally{await h.db.close();}
 });
@@ -91,7 +114,7 @@ test('database: same-club authors, bounded text, immutable, server-only access, 
  await add('a',h.ids.panelMember,'hello');await assert.rejects(h.db.query(`UPDATE "InterviewChatMessage" SET body='edited'`),/immutable/);
  const can=async(role,p)=>(await h.db.query(`SELECT has_table_privilege($1,'"InterviewChatMessage"',$2) ok`,[role,p])).rows[0].ok;
  for(const role of ['anon','authenticated'])for(const p of ['SELECT','INSERT','UPDATE','DELETE'])assert.equal(await can(role,p),false,role+p);
- for(const role of ['anon','authenticated'])assert.equal((await h.db.query(`SELECT has_function_privilege($1,'outclass_interview_chat_guard()','EXECUTE') ok`,[role])).rows[0].ok,false);
+ for(const role of ['anon','authenticated'])for(const fn of ['outclass_interview_chat_guard()','outclass_signal_interview_chat(text,text[])'])assert.equal((await h.db.query(`SELECT has_function_privilege($1,$2,'EXECUTE') ok`,[role,fn])).rows[0].ok,false,role+fn);
  assert.equal((await h.db.query(`SELECT relrowsecurity r FROM pg_class WHERE relname='InterviewChatMessage'`)).rows[0].r,true);
  await h.db.exec('SET ROLE outclass_production_app');assert.equal((await h.db.query('DELETE FROM "InterviewChatMessage" RETURNING id')).rows.length,1,'the server role can clear a chat');await h.db.exec('RESET ROLE');
  await add('b',h.ids.panelMember,'hello');await h.db.query('DELETE FROM "InterviewCollaboration"');assert.equal((await h.db.query('SELECT count(*)::int n FROM "InterviewChatMessage"')).rows[0].n,0);

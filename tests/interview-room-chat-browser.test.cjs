@@ -29,3 +29,25 @@ test('interviewer chat: closed shows only a count, sends with Enter, keeps notes
   await panel.getByText('Everyone has submitted, so this chat was cleared.').waitFor({timeout:6000});assert.equal(await field.count(),0);assert.deepEqual(errors,[]);
  }finally{await browser.close();server.kill()}
 });
+test('another interviewer’s message shows within a second, by live signal or without one',async t=>{
+ const port='4392',server=spawn(process.execPath,[path.join(__dirname,'helpers/interview-browser-fixture.cjs')],{cwd:path.join(__dirname,'..'),env:{...process.env,OUTCLASS_INTERACTION_PORT:port,OUTCLASS_INTERACTION_BASELINE:process.env.OUTCLASS_INTERACTION_BASELINE||'HEAD'},windowsHide:true,stdio:['ignore','pipe','pipe']});
+ let output='';server.stdout.on('data',b=>output+=b);server.stderr.on('data',b=>output+=b);
+ const ready=new Promise((resolve,reject)=>{server.stdout.on('data',()=>{if(output.includes('fixture ready:'))resolve()});server.on('exit',code=>reject(Error('Fixture exited '+code+': '+output)))});
+ const browser=await chromium.launch({headless:true});
+ try{
+  await ready;
+  for(const mode of ['live','nolive']){
+   const page=await browser.newPage();await page.route('**/*',r=>/^(http:\/\/127\.0\.0\.1:4392\/|blob:)/.test(r.request().url())?r.continue():r.abort());
+   await page.addInitScript(()=>{const set=()=>{if(window.interviewFixture)window.interviewFixture.peers=[{id:'peer',name:'Sam Lee'}];else setTimeout(set,0)};set()});
+   await page.goto(`http://127.0.0.1:${port}/?mode=after&latency=150&room&${mode}`);
+   await page.getByRole('button',{name:/^Interviewer chat/}).click();const panel=page.getByRole('region',{name:'Interviewer chat',exact:true});
+   await page.waitForFunction(m=>m==='live'?window.interviewFixture.chatReads===1:window.interviewFixture.chatReads>=2,mode);await panel.getByRole('textbox').waitFor();
+   // Requests take 150 ms here. Eight messages at uneven moments, so the 3 s room poll cannot explain them all.
+   const times=await page.evaluate(async live=>{const out=[],f=window.interviewFixture;for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,170+i*97));const text='From Sam '+i,from=performance.now();(f.chat??=[]).push({id:'p'+i,name:'Sam Lee',mine:false,body:text});if(live)f.live.signal();while(!document.querySelector('[aria-label="Interviewer chat"][role="region"],section[aria-label="Interviewer chat"]')?.textContent.includes(text)){if(performance.now()-from>5000)throw Error('never shown');await new Promise(r=>setTimeout(r,5))}out.push(Math.round(performance.now()-from))}return out},mode==='live');
+   t.diagnostic(mode+' ms to visible: '+times.join(', '));assert.ok(Math.max(...times)<1000,mode+' '+times);
+   if(mode==='nolive'){// Alone in the room there is nobody to wait for, so the extra reads stop.
+    await page.evaluate(()=>{window.interviewFixture.peers=[]});await page.waitForTimeout(3600);const reads=await page.evaluate(()=>window.interviewFixture.chatReads);await page.waitForTimeout(1500);assert.equal(await page.evaluate(()=>window.interviewFixture.chatReads),reads);}
+   await page.close();
+  }
+ }finally{await browser.close();server.kill()}
+});

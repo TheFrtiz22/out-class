@@ -13,5 +13,8 @@ test('Demo chat: temporary, in memory only, cleared on leave, never a live actio
  await api.leaveInterviewCollaboration(input);assert.deepEqual((await read()).messages,[]);assert.equal(h.calls(),0);demoStore.stop();
 });
 test('the live chat component keeps no device copy and imports no demo code',()=>{
- for(const f of ['components/interview-room-chat.tsx','actions/interview-chat.ts','utils/interview-chat.ts','lib/interview-chat.ts'])assert.doesNotMatch(fs.readFileSync(f,'utf8'),/localStorage|sessionStorage|lib\/demo|console\./,f);
+ for(const f of ['components/interview-room-chat.tsx','actions/interview-chat.ts','utils/interview-chat.ts','lib/interview-chat.ts','lib/interview-chat-client.ts','hooks/use-interview-chat.ts','app/api/interview-chat/route.ts']){
+  const source=fs.readFileSync(f,'utf8');assert.doesNotMatch(source,/localStorage|sessionStorage|lib\/demo/,f);
+  for(const [,logged] of source.matchAll(/console\.\w+\((.*)\)/g))assert.doesNotMatch(logged,/body|message|input|rows/,f+' logs no chat content');
+ }
 });

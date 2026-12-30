@@ -1,13 +1,14 @@
 import type { AppTransactionClient } from "@/utils/prisma";
 import { prisma } from "@/utils/prisma";
+import { activeMemberWhere } from "@/lib/permissions";
 import type { InterviewScope } from "@/lib/interview-access";
-import { CHAT_IDLE_MS, CHAT_LEAVE_GRACE_MS, CHAT_ROOM_LIMIT } from "@/lib/interview-chat";
+import { CHAT_IDLE_MS, CHAT_LEAVE_GRACE_MS, CHAT_ROOM_LIMIT, interviewChatTopic, type InterviewChatView } from "@/lib/interview-chat";
 
 /** The interview is done once every current panelist who opened it has submitted. */
 export async function interviewChatOpen(tx: AppTransactionClient, scope: InterviewScope, ownCompletedAt: Date | null) {
   if (!ownCompletedAt) return true;
   const { applicationId, roundId } = scope;
-  return !!await tx.interviewRecord.findFirst({ where: { applicationId, roundId, completedAt: null, interviewer: { interviewAssignments: { some: { applicationId, roundId, revokedAt: null } } } }, select: { id: true } });
+  return !!await tx.interviewRecord.findFirst({ where: { applicationId, roundId, completedAt: null, interviewer: { ...activeMemberWhere, user: { disabledAt: null }, interviewAssignments: { some: { applicationId, roundId, revokedAt: null } }, recusals: { none: { applicationId, liftedAt: null } } } }, select: { id: true } });
 }
 
 /** Call before the reader's own presence is refreshed: leftovers from a room that emptied are deleted, never shown. */
@@ -21,9 +22,29 @@ export async function readInterviewChat(tx: AppTransactionClient, scope: Intervi
   return { open, rows: [] };
 }
 
-/** After someone leaves: the last person out clears the chat. */
-export async function clearInterviewChatIfEmpty(tx: AppTransactionClient, sessionId: string) {
-  if (!await tx.interviewPresence.findFirst({ where: { sessionId, seenAt: { gt: new Date(Date.now() - CHAT_LEAVE_GRACE_MS) } }, select: { id: true } }))
+/** The authorized viewer's chat. Author names are a plain read: no row locks on people who may have left. */
+export async function presentInterviewChat(tx: AppTransactionClient, scope: InterviewScope, session: { id: string }, viewer: { id: string; userId: string }, ownCompletedAt: Date | null): Promise<InterviewChatView> {
+  const { open, rows } = await readInterviewChat(tx, scope, session.id, ownCompletedAt);
+  const authorIds = [...new Set(rows.map(row => row.memberId))];
+  const authors = authorIds.length ? await tx.clubMember.findMany({ where: { id: { in: authorIds }, clubId: scope.clubId }, include: { user: { select: { studentProfile: { select: { firstName: true, lastName: true } } } } } }) : [];
+  const names = new Map(authors.map(author => [author.id, author.user.studentProfile ? `${author.user.studentProfile.firstName} ${author.user.studentProfile.lastName}` : "Interviewer"]));
+  return { open, channel: interviewChatTopic(viewer.userId, session.id), messages: rows.map(row => ({ id: row.id, name: names.get(row.memberId) || "Interviewer", mine: row.memberId === viewer.id, body: row.body })) };
+}
+
+/** Tells the other interviewers in the room to read the chat now. Best effort, after the message is
+ * committed: a missed signal is covered by the room poll. */
+export async function signalInterviewChat(sessionId: string, senderMemberId: string) {
+  try {
+    const present = await prisma.interviewPresence.findMany({ where: { sessionId, memberId: { not: senderMemberId }, seenAt: { gt: new Date(Date.now() - CHAT_LEAVE_GRACE_MS) } }, select: { memberId: true } });
+    if (!present.length) return;
+    const recipients = (await prisma.clubMember.findMany({ where: { id: { in: [...new Set(present.map(row => row.memberId))] }, ...activeMemberWhere }, select: { userId: true } })).map(row => row.userId);
+    await prisma.$executeRaw`SELECT public.outclass_signal_interview_chat(${sessionId}, ${recipients}::text[])`;
+  } catch { console.warn(JSON.stringify({ event: "interview_chat.signal_failed" })); }
+}
+
+/** After someone leaves: the last person out, or anyone leaving a finished interview, clears the chat. */
+export async function clearInterviewChatOnLeave(tx: AppTransactionClient, scope: InterviewScope, sessionId: string, ownCompletedAt: Date | null) {
+  if (!await interviewChatOpen(tx, scope, ownCompletedAt) || !await tx.interviewPresence.findFirst({ where: { sessionId, seenAt: { gt: new Date(Date.now() - CHAT_LEAVE_GRACE_MS) } }, select: { id: true } }))
     await tx.interviewChatMessage.deleteMany({ where: { sessionId } });
 }
 

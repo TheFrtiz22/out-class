@@ -35,7 +35,7 @@ export function getInterviewCollaboration(input: Input): CollaborationView {
   const s = demoStore.get(), member = demoMember();
   const invite = s.interviewFoundation.collaboration!.invites.find(i => i.source.applicationId === input.applicationId && i.source.roundId === input.roundId && !i.dismissed && i.expires > Date.now());
   const candidate = invite && getInterviewWorkspace(input.clubId).applications.find(a => a.id === invite.destination.applicationId && a.roundId === input.roundId && !a.completedRoundIds.includes(input.roundId));
-  return { sessionId: r.id, revision: r.revision, selection: r.selection, participants: [{ id: member.id, name: "You" }, { id: "simulated-alex", name: "Alex · simulated" }], invitation: invite && candidate ? { id: invite.id, sender: "Alex · simulated", candidate: candidate.name } : null, simulated: true, timing: demoInterviewTiming(input), timer: demoTimer(r, demoInterviewTiming(input)), chat: { open: !own.completedAt, messages: [...(demoChats.get(chatKey(input)) || [])] } };
+  return { sessionId: r.id, revision: r.revision, selection: r.selection, participants: [{ id: member.id, name: "You" }, { id: "simulated-alex", name: "Alex · simulated" }], invitation: invite && candidate ? { id: invite.id, sender: "Alex · simulated", candidate: candidate.name } : null, simulated: true, timing: demoInterviewTiming(input), timer: demoTimer(r, demoInterviewTiming(input)), chat: demoChat(input, !own.completedAt) };
   });
 }
 export function selectSharedInterviewQuestion(input: Input & { questionId: string }) {
@@ -70,12 +70,14 @@ function addDemoChat(scope: InterviewScope, message: InterviewChatMessage) {
   const messages = demoChats.get(chatKey(scope)) || [];
   if (!messages.some(m => m.id === message.id)) demoChats.set(chatKey(scope), [...messages, message].slice(-CHAT_ROOM_LIMIT));
 }
+function demoChat(scope: InterviewScope, open: boolean) { return { open, messages: [...(demoChats.get(chatKey(scope)) || [])] }; }
+export function getInterviewChat(input: InterviewScope) { return withRoom(input, (_, own) => demoChat(input, !own.completedAt)); }
 /** Demo counterpart of sendInterviewChatMessage. */
 export function sendInterviewChatMessage(input: InterviewScope & { id: string; body: string }) {
   return withRoom(input, (_, own) => {
     if (own.completedAt) throw Error("This interview is finished, so its chat has closed.");
     addDemoChat(input, { id: input.id, name: "You", mine: true, body: chatBodySchema.parse(input.body) });
-    return { id: input.id };
+    return demoChat(input, true);
   });
 }
 export function simulateDemoInterviewChat(input: InterviewScope) {
