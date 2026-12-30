@@ -5,10 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { isAccessRevoked } from "@/lib/action-result";
 import { getEarlierInterviewReviews, getInterviewRoundScore } from "@/lib/workspace-api";
 import type { InterviewScope } from "@/lib/interview-access";
-import { formatAverage, formatScore, scoredEvaluationsLabel } from "@/lib/interview-review-summary";
+import { formatAverage, scoredEvaluationsLabel } from "@/lib/interview-review-summary";
 import { unwrapped } from "@/lib/action-result";
 import { userMessage } from "@/lib/user-message";
 import { removeImportedScore } from "@/actions/score-import";
+import { ImportedScoreList } from "@/components/imported-scores";
 
 const removeImportedScoreAction = unwrapped(removeImportedScore);
 import { Button } from "@/components/ui/button";
@@ -50,14 +51,9 @@ export function RoundScore({ scope, onAccessRevoked, review = false }: Reference
   }
   const imported = value && "importedEntries" in value ? value.importedEntries ?? [] : [];
   const canRemove = !!value && "canRemoveImported" in value && !!value.canRemoveImported;
-  // Imported scores (actions/score-import.ts), each labelled with where it came from; notes only when sent.
-  const importedList = imported.length > 0 && <div className="mt-3 space-y-2" aria-label="Imported scores"><p className="text-xs font-medium">Imported from a spreadsheet</p>
+  const importedList = imported.length > 0 && <div className="mt-3 space-y-2"><p className="text-xs font-medium">Imported from a spreadsheet</p>
     {removeError && <p role="alert" className="text-control text-destructive">{removeError}</p>}
-    <ul className="divide-y">{imported.map(r => <li key={r.id} className="flex min-w-0 items-start justify-between gap-3 py-2"><div className="min-w-0 break-words text-sm">
-      <p><span className="font-medium">{formatScore(r.score)} / 10</span> · {r.reviewer}{!r.matched && <span className="text-xs text-muted-foreground"> (as written)</span>}</p>
-      <p className="text-xs text-muted-foreground">Imported{r.scale !== 10 ? ` · ${formatScore(r.originalScore)} of ${r.scale} on the sheet` : ""}</p>
-      {[["Final thoughts", r.finalThoughts], ["Applicant’s questions", r.applicantQuestions], ["Notes", r.notes]].filter(([, text]) => text).map(([label, text]) => <p key={label} className="mt-1 whitespace-pre-wrap text-xs"><span className="font-medium">{label}:</span> {text}</p>)}
-    </div>{canRemove && <Button type="button" variant="ghost" size="sm" disabled={!!removing} onClick={() => void remove(r.id)}>{removing === r.id ? "Removing…" : "Remove"}<span className="sr-only"> imported score from {r.reviewer}</span></Button>}</li>)}</ul></div>;
+    <ImportedScoreList entries={imported} canRemove={canRemove} removing={removing} onRemove={id => void remove(id)} /></div>;
   return <section aria-label="Round score" className="oc-round-score"><h3>{review ? "Average review score" : "Average interview score"}</h3>{error ? <p role="status">Round scores unavailable under current access. <Button type="button" variant="ghost" onClick={() => setRetry(v => v + 1)}>Retry</Button></p> : value ? <><p>{formatAverage(value.average)}{value.average !== null && " / 10"}{value.provisional && " · Provisional"}</p><p className="text-xs text-muted-foreground">{value.average === null ? `${value.submitted} of ${value.required} reviews submitted` : `${scoredEvaluationsLabel(value.submitted, value.imported)} · ${value.submitted} of ${value.required} reviews submitted`}</p></> : <LoadingState label="Loading round scores…" layout="inline" />}{importedList}</section>;
 }
 export function EarlierRounds({ scope, onAccessRevoked }: ReferenceProps) {

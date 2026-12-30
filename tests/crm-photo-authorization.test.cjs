@@ -159,7 +159,7 @@ for (const reader of ['getClubPipeline', 'getClubPipelineList', 'getClubPipeline
 test('summary database allowlist excludes detail/offer/member content and reads only submitted reviews',async()=>{
  const f=fixture();await f.crm.getClubPipelineList(clubId);const selected=f.state.pipelineSelect;
  assert.deepEqual(Object.keys(selected).sort(),['evaluations','id','importedScores','interviewAssignments','round','roundId','status','student','studentId']);
- assert.deepEqual(selected.importedScores,{select:{id:true,roundId:true,score:true}});
+ assert.deepEqual(selected.importedScores,{select:{id:true,roundId:true,score:true,reviewerMemberId:true}});
  assert.deepEqual(selected.evaluations,{where:{submittedAt:{not:null}},select:{interviewerId:true,roundId:true,submittedAt:true,score:true}});
  assert.deepEqual(selected.interviewAssignments,{where:{revokedAt:null},select:{memberId:true,roundId:true,member:{select:{status:true,alumniSince:true,isOwner:true,permissions:true}}}});
  assert.deepEqual(selected.student.select.studentProfile.select,{firstName:true,lastName:true,major:true,gradYear:true,transferStudent:true,gpa:true,satScore:true,actScore:true,scholarStatus:true});
