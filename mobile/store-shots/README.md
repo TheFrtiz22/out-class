@@ -8,7 +8,7 @@ app's API calls and sign-in from `content.ts`: no database, no real club or stud
    `EXPO_PUBLIC_API_URL=http://localhost:4010 EXPO_PUBLIC_SUPABASE_URL=http://localhost:4010 EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=screenshots EXPO_PUBLIC_SENTRY_DSN=off`
    with `npx expo run:ios --configuration Release` or `npx expo run:android --variant release`. Never submit this build.
 3. Set the clock to 9:41 with a full battery (`xcrun simctl status_bar <device> override`, or Android's demo mode).
-4. `maestro --device <device> test store-shots/capture.yaml`, from the folder the pictures should go in.
+4. `maestro --device <device> test store-shots/capture.yaml`, from the folder the pictures should go in. For the iPad, add `-e DEVICE=ipad`.
 
 5. `node store-shots/compose.cjs <raw folder> <output folder>` adds the captions and makes the Google Play banner.
 

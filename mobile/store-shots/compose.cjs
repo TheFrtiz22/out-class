@@ -16,22 +16,23 @@ const captions = {
   "07-check-in": "Check everyone in with one code",
   "08-vote": "Vote with your club",
 };
-// width, height, picture width, where the picture starts, caption size, corner radius, and how much to
-// cut off the bottom, in percent of its width (iPadOS draws a window-resize mark there). Google Play asks for 9:16 and a
+// width, height, picture width, where the picture starts, caption size, corner radius, and whether to
+// paint over the window-resize mark that iPadOS draws in the bottom-right corner. Google Play asks for 9:16 and a
 // caption within a fifth of the picture, so the tall Android screen runs off the bottom edge there.
 const stores = {
-  iphone: [1320, 2868, 1080, 440, 104, 120, 0],
-  ipad: [2064, 2752, 1660, 440, 120, 48, 3.1],
-  android: [1080, 1920, 800, 340, 80, 64, 0],
+  iphone: [1320, 2868, 1080, 440, 104, 120, false],
+  ipad: [2064, 2752, 1660, 440, 120, 48, true],
+  android: [1080, 1920, 800, 340, 80, 64, false],
 };
 const fonts = `@font-face{font-family:Caslon;src:url(file://${mobile}/assets/fonts/LibreCaslonText-Regular.ttf)}
 @font-face{font-family:Sans;src:url(file://${mobile}/node_modules/@expo-google-fonts/source-sans-3/400Regular/SourceSans3_400Regular.ttf)}
 *{margin:0;box-sizing:border-box}html,body{height:100%}body{overflow:hidden;position:relative;background:linear-gradient(#183c67,#0f2e56 45%,#0b2644);color:#fff9f1}`;
 
-const shot = (file, caption, [, , width, top, size, radius, crop]) => `<style>${fonts}
+const shot = (file, caption, [, , width, top, size, radius, mark]) => `<style>${fonts}
 h1{position:absolute;inset:0 6% auto;height:${top}px;display:flex;align-items:center;justify-content:center;text-align:center;text-wrap:balance;font:400 ${size}px/1.16 Caslon;letter-spacing:-.02em}
-div{position:absolute;top:${top}px;left:50%;width:${width}px;transform:translateX(-50%);overflow:hidden;border-radius:${radius}px;box-shadow:0 0 0 ${Math.round(width / 90)}px #071a30,0 40px 120px #0006}img{display:block;width:100%;margin-bottom:-${crop}%}</style>
-<h1>${caption}</h1><div><img src="file://${file}"></div>`;
+div{position:absolute;top:${top}px;left:50%;width:${width}px;transform:translateX(-50%);overflow:hidden;border-radius:${radius}px;box-shadow:0 0 0 ${Math.round(width / 90)}px #071a30,0 40px 120px #0006}img{display:block;width:100%}
+i{position:absolute;right:0;bottom:0;width:${width * 0.031}px;height:${width * 0.031}px;background:radial-gradient(circle at 10% 10%,transparent ${width * 0.0184}px,#f6f5f1 ${width * 0.0184}px)}</style>
+<h1>${caption}</h1><div><img src="file://${file}">${mark ? "<i></i>" : ""}</div>`;
 
 const banner = file => `<style>${fonts}
 div{position:absolute;left:72px;top:0;height:500px;display:flex;flex-direction:column;justify-content:center;gap:14px}

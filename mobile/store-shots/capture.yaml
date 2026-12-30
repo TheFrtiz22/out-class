@@ -83,7 +83,8 @@ appId: net.outclass.app
       - tapOn:
           id: "explore-club-1"
       - extendedWaitUntil:
-          visible: "Start application"
+          visible:
+            id: "club-apply"
           timeout: 30000
       - waitForAnimationToEnd
 - takeScreenshot: 02-explore
