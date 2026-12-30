@@ -98,8 +98,12 @@ test('booking is idempotent, retries serialization, and refuses cross-club stude
 })
 test('a full time is refused before any lock, and a full connection pool reads as busy, not as a server error',async()=>{
  const full=apiHarness();full.state.slot._count.bookings=1;let locks=0;full.state.onLock=()=>locks++
+ full.state.room.round={bookingPublishedAt:new Date(),bookingPaused:false}
  await assert.rejects(full.api.reserveInterview({applicationId:id(5),slotId:id(4)}),/just booked/)
  assert.equal(locks,0,'nobody queues for a time that is already gone')
+ // While booking is paused, a full time isn't called "just booked" early: the locked checks answer instead.
+ full.state.room.round.bookingPaused=true;await assert.rejects(full.api.reserveInterview({applicationId:id(5),slotId:id(4)}));assert.ok(locks>0)
+ full.state.room.round.bookingPaused=false
  // Their own saved time stays an idempotent success even though it is full.
  full.state.existing={id:id(8),slotId:id(4),slot:full.state.slot}
  assert.equal((await full.api.reserveInterview({applicationId:id(5),slotId:id(4)})).id,id(8))

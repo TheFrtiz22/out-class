@@ -3,7 +3,7 @@
 import { lockSchedulingPeople } from "@/utils/panel-publication"
 import { isConnectionPressure, isWriteContention, logContentionExhausted, retryTransactionConflict, TransactionConflictError } from "@/utils/club-write-transaction"
 import { assertOfficialPanelConflicts } from "@/utils/official-panel-conflicts"
-import { lockOperationalClub, assertClubOperational } from "@/lib/club-suspension";
+import { lockOperationalClub, assertClubOperational, assertClubNotSuspended } from "@/lib/club-suspension";
 import type { AppTransactionClient } from "@/utils/prisma";
 import { Prisma } from "@prisma/client"
 import { z } from "zod"
@@ -319,9 +319,11 @@ async function reserveInterviewCommand(raw: { applicationId: string; slotId: str
     if (initial.status !== "INTERVIEWING") throw new ActionError("An interview invitation is required to book a time.")
     // When a popular time is already gone, say so now: the students still reaching for it don't
     // queue for its lock. Only saved bookings count here; the check under lock below decides.
-    const wanted = await tx.interviewSlot.findUnique({ where: { id: input.slotId }, select: { clubId: true, capacity: true, room: { select: { roundId: true } }, _count: { select: { bookings: true } } } })
-    if (wanted?.clubId === initial.clubId && wanted.room?.roundId === initial.roundId && wanted._count.bookings >= wanted.capacity
-      && !await tx.interviewBooking.findUnique({ where: { applicationId_roundId: { applicationId: initial.id, roundId: initial.roundId } }, select: { id: true } })) throw new ActionError(slotTaken)
+    // A time that isn't on offer (paused, closed, past) falls through to its own message.
+    const wanted = await tx.interviewSlot.findUnique({ where: { id: input.slotId }, select: { clubId: true, capacity: true, startTime: true, room: { select: { roundId: true, isOpen: true, round: { select: { bookingPublishedAt: true, bookingPaused: true } } } }, _count: { select: { bookings: true } } } })
+    if (wanted?.clubId === initial.clubId && wanted.room?.roundId === initial.roundId && wanted.room.isOpen && +wanted.startTime > Date.now()
+      && wanted.room.round?.bookingPublishedAt && !wanted.room.round.bookingPaused && wanted._count.bookings >= wanted.capacity
+      && !await tx.interviewBooking.findUnique({ where: { applicationId_roundId: { applicationId: initial.id, roundId: initial.roundId } }, select: { id: true } })) { await assertClubNotSuspended(tx, initial.clubId); throw new ActionError(slotTaken) }
     // Club-wide scheduling changes (panels, rooms, booking policy, membership) lock the
     // club row exclusively; a reservation only needs them excluded, so reservations in
     // one club no longer wait for each other here.
@@ -387,7 +389,7 @@ async function cancelRoomBookingCommand(bookingId: string) {
     await tx.interviewBooking.delete({ where: { id: bookingId } })
     if (booking.roundId) await syncBookingPanel(tx, booking.applicationId, booking.roundId, user.id);
     await tx.auditLog.create({ data: { actorId: user.id, clubId: booking.slot.clubId, targetId: bookingId, action: "interview.booking.cancel" } })
-    // Like a reservation: everything is re-read after the locks above, so several students
+    // Like a reservation: the booking and policy are re-read after the locks above, so several students
     // cancelling at once wait their turn instead of failing as serialization conflicts.
   }, true)
   revalidatePath("/", "layout")
