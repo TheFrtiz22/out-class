@@ -13,6 +13,7 @@ import { openInterviewSession, saveInterviewSession } from "@/actions/interview-
 import { ActionError, actionResult, type ActionResult } from "@/lib/action-result";
 import { canonicalEvaluationScore, normalizeReviewRubric, rubricScoresSchema, validateRubricScores, type RubricScores } from "@/lib/review-rubric";
 import type { AppTransactionClient } from "@/utils/prisma";
+import { linkImportedScore } from "@/lib/imported-scores";
 
 const evaluateSchema = z.object({ clubId: z.string().uuid(), applicationId: z.string().uuid(), roundId: z.string().uuid().optional(), roundName: z.string().min(1), score: interviewScoreSchema, notes: z.string().max(20000).optional(), rubricScores: rubricScoresSchema.optional() });
 /** Category scores must match the club's current categories and the canonical (half-point) score. */
@@ -48,6 +49,7 @@ async function submitEvaluationCommand(data: z.infer<typeof evaluateSchema>) {
     const key = { applicationId: app.id, interviewerId: member.id, roundId: app.roundId };
     const rubricScores = await checkedRubric(tx, input.clubId, input.score, input.rubricScores);
     const value = await tx.evaluation.upsert({ where: { applicationId_interviewerId_roundId: key }, create: { ...key, round: app.round.name, score: input.score, notes: input.notes, submittedAt: new Date(), ...(rubricScores ? { rubricScores } : {}) }, update: { score: input.score, notes: input.notes?.trim() ? input.notes : undefined, submittedAt: new Date(), ...(rubricScores ? { rubricScores } : {}) } });
+    await linkImportedScore(tx, { clubId: input.clubId, applicationId: app.id, roundId: app.roundId }, member);
     await tx.auditLog.create({ data: { actorId: user.id, clubId: input.clubId, targetId: value.id, action: "evaluation.submit" } });
     return { ...value, notes: null, applicantQuestions: null, submittedAt: null, createdAt: new Date(0) };
   }, reviewTransactionLimits);

@@ -20,7 +20,7 @@ import { STALE_INTERVIEW_LIST_CURSOR, decodeInterviewListCursor, interviewListFi
 import { approvedBookingPanel, collaborationAccess } from "@/utils/interview-collaboration";
 import { interviewTiming } from "@/lib/interview-session-timing";
 import { interviewHistoryWindow, previousApplicantScores } from "@/lib/interview-score-history";
-import { importedPairKey, importedScoresByPair } from "@/lib/imported-scores";
+import { importedPairKey, importedScoresByPair, linkImportedScore } from "@/lib/imported-scores";
 import { importedScoreEntries } from "@/utils/imported-score-entries";
 import { canReadRoundScore, snapshotSubmittedQuestions, submittedQuestionsSchema, submittedScoreSummary, type ListRoundScore } from "@/lib/interview-review-summary";
 import { canDiscoverInterviewSetup, type InterviewSetupRounds } from "@/lib/interview-setup";
@@ -134,6 +134,7 @@ async function saveInterviewSessionCommand(input: z.infer<typeof scope> & { revi
     }
     const changed = await tx.interviewRecord.updateMany({ where: { id: record.id, revision: data.revision, completedAt: null }, data: { draft: data.draft, revision: { increment: 1 }, completedAt: submittedAt, ...(evaluation ? { evaluationId: evaluation.id, submittedQuestions: snapshotSubmittedQuestions(kitSchema.parse(record.questions), data.draft) } : {}) } });
     if (changed.count !== 1) throw new ActionError("A newer draft exists. Reload before saving.", "STALE");
+    if (data.complete) await linkImportedScore(tx, data, member);
     if (data.complete) await tx.auditLog.create({ data: { actorId: user.id, clubId: data.clubId, targetId: record.id, action: "interview.complete" } });
     return { session: await present((await tx.interviewRecord.findUniqueOrThrow({ where: { id: record.id } })), tx), evaluation };
   }, interviewTransactionOptions);

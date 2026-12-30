@@ -136,3 +136,19 @@ test('voting: every view counts imported scores aloud; the projector leaves thei
   const voter = await f.voting(ids.peer, f.r2);
   assert.equal(voter.interviewScore.current.imported, 1); assert.doesNotMatch(JSON.stringify(voter), /IMPORTED/);
 });
+
+test('review screen: a reviewer who joined after the import is named beside a score that may be theirs, or that was matched to them', () => {
+  const { renderToStaticMarkup } = require('react-dom/server');
+  const ts = require('typescript'), mod = { exports: {} };
+  const code = ts.transpileModule(fs.readFileSync('components/imported-scores.tsx', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
+  new Function('require', 'module', 'exports', code)(n => n === '@/components/ui/button' ? { Button: 'button' } : n === '@/lib/interview-review-summary' ? load('lib/interview-review-summary.ts') : n === '@/lib/action-result' ? { unwrapped: f => f } : n.startsWith('@/') ? {} : require(n), mod, mod.exports);
+  const { ImportedScoreList } = mod.exports;
+  const entry = { id: '1', roundName: 'R', reviewer: 'Zed Young', matched: true, superseded: true, score: 8, originalScore: 8, scale: 10, importedAt: new Date().toISOString() };
+  const text = (extra, canRemove = true) => renderToStaticMarkup(require('react').createElement(ImportedScoreList, { entries: [{ ...entry, ...extra }], canRemove, removing: null, onRemove() {} })).replace(/<[^>]+>/g, ' ');
+  assert.match(text({ byName: true }), /Not counted: this member reviewed them in OutClass\. They joined after this import and were matched by name\. If someone else gave this score, remove it/);
+  // Matched by the sheet's email or the leader's answer: as before.
+  assert.match(text({}), /Not counted: this member reviewed them in OutClass\./); assert.doesNotMatch(text({}), /matched by name/);
+  const maybe = { reviewer: 'Z. Young', matched: false, superseded: false, mayBe: 'Zed Young' };
+  assert.match(text(maybe), /Zed Young joined after this import and also reviewed them\. If this is their score, remove it so they count once\./);
+  assert.doesNotMatch(text(maybe, false), /remove it/, 'nobody is told to do what they can’t');
+});
