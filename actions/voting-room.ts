@@ -13,7 +13,7 @@ import { authorizeClubTransaction } from "@/lib/club-transaction-authorization";
 import { hasPermission, activeMemberWhere } from "@/lib/permissions";
 import { ROUND_SESSION_OPEN_MESSAGE, createRoomSchema, roomScope, roomCommandSchema, roomBallotSchema, uniqueSelection, roomOutcomes, storedChoice, recommendedOutcome,roomPresentationSchema,roomDisplayConfig, roomCommandResultSchema, VotingPresentationChanged, isOpenElectorate, OPEN_ELECTORATE, MAX_ROOM_VOTERS, type OwnApplicationPresentation } from "@/lib/voting-room";
 import { supportContext } from "@/utils/support-audit";
-import { loadVotingRoom, requireRoomLeader, roomAuthority, projectVotingRoom, undoableDecision, roomFingerprint, signRoomView, verifyRoomView, onRoomRoster, roomRosterIds, type LiveRoom } from "@/utils/voting-room";
+import { loadVotingRoom, loadVotingRoomForBallot, requireRoomLeader, roomAuthority, projectVotingRoom, undoableDecision, roomFingerprint, signRoomView, verifyRoomView, onRoomRoster, roomRosterIds, type LiveRoom } from "@/utils/voting-room";
 import { getApplicantDisplay } from "@/actions/applicant-intelligence";
 import { z } from "zod";
 import { votingSelectedHighlight,votingSelectedEvidence } from "@/utils/voting-room-presentation";
@@ -228,13 +228,13 @@ async function readLivePresentation(input:unknown) {
 export async function castLiveVotingBallot(input:unknown) {
   const d=roomBallotSchema.parse(input),{user}=await requireClubPermission(d.clubId,["applications.review","decisions.vote"]);
   return domainResult(()=>clubWriteTransaction(async tx=>{
-    // Ballots in one session still serialize on the session row (loadVotingRoom write
+    // Ballots in one session still serialize on the session row (loadVotingRoomForBallot
     // lock); the shared club lock lets voters' authorization run concurrently.
     const m=await authorizeClubTransaction(tx,d.clubId,user.id,["applications.review","decisions.vote"],{sharedClubLock:true});
     // Alumni cannot vote (lib/graduation.ts), even a graduate whose ownership the graduation job retained.
     const alumni=await alumniRefusal(tx,user.id,"vote");
     if(alumni)throw new RoomConflict(ALUMNI_REFUSED,alumni);
-    const {s,round}=await loadVotingRoom(tx,d.clubId,d.sessionId,true);
+    const {s,round}=await loadVotingRoomForBallot(tx,d.clubId,d.sessionId,{passNumber:d.passNumber,applicationId:d.applicationId,memberId:m.id});
     // A support session acts as the member but never votes for them (checked against this transaction's live support authority).
     if(await supportContext())throw new RoomConflict("SUPPORT_SESSION","Voting isn’t available in a support session. Your vote was not recorded.");
     if(!roomAuthority(s,m,round.anonymousReview).voter)throw Error("Only voters in this session can do that.");

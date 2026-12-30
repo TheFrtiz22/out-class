@@ -59,8 +59,8 @@ async function finalizedAdvance(h){
 test('Send is refused during support impersonation and for an applicant the sender stepped out of; nothing is released',async()=>{
  const h=harness(),{send,target}=await finalizedAdvance(h);
  h.support({adminId:uuid(70)});const impersonated=await send();assert.equal(impersonated.ok,false);assert.equal(impersonated.code,'FORBIDDEN');assert.match(impersonated.error,/impersonation/);h.support(null);
- const findFirst=h.tx.applicantRecusal.findFirst;h.tx.applicantRecusal.findFirst=async({where})=>where.applicationId===apps[0]?{id:uuid(71)}:null;
- const recused=await send({requestId:uuid(914)});assert.equal(recused.ok,false);assert.match(recused.error,/stepped out/);assert.match(recused.error,/Decide › Send/);h.tx.applicantRecusal.findFirst=findFirst;
+ const findMany=h.tx.applicantRecusal.findMany;h.tx.applicantRecusal.findMany=async({where})=>where.applicationId.in.includes(apps[0])&&where.memberId===leaderId&&where.liftedAt===null?[{applicationId:apps[0]}]:[];
+ const recused=await send({requestId:uuid(914)});assert.equal(recused.ok,false);assert.match(recused.error,/stepped out/);assert.match(recused.error,/Decide › Send/);h.tx.applicantRecusal.findMany=findMany;
  assert.equal(h.state().apps[0].roundId,h.round.id);assert.equal(h.state().staged.length,1);assert.equal(h.state().audit.filter(a=>a.action==='voting.room.notifications.requested').length,0);
  const sent=await send({requestId:uuid(915)});ok(sent);assert.equal(sent.data.sent,1);assert.equal(h.state().apps[0].roundId,target.id);
 });

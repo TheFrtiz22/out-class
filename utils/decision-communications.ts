@@ -1,25 +1,50 @@
+import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { activeMemberWhere } from "@/lib/permissions";
 import type { FrozenLetterSettings } from "@/lib/decision-schedule";
 import type { AppTransactionClient } from '@/utils/prisma';
 import { decisionTypes, decisionDestination, resolveLetter, letterKindFor, type LetterDecision } from '@/lib/decision-letters';
 import { clubAssetReference } from '@/lib/club-assets';
+const communicationSelect={id:true,status:true,decisionVersion:true,studentId:true,clubId:true,round:{select:{name:true,order:true,clubId:true}},student:{select:{studentProfile:{select:{firstName:true,lastName:true}}}},club:{select:{name:true,color:true,logoUrl:true,decisionLetterTemplates:true,sendFormalDecisionLetters:true}},recruitmentOffer:{select:{expiresAt:true}}} as const;
+type CommunicationApplication=Prisma.ApplicationGetPayload<{select:typeof communicationSelect}>;
+const letterBranding=(app:CommunicationApplication,settings?:FrozenLetterSettings)=>settings ?? {enabled:app.club.sendFormalDecisionLetters,templates:app.club.decisionLetterTemplates,name:app.club.name,color:app.club.color,logoUrl:app.club.logoUrl};
+// Only this club's own round names the round or counts as earlier; anything else is treated as final.
+const ownRound=(app:CommunicationApplication)=>app.round?.clubId===app.clubId?app.round:null;
+/** One applicant's letter. `laterRound`: a rejection before the club's last active round gets the "didn't advance" letter, not the final one. */
+function letterData(app:CommunicationApplication,branding:ReturnType<typeof letterBranding>,laterRound:boolean,now:Date,names?:{firstName:string;fullName:string}){
+ const profile=app.student.studentProfile;
+ return {applicationId:app.id,clubId:app.clubId,version:app.decisionVersion,decision:app.status,content:resolveLetter(letterKindFor(app.status as LetterDecision,laterRound),branding.templates,{roundName:ownRound(app)?.name ?? null,firstName:names?.firstName ?? profile?.firstName ?? 'Student',fullName:names?.fullName ?? (profile ? `${profile.firstName} ${profile.lastName}` : 'Student'),clubName:branding.name,date:now,expiresAt:app.recruitmentOffer?.expiresAt ?? null,logoReference:clubAssetReference.safeParse(branding.logoUrl).success?branding.logoUrl:null,accent:branding.color})};
+}
+const noticeData=(app:CommunicationApplication,letterId?:string)=>({userId:app.studentId,clubId:app.clubId,type:'DECISION' as const,title:`Your decision from ${app.club.name} is available`,body:'Open your decision on OutClass.',href:decisionDestination(app.id,letterId),eventKey:`decision:${app.id}:${app.decisionVersion}`});
+const communicationAudits=(app:CommunicationApplication,actorId:string,letterId?:string)=>[...(letterId ? ['recruitment.letter.published'] : []),'recruitment.notification.created','recruitment.email.queued'].map(action=>({actorId,clubId:app.clubId,targetId:letterId ?? app.id,action,details:{applicationId:app.id,version:app.decisionVersion}}));
 /** Invoked only by the canonical publisher under its Club serialization lock. */
 export async function publishDecisionCommunication(tx:AppTransactionClient,applicationId:string,actorId:string,settings?:FrozenLetterSettings,names?:{firstName:string;fullName:string}) {
- const app=await tx.application.findUniqueOrThrow({where:{id:applicationId},select:{id:true,status:true,decisionVersion:true,studentId:true,clubId:true,round:{select:{name:true,order:true,clubId:true}},student:{select:{studentProfile:{select:{firstName:true,lastName:true}}}},club:{select:{name:true,color:true,logoUrl:true,decisionLetterTemplates:true,sendFormalDecisionLetters:true}},recruitmentOffer:{select:{expiresAt:true}}}});
+ const app=await tx.application.findUniqueOrThrow({where:{id:applicationId},select:communicationSelect});
  if (!(decisionTypes as readonly string[]).includes(app.status)) return;
- const now=new Date(),profile=app.student.studentProfile;
- const branding=settings ?? {enabled:app.club.sendFormalDecisionLetters,templates:app.club.decisionLetterTemplates,name:app.club.name,color:app.club.color,logoUrl:app.club.logoUrl};
- // Only this club's own round names the round or counts as earlier; anything else is treated as final.
- const round=app.round?.clubId===app.clubId?app.round:null;
- // A rejection before the club's last active round gets the "didn't advance" letter, not the final one.
+ const branding=letterBranding(app,settings),round=ownRound(app);
  const laterRound=round&&branding.enabled&&app.status==='REJECTED'?await tx.pipelineRound.count({where:{clubId:app.clubId,archivedAt:null,order:{gt:round.order}}})>0:false;
- const letter=branding.enabled ? await tx.decisionLetter.create({data:{applicationId:app.id,clubId:app.clubId,version:app.decisionVersion,decision:app.status,content:resolveLetter(letterKindFor(app.status as LetterDecision,laterRound),branding.templates,{roundName:round?.name ?? null,firstName:names?.firstName ?? profile?.firstName ?? 'Student',fullName:names?.fullName ?? (profile ? `${profile.firstName} ${profile.lastName}` : 'Student'),clubName:branding.name,date:now,expiresAt:app.recruitmentOffer?.expiresAt ?? null,logoReference:clubAssetReference.safeParse(branding.logoUrl).success?branding.logoUrl:null,accent:branding.color})}}) : null;
- await tx.userNotification.create({data:{userId:app.studentId,clubId:app.clubId,type:'DECISION',title:`Your decision from ${app.club.name} is available`,body:'Open your decision on OutClass.',href:decisionDestination(app.id,letter?.id),eventKey:`decision:${app.id}:${app.decisionVersion}`}});
+ const letter=branding.enabled ? await tx.decisionLetter.create({data:letterData(app,branding,laterRound,new Date(),names)}) : null;
+ await tx.userNotification.create({data:noticeData(app,letter?.id)});
  // The canonical INSERT trigger atomically queues NotificationEmailOutbox.
  // Individual domain events pass through the existing support attribution layer.
- for (const action of [...(letter ? ['recruitment.letter.published'] : []),'recruitment.notification.created','recruitment.email.queued']) {
-  await tx.auditLog.create({data:{actorId,clubId:app.clubId,targetId:letter?.id ?? app.id,action,details:{applicationId:app.id,version:app.decisionVersion}}});
- }
+ for (const data of communicationAudits(app,actorId,letter?.id)) await tx.auditLog.create({data});
+}
+/** The same letters, notices and audit events for many applicants of one club, written together. Invoked only by the
+ * batch publisher (publishRecruitmentDecisions), whose callers refuse support sessions: audit rows are written as one batch. */
+export async function publishDecisionCommunications(tx:AppTransactionClient,clubId:string,applicationIds:string[],actorId:string) {
+ const apps=(await tx.application.findMany({where:{clubId,id:{in:applicationIds}},select:communicationSelect,orderBy:{id:'asc'}})).filter(app=>(decisionTypes as readonly string[]).includes(app.status));
+ if(!apps.length)return;
+ const now=new Date(),orders=(await tx.pipelineRound.findMany({where:{clubId,archivedAt:null},select:{order:true}})).map(r=>r.order);
+ const letters=new Map<string,string>(),rows=apps.flatMap(app=>{
+  const branding=letterBranding(app),round=ownRound(app);
+  if(!branding.enabled)return [];
+  const id=randomUUID();letters.set(app.id,id);
+  return [{id,...letterData(app,branding,!!round&&app.status==='REJECTED'&&orders.some(order=>order>round.order),now)}];
+ });
+ if(rows.length)await tx.decisionLetter.createMany({data:rows});
+ // One INSERT still fires the per-row triggers that queue each email and signal each inbox.
+ await tx.userNotification.createMany({data:apps.map(app=>noticeData(app,letters.get(app.id)))});
+ await tx.auditLog.createMany({data:apps.flatMap(app=>communicationAudits(app,actorId,letters.get(app.id)))});
 }
 export async function offerResponseNotification(tx:AppTransactionClient,app:{id:string;clubId:string;studentId:string},offerId:string,response:'ACCEPT'|'DECLINE') {
  const club=await tx.club.findUniqueOrThrow({where:{id:app.clubId},select:{name:true}});
