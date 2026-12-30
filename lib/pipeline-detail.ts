@@ -7,7 +7,7 @@ import { genderVisibility } from "@/lib/recruitment-profile";
 import { decisionPublicationGuard } from "@/lib/decision-publication-guard";
 import type { PriorApplication } from "@/lib/prior-applications";
 import { visibleQuestionIds } from "@/lib/student-applications";
-import { validPhone } from "@/lib/phone";
+import { releasedOfferPhone } from "@/lib/offer-phone";
 
 // Exactly the canonical CRM detail projection, hydrated only for visible IDs.
 export const pipelineDetailInclude = {
@@ -22,7 +22,7 @@ export const pipelineDetailInclude = {
   answers: { include: { question: true }, orderBy: [{ question: { order: "asc" } }, { id: "asc" }] },
   bookings: { include: { slot: true }, orderBy: [{ slot: { startTime: "asc" } }, { id: "asc" }] },
 } satisfies Prisma.ApplicationInclude;
-export function pipelineDetailProjection(raw: Prisma.ApplicationGetPayload<{ include: typeof pipelineDetailInclude }>, membership: ClubAccess & { id: string; userId: string }, priorApplications: readonly PriorApplication[] = []) {
+export function pipelineDetailProjection(raw: Prisma.ApplicationGetPayload<{ include: typeof pipelineDetailInclude }>, membership: ClubAccess & { id: string; userId: string }, priorApplications: readonly PriorApplication[] = [], release: { sent: boolean; recused: boolean } = { sent: false, recused: false }) {
         const { caps, ownSubmitted, assigned, roundScore, evaluations } = applicationReviewVisibility(raw, membership);
         const safe = { ...raw }; delete (safe as Partial<typeof raw>).interviewAssignments;
         // Imported scores reach the browser only through roundScore, under its visibility check.
@@ -37,9 +37,8 @@ export function pipelineDetailProjection(raw: Prisma.ApplicationGetPayload<{ inc
         const importedScoreCount = roundScore && caps.readClosing ? (raw.importedScores ?? []).filter(r => r.roundId === raw.roundId || !raw.round.anonymousReview && !r.round.anonymousReview).length : 0;
         const canEvaluate = !ownSubmitted && raw.studentId !== membership.userId && (raw.round.anonymousReview ? hasPermission(membership, "applications.review") : caps.participate && assigned);
         // Defense in depth: the caller already filtered with mayShowPriorApplications.
-        // Offer calls: the phone number leaves the server only for an accepted, identified applicant and
-        // only to a member who may both decide and identify. It is never part of the recruitment profile.
-        const phone = raw.student.studentProfile?.phone;
-        const offerPhone = !anonymous && raw.status === "ACCEPTED" && raw.studentId !== membership.userId && hasPermission(membership, "decisions.manage") && validPhone(phone) ? phone : null;
+        // Offer calls: withheld unless the caller confirmed the acceptance was sent (lib/offer-phone.ts).
+        // The number is never part of the recruitment profile.
+        const offerPhone = releasedOfferPhone(raw, raw.student.studentProfile?.phone, membership, { identified: !anonymous, ...release });
         return { ...projected, offerPhone, canEvaluate, priorApplications: anonymous || raw.studentId === membership.userId ? [] : [...priorApplications], publicationGuard:decisionPublicationGuard(raw), recruitmentOffer: raw.recruitmentOffer ?? null, roundScore, importedScoreCount };
 }

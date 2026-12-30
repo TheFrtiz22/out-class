@@ -157,14 +157,14 @@ Resource: `GET /api/club-exports` (applicants, roster, attendance, RSVPs). Uncha
 | Logged-out visitor | redirect/deny (`requireClubPermission`) | same | existing |
 | UI | link shown | note shown to capable leaders; nothing for others, demo, or before the account loads | `club-exports.test` (render) |
 ## 2026-11-12 · PROFILE-PHONE-1 · Applicant phone number (branch `profile/applicant-phone`)
-Resource: `StudentProfile.phone`. Written only by its owner (`upsertStudentProfile`, `updateStudentProfileSection` section `contact`; identity from the session). Read paths for other people: `listStagedDecisions` / `stageDecision` (view field `phone`) and pipeline detail (`offerPhone`, top level, outside the recruiter profile). `recruitmentProfile` omits it by type, so list, summary, voting, interview, search, roster, export and view-as projections cannot carry it.
+Resource: `StudentProfile.phone`. Written only by its owner (`upsertStudentProfile`, `updateStudentProfileSection` section `contact`; identity from the session). Read paths for other people (APPLICANT-CONTACT-SCOPE, one rule in `lib/offer-phone.ts`): pipeline detail (`offerPhone`, top level, outside the recruiter profile) and the Decisions export. Saved decisions carry no number. `recruitmentProfile` omits it by type, so list, summary, voting, interview, search, roster and view-as projections cannot carry it.
 | Actor | Read another student's phone | Test |
 |---|---|---|
-| Member with `decisions.manage` + `applicants.identify` (incl. owner), applicant ACCEPTED or staged ACCEPTED, identified round | allow | `applicant-phone.test` |
-| Same member, any other status or staged outcome | deny (null) | `applicant-phone.test` |
-| Same member, anonymous-review round; own application; recused from the applicant | deny (null) | `applicant-phone.test` |
-| Reviewer, interviewer, `decisions.view`, `recruitment.manage` without `decisions.manage`, removed or suspended member | deny (null; staged list refuses outright) | `applicant-phone.test` |
-| Leader of another club | deny (club-scoped reads; `requireClubPermission` + `authorizeClubTransaction`) | existing `authorization.test`, `profile-field-authz.test` |
+| Member with `decisions.manage` + `applicants.identify` (incl. owner), acceptance sent and not withdrawn, identified round | allow | `applicant-phone.test`, `offer-phone-native.test` |
+| Same member, any other status, a saved decision, an acceptance not sent yet, a reversed acceptance or a withdrawn offer | deny (null) | `applicant-phone.test`, `offer-phone-native.test` |
+| Same member, anonymous-review round; own application; recused from the applicant | deny (null) | `applicant-phone.test`, `offer-phone-native.test` |
+| Reviewer, interviewer, `decisions.view`, `recruitment.manage` without `decisions.manage`, removed or suspended member | deny (null; staged list refuses outright) | `applicant-phone.test`, `offer-phone-native.test` |
+| Leader of another club | deny (club-scoped reads; `requireClubPermission` + `authorizeClubTransaction`) | existing `authorization.test`, `profile-field-authz.test`; `offer-phone-native.test` |
 | Platform admin view-as | deny (explicit column select without phone) | `applicant-phone.test` (source) |
 | Browser roles via PostgREST | deny (no table privilege; unchanged by the migration) | `student-profile-phone-migration.test`, `test:migrations` |
 | Logged-out visitor | deny (`requireAuth`) | existing |
@@ -391,7 +391,7 @@ Resources: `GET /api/club-exports?kind=reviewer-scores|decisions` (optional `rou
 | Interview-round and unsubmitted reviews | not in reviewer scores; written reviews are chosen by round type, since identified ones have an interview record | unit (query), native |
 | Decisions without decisions.manage | refused (403) | unit (canExport), route |
 | Another club's owner | refused (403) | native |
-| Phone number | only accepted, identified, not the reader's own application, not recused, with decision access (the drawer's offer-call rule) | unit, native |
+| Phone number | only an acceptance that was sent and not withdrawn, identified, not the reader's own application, not recused, with decision access (the drawer's offer-call rule) | unit, native |
 | Blind round decision | anonymous label only; no computing ID, sender or phone | unit |
 
 ## 2026-12-27 · ROSTER-IMPORT-GATES · Member roster upload (branch `access/roster-import-gates`)
