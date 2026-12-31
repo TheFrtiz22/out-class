@@ -39,11 +39,13 @@ div{position:absolute;top:${top}px;left:50%;width:${width}px;transform:translate
 i{position:absolute;right:0;bottom:0;width:${width * 0.031}px;height:${width * 0.031}px;background:linear-gradient(90deg,${file.endsWith("02-explore.png") ? "#faf8f2" : "#e8e5dc"} 48%,#e8e5dc 48%);mask:radial-gradient(circle at 10% 10%,transparent ${width * 0.0184}px,#000 ${width * 0.0184}px)}</style>
 <h1>${caption}</h1><div><img src="file://${file}">${mark ? "<i></i>" : ""}</div>`;
 
+// The approved logo for dark backgrounds (components/outclass-logo.tsx).
+const logo = fs.readFileSync(path.join(mobile, "assets/brand/10_hero_transparent.svg"), "utf8").replace(/^<\?xml.*?\?>/, "");
 const banner = file => `<style>${fonts}
-div{position:absolute;left:72px;top:0;height:500px;display:flex;flex-direction:column;justify-content:center;gap:14px}
-h1{font:400 104px/1.1 Caslon;letter-spacing:-.03em}p{font:400 34px Sans;color:#d5dfe8}
+div{position:absolute;left:60px;top:0;height:500px;display:flex;flex-direction:column;justify-content:center;gap:26px}
+svg{display:block;width:520px;height:auto}p{font:400 34px Sans;color:#d5dfe8}
 img{position:absolute;left:640px;top:64px;width:320px;border-radius:28px;box-shadow:0 24px 60px #0007}</style>
-<div><h1>OutClass</h1><p>Find, apply, interview, join.</p></div><img src="file://${file}">`;
+<div>${logo}<p style="padding-left:12px">Find, apply, interview, join.</p></div><img src="file://${file}">`;
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
