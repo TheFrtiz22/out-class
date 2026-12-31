@@ -67,7 +67,7 @@ export function ApplicantDisplayPanel({ clubId, applicationId, refreshKey = "", 
       {mode !== "review" && <div className="flex items-center gap-5">{!data.anonymous && data.visible.includes("photo") && <Avatar className="size-24 sm:size-28"><AvatarImage src={data.photo || undefined} alt="Applicant photo" /><AvatarFallback className="text-xl">{data.sections.find(s => s.field === "name")?.items[0]?.split(/\s+/).map(w => w[0]).slice(0,2).join("") || "?"}</AvatarFallback></Avatar>}{data.visible.includes("name") && <h3 className="min-w-0 break-words font-display text-2xl sm:text-3xl">{data.sections.find(s => s.field === "name")?.items[0]}</h3>}</div>}
       {mode !== "review" && !!data.links?.length && <nav aria-label="Applicant documents and profile" className="flex gap-4">{data.links.map(link => <a key={link.field} href={link.href} target="_blank" rel="noopener noreferrer" className="text-sm underline">{link.label}</a>)}</nav>}
       {mode === "review" ? <>
-        {data.anonymous ? <p className="text-sm text-muted-foreground">Observations are withheld during anonymous review.</p> : <div className="grid gap-4 sm:grid-cols-2">{(["PRO", "CON"] as const).map(type => {
+        {data.anonymous ? <p className="text-sm text-muted-foreground">Hidden during anonymous review.</p> : <div className="grid gap-4 sm:grid-cols-2">{(["PRO", "CON"] as const).map(type => {
           const field = type === "PRO" ? "pros" : "cons", section = data.sections.find(item => item.field === field);
           if (!section) return null;
           const observations = data.observations.filter(observation => observation.kind === type);
@@ -84,7 +84,7 @@ export function ApplicantDisplayPanel({ clubId, applicationId, refreshKey = "", 
       {mode === "review" && !data.anonymous && editorOpen && <form className="space-y-3 border-t pt-4" onSubmit={e => { e.preventDefault(); void mutate() }}>
         <label className="block text-sm">Observation type<NativeSelect className="ml-3" value={kind} disabled={busy} onChange={e => setKind(e.target.value as "PRO" | "CON")}><option value="PRO">Pro</option><option value="CON">Con</option></NativeSelect></label>
         <label className="block text-sm">{editing ? "Edit your observation" : "Add a reviewer observation"}<Textarea value={body} required maxLength={3000} disabled={busy} onChange={e => setBody(e.target.value)} /></label>
-        <p className="text-xs text-muted-foreground">Separate from application answers, private interview notes, and overall evaluation feedback.</p>
+
         <Button disabled={busy || !body.trim()}>{editing ? "Save observation" : "Add observation"}</Button><Button type="button" variant="ghost" disabled={busy} onClick={() => { setEditing(undefined); setBody(""); setEditorOpen(false) }}>{editing ? "Cancel edit" : "Cancel"}</Button>
       </form>}
     </>}
@@ -96,7 +96,7 @@ export function ApplicantDisplayPanel({ clubId, applicationId, refreshKey = "", 
 export function ApplicantDisplaySettings({ clubId, roundId }: { clubId: string; roundId: string }) {
   const [value, setValue] = useState<{ config: ApplicantDisplayConfig; version: number } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   useEffect(() => { let current = true; setValue(null); setError(""); getApplicantDisplayConfiguration(clubId, roundId).then(v => { if (current) setValue(v) }).catch(() => { if (current) setError("Display settings unavailable.") }); return () => { current = false }; }, [clubId, roundId]);
-  return <details className="rounded-lg border p-4"><summary className="cursor-pointer font-medium">Applicant display · Round defaults</summary><p className="my-3 text-sm text-muted-foreground">Choose the shared fields for this round. Each reviewer receives only authorized fields; anonymous review still removes identity, observations, and free text. Voting sessions save their own display snapshot during setup; these defaults do not change an existing session.</p>
+  return <details className="rounded-lg border p-4"><summary className="cursor-pointer font-medium">Applicant display · Round defaults</summary><p className="my-3 text-sm text-muted-foreground">Choose what reviewers see in this round. Anonymous review still hides names, observations and free text. Existing voting sessions don’t change.</p>
     {error && <p role="status" className="text-sm">{error}</p>}
     {value && <form onSubmit={async e => { e.preventDefault(); setBusy(true); setError(""); try { setValue(await saveApplicantDisplayConfiguration({ clubId, roundId, ...value })); setError("Display configuration saved.") } catch(e) { setError(userMessage(e, "Save failed.")) } finally { setBusy(false) } }}><fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">{applicantFields.map(f => <label key={f} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value.config.fields.includes(f)} onChange={e => setValue({ ...value, config: { version: 1, fields: e.target.checked ? [...value.config.fields, f] : value.config.fields.filter(v => v !== f) } })} />{fieldLabels[f]}</label>)}</fieldset><Button className="mt-4" disabled={busy}>Save display configuration</Button></form>}
   </details>;

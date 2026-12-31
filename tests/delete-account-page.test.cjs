@@ -58,7 +58,7 @@ test('every fact matches what the app and the web show beside Delete account', (
   }
   // The 14-day window and the confirmation rule.
   assert.match(app, /You can cancel within 14 days\./)
-  assert.match(web, /Your account will be deleted in 14 days\./)
+  assert.match(web, /We delete your account in 14 days\./)
   assert.match(app, /Type your university email or DELETE/)
   assert.match(web, /Type your university email or DELETE/)
   // The path the page names: Settings → Account & Security → Delete account, on both.

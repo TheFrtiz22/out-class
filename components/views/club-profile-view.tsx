@@ -205,7 +205,7 @@ export function ClubProfileView({
     {error && <p role="alert" className="w-full text-destructive">{error}</p>}
     {joinPrompt && <JoinPromptDialog open onOpenChange={open => { if (!open) setJoinPrompt(null) }}
       title={`Apply to ${name}`}
-      description="Create a free OutClass account to start your application. One profile covers the basics for every club you apply to, and you’ll come right back here."
+      description="Create a free account to apply. One profile works for every club."
       returnPath={joinPrompt} />}
   </div>
   // Test scores matter only when a club requires them; "optional" (the default) says nothing to a college applicant.
@@ -249,8 +249,8 @@ export function ClubProfileView({
         <RecruitmentNotes profile={publicProfile} />
         {showRequirements && <div className="oc-club-subsection">
           <h3>Before you apply</h3>
-          <p className="oc-club-prose">Your OutClass profile is the starting point for your application.</p>
-          {testsRequired && <p className="oc-club-prose">Standardized tests: {testRequirementLabels[club.testRequirement as keyof typeof testRequirementLabels]}. Scores come from your student profile.</p>}
+          <p className="oc-club-prose">Your profile covers the basics.</p>
+          {testsRequired && <p className="oc-club-prose">Standardized tests: {testRequirementLabels[club.testRequirement as keyof typeof testRequirementLabels]}. Scores come from your profile.</p>}
           {club.timeCommitment && <p className="oc-club-prose">Time commitment: {club.timeCommitment} hours per week.</p>}
           {!!club.requirements?.length && <>
             <h4 className="oc-club-minor-heading">Required club questions</h4>

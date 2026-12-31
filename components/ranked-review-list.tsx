@@ -214,7 +214,7 @@ export function RankedReviewList({ clubId, rounds, initialRoundId, api, onOpen, 
         {votingLink}
       </div>
     </div>
-    <p className="oc-ranked-note text-xs leading-5 text-muted-foreground" role="note">Ranked by each applicant’s average of submitted interview scores in this round. Bands are discussion groups, not Pass, Hold or Do not pass decisions. Nothing here advances, rejects or notifies anyone.{round?.anonymousReview ? " Cycles are withheld in anonymous review, so the whole round is ranked." : ""}</p>
+    <p className="oc-ranked-note text-xs leading-5 text-muted-foreground" role="note">Ranked by average interview score. Bands group applicants for discussion; they don’t decide anything.{round?.anonymousReview ? " Cycles are withheld in anonymous review, so the whole round is ranked." : ""}</p>
     {pending && <div role="status" className="oc-ranked-updates flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"><span>Updated results available.</span><Button size="sm" variant="outline" onClick={applyPending}>Refresh ranking</Button></div>}
     {checkFailed && <p role="status" className="text-xs text-muted-foreground">Couldn’t check for new results. Showing the last loaded ranking.</p>}
     {error ? <div role="alert" className="space-y-2 text-sm"><p>{error}</p><Button variant="outline" size="sm" onClick={() => void load(roundId)}>Try again</Button></div>

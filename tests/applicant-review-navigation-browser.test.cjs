@@ -11,7 +11,7 @@ test('browser: Applicants destinations select correct records, retain bookmarks/
   await page.goto(f.base+'/club/club/workspace?section=recruitment&tool=interviews&interviewTab=reviews&applicationId=app-a&roundId=round-a&reviewId=review-a&cycleId=cycle');await page.getByRole('region',{name:'Read-only closing review',exact:true}).waitFor();let q=new URL(page.url()).searchParams;assert.equal(q.get('tool'),'reviews');assert.equal(q.get('applicantId'),'app-a');assert.equal(q.get('cycleId'),'cycle');assert.equal(q.has('interviewTab'),false);
   await page.setViewportSize({width:390,height:844});const mobile=page.getByRole('navigation',{name:'Sections',exact:true});// One fixed phone bar: Recruiting stands for every recruiting page; its sub-pages show as in-page tabs.
 assert.equal(await mobile.getByRole('link',{name:'Recruiting',exact:true}).getAttribute('aria-current'),'page');assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await page.evaluate(()=>{window.fixture.member.interviewOffices=[];history.pushState(null,'','?section=recruitment&tool=reviews')});await page.getByRole('alert').filter({hasText:/current interview access/}).waitFor();assert.equal(await page.getByText('Submitted text',{exact:true}).count(),0);
+  await page.evaluate(()=>{window.fixture.member.interviewOffices=[];history.pushState(null,'','?section=recruitment&tool=reviews')});await page.getByRole('alert').filter({hasText:/have access to this section/}).waitFor();assert.equal(await page.getByText('Submitted text',{exact:true}).count(),0);
   assert.deepEqual(errors,[]);
  }finally{await browser?.close();await new Promise(r=>f.server.close(r));}
 });

@@ -91,9 +91,7 @@ export function MeetingCheckIn() {
       ) : !user ? (
         <>
           <p>
-            This records your attendance at a club meeting. Sign in with your
-            UVA account, then scan the current code again. Codes expire quickly
-            to protect attendance.
+            Sign in with your UVA account, then scan the code on screen again.
           </p>
           <Button asChild className="w-fit">
             <a href={`/login?next=${encodeURIComponent(`/check-in${id ? `?meetingId=${encodeURIComponent(id)}` : ""}`)}`}>Sign in</a>
@@ -103,9 +101,7 @@ export function MeetingCheckIn() {
         <p role="status">{ALUMNI_REFUSALS.checkIn}</p>
       ) : !id || !token ? (
         <p role="alert">
-          This link does not contain a current meeting code. Scan the QR
-          displayed by the meeting leader. Static attendance links are no longer
-          accepted.
+          This link has no current code. Scan the QR code your meeting leader is showing.
         </p>
       ) : result ? (
         <div role="status">
@@ -116,8 +112,7 @@ export function MeetingCheckIn() {
           </h2>
           <p className="mt-3">{title}</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            Recorded {formatDateTime(result.checkedInAt, timeZone, { zone: "short" })}. Your
-            original attendance timestamp is preserved.
+            Recorded {formatDateTime(result.checkedInAt, timeZone, { zone: "short" })}.
           </p>
         </div>
       ) : (

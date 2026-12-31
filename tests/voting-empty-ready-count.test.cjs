@@ -34,7 +34,7 @@ test('none ready: says so, with no button',async()=>{
  assert.equal(text(node),'No applicants in First interview are ready for a vote yet.');assert.equal(find(node,n=>n.type==='a'),null)
 })
 test('voters without setup rights, pages without a round, and failed reads keep the plain empty state with no setup read',async()=>{
- const plain='No voting sessions yet. Start one when applicants are ready for a vote.'
+ const plain='No votes yet. Start one when applicants are ready.'
  for(const opts of [{permissions:['applications.review','decisions.vote']},{search:''},{setup:()=>{throw Error('denied')}}]){
   const f=setup(opts);f.render();await f.flush();assert.equal(text(empty(f.render())),plain,JSON.stringify(opts))
   if(!opts.setup)assert.equal(f.calls.filter(c=>c[0]==='setup').length,0,'no setup read')

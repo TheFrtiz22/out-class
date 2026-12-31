@@ -81,7 +81,7 @@ test('RSVP history distinguishes loading from empty and does not show a false ze
   const pending = deferred(), h = rsvpHarness({ getMyCampusEventRsvps: () => pending.promise })
   assert.ok(nodes(h.render()).some(n => n.type === 'LoadingState'))
   assert.doesNotMatch(text(h.render()), /Your RSVPs \(0\)/)
-  await h.flush(); pending.resolve([]); await h.flush(); assert.match(text(h.render()), /You haven’t RSVP’d to an event/)
+  await h.flush(); pending.resolve([]); await h.flush(); assert.match(text(h.render()), /No RSVPs yet/)
 })
 test('a stale RSVP refresh cannot resurrect a successfully cancelled RSVP', async () => {
   const stale = deferred(); let reads = 0

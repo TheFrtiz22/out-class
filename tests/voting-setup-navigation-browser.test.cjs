@@ -113,7 +113,7 @@ test('removing an applicant with prepared highlights asks in-app before saving; 
   const save=page.getByRole('button',{name:'Save session changes',exact:true});await save.waitFor({timeout:15000});
   await save.click();
   const dialog=page.getByRole('alertdialog',{name:'Discard prepared highlights?'});await dialog.waitFor({timeout:10000});
-  assert.match(await dialog.innerText(),/Removing 1 applicant will discard their prepared slide highlights\./);
+  assert.match(await dialog.innerText(),/This deletes the highlights you prepared for 1 applicant\./);
   await dialog.getByRole('button',{name:'Keep editing'}).click();await dialog.waitFor({state:'detached'});
   assert.equal(saved().revision,revision);assert.equal(saved().candidates.length,3);assert.deepEqual(prepared(),[...apps].sort());
   await save.click();await dialog.waitFor({timeout:10000});await dialog.getByRole('button',{name:'Remove and save'}).click();
@@ -139,7 +139,7 @@ test('highlights another leader prepares after this page loaded are confirmed fr
   f.h.state().preparations.push(...apps.map(a=>({sessionId,applicationId:a,highlights:[{id:a}],revision:1,updatedBy:voterId})));
   await save.click();
   const dialog=page.getByRole('alertdialog',{name:'Discard prepared highlights?'});await dialog.waitFor({timeout:15000});
-  assert.match(await dialog.innerText(),/Removing 1 applicant will discard their prepared slide highlights\./);
+  assert.match(await dialog.innerText(),/This deletes the highlights you prepared for 1 applicant\./);
   assert.equal(saved().revision,revision,'nothing saved before the refreshed confirmation');assert.equal(f.h.state().preparations.length,3);
   await dialog.getByRole('button',{name:'Remove and save'}).click();
   const deadline=Date.now()+20000;while(saved().revision===revision&&Date.now()<deadline)await page.waitForTimeout(100);

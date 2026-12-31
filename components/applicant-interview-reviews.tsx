@@ -12,6 +12,6 @@ export function ApplicantInterviewReviews({ clubId, tool }: { clubId: string; to
   const allowed = tool === "resumes" ? caps.moderateResume : caps.readClosing;
   const filters = { applicationId: params.get("applicantId") || params.get("applicationId") || undefined, roundId: params.get("roundId") || undefined, cycleId: params.get("cycleId") || params.get("recruitmentCycleId") || undefined };
   return <div className="space-y-3 pb-20 md:pb-6">
-    {!allowed ? <p role="alert">This section isn’t available with your current interview access.</p> : tool === "resumes" ? <InterviewResumeModeration key={`${clubId}:${params}`} clubId={clubId} filters={filters} initialDocumentId={params.get("documentId") || undefined} /> : <InterviewSubmittedReviews key={`${clubId}:${params}`} clubId={clubId} filters={filters} initialReviewId={params.get("reviewId") || undefined} />}
+    {!allowed ? <p role="alert">You don’t have access to this section.</p> : tool === "resumes" ? <InterviewResumeModeration key={`${clubId}:${params}`} clubId={clubId} filters={filters} initialDocumentId={params.get("documentId") || undefined} /> : <InterviewSubmittedReviews key={`${clubId}:${params}`} clubId={clubId} filters={filters} initialReviewId={params.get("reviewId") || undefined} />}
   </div>;
 }

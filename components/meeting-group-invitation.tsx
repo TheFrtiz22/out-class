@@ -53,7 +53,7 @@ function InvitationComposer({ meeting, done }: { meeting: Meeting; done: () => v
     <Button type="button" variant="outline" disabled={busy || !catalog} onClick={() => void work(false)}>Preview recipients</Button>
     <AudiencePreview preview={preview} />
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    <p className="text-xs text-muted-foreground">Sends a club announcement with the meeting details and link. Each person’s notification preferences apply.</p>
+    <p className="text-xs text-muted-foreground">Sends an announcement with the details and link.</p>
     <Button type="button" disabled={busy || !preview?.count} onClick={() => void work(true)}>{busy ? "Working…" : `Send meeting announcement${preview ? ` · ${preview.count}` : ""}`}</Button>
   </div>
 }

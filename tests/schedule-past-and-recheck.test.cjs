@@ -15,7 +15,7 @@ test("Confirm assignments steps back while a recheck or new times are needed", (
 test("past dates are marked, and a past-only draft points to Set interview times", () => {
   assert.match(preview, /const todayKey = dayKey\(new Date\(\), SCHEDULING_TIMEZONE\)/)
   assert.match(preview, /scheduleSessions\.every\(s => dayKey\(s\.startTime, SCHEDULING_TIMEZONE\) < todayKey\)/)
-  assert.match(preview, /Every slot in this draft is on a past date\. Set new interview times, then assign interviewers\./)
+  assert.match(preview, /All these times are in the past\./)
   assert.match(preview, /\{day < todayKey \? "Past · " : ""\}/)
   // Unfilled counts for past days are noise: nobody can interview on them.
   assert.match(preview, /\{day < todayKey \? "" : unfilled > 0 \?/)

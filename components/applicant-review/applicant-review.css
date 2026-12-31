@@ -56,9 +56,10 @@
 :root .oc-review-decision { position: relative; min-height: 3rem; justify-content: center; border-radius: var(--oc-radius-full); font-weight: var(--oc-weight-semibold); }
 .oc-review-decision[data-selected] { outline: 2px solid var(--ring); outline-offset: 2px; }
 .oc-review-decision[data-outcome="reject"]:not([data-blocked]):hover { border-color: var(--destructive); color: var(--destructive); }
-.oc-review-decision kbd, .oc-review-keys kbd { display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; padding-inline: .25rem; border: 1px solid currentColor; border-radius: var(--oc-radius-sm); font: 600 .6875rem/1 var(--font-mono, ui-monospace, monospace); opacity: .6; }
+.oc-review-decision kbd, .oc-review-keys kbd { display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; padding-inline: .25rem; border: 1px solid currentColor; border-radius: var(--oc-radius-sm); font: 600 .6875rem/1 var(--font-mono, ui-monospace, monospace); opacity: .85; }
 .oc-review-decision kbd { margin-inline-start: .375rem; }
 .oc-review-keys { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.oc-review-keys kbd { opacity: 1; }
 @media (hover: none) { .oc-review-decision kbd, .oc-review-keys { display: none; } }
 .oc-review-flow [data-blocked] { opacity: .55; cursor: not-allowed; }
 

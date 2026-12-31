@@ -68,7 +68,7 @@ export function ClubSettingsWorkspace({
     (active === id || visited.includes(id));
   if (!member) return <p role="alert">Settings access unavailable.</p>;
   const requested = params.get("setting");
-  if (requested && settingsSections.some(section => section.id === requested) && !sections.some(section => section.id === requested)) return <p role="alert">This settings section isn’t available with your current access.</p>;
+  if (requested && settingsSections.some(section => section.id === requested) && !sections.some(section => section.id === requested)) return <p role="alert">You don’t have access to this section.</p>;
   function selectSetting(id: string) {
     if (active === id) return;
     const discard = !!document.querySelector('[data-unsaved="true"]');
@@ -150,7 +150,7 @@ export function ClubSettingsWorkspace({
                   onCheckedChange={(checked) => void preference({ isDiscoverable: checked })}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Your public profile remains accessible by its direct link.
+                  Anyone with the link can still open your profile.
                 </p>
               </section>
             )}
@@ -178,12 +178,10 @@ export function ClubSettingsWorkspace({
         {visible("notifications") && (
           <div hidden={active !== "notifications"} className="space-y-5">
             <h2 className="oc-section-heading">Communications</h2>
-            <p className="text-sm text-muted-foreground">
-              Saving a review or staging a decision sends nothing. Sending decisions from Decide › Send notifies each applicant in OutClass and by email.
-            </p>
             {!demo.isDemoEnabled && (
               <>
                 {hasPermission(member, "recruitment.manage") && <DecisionTemplates clubId={clubId} />}
+                <div className="oc-content-panel flex flex-wrap items-center justify-between gap-3">
                 {hasPermission(member, "club.settings") && (
                   <Toggle
                     label="Allow member invitation emails"
@@ -192,7 +190,8 @@ export function ClubSettingsWorkspace({
                     onCheckedChange={(checked) => void preference({ invitationEmailEnabled: checked })}
                   />
                 )}
-                {(hasPermission(member, "members.manage") || hasPermission(member, "leaders.manage")) && <Link href={`/club/${encodeURIComponent(clubId)}/workspace?section=members`} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" onClick={event => { if (!canLeaveWorkspace()) event.preventDefault() }}>Manage invitation delivery and schedules</Link>}
+                {(hasPermission(member, "members.manage") || hasPermission(member, "leaders.manage")) && <Link href={`/club/${encodeURIComponent(clubId)}/workspace?section=members`} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" onClick={event => { if (!canLeaveWorkspace()) event.preventDefault() }}>Manage invitations</Link>}
+                </div>
               </>
             )}
           </div>
@@ -202,11 +201,11 @@ export function ClubSettingsWorkspace({
             <h2 className="oc-section-heading">Ownership & administration</h2>
             <p className="text-sm text-muted-foreground">
               {member.club.claimedAt
-                ? "This club has claimed its OutClass profile."
-                : "This club has not yet completed its ownership claim."}
+                ? "This club is claimed."
+                : "This club isn’t claimed yet."}
             </p>
             <p className="text-sm text-muted-foreground">
-              Transfer ownership from a member’s details; the last active owner is protected.
+              Transfer ownership from a member’s details.
             </p>
             {member.isOwner && (
               <Link

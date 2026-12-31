@@ -53,7 +53,7 @@ export function AttendanceSheetImporter({ clubId, meetingId, onMarked }: { clubI
   const rows = preview?.rows ?? [], pages = Math.ceil(rows.length / PAGE)
   return <section className="space-y-4" aria-label="Upload sign-in sheet" aria-busy={busy} data-saving={busy} data-unsaved="false">
     {marked === null && <>
-      <p className="text-sm text-muted-foreground">Type up the sign-in sheet with a Computing ID or Email column, then upload it as a CSV. Names are optional: they aren’t used to match, but they help catch a mistyped ID.</p>
+      <p className="text-sm text-muted-foreground">Upload a CSV with a Computing ID or Email column. Add names to help catch typos.</p>
       <label className="block space-y-2"><span className="text-sm">Choose the sign-in sheet (CSV)</span>
         <Input type="file" accept=".csv,text/csv" disabled={busy} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void load(file) }} /></label>
     </>}
@@ -77,7 +77,7 @@ export function AttendanceSheetImporter({ clubId, meetingId, onMarked }: { clubI
     </>}
     {marked !== null && <div role="status" className="space-y-1 rounded-xl border bg-muted/30 p-4">
       <p className="font-medium">{plural(marked, "person")} marked present</p>
-      <p className="text-sm text-muted-foreground">They now appear in this meeting’s attendance, as if they had scanned the QR code.</p>
+      <p className="text-sm text-muted-foreground">They’re now on this meeting’s attendance.</p>
     </div>}
   </section>
 }

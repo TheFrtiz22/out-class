@@ -315,9 +315,9 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
     const count = targets.length;
     const prompt =
       action === "REMOVE"
-        ? { title: `Remove ${count} selected ${count === 1 ? "member" : "members"}?`, description: "Access is revoked; history is retained.", confirmLabel: "Remove members" }
+        ? { title: `Remove ${count} selected ${count === 1 ? "member" : "members"}?`, description: "They lose access. Their history is kept.", confirmLabel: "Remove members" }
         : action === "ROLE"
-          ? { title: `Change ${count} ${count === 1 ? "member" : "members"} to ${organizationRoleLabels[role]}?`, description: "This replaces custom capabilities with role defaults.", confirmLabel: "Change role" }
+          ? { title: `Change ${count} ${count === 1 ? "member" : "members"} to ${organizationRoleLabels[role]}?`, description: "This replaces their custom access.", confirmLabel: "Change role" }
           : { title: `Replace custom permissions for ${count} selected ${count === 1 ? "member" : "members"}?`, confirmLabel: "Replace permissions" };
     if (!(await confirm({ ...prompt, tone: "danger" }))) return;
     const ids = new Set(targets.map((t) => t.id));
@@ -598,7 +598,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                         </Button>
                       </>
                     )}
-                    {caps.canManageMembers && <ActionWorkflow title="Interviewers" description="Update the selected members for this club or a specific round." trigger="Interviewers"><InterviewerEligibilityControls clubId={clubId} selectedIds={selectedMembers.map(m => m.id)} individual onSaved={() => reload()} /></ActionWorkflow>}
+                    {caps.canManageMembers && <ActionWorkflow title="Interviewers" description="Set this for the whole club or one round." trigger="Interviewers"><InterviewerEligibilityControls clubId={clubId} selectedIds={selectedMembers.map(m => m.id)} individual onSaved={() => reload()} /></ActionWorkflow>}
                     {caps.canManageMembers && (
                       <Button
                         size="sm"
@@ -649,8 +649,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                   </>
                 )}
                 <span className="text-xs text-muted-foreground">
-                  Select up to 100. Actions apply to selected members or
-                  invitations.
+                  Select up to 100.
                 </span>
               </div>
             )}
@@ -775,19 +774,18 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
             {/* Add member moves into the page header and the dialogs render in portals, so this row is often empty; empty:hidden keeps it from adding a gap above the list. */}
             <div className="flex flex-wrap gap-2 empty:hidden" role="group" aria-label="Member actions">
               {caps.canManageMembers && actionSlot !== undefined && (actionSlot ? createPortal(addMembers, actionSlot) : addMembers)}
-              {caps.canManageMembers && <ActionWorkflow showCloseAction={false} title="Add member" description="Add an existing OutClass account by UVA email. Use Invite members for someone who still needs to accept an invitation." open={addOpen} onOpenChange={setAddOpen}>{done => <form data-saving={busy} className="space-y-4" onSubmit={event => { event.preventDefault(); const email = String(new FormData(event.currentTarget).get("email")); void run(() => addClubMember(clubId, email), "Member added.").then(saved => { if (saved) done() }) }}><label className="block space-y-2 text-sm">UVA email<Input name="email" type="email" required disabled={busy} placeholder="name@virginia.edu" /></label>{error && <p role="alert" className="text-sm text-destructive">{error}</p>}<div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={busy} onClick={done}>Cancel</Button><Button disabled={busy} loading={busy}>Add member</Button></div></form>}</ActionWorkflow>}
-              <ActionWorkflow title="Invite members" description="Create invitations, review pending access, and explicitly choose email delivery." trigger={caps.canManageMembers ? undefined : "Invite members"} presentation="sheet" open={invitesOpen} onOpenChange={open => { setInvitesOpen(open); setSelection([]); setPage(0); setQuery(""); setRoleFilter(""); setYearFilter("") }}>
+              {caps.canManageMembers && <ActionWorkflow showCloseAction={false} title="Add member" description="For people who already have an OutClass account." open={addOpen} onOpenChange={setAddOpen}>{done => <form data-saving={busy} className="space-y-4" onSubmit={event => { event.preventDefault(); const email = String(new FormData(event.currentTarget).get("email")); void run(() => addClubMember(clubId, email), "Member added.").then(saved => { if (saved) done() }) }}><label className="block space-y-2 text-sm">UVA email<Input name="email" type="email" required disabled={busy} placeholder="name@virginia.edu" /></label>{error && <p role="alert" className="text-sm text-destructive">{error}</p>}<div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={busy} onClick={done}>Cancel</Button><Button disabled={busy} loading={busy}>Add member</Button></div></form>}</ActionWorkflow>}
+              <ActionWorkflow title="Invite members" description="Nothing is emailed until you choose to send." trigger={caps.canManageMembers ? undefined : "Invite members"} presentation="sheet" open={invitesOpen} onOpenChange={open => { setInvitesOpen(open); setSelection([]); setPage(0); setQuery(""); setRoleFilter(""); setYearFilter("") }}>
                 {invitesOpen && <div data-saving={busy} className="space-y-5">
-                  <SegmentedControl label="Invitation workspace" value={inviteTab} onChange={async id => { if (dirty && !(await confirm({ title: "Discard invitation changes?", description: "Your unsaved invitation changes will be lost.", confirmLabel: "Discard changes", cancelLabel: "Keep editing", tone: "danger" }))) return; setDirty(false); setInviteTab(id) }} options={[{ value: "pending", label: "Pending invitations" }, { value: "new", label: "New invitation" }, { value: "delivery", label: "Delivery & schedules" }]} />
+                  <SegmentedControl label="Invitation workspace" value={inviteTab} onChange={async id => { if (dirty && !(await confirm({ title: "Discard invitation changes?", description: "Your unsaved changes will be lost.", confirmLabel: "Discard changes", cancelLabel: "Keep editing", tone: "danger" }))) return; setDirty(false); setInviteTab(id) }} options={[{ value: "pending", label: "Pending invitations" }, { value: "new", label: "New invitation" }, { value: "delivery", label: "Delivery & schedules" }]} />
                   {notice && <p role="status" className="text-sm">{notice}</p>}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                   {inviteTab === "pending" && <>{directory}{scheduledInviteId && <InvitationScheduleComposer key={scheduledInviteId} clubId={clubId} invitationId={scheduledInviteId} />}</>}
                   {inviteTab === "new" && <div data-unsaved={dirty} onChangeCapture={() => setDirty(true)}>              <p className="mt-3 text-sm text-muted-foreground">
-                They must accept to join. No account or email is created.
+                They must accept to join. This doesn’t email them.
               </p>
               {!data.identifierTypes.length ? (
                 <p className="mt-3 text-sm">
-                  This school has no configured email identity mapping. Contact
-                  OutClass support.
+                  Your school’s email isn’t set up yet. Contact OutClass support.
                 </p>
               ) : (
                 <form
@@ -886,7 +884,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                   {inviteTab === "delivery" && <InvitationEmailControls clubId={clubId} onSent={reload} />}
                 </div>}
               </ActionWorkflow>
-              {canImportRoster && <ActionWorkflow title="Import CSV" description="Upload, validate, and confirm a roster. Emails are sent only when explicitly requested." open={importOpen} onOpenChange={setImportOpen} presentation="sheet"><RosterCsvImporter clubId={clubId} onImported={reload} framed={false} /></ActionWorkflow>}
+              {canImportRoster && <ActionWorkflow title="Import CSV" description="Nothing is emailed until you choose to send." open={importOpen} onOpenChange={setImportOpen} presentation="sheet"><RosterCsvImporter clubId={clubId} onImported={reload} framed={false} /></ActionWorkflow>}
               {caps.canManageMembers && <MemberGroupBuilder clubId={clubId} members={data.members} onSaved={reload} open={groupsOpen} onOpenChange={setGroupsOpen} />}
             </div>
             {!invitesOpen && directory}
@@ -902,8 +900,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
         <SheetContent className="oc-workspace-drawer overflow-y-auto">
           <SheetTitle>Bulk permissions</SheetTitle>
           <SheetDescription>
-            Replace the selected members’ capabilities. Roles are labels; saved
-            capabilities enforce access. Owners always have full control.
+            Replaces what the selected members can do. Owners always have full control.
           </SheetDescription>
           <fieldset disabled={busy} className="mt-6 space-y-3">
             {clubPermissions
@@ -955,7 +952,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
               dirty &&
               !(await confirm({
                 title: "Discard member changes?",
-                description: "Your unsaved member changes will be lost.",
+                description: "Your unsaved changes will be lost.",
                 confirmLabel: "Discard changes",
                 cancelLabel: "Keep editing",
                 tone: "danger",
@@ -1027,7 +1024,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                       if (
                         !(await confirm({
                           title: `Change ${memberName(active)} to ${organizationRoleLabels[role as Member["accessRole"]]}?`,
-                          description: "This replaces their custom capabilities with the role’s defaults.",
+                          description: "This replaces their custom access.",
                           confirmLabel: "Change role",
                         }))
                       )
@@ -1127,7 +1124,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
                 </form>
               )}
               {caps.canChangeRoles && active.status === "ACTIVE" && !active.alumniSince && (
-                <ActionWorkflow title="Management permissions" description="Edit capabilities for this member. Owner and grant restrictions still apply." trigger="Manage permissions"> <ClubAccessEditor key={`${active.id}:${active.updatedAt}`} clubId={clubId} initial={data} selectedMemberId={active.id} onSaved={() => reload(active.id === data.actor.id)} /> </ActionWorkflow>
+                <ActionWorkflow title="Management permissions" description="Choose what this member can do." trigger="Manage permissions"> <ClubAccessEditor key={`${active.id}:${active.updatedAt}`} clubId={clubId} initial={data} selectedMemberId={active.id} onSaved={() => reload(active.id === data.actor.id)} /> </ActionWorkflow>
               )}
               {caps.canTransferOwnership &&
                 active.status === "ACTIVE" && !active.alumniSince &&
@@ -1165,9 +1162,7 @@ export function OrganizationMemberManagement({ clubId, initialData = null, onDat
               {canRemoveOrganizationMember(data.actor, active) && (
                 <div className="space-y-3 border-t pt-4">
                   <p className="text-xs text-muted-foreground">
-                    Removal revokes membership access and retains audit,
-                    interview, and evaluation history. The last active owner
-                    cannot be removed.
+                    They lose access. Their interviews and reviews are kept.
                   </p>
                   <Button
                     variant="destructive"

@@ -84,7 +84,7 @@ export function DecisionSheetImporter({ clubId, decideHref, decideLabel = "Go to
 
   return <section className="space-y-4" aria-label="Upload decision sheet" aria-busy={busy} data-saving={busy} data-unsaved="false">
     {!result && <>
-      <p className="text-sm text-muted-foreground">Fill in the Outcome column of the downloaded sheet ({decisionSheetOutcomeWords}) and upload it here. You’ll see every row before anything is staged.</p>
+      <p className="text-sm text-muted-foreground">Fill in the Outcome column ({decisionSheetOutcomeWords}), then upload the sheet. You’ll check every row first.</p>
       <label className="block space-y-2"><span className="text-sm">Choose the filled-in sheet (CSV)</span>
         <Input type="file" accept=".csv,text/csv" disabled={busy} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void load(file) }} /></label>
     </>}
@@ -92,16 +92,16 @@ export function DecisionSheetImporter({ clubId, decideHref, decideLabel = "Go to
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {preview && !result && <>
       <p role="status" className="text-sm">{preview.summary.ready} ready to stage · {preview.summary.skipped} left blank · {preview.summary.problems} need attention{preview.summary.notes ? ` · ${preview.summary.notes} with a note` : ""}</p>
-      {preview.alreadyImportedAt && <p className="text-sm text-muted-foreground">This file was already uploaded on {new Date(preview.alreadyImportedAt).toLocaleString()}. Uploading it again stages the same decisions again.</p>}
+      {preview.alreadyImportedAt && <p className="text-sm text-muted-foreground">You uploaded this file on {new Date(preview.alreadyImportedAt).toLocaleString()}. Uploading again repeats the same decisions.</p>}
       <DecisionSheetPreviewList rows={preview.rows} page={page} onPage={setPage} />
       <div className="flex flex-wrap items-center gap-3">
         <Button disabled={busy || !preview.summary.ready} onClick={() => void confirm()}>Stage {preview.summary.ready} decision{preview.summary.ready === 1 ? "" : "s"}</Button>
-        {preview.summary.problems > 0 && <span className="text-sm text-muted-foreground">Rows that need attention are left out. Fix them and upload again any time.</span>}
+        {preview.summary.problems > 0 && <span className="text-sm text-muted-foreground">Rows that need attention are skipped. Fix them and upload again.</span>}
       </div>
     </>}
     {result && <div role="status" className="space-y-3 rounded-xl border bg-muted/30 p-4">
       <p className="font-medium">{result.staged} decision{result.staged === 1 ? "" : "s"} staged{result.notes ? ` · ${result.notes} note${result.notes === 1 ? "" : "s"} saved` : ""}</p>
-      <p className="text-sm text-muted-foreground">Nothing has been sent. Review them in Decide, then send.</p>
+      <p className="text-sm text-muted-foreground">Nothing sent yet. Review and send from Decide.</p>
       <Button asChild><Link href={decideHref}>{decideLabel}</Link></Button>
     </div>}
   </section>

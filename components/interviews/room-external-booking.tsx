@@ -1,27 +1,27 @@
 "use client"
 import { userMessage } from "@/lib/user-message"
 import { useEffect, useRef, useState, type KeyboardEvent } from "react"
-import { Check, ExternalLink, Info, Pencil } from "@/components/icons"
+import { ExternalLink, Info, Pencil } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { IconButton } from "@/components/ui/icon-button"
 import { Input } from "@/components/ui/input"
 import { ROOM_NAME_MAX_LENGTH, UVA_ROOM_BOOKING_URL, normalizeRoomName, type InterviewRoom } from "@/lib/interview-rooms"
 
 /** OutClass rooms are coordination records only. The physical room is reserved in 25Live. */
-export function RoomBookingLink({ size = "sm" }: { size?: "sm" | "default" }) {
-  return <Button asChild variant="outline" size={size} className="shrink-0"><a href={UVA_ROOM_BOOKING_URL} target="_blank" rel="noopener noreferrer">Book on 25Live<ExternalLink size={14} aria-hidden /><span className="sr-only"> (opens in a new tab)</span></a></Button>
+export function RoomBookingLink({ size = "sm", variant = "outline" }: { size?: "sm" | "default"; variant?: "outline" | "link" }) {
+  return <Button asChild variant={variant} size={size} className="shrink-0 whitespace-nowrap"><a href={UVA_ROOM_BOOKING_URL} target="_blank" rel="noopener noreferrer">Book on 25Live<ExternalLink size={14} aria-hidden /><span className="sr-only"> (opens in a new tab)</span></a></Button>
 }
 
 export function RoomBookingNotice() {
   return <aside role="note" aria-label="Room reservations" className="flex flex-col items-start gap-3 rounded-xl sm:flex-row sm:items-center sm:justify-between border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-    <p className="flex min-w-0 items-start gap-2 sm:flex-1"><Info className="mt-0.5 size-4 shrink-0" aria-hidden /><span><strong className="font-medium">Heads up:</strong> Booking a room here only saves it in OutClass. It does not reserve the room with UVA. You still need to book it through 25Live.</span></p>
+    <p className="flex min-w-0 items-start gap-2 sm:flex-1"><Info className="mt-0.5 size-4 shrink-0" aria-hidden /><span><strong className="font-medium">Heads up:</strong> OutClass doesn’t reserve the room. Book it on 25Live too.</span></p>
     <RoomBookingLink />
   </aside>
 }
 
 export function RoomSavedReminder({ onDismiss }: { onDismiss: () => void }) {
   return <div role="status" className="flex flex-col items-start gap-3 rounded-xl border px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-    <p className="min-w-0 sm:flex-1">Saved in OutClass. Don’t forget to book this room on 25Live.</p>
+    <p className="min-w-0 sm:flex-1">Saved. Now book the room on 25Live.</p>
     <div className="flex items-center gap-2"><RoomBookingLink /><Button variant="ghost" size="sm" onClick={onDismiss}>Dismiss</Button></div>
   </div>
 }
@@ -65,7 +65,7 @@ export function ExternalBookingToggle({ room, disabled, onChange }: { room: Pick
   const id = `room-25live-${room.id}`
   return <label htmlFor={id} className="inline-flex min-h-9 items-center gap-2 text-control">
     <input id={id} type="checkbox" checked={!!room.externallyBookedAt} disabled={disabled} onChange={e => onChange(e.target.checked)} />
-    Booked on 25Live{room.externallyBookedAt && <Check size={14} weight="bold" aria-hidden className="text-emerald-700" />}
+    Booked on 25Live
   </label>
 }
 

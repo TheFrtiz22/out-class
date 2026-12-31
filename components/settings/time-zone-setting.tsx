@@ -32,7 +32,7 @@ export function TimeZoneSetting() {
 
   return <section className="space-y-3 py-5">
     <h2 className="oc-section-heading" id="time-zone-heading">Time zone</h2>
-    <p className="text-sm leading-6 text-muted-foreground">Interview, event, meeting and deadline times are shown in this time zone, here and in emails.</p>
+    <p className="text-sm leading-6 text-muted-foreground">Every time you see, here and in emails, uses this time zone.</p>
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="outline" role="combobox" aria-expanded={open} aria-controls="time-zone-list" aria-haspopup="listbox" aria-labelledby="time-zone-heading time-zone-value" disabled={busy || !canChange} className="w-full max-w-md justify-between font-normal">

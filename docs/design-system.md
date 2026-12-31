@@ -60,16 +60,16 @@ Public marketing and authentication pages use Source Sans 3 for body text and Li
 
 ### Filter, search and view controls
 
-Everything that narrows, sorts or switches a view uses one pill language: the segmented control's glass track,
-fully rounded (999px), navy active fill (`--oc-glass-pill-navy`) with cream text (`--oc-glass-cream`), 44px
-targets. Styles live in `styles/filter-controls.css` (tokens only); `/design-system` shows each one.
+Everything that narrows, sorts or switches a view uses one pill language: a flat hairline track
+(`--oc-control-fill`, `--oc-control-edge`, `--oc-control-depth`), fully rounded, navy active fill
+(`--oc-glass-pill-navy`) with cream text (`--oc-glass-cream`), 40px tall with a mouse and 44px on phones and touch. Styles live in `styles/filter-controls.css` (tokens only); `/design-system` shows each one.
 
 | Need | Component | Notes |
 | --- | --- | --- |
 | Single choice, view switch, short lists | `PillGroup` = `SegmentedControl` | Options take `count` ("Pending 1") and `icon`; `aria-pressed` toggles in a labelled group with roving arrow keys; sliding indicator up to four options; scrolls sideways on narrow screens. Each segment carries `data-value`. |
 | Multi-select or long chip rows | `FilterChips` | Chip mode of the same control; `visible` collapses the rest behind an inline "+N more" chip (selected chips stay visible). Single or `multiple`. |
 | Long lists that must stay a dropdown | `PillSelect` | Radix Select with a pill trigger and card-style menu; `allLabel` maps to `""`; `active` when the default is not `""`; `prefix` for a short visible label ("Sort"). No native `<select>` chrome. |
-| Boolean filter or setting | `Toggle` | Labelled pill switch, `role="switch"`. |
+| Boolean filter or setting | `Toggle` | A label and a switch with no box around them, `role="switch"`. |
 | Numeric minimums or ranges | `RangeSlider` | One or two thumbs; value bubble is a button that opens an exact-value box; `null` = "No minimum". `nullAtMin={false}` where a floor at the scale minimum is a real saved setting (rule thresholds). Keep each field's existing step. |
 | "Filters" trigger and panel | `FilterButton`, `FilterPopover` | Count badge, named "Filters, N active". The panel flips/shifts inside the viewport (16px padding), scrolls internally, and is a bottom sheet under 640px. Radix gives Escape, outside press and focus return. |
 | Date filter | `DateField` | The `DatePicker` with `variant="pill"`; YYYY-MM-DD or `""`. |
@@ -130,6 +130,30 @@ New tokens for these pieces (`--oc-glass-track-inset`, `--oc-glass-fill-highligh
 ### Control guard
 
 `node scripts/check-ui-controls.cjs` runs as part of `pnpm run lint`. It fails on a native `<select>` outside `components/ui` (use `NativeSelect`/`Select`), a raw `<button>` with `aria-pressed` or a group of `aria-pressed` Buttons (use `SegmentedControl`; one standalone toggle may be a `Button`), a raw `<button>` styled as a button, link or chip (use `Button`/`IconButton`; raw buttons are for whole-surface rows, cards and cells styled by an `oc-*` class), and hex, box-shadow or border-radius literals in component CSS (dashboard CSS allows none; other page CSS may not exceed its allowlisted count). Exceptions live in `scripts/ui-controls-allowlist.json`, each with a reason; `--report` prints the counts.
+
+## Density and copy — December 30, 2026
+
+The owner asked for a site that is less cluttered and easier to move around. These rules came from the pages that
+already worked (applicants and members tables, the interview steps) and apply everywhere.
+
+**Space and shading**
+- Content surfaces are solid with a hairline and almost no shadow. Glass depth belongs to the header, dock and dialogs.
+- Page padding, card padding and the gap between cards are all 1rem. Fields use the 10px control radius, cards the larger one.
+- Repeated things are one bordered list with a divider (`.ir-room-list`, `.oc-meeting-list`, `DataTable`), not one card each. A row holds the name, one line of facts and its actions.
+- Counts that only give context sit on one line (`MetricTiles size="inline"`); big numbers are for dashboards.
+- Do not put a box inside a box, a rule under a toolbar, or a "Jump to" row on a page with two sections.
+- Every `<details>` in the app opens with the same caret (`styles/interface-primitives.css`).
+
+**Forms**: question editors follow Google Forms: the prompt and its type on one row, options inline, and a single
+footer with limits, move, remove and Required. Settings that most people skip go behind "More options" or a menu.
+
+**Support text**
+- Leave it out if the label or button already says it. One sentence, two at most.
+- Start with what to do ("Add a deadline to publish"), then why only if it changes the decision.
+- Name the real button or page. No "you can", "simply", "here you'll find", and no describing the page the reader is on.
+- Keep every warning about something that is permanent, visible to applicants, or sends a message.
+
+**Navigation**: nothing floats over a page. Tutorial help is in the account menu.
 
 ## Motion and stacking
 

@@ -28,11 +28,11 @@ export function DiscussionMember({clubId,sessionId,discussion,anonymous,refresh}
         :<Button type="button" size="sm" variant="outline" aria-pressed={false} disabled={busy} onClick={()=>void set(true)}>Something to add</Button>}
       {!anonymous&&<Button ref={origin} type="button" size="sm" variant="ghost" onClick={()=>setNotes(true)}>Save an observation instead</Button>}
     </div>
-    <p className="text-xs text-muted-foreground">Raising your hand doesn’t vote, change the outcome or save anything about the applicant.</p>
+    <p className="text-xs text-muted-foreground">Raising your hand isn’t a vote and isn’t saved.</p>
     {error&&<p role="alert" className="text-sm">{error}</p>}
     {!anonymous&&<Dialog open={notes} onOpenChange={setNotes}><DialogContent className="max-h-[85dvh] overflow-y-auto" onCloseAutoFocus={e=>{e.preventDefault();origin.current?.focus();}} aria-describedby={undefined}>
       <DialogTitle>Additional observations</DialogTitle>
-      <p className="text-sm text-muted-foreground">Observations are saved separately, attributed to you, and shared with authorized reviewers. They are not part of this vote.</p>
+      <p className="text-sm text-muted-foreground">Reviewers can see this, with your name. It isn’t part of the vote.</p>
       <AdditionalObservations clubId={clubId} applicationId={discussion.applicationId}/>
     </DialogContent></Dialog>}
   </section>;

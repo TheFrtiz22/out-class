@@ -58,7 +58,7 @@ export function AreaSelector({ pageNumber, rect, onChange, onConfirm, onCancel }
       <span className="oc-pdf-area-handle" data-corner="start" aria-hidden="true" onPointerDown={e => begin(e, "start")} />
       <span className="oc-pdf-area-handle" data-corner="end" aria-hidden="true" onPointerDown={e => begin(e, "end")} />
     </button>
-    <p id={help} className="sr-only">Arrow keys move the area. Shift with arrow keys resizes it. Hold Alt for smaller steps. Enter adds a note. Escape cancels.</p>
+    <p id={help} className="sr-only">Arrows move, Shift + arrows resize, Alt for smaller steps. Enter adds a note.</p>
     <p id={live} className="sr-only" aria-live="polite" data-area-position>{describeArea(rect)}</p>
   </div>;
 }

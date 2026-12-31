@@ -180,8 +180,7 @@ export function NavigationSearch({
         <DialogHeader className="sr-only">
           <DialogTitle>Search OutClass</DialogTitle>
           <DialogDescription>
-            Search pages and authorized records. Use arrow keys to browse, Enter to open, and Escape
-            to close.
+            Search pages and records. Arrow keys browse, Enter opens.
           </DialogDescription>
         </DialogHeader>
         <Command shouldFilter={false}>

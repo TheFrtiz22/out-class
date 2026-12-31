@@ -79,7 +79,7 @@ export function InboxNotificationSettings() {
           <SheetTitle>Notification settings</SheetTitle>
           {saving && <p role="status" className="text-xs text-muted-foreground">Saving…</p>}
         </div>
-        <SheetDescription className="sr-only">Choose which club updates reach your email and this device.</SheetDescription>
+        <SheetDescription className="sr-only">Choose what reaches your email and this device.</SheetDescription>
         {confirming && <div role="group" aria-labelledby="notification-settings-discard" className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2" data-discard-confirm>
           <p id="notification-settings-discard" className="mr-auto text-sm font-medium">Discard changes?</p>
           <Button ref={keep} size="sm" variant="ghost" onClick={keepEditing}>Keep editing</Button>

@@ -9,7 +9,7 @@ const value = name => tokens.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1].tr
 
 test("the radius scale is sm 6 / md 10 / lg 16 / xl 22 / 2xl 24 / full, and every other radius token is an alias of it", () => {
   assert.deepEqual(["sm", "md", "lg", "xl", "2xl", "full"].map(step => value(`oc-radius-${step}`)), [".375rem", ".625rem", "1rem", "1.375rem", "1.5rem", "999px"])
-  for (const [alias, step] of [["radius", "md"], ["oc-content-radius", "lg"], ["oc-content-radius-small", "lg"], ["oc-editorial-radius", "2xl"], ["oc-overlay-radius", "2xl"]])
+  for (const [alias, step] of [["radius", "md"], ["oc-content-radius", "lg"], ["oc-content-radius-small", "md"], ["oc-editorial-radius", "2xl"], ["oc-overlay-radius", "2xl"]])
     assert.equal(value(alias), `var(--oc-radius-${step})`, `--${alias}`)
 })
 

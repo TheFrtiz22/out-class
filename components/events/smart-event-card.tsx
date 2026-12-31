@@ -38,7 +38,7 @@ export function SmartEventCard({ event, save, onOpen }: { event: CampusEvent; sa
         <div className="oc-smart-event-actions"><EventSaveButton event={event} {...save} /><EventCalendarButton event={event} /></div>
         <a className="oc-event-pill oc-event-pill-primary" href={`/corkboard?event=${event.id}`} onClick={open}>View event<ArrowUpRight size={16} aria-hidden="true" /></a>
       </div>
-      {event.rsvpEnabled && <p className="oc-smart-event-rsvp">{event.capacity !== null && event.rsvpCount >= event.capacity ? "Event full" : event.rsvpRequired ? "RSVP required · Register in event details" : "RSVP available in event details"}</p>}
+      {event.rsvpEnabled && <p className="oc-smart-event-rsvp">{event.capacity !== null && event.rsvpCount >= event.capacity ? "Event full" : event.rsvpRequired ? "RSVP required" : "RSVP optional"}</p>}
     </div>
   </article>;
 }

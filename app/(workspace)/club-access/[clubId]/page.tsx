@@ -16,7 +16,7 @@ export default async function AccessPage({ params }: { params: Promise<{ clubId:
     const club = await clubLinkPreview(clubId)
     return club ? (
       <SignInCard eyebrow="Club workspace" title={<>Sign in to manage access for {club.name}</>} next={next} createAccount={false}>
-        <p>Workspace access is managed by the club’s owners and admins. Sign in with your UVA account to continue.</p>
+        <p>Sign in with your UVA account to open this club.</p>
       </SignInCard>
     ) : (
       <SignInCard invalid title="This club link isn’t valid" next={next}><p>The club may have moved or is no longer listed.</p></SignInCard>

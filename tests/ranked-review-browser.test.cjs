@@ -20,7 +20,7 @@ test('ranked review: labelled bands, decisions note, Not scored and hidden group
   for(const [label,viewport]of [['desktop',{width:1280,height:900}],['mobile',{width:390,height:844}]]){
    const page=await browser.newPage({viewport,reducedMotion:'reduce'}),errors=[];page.on('pageerror',e=>errors.push(e.message));const base='http://127.0.0.1:'+server.address().port;await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
    await page.goto(base);await page.getByRole('heading',{name:/Ranked applicants/}).waitFor();
-   const note=await page.getByRole('note').first().innerText();assert.match(note,/discussion groups, not Pass, Hold or Do not pass decisions/);assert.match(note,/Nothing here advances, rejects or notifies anyone/);
+   const note=await page.getByRole('note').first().innerText();assert.match(note,/Bands group applicants for discussion; they don’t decide anything/);
    const rows=page.locator('.oc-ranked-list > li');
    const order=async()=>(await rows.evaluateAll(els=>els.map(e=>e.querySelector('.oc-applicant-identity-name').textContent)));
    assert.deepEqual(await order(),['Alpha Synthetic','Bravo Synthetic','Charlie Synthetic','Delta Synthetic','Echo Synthetic','Foxtrot Synthetic']);

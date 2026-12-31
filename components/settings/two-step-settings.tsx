@@ -33,7 +33,7 @@ export function TwoStepSettings({ enabled: initiallyEnabled, required, impersona
     <p className="text-sm leading-6 text-muted-foreground">{enabled ? "On. Signing in asks for a code from your authenticator app." : "Off. Add a code from an authenticator app to every sign-in."}</p>
     {impersonating ? <p className="text-sm text-muted-foreground">Exit the administrator support session before changing account security.</p>
       : setup ? <form className="space-y-4" onSubmit={e => { e.preventDefault(); void run(async () => { await call({ action: "confirm", factorId: setup.factorId, code }); setEnabled(true); reset(); setMessage("Two-step sign-in is on.") }) }}>
-        <p className="text-sm">Scan with an authenticator app such as Google Authenticator, 1Password or Authy, then enter the 6-digit code it shows.</p>
+        <p className="text-sm">Scan with an authenticator app, then enter the 6-digit code.</p>
         <AuthenticatorQr qr={setup.qr} secret={setup.secret} />
         <AuthenticatorCodeInput value={code} onChange={setCode} />
         <div className="flex flex-wrap gap-2"><Button disabled={busy || code.length !== 6}>{busy ? "Verifying…" : "Verify and turn on"}</Button><Button type="button" variant="outline" disabled={busy} onClick={reset}>Cancel</Button></div>
@@ -49,7 +49,7 @@ export function TwoStepSettings({ enabled: initiallyEnabled, required, impersona
       </form>
       : enabled ? (required ? <p className="text-sm text-muted-foreground">Required for platform administrators.</p> : <Button variant="outline" disabled={busy} onClick={() => { setError(""); setMessage(""); setDisabling(true) }}>Turn off</Button>)
       : <Button variant="outline" disabled={busy} onClick={() => { if (passwordAccount) { setError(""); setMessage(""); setConfirming(true) } else void enroll() }}>{busy ? "Starting…" : "Turn on"}</Button>}
-    <p className="text-sm leading-6 text-muted-foreground">OutClass can’t show backup codes. Keep your authenticator app backed up; if you lose your phone, contact OutClass support from your university email to restore access.</p>
+    <p className="text-sm leading-6 text-muted-foreground">There are no backup codes, so back up your authenticator app. If you lose your phone, email OutClass support from your university email.</p>
     {message && <p role="status" className="text-sm">{message}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </section>

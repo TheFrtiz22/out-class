@@ -19,13 +19,6 @@
   /* Lists use the shared DataTable cards (styles/data-table.css). */
 
   /* Meetings: compact cards with the attendance line tucked under. */
-  [data-product-shell="manager"] .oc-meeting-list { gap: .625rem; }
-  [data-product-shell="manager"] .oc-meeting-list > li > button.oc-content-panel { gap: .75rem; padding: .875rem 1rem; }
-  [data-product-shell="manager"] .oc-meeting-list > li > button.oc-content-panel h3 { margin-top: .125rem; font-size: 1rem; }
-  [data-product-shell="manager"] .oc-meeting-list > li > button.oc-content-panel p.mt-1\.5 { margin-top: .375rem; }
-  [data-product-shell="manager"] .oc-meeting-list > li > button.oc-content-panel p { font-size: var(--oc-text-caption); }
-  [data-product-shell="manager"] .oc-meeting-list > li > div { margin-top: .25rem; padding-inline: 1rem; font-size: var(--oc-text-caption); }
-  [data-product-shell="manager"] .oc-meeting-list > li > div .oc-button { height: 36px; min-height: 36px; }
 
   /* Tasks: rows as one grouped list. */
   [data-product-shell="manager"] .oc-manager-task-list { gap: 0; overflow: hidden; border: 1px solid var(--oc-content-edge); border-radius: var(--oc-content-radius); background: var(--oc-content-surface); box-shadow: var(--oc-content-shadow); }

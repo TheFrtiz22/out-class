@@ -112,7 +112,7 @@ for(const [name,member,requested,effective,illustration] of settingsCases) test(
  const denied=requested && load('lib/club-settings.ts').settingsSections.some(section=>section.id===requested) && !resolved.sections.some(section=>section.id===requested)
  if(denied && resolved.sections.length) {
   assert.equal(activeLinks.length,0)
-  assert.match(html,/This settings section isn’t available with your current access/)
+  assert.match(html,/You don’t have access to this section/)
  } else if(effective) {
   assert.equal(activeLinks.length,1)
   assert.ok(activeLinks[0].includes(`setting=${effective}`),activeLinks[0])
