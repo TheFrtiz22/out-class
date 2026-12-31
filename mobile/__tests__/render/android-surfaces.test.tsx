@@ -24,3 +24,19 @@ test("the check-in title gets the full width, so its last word isn't dropped", a
   expect(block.alignSelf).toBe("stretch");
   expect(block.alignItems).toBeUndefined();
 });
+
+test("Caslon titles get enough line height that g, p and y keep their tails; iOS keeps the tighter lines", async () => {
+  const { Text } = require("~/components/text") as typeof import("~/components/text");
+  const shown = () => <><Text variant="title">Consulting application</Text><Text variant="display" style={{ fontSize: 28, lineHeight: 34 }}>Maggie Quigley</Text><Text variant="body">Body</Text></>;
+  const ratio = (label: string) => { const style = flat(screen.getByText(label)); return Number(style.lineHeight) / Number(style.fontSize); };
+  const view = await renderRoute(shown);
+  // The font's own height is 0.97 above the line and 0.26 below.
+  expect(ratio("Consulting application")).toBeGreaterThanOrEqual(1.23);
+  expect(ratio("Maggie Quigley")).toBeGreaterThanOrEqual(1.23);
+  expect(ratio("Body")).toBeCloseTo(1.6);
+  await view.unmount();
+  Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+  await renderRoute(shown);
+  expect(ratio("Consulting application")).toBeCloseTo(1.14);
+  expect(ratio("Maggie Quigley")).toBeCloseTo(34 / 28);
+});
