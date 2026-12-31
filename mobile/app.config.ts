@@ -141,7 +141,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     "expo-router",
-    ["expo-splash-screen", { backgroundColor: "#0F2E56", image: "./assets/images/splash-icon.png", imageWidth: 96 }],
+    // The app's own canvas in light and dark, so opening the app has no blue sheet. The colours, image and width
+    // match src/components/launch-curtain.tsx, which takes over from this on the same pixels.
+    ["expo-splash-screen", { backgroundColor: "#e8e5dc", image: "./assets/images/splash-icon.png", imageWidth: 96, dark: { backgroundColor: "#121213", image: "./assets/images/splash-icon-dark.png" } }],
     ["expo-font", { fonts: ["./assets/fonts/LibreCaslonText-Regular.ttf", "./assets/fonts/LibreCaslonText-SemiBold.ttf"] }],
     // The app never asks for Face ID or Reminders, so neither prompt text is declared.
     ["expo-secure-store", { faceIDPermission: false }],

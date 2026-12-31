@@ -12,11 +12,16 @@ const schoolScopes: Record<string, Scope> = tokens.schools;
 export const defaultSchool: string = tokens.defaultSchool;
 export const schools: string[] = Object.keys(schoolScopes);
 
-/** School layer, then the light root, then (dark only) the dark overrides: later scopes win. */
+/**
+ * School layer, then the web's root, then the app's own palette for the scheme: later scopes win. The app does not
+ * reuse the website's page colours: on a phone the near-white page and the projector's navy filled the whole screen.
+ * `nativeLight` is a warm limestone canvas with ivory cards, `dark` a neutral graphite; navy is kept for the hero,
+ * the dock and primary actions, and orange for what needs the person.
+ */
 function scopeFor(scheme: Scheme, school: string): Scope {
   const layer = schoolScopes[school];
   if (!layer) throw new Error(`Unknown school "${school}"`);
-  return { ...layer, ...(tokens.root as Scope), ...(scheme === "dark" ? (tokens.dark as Scope) : {}) };
+  return { ...layer, ...(tokens.root as Scope), ...((scheme === "dark" ? tokens.dark : tokens.nativeLight) as Scope) };
 }
 
 /** The raw value of a token with every var(--x) reference replaced, recursively. */

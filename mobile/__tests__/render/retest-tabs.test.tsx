@@ -59,7 +59,7 @@ describe("a failed background refresh keeps what is on screen", () => {
 });
 
 describe("a double tap opens a screen once", () => {
-  test.each([["(tabs)/index", "home-application-0"], ["(tabs)/explore", "explore-club-0"], ["saved-clubs", "saved-club-0"], ["events/index", "event-card-0"], ["(tabs)/profile", "profile-settings"]])("%s %s", async (file, testID) => {
+  test.each([["(tabs)/index", "home-application-0"], ["(tabs)/explore", "explore-club-0"], ["saved-clubs", "saved-club-0"], ["events/index", "event-card-0"], ["(tabs)/profile", "profile-header-settings"]])("%s %s", async (file, testID) => {
     const Screen = require(`~/app/${file}`).default;
     await renderRoute(Screen, { mode: "rich" });
     const target = screen.getByTestId(testID);

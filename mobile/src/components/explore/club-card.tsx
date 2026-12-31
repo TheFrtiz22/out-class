@@ -3,13 +3,15 @@ import { StyleSheet, View } from "react-native";
 import { clubImage, clubRecruitment, shortRecruitmentDate } from "~/components/explore/directory";
 import { Bookmark } from "~/components/icons";
 import { Text } from "~/components/text";
-import { ClubMark, IconButton, Press, Skeleton } from "~/components/ui";
+import { clubColor, ClubMark, IconButton, Press, Skeleton } from "~/components/ui";
 import { config } from "~/lib/config";
 import { type Theme, fonts, useTheme } from "~/lib/theme";
 import type { PublicClub } from "~/lib/types";
 
 const PADDING = 14;
 const MARK = 48;
+/** The club-colour panel down the leading edge of each card, so a list of clubs reads like spines on a shelf. */
+const SPINE = 70;
 /** Space between cards in a list. */
 export const CLUB_CARD_GAP = 10;
 
@@ -35,11 +37,13 @@ export const ClubCard = memo(function ClubCard({ club, saved, height, now, onOpe
   const deadline = recruitment.deadline ? `${recruitment.expired ? "Closed" : "Deadline"} · ${shortRecruitmentDate(recruitment.deadline, now)}` : "Deadline not published";
   const label = onToggleSaved ? saved ? "Remove from saved clubs" : "Save to saved clubs" : "";
   return (
-    <View style={{ height, backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: selected ? 2 : StyleSheet.hairlineWidth, borderColor: selected ? colors.brandInk : colors.border, shadowColor: colors.schoolPrimary, shadowOpacity: dark ? 0 : 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } }}>
+    <View style={{ height, backgroundColor: colors.card, borderRadius: radius.lg + 2, borderWidth: selected ? 2 : StyleSheet.hairlineWidth, borderColor: selected ? colors.brandInk : colors.border, shadowColor: colors.schoolPrimary, shadowOpacity: dark ? 0 : 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } }}>
       <Press large testID={testID} accessibilityLabel={`View ${club.name} club page`} accessibilityState={{ selected }} accessibilityHint={`${club.category || "Student organization"}. ${recruitment.label}. ${deadline}.`} onPressIn={() => onPressIn?.(club)} onPress={() => onOpen(club)}
-        style={{ flex: 1, flexDirection: "row", gap: 12, padding: PADDING, paddingRight: onToggleSaved ? 52 : PADDING }}>
-        <ClubMark name={club.name} color={club.color} logoUrl={clubImage(club.logoUrl, config.apiUrl)} size={MARK} />
-        <View style={{ flex: 1 }}>
+        style={{ flex: 1, flexDirection: "row", borderRadius: radius.lg, overflow: "hidden" }}>
+        <View style={{ width: SPINE, alignItems: "center", paddingTop: PADDING, backgroundColor: clubColor(club.color) }}>
+          <ClubMark flat name={club.name} color={club.color} logoUrl={clubImage(club.logoUrl, config.apiUrl)} size={MARK} />
+        </View>
+        <View style={{ flex: 1, paddingVertical: PADDING, paddingLeft: PADDING, paddingRight: onToggleSaved ? 48 : PADDING }}>
           <Text variant="bodyStrong" numberOfLines={1}>{club.name}</Text>
           <Text variant="caption" numberOfLines={1} style={{ marginTop: 2 }}>{club.category || "Student organization"}</Text>
           <Text variant="small" color={colors.foreground} numberOfLines={2} style={{ marginTop: 6 }}>{club.pitch || club.description || "Get to know this club and explore its profile."}</Text>
@@ -60,9 +64,9 @@ export const ClubCard = memo(function ClubCard({ club, saved, height, now, onOpe
 export function ClubCardSkeleton({ height }: { height: number }) {
   const { colors, radius } = useTheme();
   return (
-    <View style={{ height, flexDirection: "row", gap: 12, padding: PADDING, backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>
-      <Skeleton width={MARK} height={MARK} radius={12} />
-      <View style={{ flex: 1, gap: 9 }}><Skeleton width="58%" height={16} /><Skeleton width="34%" height={11} /><Skeleton width="92%" /><Skeleton width="70%" /><Skeleton width="44%" height={11} /></View>
+    <View style={{ height, flexDirection: "row", overflow: "hidden", backgroundColor: colors.card, borderRadius: radius.lg + 2, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>
+      <Skeleton width={SPINE} height={height} radius={0} />
+      <View style={{ flex: 1, gap: 9, padding: PADDING }}><Skeleton width="58%" height={16} /><Skeleton width="34%" height={11} /><Skeleton width="92%" /><Skeleton width="70%" /><Skeleton width="44%" height={11} /></View>
     </View>
   );
 }

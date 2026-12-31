@@ -67,7 +67,7 @@ export default function SettingsOverview() {
 
         <Card padded={false} style={{ paddingHorizontal: 16 }}>
           <Press large testID="settings-calendar-feed" accessibilityLabel="Calendar subscription. Add OutClass to your calendar" onPress={() => setFeed(true)} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, minHeight: TARGET + 12 }}>
-            <CalendarPlus size={22} color={colors.brandInk} />
+            <CalendarPlus size={22} color={colors.mutedForeground} />
             <View style={{ flex: 1, gap: 3 }}>
               <Text variant="bodyStrong">Calendar subscription</Text>
               <Text variant="small">Add OutClass to your calendar</Text>

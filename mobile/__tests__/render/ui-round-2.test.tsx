@@ -6,7 +6,8 @@
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
-import { StyleSheet, Text, View } from "react-native";
+import * as WebBrowser from "expo-web-browser";
+import { Linking, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView, State } from "react-native-gesture-handler";
 import { fireGestureHandler, getByGestureTestId } from "react-native-gesture-handler/jest-utils";
 import { Chip, ClubMark, StatusChip, toggleTrack } from "~/components/ui";
@@ -62,6 +63,27 @@ describe("profile", () => {
     expect(screen.queryByTestId("profile-tasks")).toBeNull();
     expect(screen.queryByText("Your tasks across clubs")).toBeNull();
     expect(loggedCrashes()).toEqual([]);
+  });
+  test("LinkedIn opens in its app or the signed-in browser, and says so when it can't open", async () => {
+    const Screen = require("~/app/(tabs)/profile").default;
+    const openURL = jest.mocked(Linking.openURL), openBrowser = jest.mocked(WebBrowser.openBrowserAsync);
+    openURL.mockClear(); openBrowser.mockClear();
+    await renderRoute(Screen, { mode: "rich" });
+    // Each press lands after the double-tap guard's window.
+    let now = Date.now();
+    const clock = jest.spyOn(Date, "now").mockImplementation(() => now);
+    const press = () => act(async () => { now += 5000; fireEvent.press(screen.getByTestId("profile-linkedin-open")); });
+    await press();
+    expect(openURL).toHaveBeenCalledWith("https://www.linkedin.com/in/someone");
+    expect(openBrowser).not.toHaveBeenCalled();
+    openURL.mockRejectedValueOnce(new Error("no handler"));
+    await press();
+    expect(openBrowser).toHaveBeenCalledTimes(1);
+    openURL.mockRejectedValueOnce(new Error("no handler"));
+    openBrowser.mockRejectedValueOnce(new Error("no browser"));
+    await press();
+    clock.mockRestore();
+    expect(screen.getByText("LinkedIn couldn’t open. Try again.")).toBeTruthy();
   });
 });
 
