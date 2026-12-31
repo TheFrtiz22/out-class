@@ -8,13 +8,14 @@
  * Found in the iOS Simulator (iPhone Duo): the sign-in hero and every screen ran under the right-edge status column.
  */
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
-import { Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { State } from "react-native-gesture-handler";
 import { fireGestureHandler, getByGestureTestId } from "react-native-gesture-handler/jest-utils";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useScreenGutters } from "~/components/ui";
 import { DOCK_MAX_WIDTH, RAIL_TAB_MIN, RAIL_WIDTH, railTabHeight } from "~/lib/dock";
 import { RAIL_STRIP, TabPlacementProvider, tabPlacementFor } from "~/lib/layout";
+import { ids } from "./fixtures";
 import { captureConsole, loggedCrashes, releaseConsole, renderRoute } from "./harness";
 import { routerState } from "./router-state";
 
@@ -136,4 +137,10 @@ describe("screens on an unfolded Duo", () => {
     expect(content.paddingRight).toBe(52 + 24);
     expect(loggedCrashes()).toEqual([]);
   });
+});
+
+test.each([["closed", duoClosed], ["open", duoOpen]])("on the %s Duo, check-in's Leave button clears the clock down the side", async (_name, metrics) => {
+  await renderRoute(require("~/app/leader/[clubId]/check-in/[meetingId]").default, { params: { clubId: ids.leaderClub, meetingId: ids.meeting }, metrics });
+  const style = StyleSheet.flatten(screen.getByTestId("check-in-host").props.style);
+  expect(style.paddingRight).toBeGreaterThanOrEqual(metrics.insets.right + 24);
 });

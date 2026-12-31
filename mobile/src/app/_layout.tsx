@@ -36,6 +36,7 @@ const QuickActions: QuickActionsModule | null = (() => { try { return require("e
 
 /** How long launch waits for fonts and the stored session before showing the app regardless. */
 const LAUNCH_WAIT_MS = 6000;
+const lightClock = Platform.OS === "ios" ? { statusBarStyle: "light" as const } : {};
 /** How long launch waits for the first signed-out screen to say it is up. It normally does within a frame or two. */
 const APPEAR_WAIT_MS = 500;
 
@@ -197,13 +198,14 @@ export function Navigation() {
         screenListeners={launched ? undefined : ({ route }) => ({ transitionEnd: (event: { data?: { closing?: boolean } }) => { if (!event.data?.closing) setAppeared(route.name); } })}
         screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, animation: "default", gestureEnabled: true, fullScreenGestureEnabled: false }}>
         <Stack.Screen name="(tabs)" />
-        {/* On iOS the clock takes its colour from the screen, not from <StatusBar>: light over the navy sign-in panel and the camera. */}
-        <Stack.Screen name="sign-in" options={{ animation: launched ? "fade" : "none", statusBarStyle: "light" }} />
+        {/* On iOS the clock takes its colour from the screen, not from <StatusBar>: light over the navy sign-in panel and the camera.
+            Not on Android, where the clock follows <StatusBar> and a screen's own colour stays behind after it closes. */}
+        <Stack.Screen name="sign-in" options={{ animation: launched ? "fade" : "none", ...lightClock }} />
         <Stack.Screen name="sign-up" options={{ animation: "slide_from_right" }} />
         <Stack.Screen name="complete-profile" options={{ animation: "fade", gestureEnabled: false }} />
         <Stack.Screen name="reset-password" options={{ animation: "fade" }} />
         <Stack.Screen name="two-step" options={{ animation: "fade", gestureEnabled: false }} />
-        <Stack.Screen name="scan" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom", statusBarStyle: "light" }} />
+        <Stack.Screen name="scan" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom", ...lightClock }} />
         <Stack.Screen name="q/[code]" options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }} />
       </Stack>
       <LaunchCurtain open={splashGone} />

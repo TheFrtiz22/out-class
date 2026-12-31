@@ -9,7 +9,7 @@ import { X } from "~/components/icons";
 import { QrCode } from "~/components/qr-code";
 import { useConfirm } from "~/components/sheet";
 import { Text } from "~/components/text";
-import { Button, IconButton, Skeleton } from "~/components/ui";
+import { Button, IconButton, Skeleton, useScreenGutters } from "~/components/ui";
 import { api, ApiError, errorMessage } from "~/lib/api";
 import { config } from "~/lib/config";
 import { haptics } from "~/lib/haptics";
@@ -29,6 +29,8 @@ export default function CheckInHost() {
   const { clubId, meetingId } = useLocalSearchParams<{ clubId: string; meetingId: string }>();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  // The iPhone Duo keeps its clock down the right edge, where Leave would sit under it.
+  const gutters = useScreenGutters(24);
   const { width, height } = useWindowDimensions();
   const router = useRouter();
   const { confirm, sheet } = useConfirm();
@@ -89,10 +91,10 @@ export default function CheckInHost() {
   // The address a phone camera opens. The short link lives on the site, whatever API host this build uses.
   const link = code.data ? new URL(code.data.shortUrl, config.apiUrl).toString() : "";
   // As large as the phone allows, leaving room for the title, the count and Close on a small screen.
-  const size = Math.max(200, Math.min(320, width - 48, height - insets.top - insets.bottom - 330));
+  const size = Math.max(200, Math.min(320, width - gutters.left - gutters.right, height - insets.top - insets.bottom - 330));
 
   return (
-    <View testID="check-in-host" style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 20, paddingHorizontal: 24 }}>
+    <View testID="check-in-host" style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 20, ...gutters.padding }}>
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
         <IconButton icon={X} label="Leave host mode" tone="surface" onPress={leave} />
       </View>
