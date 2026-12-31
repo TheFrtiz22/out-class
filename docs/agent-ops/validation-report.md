@@ -938,4 +938,12 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - Mobile suite 894/894, both mobile typechecks, `styles/tokens.css` unchanged from the generator, 120/120 of the root tests that read `mobile/`, `packages/shared` or `.claude`, and an iOS bundle export pass. The complete root suite runs in CI.
 - Text contrast is checked in both schemes on every surface (4.5:1 for text, 3:1 for outlines and the focus ring).
 - Looked at in a browser with made-up data at 320, 402, 466 × 678 (closed Duo), 951 × 669 and 669 × 951 (open Duo) and both iPad orientations.
-- Not verified: a real device or simulator, so Liquid Glass, blur, and the closed Duo's real side insets are still to be seen. The Duo runs older-SDK builds letterboxed; the store build needs Xcode 27.1.
+- Later rounds on the iPhone Duo, iPad and iPhone simulators (iOS 27.2, last at 0c326715): Duo freeze 0 of 20, opening animation plays, keyboard gap right in 30 of 30. Mobile suite 902/902.
+- Not verified: a real phone; the reset-password and two-step forms with the keyboard up.
+
+## 2026-12-30 — ws and js-yaml advisories (`deps/ws-js-yaml-advisories`)
+
+- `scripts/check-dependency-audit.cjs`: 3 blocking findings on main 921b9d7, none after. Frozen install, lint (0 errors), typecheck, test:migrations and build pass. Mobile typechecks pass; mobile Jest 886/886.
+- The Expo dev server starts and accepts connections on `/hot` and `/message` with the new ws.
+- Local web suite is partial: this machine lacks the Chromium build the browser tests need, and the run hit its time limit. 2,510 tests had passed; `club-exports.test.cjs` hit a 120 s cap in that run and passed 35/35 alone. The complete suite runs in CI.
+- Not verified: production or a native device build.
