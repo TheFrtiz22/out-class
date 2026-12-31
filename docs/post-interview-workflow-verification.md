@@ -1,5 +1,9 @@
 # Post-interview workflow verification
 
+## Final interview thoughts: 200 words (December 31, 2026)
+
+The limit is now 200 words (was 50), from one constant, `FINAL_INTERVIEW_THOUGHTS_WORD_LIMIT`. Everything else below still holds. On the voting projector two 200-word thoughts show whole at a readable size. When more text would push it under 55% size, long thoughts are shortened to bring it back to 72%, with "Shortened to fit the screen. Read them in full on your phone."; the leader screen and Applicant details always have the full text. No migration.
+
 ## Final interview thoughts — November 3, 2026
 
 Scoped implementation on `codex/interview-final-thoughts`, based on the tested tree of current main `befb2ae12b8be23bbd62ac1250c51f881598b37f`. This entry supersedes the applicant-question editor behavior below; historical release evidence retains its original attribution. Release status: local implementation and focused verification complete; protected PR/release checks pending.

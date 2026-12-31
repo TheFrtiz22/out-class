@@ -2,6 +2,7 @@ import {anonymousApplicantLabel} from "@/lib/anonymous-review";
 import {formatAverage,scoredEvaluationsLabel} from "@/lib/interview-review-summary";
 import {NO_INTERVIEW_SCORES,interviewFeedbackPending} from "@/lib/interview-feedback";
 import {highlightAttribution} from "@/lib/voting-slide-preparation";
+import {slideExcerpt} from "@/lib/voting-slide-excerpt";
 import type {VotingSlideData} from "./applicant-slide";
 
 /**
@@ -13,7 +14,7 @@ import type {VotingSlideData} from "./applicant-slide";
 export type SlideFact={field:string;label:string;value:string;unit?:string;meta:string[]};
 export type SlideParagraph={text:string;quote?:boolean;meta?:string;muted?:boolean};
 export type SlideNote={key:string;label:string;paragraphs:SlideParagraph[];weight:number};
-export type SlideModel={name:string;anonymous:boolean;photo:string|null;showPhoto:boolean;profile:{field:string;text:string;accent?:boolean}[];facts:SlideFact[];notes:SlideNote[]};
+export type SlideModel={/** Some interviewer thoughts are cut to `thoughtChars`; the slide says where the rest is. */shortened?:boolean;name:string;anonymous:boolean;photo:string|null;showPhoto:boolean;profile:{field:string;text:string;accent?:boolean}[];facts:SlideFact[];notes:SlideNote[]};
 
 const weigh=(paragraphs:SlideParagraph[])=>paragraphs.reduce((n,p)=>n+p.text.split("\n").reduce((m,line)=>m+Math.max(line.length,30),0)+(p.meta?30:0),0);
 const note=(key:string,label:string,paragraphs:SlideParagraph[]):SlideNote=>({key,label,paragraphs,weight:weigh(paragraphs)+40});
@@ -23,9 +24,12 @@ type Thought={text:string;imported?:boolean;interviewer:string;meta?:string};
 const paragraph=(t:Thought):SlideParagraph=>{const meta=[t.imported?t.interviewer:"",t.meta].filter(Boolean).join(" · ");return {text:t.text,quote:true,...(meta?{meta}:{})};};
 type Entry={interviewer:string;summary:string|null;imported?:boolean};
 const saidBy=(entries:readonly Entry[]):Thought[]=>entries.flatMap(e=>e.summary?.trim()?[{text:e.summary,interviewer:e.interviewer,imported:e.imported}]:[]);
-/** `projector`: what the whole room reads. Imported thoughts are left out there and named on the leader screen. */
-export function slideModel(data:VotingSlideData,{projector=false}:{projector?:boolean}={}):SlideModel{
- const shown=(list:readonly Thought[])=>list.filter(t=>!projector||!t.imported).map(paragraph);
+/** `projector`: what the whole room reads. Imported thoughts are left out there and named on the leader screen.
+ *  `thoughtChars`: the most characters of each interviewer's thoughts, when they are too long to read on one screen. */
+export function slideModel(data:VotingSlideData,{projector=false,thoughtChars=Infinity}:{projector?:boolean;thoughtChars?:number}={}):SlideModel{
+ let shortened=false;
+ const excerpt=(t:Thought):Thought=>{const text=slideExcerpt(t.text,thoughtChars,Infinity);if(text===t.text)return t;shortened=true;return {...t,text};};
+ const shown=(list:readonly Thought[])=>list.filter(t=>!projector||!t.imported).map(excerpt).map(paragraph);
  const held=(list:readonly Thought[]):SlideParagraph[]=>projector&&list.some(t=>t.imported)?[{text:IMPORTED_NOT_PROJECTED,muted:true}]:[];
  const section=(field:string)=>data.sections.find(s=>s.field===field);
  const name=section("name")?.items[0]??(data.anonymous?anonymousApplicantLabel(data.applicationId):"Applicant");
@@ -71,7 +75,7 @@ export function slideModel(data:VotingSlideData,{projector=false}:{projector?:bo
  if(prepared.length)notes.push(note("preparedHighlights","Leader-selected highlights",prepared.map(h=>({text:h.mode==="QUOTE"?h.text:`Leader summary: ${h.text}`,quote:h.mode==="QUOTE",meta:highlightAttribution(h)}))));
  const observations=data.requestedFields?.includes("additionalObservations")?data.additionalObservations:undefined;
  if(observations)notes.push(note("additionalObservations","Additional observations",observations.length?observations.map(o=>({text:o.body,meta:[o.interactionContext,o.author].filter(Boolean).join(" · ")||undefined})):[{text:"No shared additional observations."}]));
- return {name,anonymous:data.anonymous,photo:data.visible.includes("photo")?data.photo:null,showPhoto:data.visible.includes("photo")||data.anonymous,profile,facts,notes};
+ return {name,anonymous:data.anonymous,photo:data.visible.includes("photo")?data.photo:null,showPhoto:data.visible.includes("photo")||data.anonymous,profile,facts,notes,...(shortened?{shortened}:{})};
 }
 
 /** Two reading columns of similar length, each a contiguous run of notes in order (reading order is kept). */
