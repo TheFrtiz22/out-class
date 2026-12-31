@@ -40,10 +40,10 @@ i{position:absolute;right:0;bottom:0;width:${width * 0.031}px;height:${width * 0
 <h1>${caption}</h1><div><img src="file://${file}">${mark ? "<i></i>" : ""}</div>`;
 
 const banner = file => `<style>${fonts}
-div{position:absolute;left:72px;top:0;height:500px;display:flex;flex-direction:column;justify-content:center;gap:14px}
-h1{font:400 104px/1.1 Caslon;letter-spacing:-.03em}p{font:400 34px Sans;color:#d5dfe8}
-img{position:absolute;left:640px;top:64px;width:320px;border-radius:28px;box-shadow:0 24px 60px #0007}</style>
-<div><h1>OutClass</h1><p>Find, apply, interview, join.</p></div><img src="file://${file}">`;
+div{position:absolute;left:72px;top:0;height:500px;display:flex;flex-direction:column;justify-content:center;gap:28px}
+.logo{display:block;width:500px}p{padding-left:8px;font:400 34px Sans;color:#d5dfe8}
+.shot{position:absolute;left:640px;top:64px;width:320px;border-radius:28px;box-shadow:0 24px 60px #0007}</style>
+<div><img class="logo" src="file://${mobile}/assets/brand/10_hero_transparent.svg"><p>Find, apply, interview, join.</p></div><img class="shot" src="file://${file}">`;
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
