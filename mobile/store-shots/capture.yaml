@@ -75,10 +75,10 @@ appId: net.outclass.app
       id: "explore-count"
     timeout: 30000
 - waitForAnimationToEnd
-# The iPad shows the list and a club side by side, so open one there.
+# The iPad and an open iPhone Duo show the list and a club side by side, so open one there.
 - runFlow:
     when:
-      true: ${typeof DEVICE !== "undefined" && DEVICE === "ipad"}
+      true: ${typeof DEVICE !== "undefined" && (DEVICE === "ipad" || DEVICE === "duo-open")}
     commands:
       - tapOn:
           id: "explore-club-1"
