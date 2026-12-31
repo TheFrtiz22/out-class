@@ -10,6 +10,7 @@ import { Text } from "~/components/text";
 import { Button, Card, Chip, Divider, EmptyState, ErrorState, Press, ScreenScroll, SkeletonRows } from "~/components/ui";
 import { ApiError, errorMessage } from "~/lib/api";
 import { useApiQuery } from "~/lib/query";
+import { unconfirmed } from "~/lib/saved-screens";
 import { useTheme } from "~/lib/theme";
 import type { ClubTask, Me, TaskAssignment } from "~/lib/types";
 
@@ -31,7 +32,7 @@ export default function Tasks() {
   const focused = useRef<string | null>(null);
 
   // Each club shows as its list arrives; only the memberships themselves hold the whole screen.
-  const loading = me.isPending;
+  const loading = memberships.length ? me.isPending : unconfirmed(me);
   const waiting = workspaces.some(query => query.isPending);
   const refresh = () => Promise.all([me.refetch(), ...workspaces.map(query => query.refetch())]);
   const clubs = memberships.map((membership, index) => {

@@ -3,15 +3,16 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Appearance, useColorScheme } from "react-native";
 
-/** Font families registered in src/app/_layout.tsx. Caslon is the editorial display voice;
+/** Font families built into the app (app.config.ts, expo-font). Each name is the font's own PostScript name and its file's
+ * name, which is what iOS and Android register it under, so nothing is loaded at launch (src/app/_layout.tsx). Caslon is the editorial display voice;
  * Source Sans 3 carries controls and body copy, as on the web (styles/tokens.css). */
 export const fonts = {
   display: "LibreCaslonText-Regular",
   displayStrong: "LibreCaslonText-SemiBold",
-  sans: "SourceSans3_400Regular",
-  sansMedium: "SourceSans3_500Medium",
-  sansSemibold: "SourceSans3_600SemiBold",
-  sansBold: "SourceSans3_700Bold",
+  sans: "SourceSans3-Regular",
+  sansMedium: "SourceSans3-Medium",
+  sansSemibold: "SourceSans3-SemiBold",
+  sansBold: "SourceSans3-Bold",
 } as const;
 
 type Accessibility = { reduceMotion: boolean; reduceTransparency: boolean };

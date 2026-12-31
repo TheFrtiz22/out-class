@@ -17,12 +17,14 @@ function orThrow<T extends { error?: string }>(result: T): T {
   return result;
 }
 
-/** The public directory: one read shared by Explore and anything that needs a club's summary. */
+/** The public directory: one read shared by Explore, the launch prefetch and anything that needs a club's summary. */
+export const directoryQuery = {
+  queryKey: ["explore.directory", null] as const,
+  queryFn: ({ signal }: { signal?: AbortSignal }) => api.get<ClubDirectory>("explore.directory", undefined, { signal }).then(orThrow),
+  staleTime: 60_000,
+};
 export function useDirectory() {
-  return useApiQuery<ClubDirectory>("explore.directory", undefined, {
-    staleTime: 60_000,
-    queryFn: ({ signal }) => api.get<ClubDirectory>("explore.directory", undefined, { signal }).then(orThrow),
-  });
+  return useApiQuery<ClubDirectory>("explore.directory", undefined, { staleTime: directoryQuery.staleTime, queryFn: directoryQuery.queryFn });
 }
 
 /** A club's full public profile, by id or slug. Prefetched on press-in from every list that opens it. */

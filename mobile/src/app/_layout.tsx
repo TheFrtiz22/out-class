@@ -1,4 +1,3 @@
-import { SourceSans3_400Regular, SourceSans3_500Medium, SourceSans3_600SemiBold, SourceSans3_700Bold } from "@expo-google-fonts/source-sans-3";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationTheme, useGlobalSearchParams, usePathname, useRouter, useSegments } from "expo-router";
@@ -16,7 +15,10 @@ import { hideDevToolsButton } from "~/lib/dev-tools";
 import { openRoute, resolveHref } from "~/lib/links";
 import { pendingLinkFor } from "~/lib/pending-link";
 import { isTwoStepRequired } from "~/lib/two-step";
+// Also sets how a notification that arrives while the app is open is shown, so it runs at launch.
+import "~/lib/push";
 import { notificationPath } from "~/lib/push";
+import { usePrefetchScreens } from "~/lib/prefetch";
 import { createQueryClient, useApiQuery } from "~/lib/query";
 import { reportError, startReporting } from "~/lib/report";
 import { ThemeProvider, useTheme } from "~/lib/theme";
@@ -34,6 +36,8 @@ const QuickActions: QuickActionsModule | null = (() => { try { return require("e
 
 /** How long launch waits for fonts and the stored session before showing the app regardless. */
 const LAUNCH_WAIT_MS = 6000;
+/** How long launch waits for the first signed-out screen to say it is up. It normally does within a frame or two. */
+const APPEAR_WAIT_MS = 500;
 
 // The fallback's own colours (the light and dark canvas, ink and primary of lib/theme), so it draws even
 // when the theme, fonts or any provider is what failed.
@@ -111,7 +115,7 @@ export function Navigation() {
     }
     // The code step stays until the account reads again with the verified session (going offline there
     // keeps it, rather than dropping into tabs that would only refuse; reconnecting reads `me` again).
-    else if (onTwoStep && !me.data) return;
+    else if (onTwoStep && (!me.data || me.isError)) return;
     else if (needsProfile) { if (!onProfile) router.replace("/complete-profile"); }
     // Wait for `me` before leaving, so a new account never flashes the tabs on its way to its profile.
     else if ((onAuth || onProfile || onTwoStep) && (me.data || me.isError)) {
@@ -122,19 +126,32 @@ export function Navigation() {
   }, [ready, session, needsTwoStep, needsProfile, me.data, me.isError, segments, pathname, router]);
   // The splash stays until the session and the saved Light/Dark choice are both read, so the first frame is in the right theme.
   // LaunchCurtain is already drawn under the splash by then, on the same pixels, and opens as the splash goes.
-  const [launchWaitOver, setLaunchWaitOver] = useState(false);
-  const launched = (ready && themeLoaded) || launchWaitOver;
+  // Signed out, it also waits for sign-in to have replaced Home, which otherwise showed faintly through it. Once is
+  // enough: signing out later must not count as launching again.
+  const [launched, setLaunched] = useState(false);
+  // The route changes before the phone has put the new screen up, so what counts is the screen saying it has appeared.
+  const [appeared, setAppeared] = useState<string | null>(null);
+  const onAuthScreen = segments[0] === "sign-in" || segments[0] === "sign-up";
+  const inPlace = !!session || segments[0] === "reset-password" || (onAuthScreen && appeared === segments[0]);
+  // Should that word never come, a moment later is late enough.
+  useEffect(() => {
+    if (launched || session !== null || !onAuthScreen) return;
+    const timer = setTimeout(() => setAppeared(segments[0]), APPEAR_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [launched, session, onAuthScreen, segments]);
+  useEffect(() => { if (ready && themeLoaded && inPlace) setLaunched(true); }, [ready, themeLoaded, inPlace]);
   const [splashGone, setSplashGone] = useState(false);
   useEffect(() => { if (launched) SplashScreen.hideAsync().catch(() => {}).finally(() => setSplashGone(true)); }, [launched]);
   // Should reading the stored session ever stall, the splash still goes away.
   useEffect(() => {
-    const timer = setTimeout(() => setLaunchWaitOver(true), LAUNCH_WAIT_MS);
+    const timer = setTimeout(() => setLaunched(true), LAUNCH_WAIT_MS);
     return () => clearTimeout(timer);
   }, []);
   // The window behind every screen follows the theme, so transitions and the keyboard never flash white in dark mode.
   useEffect(() => { SystemUI.setBackgroundColorAsync(colors.background).catch(() => {}); }, [colors.background]);
   // The session object changes on every token refresh; these effects care only whether someone is signed in.
   const signedIn = !!session;
+  usePrefetchScreens(signedIn, segments[0] === "(tabs)" && !!me.data?.profile);
   // A tapped push opens the screen for the path it carries (the same mapping as the Inbox), once.
   const lastResponse = Notifications.useLastNotificationResponse();
   const handledResponse = useRef<string | null>(null);
@@ -176,10 +193,12 @@ export function Navigation() {
   return (
     <NavigationTheme value={navigationTheme}>
       <StatusBar style={dark ? "light" : "dark"} />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, animation: "default", gestureEnabled: true, fullScreenGestureEnabled: false }}>
+      <Stack
+        screenListeners={launched ? undefined : ({ route }) => ({ transitionEnd: (event: { data?: { closing?: boolean } }) => { if (!event.data?.closing) setAppeared(route.name); } })}
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, animation: "default", gestureEnabled: true, fullScreenGestureEnabled: false }}>
         <Stack.Screen name="(tabs)" />
         {/* On iOS the clock takes its colour from the screen, not from <StatusBar>: light over the navy sign-in panel and the camera. */}
-        <Stack.Screen name="sign-in" options={{ animation: "fade", statusBarStyle: "light" }} />
+        <Stack.Screen name="sign-in" options={{ animation: launched ? "fade" : "none", statusBarStyle: "light" }} />
         <Stack.Screen name="sign-up" options={{ animation: "slide_from_right" }} />
         <Stack.Screen name="complete-profile" options={{ animation: "fade", gestureEnabled: false }} />
         <Stack.Screen name="reset-password" options={{ animation: "fade" }} />
@@ -194,10 +213,14 @@ export function Navigation() {
 
 export default function RootLayout() {
   const [queryClient] = useState(createQueryClient);
+  // Built into store builds (app.config.ts), where this is true on the first render; Expo Go loads them here.
   const [fontsLoaded, fontError] = useFonts({
     "LibreCaslonText-Regular": require("../../assets/fonts/LibreCaslonText-Regular.ttf"),
     "LibreCaslonText-SemiBold": require("../../assets/fonts/LibreCaslonText-SemiBold.ttf"),
-    SourceSans3_400Regular, SourceSans3_500Medium, SourceSans3_600SemiBold, SourceSans3_700Bold,
+    "SourceSans3-Regular": require("../../assets/fonts/SourceSans3-Regular.ttf"),
+    "SourceSans3-Medium": require("../../assets/fonts/SourceSans3-Medium.ttf"),
+    "SourceSans3-SemiBold": require("../../assets/fonts/SourceSans3-SemiBold.ttf"),
+    "SourceSans3-Bold": require("../../assets/fonts/SourceSans3-Bold.ttf"),
   });
   // Fonts that fail fall back to the system faces; fonts that never answer must not hold the launch either.
   const [fontWaitOver, setFontWaitOver] = useState(false);
