@@ -20,9 +20,9 @@ export function emailArtworkUrl(url: URL, siteOrigin: string) {
   return url.origin === siteOrigin && !url.search && !url.hash && bundledArtwork.has(url.pathname) ? emailArtworkRoot + url.pathname : url.href;
 }
 
-export const emailFonts = "'Segoe UI',Helvetica,Arial,sans-serif";
+export const emailFonts = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 export function emailParagraph(text: string, small = false) {
-  return `<p class="${small ? 'muted' : 'copy'}" style="margin:0 0 18px;color:${small ? '#596575' : '#33445a'};font-size:${small ? 13 : 16}px;line-height:${small ? 21 : 26}px">${escapeEmailHtml(text)}</p>`;
+  return `<p class="${small ? 'muted' : 'copy'}" style="margin:0 0 18px;color:${small ? '#596575' : '#33445a'};font-size:${small ? 13 : 16}px;line-height:${small ? 21 : 26}px">${escapeEmailHtml(text).replace(/\n/g, '<br>')}</p>`;
 }
 
 /** Both copies carry the same URL. VML is shown only by classic Outlook's Word engine. */
@@ -48,6 +48,12 @@ export function emailCode(code: string) {
 
 export function emailNotice(label: string, text: string) {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0"><tr><td class="notice" bgcolor="#f5f0e7" style="padding:16px 20px;border-radius:10px;background-color:#f5f0e7"><p class="ink" style="margin:0 0 6px;color:#142d4e;font-size:14px;line-height:22px;font-weight:600">${escapeEmailHtml(label)}</p><p class="copy" style="margin:0;color:#33445a;font-size:14px;line-height:22px">${escapeEmailHtml(text)}</p></td></tr></table>`;
+}
+
+/** One row per update, split by hairlines: who it is from, what happened, any details, and at most one link. */
+export function emailUpdateList(items: { label: string; title: string; details?: string[]; link?: { label: string; href: string } }[]) {
+  const rows = items.map(({ label, title, details = [], link }, index) => `<tr><td class="divider" style="padding:16px 0;${index ? 'border-top:1px solid #e8e2d6;' : ''}overflow-wrap:anywhere"><p class="muted" style="margin:0;color:#596575;font-size:13px;line-height:20px">${escapeEmailHtml(label)}</p><p class="ink" style="margin:2px 0 0;color:#142d4e;font-size:16px;line-height:24px;font-weight:600">${escapeEmailHtml(title)}</p>${details.map(line => `<p class="copy" style="margin:2px 0 0;color:#33445a;font-size:14px;line-height:22px">${escapeEmailHtml(line)}</p>`).join('')}${link ? `<p style="margin:6px 0 0;font-size:14px;line-height:22px"><a class="text-link" href="${escapeEmailHtml(link.href)}" style="color:#142d4e;font-weight:600;text-decoration:underline">${escapeEmailHtml(link.label)}</a></p>` : ''}</td></tr>`).join('');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 4px">${rows}</table>`;
 }
 
 /** CAN-SPAM style business address for email footers, from OUTCLASS_POSTAL_ADDRESS. Unset: no line, one warning. */
@@ -79,18 +85,18 @@ const darkRules = [
   ['.ink', 'color:#f5f0e7!important'],
   ['.copy', 'color:#d4dce7!important'],
   ['.muted', 'color:#b6c1cf!important'],
-  ['.eyebrow', 'color:#ffab7c!important'],
   ['.text-link', 'color:#d3e2f5!important'],
   ['.code-panel', 'background-color:#213248!important;border-color:#536275!important'],
   ['.notice', 'background-color:#213248!important'],
   ['.divider', 'border-color:#536275!important'],
-  ['.email-paper', 'border-color:#2c3d55!important;border-top-color:#e85b19!important'],
+  ['.email-paper', 'border-color:#2c3d55!important'],
   ['.cta', 'background-color:#f5f0e7!important;color:#142d4e!important'],
   ['.logo-plate', 'background-color:#f5f0e7!important;border-radius:10px!important'],
 ];
 
-export function transactionalEmailHtml(input: { title: string; preview: string; body: string; siteUrl: string; footer: string; category?: string; variant?: 'code' | 'welcome' | 'security' | 'invitation'; headingHtml?: string; schoolName?: string }) {
+export function transactionalEmailHtml(input: { title: string; preview: string; body: string; siteUrl: string; footer: string; category?: string; variant?: 'code' | 'welcome' | 'security' | 'invitation'; headingHtml?: string; context?: string; schoolName?: string }) {
   // category and variant stay in the signature for callers; the calmer shell no longer prints an eyebrow or switches heading styles.
+  // context names who the email is about (a club), above the heading.
   const origin = emailSiteOrigin(input.siteUrl), esc = escapeEmailHtml, address = emailPostalAddress();
   const serif = "Georgia,'Times New Roman',serif";
   const dark = darkRules.map(([selector, rules]) => `${selector}{${rules}}`).join('');
@@ -109,18 +115,19 @@ ${outlookDark}
 <div aria-hidden="true" style="display:none;font-size:1px;line-height:1px;color:#f5f0e7;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${esc(input.preview)}${'&zwnj;&nbsp;'.repeat(24)}</div>
 <table role="presentation" class="email-bg" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f5f0e7" style="width:100%;background-color:#f5f0e7"><tr><td class="outer" align="center" style="padding:40px 16px">
 <!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px">
-<tr><td align="center" style="padding:0 0 26px"><a class="logo-plate" href="${esc(origin)}/" style="display:inline-block;padding:4px 8px"><img src="${emailLogoUrl}" width="160" height="49" alt="OutClass" style="display:block;width:160px;height:49px;color:#142d4e;font-family:Georgia,serif;font-size:22px;font-weight:bold"></a></td></tr>
-<tr><td class="email-paper" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e8e2d6;border-top:3px solid #e85b19;border-radius:12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;border-collapse:separate;border-spacing:0">
+<tr><td align="center" style="padding:0 0 24px"><a class="logo-plate" href="${esc(origin)}/" style="display:inline-block;padding:4px 8px"><img src="${emailLogoUrl}" width="160" height="49" alt="OutClass" style="display:block;width:160px;height:49px;color:#142d4e;font-family:Georgia,serif;font-size:22px;font-weight:bold"></a></td></tr>
+<tr><td class="email-paper" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e8e2d6;border-radius:16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 <tr><td class="inset main" style="padding:38px 40px 6px;overflow-wrap:anywhere;word-break:normal">
-<h1 class="heading ink" style="margin:0 0 16px;color:#142d4e;font-family:${serif};font-size:32px;line-height:38px;letter-spacing:-0.3px;font-weight:400;overflow-wrap:anywhere">${input.headingHtml || esc(input.title)}</h1>
+${input.context ? `<p class="muted" style="margin:0 0 6px;color:#596575;font-size:14px;line-height:22px;font-weight:600">${esc(input.context)}</p>
+` : ''}<h1 class="heading ink" style="margin:0 0 16px;color:#142d4e;font-family:${serif};font-size:32px;line-height:38px;letter-spacing:-0.3px;font-weight:400;overflow-wrap:anywhere">${input.headingHtml || esc(input.title)}</h1>
 ${input.body}</td></tr>
 <tr><td class="inset" style="padding:0 40px 34px"><p class="muted" style="margin:0;color:#596575;font-size:13px;line-height:20px">${esc(input.footer)}</p></td></tr>
 </table></td></tr>
 <tr><td class="inset footer" align="center" style="padding:28px 40px 0">
 <p class="ink" style="margin:0;color:#142d4e;font-family:${serif};font-size:17px;line-height:24px">Find your people. Make your mark.</p>
-<p class="muted" style="margin:10px 0 0;color:#596575;font-size:12px;line-height:19px"><a class="text-link" href="${esc(origin)}/" style="color:#596575;text-decoration:underline">out-class.net</a> &nbsp;&middot;&nbsp; ${esc(input.schoolName || emailDefaultSchoolName)} &nbsp;&middot;&nbsp; <a class="text-link" href="${esc(origin + emailPreferencesPath)}" style="color:#596575;text-decoration:underline">Email preferences</a></p>
+<p class="muted" style="margin:10px 0 0;color:#596575;font-size:12px;line-height:19px"><a class="text-link" href="${esc(origin)}/" style="color:#596575;text-decoration:underline">out-class.net</a> &nbsp;&middot;&nbsp; ${esc(input.schoolName || emailDefaultSchoolName)} &nbsp;&middot;&nbsp; <a class="text-link" href="${esc(origin + emailPreferencesPath)}" style="color:#596575;text-decoration:underline;white-space:nowrap">Email preferences</a></p>
 <p class="muted" style="margin:6px 0 0;color:#596575;font-size:11px;line-height:18px">${esc(emailLegalName)}${address ? `, ${esc(address)}` : ''}</p>
 <p class="muted" style="margin:4px 0 0;color:#596575;font-size:11px;line-height:18px">${esc(emailIndependenceNote(input.schoolName))}</p>
 </td></tr>

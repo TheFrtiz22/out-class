@@ -1,4 +1,4 @@
-import { emailButton, emailFallback, emailNotice, emailParagraph, emailSiteOrigin, transactionalEmailHtml } from '@/lib/transactional-email';
+import { emailButton, emailNotice, emailParagraph, emailSiteOrigin, transactionalEmailHtml } from '@/lib/transactional-email';
 import { resolveTimeZone } from '@/lib/time-format';
 
 /** Confirmation of a deletion request. Cancelling needs a signed-in session (no bearer link). */
@@ -15,7 +15,7 @@ export function accountDeletionEmail(input: { scheduledFor: Date; siteUrl: strin
     subject: 'Your OutClass account deletion request',
     text: `${intro}\n\n${what}\n\n${cancel}\n${link}\n\n${footer}`,
     html: transactionalEmailHtml({ title: 'Account deletion requested', category: 'Your account / Security', variant: 'security', preview: `Scheduled for ${date}. You can cancel until then.`, siteUrl: origin,
-      body: emailParagraph(intro) + emailNotice('What happens', what) + emailParagraph(cancel) + emailButton('Review or cancel', link) + emailFallback(link),
+      body: emailParagraph(intro) + emailNotice('What happens', what) + emailParagraph(cancel) + emailButton('Review or cancel', link),
       footer,
     }),
   };

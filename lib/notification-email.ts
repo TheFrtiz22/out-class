@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { emailButton, emailParagraph, emailSiteOrigin, emailTextFooter, transactionalEmailHtml } from "@/lib/transactional-email";
+import { emailButton, emailParagraph, emailSiteOrigin, emailTextFooter, emailUpdateList, transactionalEmailHtml } from "@/lib/transactional-email";
 import { listUnsubscribeHeaders } from "@/lib/email-unsubscribe";
 
 export const notificationEmailPayload = z.object({
@@ -32,24 +32,34 @@ export function buildNotificationEmail(input: { from: string; to: string; siteUr
     const subject = plainSubject(`Your decision from ${(decision.club?.name || "your club").slice(0,150)} is available`);
     return {from:input.from,to:input.to,subject,digest:false,categories:["DECISION"],
       text:`${subject}.\n\nSign in to review your decision.\n\nView Decision: ${href}\n\n${emailTextFooter(input.siteUrl)}`,
-      html:transactionalEmailHtml({title:"Your decision is available",preview:subject,siteUrl:input.siteUrl,category:"Recruitment",variant:"invitation",body:emailParagraph(subject+".")+emailParagraph("Sign in to OutClass to review your decision and review any next steps.")+emailButton("View Decision",href),footer:"Your decision is available only after signing in. Application-email preferences apply; your in-app decision remains available."})};
+      html:transactionalEmailHtml({title:"Your decision is available",preview:subject,siteUrl:input.siteUrl,context:decision.club?.name,body:emailParagraph("Sign in to OutClass to read it and see any next steps.")+emailButton("View Decision",href),footer:"For your privacy, the decision itself is never included in email."})};
   }
+  // Private message bodies, interview details and application decisions stay in-app.
+  const itemTitle = (item: typeof input.items[number]) => item.type === "DECISION" ? "Your decision is available" : item.type === "MESSAGE" ? "New private message" : item.title;
+  const updates = () => emailUpdateList(input.items.map(item => ({
+    label: item.club?.name || "OutClass", title: itemTitle(item), details: item.panelSchedule?.details,
+    link: item.type === "DECISION" ? { label: "View Decision", href: decisionHref(item.href) } : item.panelSchedule ? { label: "View my interview schedule", href: panelHref(item.panelSchedule.href) } : undefined,
+  })));
+  const panelHref = (value: string) => new URL(z.string().regex(/^\/settings\/interviews\?clubId=[\da-f-]{36}&roundId=[\da-f-]{36}$/i).parse(value), emailSiteOrigin(input.siteUrl)).href;
+  const inbox = new URL("/inbox", emailSiteOrigin(input.siteUrl)).href;
+  // Inbox lists show this after the subject, so it names the updates instead of repeating a slogan.
+  const preview = itemTitle(input.items[0]) + (input.items.length > 1 ? `, and ${input.items.length - 1} more` : "");
   const panels=input.items.flatMap(item=>item.panelSchedule?[item.panelSchedule]:[])
   if(panels.length){
-    const path=(value:string)=>new URL(z.string().regex(/^\/settings\/interviews\?clubId=[\da-f-]{36}&roundId=[\da-f-]{36}$/i).parse(value),emailSiteOrigin(input.siteUrl)).href
-    const subject=input.digest?"Your daily OutClass updates":"Your interview panel schedule changed",preferences=new URL("/inbox?tab=preferences",emailSiteOrigin(input.siteUrl)).href
-    const text=input.items.map(item=>item.panelSchedule?`${item.club?.name??"OutClass"}: ${item.title}\n${item.panelSchedule.details.join("\n")}\nView my interview schedule: ${path(item.panelSchedule.href)}`:item.type==="DECISION"?`Your decision from ${item.club?.name??"your club"} is available.\nView Decision: ${decisionHref(item.href)}`:`${item.club?.name??"OutClass"}: ${item.type==="MESSAGE"?"New private message":item.title}`).join("\n\n")
-    return{from:input.from,to:input.to,subject,digest:input.digest,categories:[...new Set(input.items.map(item=>item.type))],...unsubscribeHeaders(input,false),panelSchedules:panels.map(p=>({notificationId:p.notificationId,signature:p.signature})),text:`${subject}\n\n${text}\n\n${emailTextFooter(input.siteUrl)}`,html:transactionalEmailHtml({title:subject,preview:"Your approved interview assignments",siteUrl:input.siteUrl,category:"Interview panels",variant:"welcome",body:input.items.map(item=>item.type==="DECISION"?emailParagraph(`Your decision from ${item.club?.name??"your club"} is available.`)+emailButton("View Decision",decisionHref(item.href)):emailParagraph(`${item.club?.name??"OutClass"}: ${item.type==="MESSAGE"?"New private message":item.title}`)+(item.panelSchedule?item.panelSchedule.details.map(line=>emailParagraph(line,true)).join("")+emailButton("View my interview schedule",path(item.panelSchedule.href)):"" )).join("")+emailButton("Email preferences",preferences),footer:"Only explicitly published panels appear in this schedule. Your OutClass email preferences apply."})}
+    const solo=!input.digest&&input.items.length===1
+    const subject=input.digest?"Your daily OutClass updates":"Your interview panel schedule changed"
+    const text=input.items.map(item=>item.panelSchedule?`${item.club?.name??"OutClass"}: ${item.title}\n${item.panelSchedule.details.join("\n")}\nView my interview schedule: ${panelHref(item.panelSchedule.href)}`:item.type==="DECISION"?`Your decision from ${item.club?.name??"your club"} is available.\nView Decision: ${decisionHref(item.href)}`:`${item.club?.name??"OutClass"}: ${item.type==="MESSAGE"?"New private message":item.title}`).join("\n\n")
+    return{from:input.from,to:input.to,subject,digest:input.digest,categories:[...new Set(input.items.map(item=>item.type))],...unsubscribeHeaders(input,false),panelSchedules:panels.map(p=>({notificationId:p.notificationId,signature:p.signature})),text:`${subject}\n\n${text}\n\n${emailTextFooter(input.siteUrl)}`,html:transactionalEmailHtml({title:subject,preview,siteUrl:input.siteUrl,context:solo?input.items[0].club?.name||"OutClass":undefined,body:solo?emailParagraph(panels[0].details.join("\n"))+emailButton("View my interview schedule",panelHref(panels[0].href)):updates()+emailButton("Open your inbox",inbox),footer:"Only published interview panels appear here. This is an automated OutClass notification."})}
   }
-  const href = new URL("/inbox", emailSiteOrigin(input.siteUrl)).href;
-  const preferences = new URL("/inbox?tab=preferences", input.siteUrl).href;
   const announcement = !input.digest && input.items.length === 1 && input.items[0].type === "ANNOUNCEMENT";
   const subject = plainSubject(input.digest ? "Your daily OutClass updates" : announcement ? `New announcement from ${input.items[0].club?.name || "OutClass"}` : "You have an OutClass update");
-  // Private message bodies, interview details and application decisions stay in-app.
+  const single = !input.digest && input.items.length === 1 ? input.items[0] : null;
   const summary = input.items.map(item => item.type === "DECISION" ? `Your decision from ${item.club?.name || "your club"} is available.\nView Decision: ${decisionHref(item.href)}` : `${item.club?.name || "OutClass"}: ${item.type === "MESSAGE" ? "New private message" : item.title}`).join("\n");
   return { from: input.from, to: input.to, subject, digest: input.digest, categories: [...new Set(input.items.map(item => item.type))], ...unsubscribeHeaders(input, announcement),
-    text: `${subject}\n\n${summary}\n\nRead your updates: ${href}\n${emailTextFooter(input.siteUrl)}`,
-    html: transactionalEmailHtml({ title: subject, preview: "Your campus, connected.", siteUrl: input.siteUrl, category: "Your OutClass updates", variant: "welcome", body: input.items.map(item => item.type === "DECISION" ? emailParagraph(`Your decision from ${item.club?.name || "your club"} is available.`) + emailButton("View Decision", decisionHref(item.href)) : emailParagraph(`${item.club?.name || "OutClass"}: ${item.type === "MESSAGE" ? "New private message" : item.title}`)).join("") + emailButton("Open your inbox", href) + emailButton("Email preferences", preferences), footer: "This is an automated OutClass notification. You can manage optional email updates in your OutClass preferences." }),
+    text: `${subject}\n\n${summary}\n\nRead your updates: ${inbox}\n${emailTextFooter(input.siteUrl)}`,
+    html: transactionalEmailHtml({ title: single ? itemTitle(single) : subject, context: single ? single.club?.name || "OutClass" : undefined, preview, siteUrl: input.siteUrl,
+      body: (single ? emailParagraph(single.type === "MESSAGE" ? "Open your inbox to read it." : announcement ? "Read the full announcement in your inbox." : "See the details in your inbox.") : updates()) + emailButton("Open your inbox", inbox),
+      footer: "This is an automated OutClass notification. Choose which emails you get in Email preferences below." }),
   };
 }
 export class NotificationDeliveryError extends Error {

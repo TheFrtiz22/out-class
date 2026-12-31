@@ -64,3 +64,21 @@ test('canonical club asset references in invitation artwork use proxy delivery r
   assert.ok(!email.html.includes(site + '/club-assets/'));
   assert.ok(!email.html.includes('/storage/v1/'));
 });
+
+test('notification emails lead with the news, carry one button, and escape every row', () => {
+  const { buildNotificationEmail } = load('lib/notification-email.ts');
+  const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, club = { name: '<Club>' };
+  const decision = { type: 'DECISION', title: 'Accepted', club, href: `/applications/${id(1)}/decision` };
+  const panel = { type: 'INTERVIEW', title: 'Interview panel schedule updated', club, panelSchedule: { notificationId: id(2), signature: 'a'.repeat(64), href: `/settings/interviews?clubId=${id(3)}&roundId=${id(4)}`, details: ['<Round>', 'Room 1'] } };
+  const build = (items, digest = false) => buildNotificationEmail({ from: 'n@out-class.net', to: 's@virginia.edu', siteUrl: site, digest, items }).html;
+  const heading = html => html.match(/<h1[^>]*>(.*?)<\/h1>/)[1], buttons = html => html.match(/class="cta"/g).length;
+  const announcement = { type: 'ANNOUNCEMENT', title: 'Info session <moved>', club };
+  assert.equal(heading(build([announcement])), 'Info session &lt;moved&gt;');
+  assert.equal(heading(build([{ type: 'MESSAGE', title: 'secret body', club }])), 'New private message');
+  for (const html of [build([announcement]), build([decision]), build([panel]), build([announcement, decision, panel], true), build([{ type: 'MESSAGE', title: 'secret body', club }, announcement], true)]) {
+    assert.equal(buttons(html), 1); assert.ok(html.includes('&lt;Club&gt;')); assert.ok(!html.includes('<Club>') && !html.includes('<Round>'));
+    assert.ok(!html.includes('secret body')); assert.ok(!html.includes('Accepted'));
+  }
+  const digest = build([announcement, decision, panel], true);
+  assert.ok(digest.includes(`href="${site}/applications/${id(1)}/decision"`)); assert.ok(digest.includes(`clubId=${id(3)}&amp;roundId=${id(4)}`));
+});

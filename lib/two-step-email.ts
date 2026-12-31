@@ -1,4 +1,4 @@
-import { emailButton, emailFallback, emailParagraph, emailSiteOrigin, transactionalEmailHtml } from '@/lib/transactional-email';
+import { emailButton, emailParagraph, emailSiteOrigin, transactionalEmailHtml } from '@/lib/transactional-email';
 
 /** Sent when two-step sign-in is turned on or off. Carries no code, secret or bearer link. */
 export function twoStepNoticeEmail(input: { enabled: boolean; siteUrl: string }) {
@@ -12,7 +12,7 @@ export function twoStepNoticeEmail(input: { enabled: boolean; siteUrl: string })
     subject: input.enabled ? 'Two-step sign-in is on' : 'Two-step sign-in is off',
     text: `${intro}\n\nReview your account security:\n${link}\n\n${footer}`,
     html: transactionalEmailHtml({ title: input.enabled ? 'Two-step sign-in is on' : 'Two-step sign-in is off', category: 'Your account / Security', variant: 'security', preview: intro, siteUrl: origin,
-      body: emailParagraph(intro) + emailButton('Review account security', link) + emailFallback(link),
+      body: emailParagraph(intro) + emailButton('Review account security', link),
       footer,
     }),
   };
