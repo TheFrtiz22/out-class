@@ -933,6 +933,14 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - 1,112 related unit tests pass, 16 skipped (need a database). 48 voting browser tests pass. Typecheck, lint, test:migrations and build pass. The complete suite runs in CI only.
 - Not verified: production or staging.
 
+## 2026-12-30 — Mobile app redesign (`mobile/redesign-ui`)
+
+- Mobile suite 894/894, both mobile typechecks, `styles/tokens.css` unchanged from the generator, 120/120 of the root tests that read `mobile/`, `packages/shared` or `.claude`, and an iOS bundle export pass. The complete root suite runs in CI.
+- Text contrast is checked in both schemes on every surface (4.5:1 for text, 3:1 for outlines and the focus ring).
+- Looked at in a browser with made-up data at 320, 402, 466 × 678 (closed Duo), 951 × 669 and 669 × 951 (open Duo) and both iPad orientations.
+- Later rounds on the iPhone Duo, iPad and iPhone simulators (iOS 27.2, last at 0c326715): Duo freeze 0 of 20, opening animation plays, keyboard gap right in 30 of 30. Mobile suite 902/902.
+- Not verified: a real phone; the reset-password and two-step forms with the keyboard up.
+
 ## 2026-12-30 — Website simplified (`ui/simplify-web`)
 
 - 549 support texts rewritten: 8,010 to 4,728 words in them, 16,360 to 12,737 across the signed-in website. Same actions, permissions and data; no schema change.

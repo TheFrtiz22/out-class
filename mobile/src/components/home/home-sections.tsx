@@ -1,7 +1,6 @@
-import { resolveTheme } from "@outclass/shared/tokens";
 import { Image } from "expo-image";
 import { useState, type ReactNode } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { clubImage } from "~/components/explore/directory";
 import type { IconComponent } from "~/components/icon-factory";
 import { ChevronRight, Gavel, Megaphone, Plus, Users, Video } from "~/components/icons";
@@ -11,6 +10,7 @@ import { Card, Chip, ClubMark, Divider, Press, RoleBadge, SectionHeader, TARGET,
 import { config } from "~/lib/config";
 import { addDays, eastern, easternDateKey, toInstant } from "~/lib/eastern";
 import { type HomeHero, applicationDue } from "~/lib/home-priority";
+import { useLayoutClass } from "~/lib/layout";
 import { useApiQuery } from "~/lib/query";
 import { useTheme } from "~/lib/theme";
 import type { CalendarEvent, HomeApplication, Me, Membership, StudentApplication, TaskNotification } from "~/lib/types";
@@ -47,17 +47,20 @@ function Heading({ title, action, onAction, testID, right }: { title: string; ac
 
 // ---- Hero ---------------------------------------------------------------------------------------
 
+/** The home-screen icon's own OC, so the card and the icon always match. Its drawing fills about two thirds of its box. */
+const MONOGRAM = require("../../../assets/icon/OutClass.icon/Assets/oc.svg");
+
 /**
- * The one thing that needs the person most, in a card drawn in the opposite scheme (cream on the dark
- * app, navy on the light one) so it stands out from everything under it.
+ * The one thing that needs the person most, on OutClass navy in both schemes, with the monogram pressed faintly into
+ * the corner like a bookplate. It is the only navy panel in the content, so it stands out from everything under it.
  */
 export function HomeHeroCard({ hero, now, onOpen, eventRoute, eventAction, taskRoute }: {
   hero: HomeHero; now: Date; onOpen: (route: Route) => void;
   eventRoute: (event: CalendarEvent) => Route; eventAction: (route: Route) => string; taskRoute: (task: TaskNotification) => Route;
 }) {
-  const { dark, radius } = useTheme();
-  const inverse = resolveTheme(dark ? "light" : "dark").colors;
-  const accent = inverse.brandInk;
+  const { colors, radius } = useTheme();
+  // On a wide screen a full-width button is a stripe, not a target: the actions keep their own size there.
+  const wide = useLayoutClass() === "regular";
   let eyebrow = "", corner = "", title = "", detail = "", segments: { done: number; total: number } | null = null;
   let primary: { label: string; route: Route }, secondary: { label: string; route: Route } | null = null;
   if (hero.kind === "application") {
@@ -102,19 +105,20 @@ export function HomeHeroCard({ hero, now, onOpen, eventRoute, eventAction, taskR
   }
   return (
     <View testID="home-hero" accessibilityLabel={`${eyebrow}. ${title}${detail ? `. ${detail}` : ""}`}
-      style={{ backgroundColor: inverse.card, borderRadius: radius.lg + 4, padding: 20, gap: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: inverse.border }}>
+      style={{ backgroundColor: colors.rail, borderRadius: radius.xl2, padding: wide ? 28 : 20, gap: wide ? 16 : 14, overflow: "hidden" }}>
+      <Image source={MONOGRAM} accessible={false} contentFit="contain" style={{ position: "absolute", right: -40, top: -36, width: 290, height: 290, opacity: 0.06 }} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text variant="eyebrow" color={accent} style={{ flex: 1 }} numberOfLines={1}>{eyebrow}</Text>
-        {corner ? <Text variant="small" color={inverse.mutedForeground}>{corner}</Text> : null}
+        <Text variant="eyebrow" color={colors.schoolAccentOnDark} style={{ flex: 1 }} numberOfLines={1}>{eyebrow}</Text>
+        {corner ? <Text variant="small" color={colors.railMuted}>{corner}</Text> : null}
       </View>
       <View style={{ gap: 4 }}>
-        <Text variant="title" color={inverse.foreground} numberOfLines={3}>{title}</Text>
-        {detail ? <Text variant="body" color={inverse.mutedForeground} numberOfLines={2}>{detail}</Text> : null}
+        <Text variant="title" color={colors.railText} numberOfLines={3}>{title}</Text>
+        {detail ? <Text variant="body" color={colors.railMuted} numberOfLines={2}>{detail}</Text> : null}
       </View>
-      {segments ? <Progress done={segments.done} total={segments.total} filled={inverse.foreground} empty={inverse.border} /> : null}
+      {segments ? <Progress done={segments.done} total={segments.total} filled={colors.schoolAccentOnDark} empty={colors.railRule} /> : null}
       <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
-        <HeroButton testID="home-hero-primary" label={primary.label} onPress={() => onOpen(primary.route)} background={inverse.primary} color={inverse.primaryForeground} border={inverse.primary} grow />
-        {secondary ? <HeroButton testID="home-hero-secondary" label={secondary.label} onPress={() => onOpen(secondary!.route)} background="transparent" color={inverse.foreground} border={inverse.border} /> : null}
+        <HeroButton testID="home-hero-primary" label={primary.label} onPress={() => onOpen(primary.route)} background={colors.railText} color={colors.schoolPrimary} border={colors.railText} grow={!wide} />
+        {secondary ? <HeroButton testID="home-hero-secondary" label={secondary.label} onPress={() => onOpen(secondary!.route)} background="transparent" color={colors.railText} border={colors.railRule} /> : null}
       </View>
     </View>
   );
@@ -124,7 +128,7 @@ function HeroButton({ label, onPress, background, color, border, grow, testID }:
   const { radius } = useTheme();
   return (
     <Press testID={testID} onPress={onPress} accessibilityLabel={label}
-      style={{ flexGrow: grow ? 1 : 0, minHeight: TARGET + 8, paddingHorizontal: 20, borderRadius: radius.full, backgroundColor: background, borderWidth: 1, borderColor: border, alignItems: "center", justifyContent: "center" }}>
+      style={{ flexGrow: grow ? 1 : 0, minHeight: TARGET + 8, paddingHorizontal: 22, borderRadius: radius.full, backgroundColor: background, borderWidth: 1, borderColor: border, alignItems: "center", justifyContent: "center" }}>
       <Text variant="button" color={color} numberOfLines={1}>{label}</Text>
     </Press>
   );
@@ -192,6 +196,9 @@ export function LeadingSection({ memberships, profile, overviews, now, onOpen }:
 
 function LeadingClub({ membership, tools, overview, now, onOpen }: { membership: Membership; tools: LeaderTools; overview: LeaderOverview | undefined; now: Date; onOpen: (route: Route) => void }) {
   const { colors } = useTheme();
+  // Half of the unfolded Duo held upright: the faces, the count and the review badge don't all fit.
+  const { width } = useWindowDimensions(), regular = useLayoutClass() === "regular";
+  const tight = regular && width < 800;
   const clubId = membership.clubId;
   const pipeline = useApiQuery<PipelinePage>("leader.pipelinePage", { clubId, query: { query: "" } }, { scope: "leader", enabled: tools.applicants, staleTime: 60_000 });
   const announcements = useApiQuery<Announcement[]>("leader.announcements", { clubId }, { scope: "leader", enabled: tools.announce, staleTime: 60_000 });
@@ -207,7 +214,7 @@ function LeadingClub({ membership, tools, overview, now, onOpen }: { membership:
   const go = (pathname: string) => onOpen({ pathname, params: { clubId } });
   const rows: { key: keyof LeaderTools; icon: IconComponent; title: string; detail: ReactNode; label: string; badge?: string; path: string }[] = [];
   if (tools.applicants) rows.push({ key: "applicants", icon: Users, title: "Applicants", label: names, badge: pending ? `${pending} to review` : undefined, path: "/leader/[clubId]/applicants",
-    detail: <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>{people.length ? <Avatars people={pending ? people.slice(0, 2) : people} /> : null}
+    detail: <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>{people.length && !(tight && pending) ? <Avatars people={pending ? people.slice(0, 2) : people} /> : null}
       {/* Beside the review badge there is no room for names, so the row gives the count instead of cutting them off. */}
       <Text variant="small" numberOfLines={1} style={{ flexShrink: 1 }}>{pending && people.length ? `${total} total` : names}</Text></View> });
   if (tools.interviews) {
@@ -418,7 +425,7 @@ export function TasksList({ tasks, now, onOpen, routeFor }: { tasks: TaskNotific
                 <ClubMark name={task.club} color={task.color} logoUrl={task.logoUrl} size={40} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text variant="bodyStrong" numberOfLines={2}>{task.title}</Text>
-                  <Text variant="small" numberOfLines={1}>{detail}</Text>
+                  <Text variant="small" numberOfLines={2}>{detail}</Text>
                 </View>
                 {task.read ? <ChevronRight size={18} color={colors.mutedForeground} /> : <Chip label="New" tone="brand" />}
               </Press>

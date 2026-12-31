@@ -1,4 +1,5 @@
 import * as WebBrowser from "expo-web-browser";
+import { Linking } from "react-native";
 import { api } from "~/lib/api";
 import { config } from "~/lib/config";
 
@@ -196,8 +197,15 @@ export async function openOnWeb(href: string): Promise<boolean> {
   try { await WebBrowser.openBrowserAsync(url); return true; } catch { return false; }
 }
 
-/** An outside address a club supplied (a meeting resource, a LinkedIn profile). http(s) only. */
+/** Sites whose own app, or the person's signed-in browser, shows the page. The in-app browser shares neither sign-in, so LinkedIn answers with its sign-in wall there. */
+const SIGNED_IN_SITE = /^https?:\/\/(?:[a-z0-9-]+\.)*(?:linkedin|instagram)\.com(?:[/:?#]|$)/i;
+
+/** An outside address a person or club supplied (a meeting resource, a LinkedIn profile). http(s) only. */
 export async function openExternal(url: string): Promise<boolean> {
   if (!/^https?:\/\//i.test(url)) return false;
+  if (SIGNED_IN_SITE.test(url)) {
+    // The apps claim the www address; the bare one only reaches it by a redirect, which iOS keeps in the browser.
+    try { await Linking.openURL(url.replace(/^https?:\/\/(?=(?:linkedin|instagram)\.com)/i, "https://www.")); return true; } catch { /* Nothing took the link: use the in-app browser. */ }
+  }
   try { await WebBrowser.openBrowserAsync(url); return true; } catch { return false; }
 }
