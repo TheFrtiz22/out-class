@@ -72,6 +72,17 @@ test('slide model: every enabled field in full, nothing cut, no details button n
  assert.equal(model.balanceColumns([m.notes[0]]).length,1);
 });
 
+test('slide model: a thought budget cuts only long interviewer thoughts and says so; without one everything is whole',()=>{
+ const words=(m,key)=>m.notes.find(n=>n.key===key).paragraphs.map(p=>p.text);
+ const whole=model.slideModel(data(),{projector:true}),cut=model.slideModel(data(),{projector:true,thoughtChars:400});
+ assert.equal(whole.shortened,undefined);assert.equal(words(whole,'finalInterviewThoughts')[0],longThought);
+ assert.equal(cut.shortened,true);const [long,short]=words(cut,'finalInterviewThoughts');
+ assert.ok(long.length<=400&&long.endsWith('…')&&longThought.startsWith(long.slice(0,-1)),'cut at a word, with an ellipsis');
+ assert.equal(short,'Strongest fit answer of the day.','a short thought is whole');
+ assert.deepEqual(words(cut,'resumeHighlight'),words(whole,'resumeHighlight'),'other fields are never cut');
+ assert.equal(model.slideModel(data(),{projector:true,thoughtChars:5000}).shortened,undefined);
+});
+
 test('slide model: scholar status only when the server returned it for a requested field',()=>{
  const off=model.slideModel(data({requestedFields:['name','major'],scholarStatus:undefined}));
  assert.equal(off.profile.some(p=>p.field==='scholarStatus'),false);

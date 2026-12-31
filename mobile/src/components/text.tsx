@@ -43,7 +43,7 @@ export function Text({ variant = "body", color, align, style, maxFontSizeMultipl
     <NativeText
       maxFontSizeMultiplier={maxFontSizeMultiplier ?? (large ? 1.5 : 2.2)}
       {...rest}
-      style={[own, roomForTails(StyleSheet.flatten(own))]}
+      style={[own, roomForTails(StyleSheet.flatten(own) ?? {})]}
     />
   );
 }
