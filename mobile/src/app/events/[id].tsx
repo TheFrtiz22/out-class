@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Linking, View } from "react-native";
 import { useIsAlumni } from "~/components/alumni-banner";
+import { BlockClubSheet, type BlockTarget } from "~/components/block-club";
 import { addEventToCalendar, addedToCalendar, calendarMessages, type CalendarOutcome } from "~/components/explore/calendar";
 import { clubImage, eventDateLabel, eventScheduleLabel, eventSharePath, eventTimeLabel } from "~/components/explore/directory";
 import { BookmarkFilled } from "~/components/explore/event-card";
@@ -44,6 +45,7 @@ export default function EventDetail() {
   const [sharing, setSharing] = useState(false);
   const [calendar, setCalendar] = useState<CalendarOutcome | "failed" | null>(null);
   const [adding, setAdding] = useState(false);
+  const [blocking, setBlocking] = useState<BlockTarget | null>(null);
   const [now] = useState(() => Date.now());
 
   const refresh = () => Promise.all([detail.refetch(), saves.query.refetch(), queryClient.invalidateQueries({ queryKey: ["events.rsvp", { eventId: id }] })]);
@@ -110,6 +112,7 @@ export default function EventDetail() {
             </View>
           ) : null}
         </View>
+        <Button full variant="ghost" label={`Block ${event.clubName}`} testID="event-block" onPress={() => setBlocking({ id: event.clubId, name: event.clubName })} />
         <ShareSheet open={sharing} onClose={() => setSharing(false)} target={{ path: eventSharePath(event.id), title: event.title, text: `${event.title} (${when}), hosted by ${event.clubName}`, subtitle: `Hosted by ${event.clubName} · ${when}` }} />
       </>
     );
@@ -118,7 +121,8 @@ export default function EventDetail() {
   return (
     <View style={{ flex: 1 }}>
       <ScreenScroll top={top} onRefresh={refresh} testID="event-screen">{body}</ScreenScroll>
-      <Header title="Event" back actions={event ? <ReportButton target={{ type: "event", id: event.id }} subject="this event" /> : undefined} />
+      <Header title="Event" back actions={event ? <ReportButton target={{ type: "event", id: event.id }} subject="this event" club={{ id: event.clubId, name: event.clubName }} /> : undefined} />
+      <BlockClubSheet club={blocking} onClose={() => setBlocking(null)} onBlocked={() => { if (router.canGoBack()) router.back(); else router.replace("/events"); }} />
       {notice.element}
     </View>
   );

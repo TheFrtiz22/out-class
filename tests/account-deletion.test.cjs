@@ -228,7 +228,7 @@ function procedureHarness({ apps = [], members = [], authFails = 0, txFails = fa
     if (model === 'importedApplication' && name === 'findMany') return [];
     return { count: 1 };
   };
-  const models = ['importedApplication', 'studentProfile', 'eventRsvp', 'importedEventRsvp', 'savedCampusEvent', 'corkboardClub', 'userTutorial', 'userAvailability', 'studentInterestProfile', 'resumeSummary', 'editorDraft', 'calendarFeedToken', 'webPushSubscription', 'meetingCheckInPass', 'recipientGroupEntry', 'userNotification', 'notificationEmailDelivery', 'userNotificationPreference', 'clubConversation', 'taskAssignment', 'clubTask', 'clubClaim', 'adminElevationChallenge', 'platformAdmin', 'rosterImportRow', 'application', 'applicationAnswer', 'clubMember', 'platformReport'];
+  const models = ['importedApplication', 'studentProfile', 'eventRsvp', 'importedEventRsvp', 'savedCampusEvent', 'corkboardClub', 'clubBlock', 'userTutorial', 'userAvailability', 'studentInterestProfile', 'resumeSummary', 'editorDraft', 'calendarFeedToken', 'webPushSubscription', 'meetingCheckInPass', 'recipientGroupEntry', 'userNotification', 'notificationEmailDelivery', 'userNotificationPreference', 'clubConversation', 'taskAssignment', 'clubTask', 'clubClaim', 'adminElevationChallenge', 'platformAdmin', 'rosterImportRow', 'application', 'applicationAnswer', 'clubMember', 'platformReport'];
   const auditModel = { create: async ({ data }) => { audit.push(data); }, findMany: async ({ where }) => audit.filter(r => r.targetId === where.targetId && r.action === where.action) };
   const db = {
     $transaction: async fn => {

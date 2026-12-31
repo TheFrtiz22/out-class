@@ -11,12 +11,14 @@ import { CONTACT_EMAIL, INDEPENDENCE_NOTE, emailSupport, openLegalPage } from "~
 import { type AppearancePreference, useTheme } from "~/lib/theme";
 
 // The web's Settings overview (lib/settings-navigation.ts `personalSettingsSections`), same labels and descriptions.
+// Blocked clubs is the app's own (App Store 1.2).
 const sections = [
   { id: "account", label: "Account & Security", description: "Your sign-in information and account security.", route: "/settings/account" },
   { id: "notifications", label: "Notifications", description: "Choose which club updates and reminders reach your email.", route: "/settings/notifications" },
   { id: "availability", label: "Availability", description: "Keep one availability schedule across all your clubs.", route: "/settings/availability" },
   { id: "interests", label: "Interests", description: "What you’re into, so we can suggest clubs. Only you see this.", route: "/settings/interests" },
   { id: "interviews", label: "Interview schedule", description: "Your approved interview panels across all your clubs.", route: "/settings/interviews" },
+  { id: "blocked", label: "Blocked clubs", description: "Clubs you’ve hidden from Explore and your inbox.", route: "/settings/blocked-clubs" },
 ] as const;
 
 // The external-link icon says a row opens the website; `hint` says the same to a screen reader.

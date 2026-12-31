@@ -86,6 +86,17 @@ export const resolveViewerSchool = cache(async (): Promise<SchoolScope> => {
 })
 
 /**
+ * The clubs the viewer has blocked (actions/club-blocks.ts), left out of every list they browse: the
+ * directory, saved clubs, search and the event board. Applied after any cache shared between viewers.
+ * Signed-out viewers have none.
+ */
+export const viewerBlockedClubIds = cache(async (): Promise<string[]> => {
+  const userId = await viewerUserId()
+  if (!userId) return []
+  return (await prisma.clubBlock.findMany({ where: { userId }, select: { clubId: true } })).map(row => row.clubId)
+})
+
+/**
  * The host-named school (or the launch school). Use it for every response a shared cache may hold
  * (sitemap, share-card images, publicly cached assets): those must never depend on the viewer.
  */

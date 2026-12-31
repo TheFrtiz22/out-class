@@ -5,7 +5,7 @@ import { graduateClubAccess, readGraduation, type GraduationReader } from "@/lib
 import { prisma } from "@/utils/prisma"
 import { requireAuth } from "@/utils/auth"
 import { searchPublicClubIds } from "@/actions/typesense-search"
-import { resolveViewerSchool } from "@/utils/school-scope"
+import { resolveViewerSchool, viewerBlockedClubIds } from "@/utils/school-scope"
 
 export type WorkspaceSearchResult = {
   id: string
@@ -38,13 +38,13 @@ export async function searchWorkspace(
   const graded = await Promise.all(memberships.map((member) => graduateClubAccess(prisma, member, read)))
   const clubIds = graded.filter((member) => hasPermission(member, "applicants.identify")).map((item) => item.clubId)
   const contains = { contains: text, mode: "insensitive" as const }
-  const [typesenseClubIds, school] = await Promise.all([searchPublicClubIds(text), resolveViewerSchool()])
+  const [typesenseClubIds, school, blocked] = await Promise.all([searchPublicClubIds(text), resolveViewerSchool(), viewerBlockedClubIds()])
   // Public clubs are the viewer's school only; Typesense IDs are re-validated against it here.
   const [clubs, applications, applicants, rounds] = await Promise.all([
     prisma.club.findMany({
       where: typesenseClubIds === null
-        ? { schoolId: school.id, isDiscoverable: true, suspendedAt: null, OR: [{ name: contains }, { category: contains }] }
-        : { schoolId: school.id, isDiscoverable: true, suspendedAt: null, id: { in: typesenseClubIds.slice(0, 250) } },
+        ? { schoolId: school.id, isDiscoverable: true, suspendedAt: null, ...(blocked.length ? { id: { notIn: blocked } } : {}), OR: [{ name: contains }, { category: contains }] }
+        : { schoolId: school.id, isDiscoverable: true, suspendedAt: null, id: { in: typesenseClubIds.filter((id) => !blocked.includes(id)).slice(0, 250) } },
       select: { id: true, name: true, category: true },
       take: typesenseClubIds === null ? 6 : 250,
       orderBy: { name: "asc" },

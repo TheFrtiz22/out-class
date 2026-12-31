@@ -30,6 +30,7 @@ model User {
   interviewPanelGrants InterviewPanelAssignment[] @relation("InterviewPanelGrantor")
   interviewAnnotationRevisions InterviewAnnotationRevision[] @relation("InterviewAnnotationActor")
   corkboardClubs CorkboardClub[]
+  blockedClubs ClubBlock[]
   reviewObservations ApplicantObservation[]
   schoolIdentities SchoolIdentity[]
   rosterImports    RosterImport[]
@@ -170,6 +171,7 @@ model Club {
   profileFieldVisibility Json? // Leader-facing applicant profile fields; NULL uses defaults (GPA and LinkedIn off). See lib/profile-field-visibility.ts.
   reviewRubric Json? // Grading categories for applicant review; NULL = one Overall /10 category. See lib/review-rubric.ts.
   corkboardSaves CorkboardClub[]
+  blockedBy ClubBlock[]
   votingSessions VotingSession[]
   schoolId            String           @default("school-uva")
   school              School           @relation(fields: [schoolId], references: [id], onDelete: Restrict)
@@ -1604,6 +1606,19 @@ model CorkboardClub {
   clubId String
   club Club @relation(fields: [clubId], references: [id], onDelete: Cascade)
   savedAt DateTime @default(now())
+  @@id([userId, clubId])
+  @@index([clubId])
+}
+
+/// Clubs a person has blocked (actions/club-blocks.ts): hidden from their discovery, and their
+/// announcements are not delivered. Private to that person: no club or leader read returns it.
+model ClubBlock {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clubId    String
+  club      Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
   @@id([userId, clubId])
   @@index([clubId])
 }
