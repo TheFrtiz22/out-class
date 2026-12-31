@@ -79,7 +79,7 @@ const event = (n: number, clubId: string, type: string, title: string, day: numb
 };
 const deadline = event(9, ids.consulting, "Deadline", "Northstar Consulting application due", 8, 23, 0, "", { startTime: iso(8, 23, 59), endTime: iso(8, 23, 59), time: "11:59 PM" });
 const agenda: AgendaEvent[] = [
-  event(1, ids.film, "Other", "Screening night", 0, 21, 90, "Library Theater", { response: "GOING" }),
+  event(1, ids.film, "Other", "Screening night", 1, 19, 90, "Library Theater", { response: "GOING" }),
   event(2, ids.outdoors, "Other", "Trip planning meeting", 5, 18, 60, "Student Center, Room 110"),
   event(3, ids.consulting, "Interest Meeting", "Information session", 6, 18, 60, "Student Center, Room 204", { response: "GOING" }),
   event(4, ids.debate, "Interview", "Interview: Open Floor Debate", 7, 15, 20, "Hall B, Room 12", { bookingSlotId: ids.slot(1), applicationId: ids.interview }),

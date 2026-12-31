@@ -1,4 +1,4 @@
-// Expo's own Metro defaults (monorepo aware), plus one fix.
+// Expo's own Metro defaults (monorepo aware), plus two changes.
 const { getDefaultConfig } = require("expo/metro-config");
 
 const config = getDefaultConfig(__dirname);
@@ -12,5 +12,9 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (MISSING.has(moduleName)) return { type: "empty" };
   return resolveRequest ? resolveRequest(context, moduleName, platform) : context.resolveRequest(context, moduleName, platform);
 };
+
+// Run a module the first time something in it is used, not when the file that imports it loads. Otherwise
+// opening the app runs nearly the whole bundle (every icon, all of Sentry, each tab) before the first frame.
+config.transformer.getTransformOptions = async () => ({ transform: { experimentalImportSupport: true, inlineRequires: true } });
 
 module.exports = config;
