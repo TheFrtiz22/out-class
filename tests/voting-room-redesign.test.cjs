@@ -24,7 +24,7 @@ test('light and dark projector text meets 4.5:1 on the slide background',()=>{
  // Dark: foreground, muted text and the accent (scholar status, target reached) on #0f1c2b.
  for(const fg of ['f6f5f1','b0c1cc','f3a274'])assert.ok(ratio(fg,'0f1c2b')>=4.5,`dark ${fg}`);
  // Light: UVA Blue, muted text and the small-text accent on the cream canvas.
- for(const fg of ['232d4b','52606d','a04d00'])assert.ok(ratio(fg,'f6f5f1')>=4.5,`light ${fg}`);
+ for(const fg of ['232d4b','52606d','a04d00'])assert.ok(ratio(fg,'efede6')>=4.5,`light ${fg}`);
 });
 
 test('round tracker counts: the whole round, each applicant once, and the target marker',()=>{

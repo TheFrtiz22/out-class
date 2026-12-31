@@ -74,14 +74,17 @@ test("a token change reaches both outputs", () => {
   assert.throws(() => render({ ...tokens, root: missing }), /does not define/)
 })
 
-test("the light theme resolves to the stylesheet's root values", () => {
-  assert.equal(light.colors.background, "#f6f5f1")
+test("the light theme keeps the school layer and uses the app's own limestone canvas", () => {
+  assert.equal(light.colors.background, "#e8e5dc")
+  assert.equal(light.colors.card, "#faf8f2")
   assert.equal(light.colors.foreground, "#232d4b")
-  assert.equal(light.colors.brandInk, "#a04d00")
-  assert.equal(light.colors.ring, "#c86400")
+  assert.equal(light.colors.ring, "#a04d00") // the web's lighter ring falls under 3:1 on the darker canvas
   assert.equal(light.colors.primary, "#232d4b")
   assert.equal(light.colors.overlay, "rgba(12,25,43,0.42)")
   assert.equal(light.colors.voteHeld, "#e57200")
+  for (const name of Object.keys(tokens.nativeLight)) assert.ok(name in tokens.root, `nativeLight --${name} overrides a root token`)
+  // Cards must stand off the canvas by tone, not only by a hairline.
+  assert.ok(contrast(light.colors.card, light.colors.background) >= 1.15)
 })
 
 test("lengths, type, motion and layers are derived from the raw CSS values", () => {
@@ -111,24 +114,19 @@ test("both themes are fully resolved colours React Native accepts", () => {
   assert.throws(() => shared.resolveTheme("light", "nowhere"), /Unknown school/)
 })
 
-test("the dark theme starts from the projector palette", () => {
-  for (const [name, value] of Object.entries(tokens.present)) {
-    if (!(name in tokens.dark)) continue // the projector's shadow aliases are not colours
-    // The projector's #e07a86 is 4.30:1 on --secondary/--accent; the app theme lightens it to clear 4.5:1 there.
-    if (name === "destructive") { assert.equal(tokens.dark[name], "#e4838e"); continue }
-    assert.equal(tokens.dark[name], value, `dark --${name} matches the projector theme`)
-  }
-  assert.equal(dark.colors.background, "#0f1c2b")
-  assert.equal(dark.colors.card, "#162638")
-  assert.equal(dark.colors.primary, "#f6f5f1")
+test("the dark theme is neutral graphite, with navy only on the rail", () => {
+  const spread = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return Math.max(...c) - Math.min(...c) }
+  for (const name of ["background", "card", "popover", "muted", "secondary", "accent", "border", "contentSoft"]) assert.ok(spread(dark.colors[name]) <= 8, `${name} ${dark.colors[name]} carries no blue cast`)
+  assert.ok(spread(dark.colors.rail) > 30, "the hero stays navy")
+  assert.equal(dark.colors.primary, "#f4f2ec")
   assert.equal(dark.colors.primaryForeground, "#232d4b")
-  assert.equal(dark.colors.ring, light.colors.ring)
+  assert.equal(dark.colors.ring, "#c86400")
   assert.equal(dark.colors.brandInk, "#f3a274")
   for (const name of Object.keys(tokens.dark)) assert.ok(name in tokens.root, `dark --${name} overrides a root token`)
 })
 
-test("dark theme text meets WCAG AA on every dark surface", () => {
-  const c = dark.colors
+for (const theme of [light, dark]) test(`${theme.scheme} theme text meets WCAG AA on every surface`, () => {
+  const c = theme.colors
   const surfaces = ["background", "card", "popover", "muted", "secondary", "accent", "contentSoft", "contentSoftBlue", "surfaceBlue", "surfaceSage", "surfaceLilac", "surfaceWarm", "brandSubtle", "errorSubtle", "successSubtle", "warningSubtle", "infoSubtle", "interviewSubtle"]
   const inks = ["foreground", "cardForeground", "popoverForeground", "secondaryForeground", "accentForeground", "mutedForeground", "brandInk", "destructive", "success", "warning", "info", "interview"]
   for (const surface of surfaces) {
@@ -139,16 +137,17 @@ test("dark theme text meets WCAG AA on every dark surface", () => {
   for (const [ink, fill] of [["primaryForeground", "primary"], ["destructiveForeground", "destructive"], ["railText", "rail"], ["railMuted", "rail"], ["railText", "railSelected"]]) assert.ok(contrast(c[ink], c[fill]) >= 4.5, `${ink} on ${fill}: ${contrast(c[ink], c[fill]).toFixed(2)}`)
   assert.ok(contrast(c.ring, c.focusHalo) >= 3)
   // Non-text UI parts: accent, the input outline and the vote segments against the canvas and cards.
-  for (const part of ["brandOrange", "input", "votePass", "voteFail", "voteHeld"]) for (const surface of ["background", "card"]) assert.ok(contrast(c[part], c[surface]) >= 3, `${part} on ${surface}: ${contrast(c[part], c[surface]).toFixed(2)}`)
+  // UVA orange is 2.6:1 on the light canvas, so in light it only ever fills or sits beside text; the ink carries the contrast.
+  for (const part of [...(theme === dark ? ["brandOrange", "voteHeld"] : ["brandInk", "voteMarker"]), "input", "votePass", "voteFail"]) for (const surface of ["background", "card"]) assert.ok(contrast(c[part], c[surface]) >= 3, `${part} on ${surface}: ${contrast(c[part], c[surface]).toFixed(2)}`)
 })
 
-test("the dark group is never emitted to the web stylesheet", () => {
+test("the app's own palettes are never emitted to the web stylesheet", () => {
   const emitted = new Set(WEB_GROUPS.flatMap(group => Object.values(tokens[group])).concat(Object.values(tokens.schools[tokens.defaultSchool])))
-  const darkOnly = [...new Set(Object.values(tokens.dark))].filter(value => !emitted.has(value))
-  assert.ok(darkOnly.length > 0, "the dark group adds values of its own")
-  for (const value of darkOnly) assert.ok(!css.includes(value), `${value} is not in styles/tokens.css`)
+  const nativeOnly = [...new Set([...Object.values(tokens.dark), ...Object.values(tokens.nativeLight)])].filter(value => !emitted.has(value))
+  assert.ok(nativeOnly.length > 0, "the native groups add values of their own")
+  for (const value of nativeOnly) assert.ok(!css.includes(value), `${value} is not in styles/tokens.css`)
   assert.ok(!/prefers-color-scheme|data-theme="dark"/.test(css))
-  const withoutDark = structuredClone(tokens); delete withoutDark.dark
+  const withoutDark = structuredClone(tokens); delete withoutDark.dark; delete withoutDark.nativeLight
   assert.equal(render(withoutDark), css)
 })
 

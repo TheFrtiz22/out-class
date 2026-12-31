@@ -11,7 +11,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
   return <html lang="en"><body className="bg-background text-foreground">
     <main className="mx-auto flex min-h-[80dvh] max-w-xl flex-col justify-center px-6 py-16">
       <h1 className="oc-page-title">We couldn’t load OutClass</h1>
-      <p role="alert" className="mt-4 text-sm leading-relaxed text-muted-foreground">Please try again. If the problem continues, reload the page.</p>
+      <p role="alert" className="mt-4 text-sm leading-relaxed text-muted-foreground">Try again, or reload the page.</p>
       <div className="mt-8 flex flex-wrap gap-3"><Button onClick={reset}>Try again</Button><Button variant="outline" asChild><Link href="/">Go to OutClass home</Link></Button></div>
     </main>
   </body></html>

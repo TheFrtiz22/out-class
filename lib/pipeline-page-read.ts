@@ -2,7 +2,7 @@ import { pagePipeline, type PipelinePageQuery } from "@/lib/pipeline-page"
 import { pipelineSummarySelect, pipelineSummaryProjection } from "@/lib/pipeline-summary"
 import type { Prisma } from "@prisma/client"
 import type { AppTransactionClient } from "@/utils/prisma"
-import type { pipelineDetailProjection } from "@/lib/pipeline-detail"
+import type { PipelineRow } from "@/lib/pipeline-detail"
 import type { ClubAccess } from "@/lib/permissions"
 import { restrictApplicationProfile, withoutHiddenProfileFilters, type ProfileFieldVisibility } from "@/lib/profile-field-visibility"
 
@@ -39,13 +39,13 @@ export async function readPipelineMetadata(tx: AppTransactionClient, where: Pris
 
 export async function readPipelinePage(tx: AppTransactionClient, where: Prisma.ApplicationWhereInput,
   member: Member, rounds: Rounds, query: PipelinePageQuery, scope: string,
-  hydrate: (ids: string[]) => Promise<ReturnType<typeof pipelineDetailProjection>[]>,
+  hydrate: (ids: string[]) => Promise<PipelineRow[]>,
   roundPrivacy: ReadonlyMap<string, boolean>, profileFields?: ProfileFieldVisibility) {
   const ranked = await readPipelineMetadata(tx, where, member, query, roundPrivacy, profileFields)
   const page = pagePipeline({ rounds, genderCounts: null, applications: ranked }, profileFields ? withoutHiddenProfileFilters(query, profileFields) : query, member.id, member.userId, scope)
   const ids = page.applications.map(app => app.id)
-  // The visible page is the unit of hydration. Reuse its canonical detail
-  // fields on opening; do not add a second detail request after this guard.
+  // The visible page is the unit of hydration, with list fields only. The
+  // review reads an applicant's essays and full profile fresh on opening.
   const details = ids.length ? await hydrate(ids) : []
   const byId = new Map(details.map(app => [app.id, app]))
   const applications = ids.map(id => {

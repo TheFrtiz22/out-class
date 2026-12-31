@@ -1,4 +1,5 @@
 "use server"
+import { reviewTransactionLimits } from "@/lib/review-transaction-limits"
 import { assertGraduateMayOperate } from "@/lib/graduate-access"
 import { z } from "zod"
 import { prisma } from "@/utils/prisma"
@@ -43,7 +44,7 @@ async function getApplicantRecusalsCommand(input: unknown) {
       canManage: lead,
       recused: lead ? rows.map(r => ({ memberId: r.memberId, name: profileName(r.member.user.studentProfile) })) : [],
     }
-  })
+  }, reviewTransactionLimits)
 }
 
 export async function setApplicantRecusal(input: unknown) {

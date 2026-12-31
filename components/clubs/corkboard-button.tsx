@@ -69,7 +69,7 @@ export function CorkboardButton({ club, mode = "save", className = "w-full", var
     {error && <p role="status" className="text-sm text-destructive">{error}<Button type="button" variant="link" size="sm" className="ml-2 h-auto min-h-11 px-0" onClick={() => void refresh()}>Retry</Button></p>}
     {prompt && <JoinPromptDialog open onOpenChange={open => { if (!open) setPrompt(null) }}
       title={`Save ${club.name}`}
-      description="Create a free OutClass account to save this club and keep its events, deadlines and application in one place. You’ll come right back here."
+      description="Create a free account to save this club. You’ll come right back here."
       returnPath={prompt} />}
   </div>
 }

@@ -30,12 +30,12 @@ export function ScreeningDashboardView({ clubId, onReview }: { clubId?: string; 
     }).catch(() => { if (current) setError(true) })
     return () => { current = false }
   }, [clubId, reload])
-  if (!clubId) return <p className="py-6 text-sm text-muted-foreground">Open Review Tools from a club you manage to set its recruiting rules.</p>
+  if (!clubId) return <p className="py-6 text-sm text-muted-foreground">Open a club you manage to set its rules.</p>
   if (error) return <div role="alert" className="py-6"><p>Rules could not be loaded. Check your access and try again.</p><Button onClick={() => setReload(n => n + 1)}>Retry</Button></div>
   if (!data) return <LoadingState label="Loading recruiting rules…" layout="form" rows={3} />
   const round = data.rounds.find(round => round.id === roundId)
   return <div className="space-y-6 py-6">
-    <p className="border-l-2 border-brand-orange pl-3 text-sm text-muted-foreground">Saved rules suggest candidates for rejection review. Only an explicit action applies flags. Application decisions never change here and no messages are sent.</p>
+    <p className="border-l-2 border-brand-orange pl-3 text-sm text-muted-foreground">Rules flag applicants for you to check. They never reject or message anyone.</p>
     <div className="space-y-2"><span id="rule-round-label" className="block text-sm font-medium">Recruitment round</span>
     <PillGroup label="Rule round" value={roundId} onChange={async next => {
       if (document.querySelector('[data-saving="true"]')) return
@@ -99,16 +99,16 @@ function RuleEditor({ clubId, round, data, onSaved, onReload, onReview }: { club
           value={thresholds[field.key]} onChange={value => { setThresholds(current => ({ ...current, [field.key]: value })); setPreview(null) }} />)}
       </fieldset>
       <fieldset disabled={busy} className="space-y-3"><legend className="mb-1 font-medium">Required attendance</legend>
-        <p className="text-xs text-muted-foreground">Flag applicants with no check-in at any selected event, such as info sessions, resume workshops and panels. Only events that have started count.</p>
-        {!data.events.length ? <p className="text-sm text-muted-foreground">No recruiting events yet. Create them in Events, then choose them here.</p> :
+        <p className="text-xs text-muted-foreground">Flag applicants who didn’t check in at any selected event. Only past events count.</p>
+        {!data.events.length ? <p className="text-sm text-muted-foreground">No recruiting events yet. Add them in Events.</p> :
           <ul className="max-h-56 space-y-2 overflow-y-auto">{data.events.map(event => <li key={event.id}><label className="flex items-start gap-2 text-sm">
             <Checkbox className="mt-0.5" checked={thresholds.requiredEventIds.includes(event.id)} onCheckedChange={value => toggleEvent(event.id, value === true)} />
             <span>{event.title} <span className="text-muted-foreground">· <ViewerTime value={event.date} /></span></span>
           </label></li>)}</ul>}
         {unlistedRequired > 0 && <p className="text-xs text-muted-foreground">{unlistedRequired} more selected {unlistedRequired === 1 ? "event isn’t" : "events aren’t"} listed here. <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={() => { setThresholds(current => ({ ...current, requiredEventIds: current.requiredEventIds.filter(id => listedEvents.has(id)) })); setPreview(null) }}>Remove</Button></p>}
       </fieldset>
-      <p className="text-xs text-muted-foreground">No threshold until you move a slider; to remove one, select its value and clear it. Missing or invalid scores require manual review, never automatic failure. GPA is evaluated independently. SAT-only and ACT-only clubs use that test; Both evaluates each threshold you set. For SAT-or-ACT, set both test thresholds or neither. When both optional test thresholds are set, either qualifying score also suffices.</p>
-      <p className="text-xs text-muted-foreground">Saving replaces this round’s configuration and clears its previous flags. It does not evaluate or change any applicant.</p>
+      <p className="text-xs text-muted-foreground">Move a slider to set a minimum. Clear its value to remove it. Applicants missing a score are marked for you to check. If you accept either SAT or ACT, set both minimums or neither.</p>
+      <p className="text-xs text-muted-foreground">Saving clears this round’s current flags.</p>
       <Button type="submit" disabled={busy || (!dirty && !!round.screeningRule)}>Save rules</Button>
       {round.screeningRule && <p role="status" className="text-xs text-muted-foreground">Saved version {round.screeningRule.revision}</p>}
     </form>
@@ -116,19 +116,19 @@ function RuleEditor({ clubId, round, data, onSaved, onReload, onReview }: { club
     {message && <p role="status" className="text-sm">{message}</p>}
     <section className="space-y-4 border-t pt-5">
       <h3 className="oc-card-heading ">Preview current applicants</h3>
-      <p className="text-sm text-muted-foreground">Only submitted, in-review, and interviewing applications in this round are evaluated. Drafts and existing decisions, including waitlists, are excluded. Labels stay pseudonymous here.</p>
+      <p className="text-sm text-muted-foreground">Checks applications without a decision. Names stay hidden here.</p>
       <Button variant="outline" disabled={busy || dirty || !round.screeningRule || !canPreview} onClick={() => void run(async () => { setPreview(await previewRecruitingRule(scope)) })}>Preview saved rules</Button>
-      {!canPreview && <p className="text-sm text-muted-foreground">Applicant review permission is required; identified rounds also require identity access.</p>}
+      {!canPreview && <p className="text-sm text-muted-foreground">You need applicant review access.</p>}
       {preview && <div className="space-y-4">
         <p role="status" className="text-sm">{preview.results.length} evaluated · {matches.length} suggested flags · {preview.results.filter(result => result.outcome === "manual").length} need manual review only.</p>
         {thresholds.requiredEventIds.length > 0 && preview.heldEventCount === 0 && <p className="text-sm text-muted-foreground">None of the required events has started yet, so attendance isn’t checked.</p>}
         <ul className="max-h-80 divide-y overflow-y-auto rounded border px-3">{preview.results.map(result => <li key={result.id} className="space-y-1 py-3 text-sm"><p className="font-medium">{result.label}</p><p>{result.outcome === "flag" ? result.reasons.join("; ") : result.outcome === "manual" ? "Manual review" : "No flag suggested"}</p>{result.missing.length > 0 && <p className="text-muted-foreground">Missing / invalid: {result.missing.join(", ")}. Not treated as failures.</p>}</li>)}</ul>
-        <p className="text-xs text-muted-foreground">Applying replaces this round’s saved flags with this preview. Decisions remain unchanged. You can clear flags at any time.</p>
+        <p className="text-xs text-muted-foreground">Applying replaces this round’s flags. Decisions don’t change.</p>
         <Button disabled={busy || !data.canApply} onClick={() => void run(async () => { const result = await applyRecruitingRuleFlags({ ...scope, fingerprint: preview.fingerprint }); setPreview(null); setFlags(await getRecruitingRuleFlags(scope)); setMessage(`${result.flagged} flags saved. No decisions changed.`) })}>Apply {matches.length} review flags</Button>
-        {!data.canApply && <p className="text-sm text-muted-foreground">Decision-management permission is required to apply or clear flags.</p>}
+        {!data.canApply && <p className="text-sm text-muted-foreground">You need decision access to apply or clear flags.</p>}
       </div>}
     </section>
-    {canPreview && <section className="space-y-3 border-t pt-5"><h3 className="oc-card-heading ">Saved review flags</h3><p className="text-xs text-muted-foreground">These are snapshots, not decisions. Preview again to account for updated scores. Applicants who leave this round or receive a decision are omitted.</p>
+    {canPreview && <section className="space-y-3 border-t pt-5"><h3 className="oc-card-heading ">Saved review flags</h3><p className="text-xs text-muted-foreground">Flags aren’t decisions. Preview again after scores change.</p>
       {flags === null ? <LoadingState label="Loading saved review flags…" layout="rows" rows={2} /> : !flags.length ? <p className="text-sm text-muted-foreground">No active flags in this round.</p> : <><ul className="divide-y">{flags.map(flag => <li key={flag.applicationId} className="space-y-1 py-3 text-sm"><p className="font-medium">{flag.label}</p><p>{flag.reasons.join("; ")}</p><p className="text-xs text-muted-foreground">Version {flag.ruleRevision} · <ViewerTime value={flag.flaggedAt} /></p>{onReview && <Button variant="outline" disabled={busy || dirty} onClick={() => review(flag.applicationId)}>Review applicant</Button>}</li>)}</ul><Button variant="outline" disabled={busy || !data.canApply || dirty} onClick={() => void run(async () => { await clearRecruitingRuleFlags(scope); setFlags([]); setPreview(null); setMessage("Flags cleared. Decisions are unchanged.") })}>Clear saved flags</Button></>}
     </section>}
   </div>

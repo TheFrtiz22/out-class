@@ -11,7 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from 
 /** Short actions use dialogs; contextual management uses a roomy side sheet. */
 export function ActionWorkflow({ title, description, trigger, children, variant = "outline", presentation = "dialog", open: controlledOpen, onOpenChange, disabled = false, showCloseAction = true }: {
   title: string
-  description: string
+  description?: string
   trigger?: ReactNode
   children: ReactNode | ((done: () => void) => ReactNode)
   variant?: "default" | "outline" | "ghost" | "secondary"
@@ -62,13 +62,13 @@ export function ActionWorkflow({ title, description, trigger, children, variant 
   const restoreFocus = (event: Event) => { event.preventDefault(); if (origin.current?.isConnected) origin.current.focus() }
   return presentation === "sheet" ? <Sheet open={open} onOpenChange={value => void requestOpen(value)}>
     {trigger != null && <SheetTrigger asChild><Button variant={variant} disabled={disabled}>{trigger}</Button></SheetTrigger>}
-    <SheetContent className="oc-workspace-drawer w-full overflow-y-auto p-6 sm:max-w-3xl" onOpenAutoFocus={() => { origin.current = document.activeElement as HTMLElement }} onCloseAutoFocus={restoreFocus}>
-      <SheetTitle>{title}</SheetTitle><SheetDescription>{description}</SheetDescription>{content}
+    <SheetContent className="oc-workspace-drawer w-full overflow-y-auto p-6 sm:max-w-3xl" {...(description ? {} : { "aria-describedby": undefined })} onOpenAutoFocus={() => { origin.current = document.activeElement as HTMLElement }} onCloseAutoFocus={restoreFocus}>
+      <SheetTitle>{title}</SheetTitle>{description && <SheetDescription>{description}</SheetDescription>}{content}
     </SheetContent>
   </Sheet> : <Dialog open={open} onOpenChange={value => void requestOpen(value)}>
     {trigger != null && <DialogTrigger asChild><Button variant={variant} disabled={disabled}>{trigger}</Button></DialogTrigger>}
-    <DialogContent className="sm:max-w-2xl" onOpenAutoFocus={() => { origin.current = document.activeElement as HTMLElement }} onCloseAutoFocus={restoreFocus}>
-      <DialogTitle className="pr-8">{title}</DialogTitle><DialogDescription>{description}</DialogDescription>{content}
+    <DialogContent className="sm:max-w-2xl" {...(description ? {} : { "aria-describedby": undefined })} onOpenAutoFocus={() => { origin.current = document.activeElement as HTMLElement }} onCloseAutoFocus={restoreFocus}>
+      <DialogTitle className="pr-8">{title}</DialogTitle>{description && <DialogDescription>{description}</DialogDescription>}{content}
     </DialogContent>
   </Dialog>
 }

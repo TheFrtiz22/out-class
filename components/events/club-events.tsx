@@ -89,15 +89,15 @@ export function ClubEvents({ clubId, clubName, canSeeAttendees, membership }: { 
         {event.rejectionReason && <p className="rounded-lg border p-3 text-sm">Review feedback: {event.rejectionReason}</p>}
         <dl className="text-sm text-muted-foreground">{event.submittedAt && <><dt>Last submitted</dt><dd>{eventDateLabel(event.submittedAt, timeZone)}</dd></>}{event.reviewedAt && <><dt>Last reviewed</dt><dd>{eventDateLabel(event.reviewedAt, timeZone)}</dd></>}</dl>
         {actions(event)}
-        {canSeeAttendees ? <RsvpDashboard key={event.id} event={event} membership={membership} /> : <p className="text-sm">{eventRsvpSummary(event.rsvpCount, event.capacity)}. Attendee access requires attendance-management permission.</p>}
+        {canSeeAttendees ? <RsvpDashboard key={event.id} event={event} membership={membership} /> : <p className="text-sm">{eventRsvpSummary(event.rsvpCount, event.capacity)}. You need attendance access to see who’s going.</p>}
       </div>
     </div> : <>
       <PillSelect label="Event filter" prefix="Status" size="compact" className="oc-event-management-status" active={false} value={tab} onChange={setTab} options={tabs.map(t => ({ value: t, label: `${t[0]}${t.slice(1).toLowerCase()} (${rows.filter(e => inTab(t, e)).length})` }))} />
-      {loading && !rows.length ? <LoadingState label="Loading club events…" layout="cards" rows={3} /> : !rows.length ? <EmptyState tone="outlined" density="compact" align="start" title="No events yet" description="Use New event to create a draft, preview it, then submit it for OutClass approval." /> : !visible.length ? <EmptyState tone="outlined" density="compact" align="start" title={`No ${tab === "Upcoming" ? "upcoming" : tab.toLowerCase()} events`} description={`None of your club’s events are ${tab === "Upcoming" ? "upcoming" : `in ${tab.toLowerCase()}`}.`} /> : <ul className="oc-managed-events">{visible.map(e => <li className="oc-managed-event" key={e.id}>
+      {loading && !rows.length ? <LoadingState label="Loading club events…" layout="cards" rows={3} /> : !rows.length ? <EmptyState tone="outlined" density="compact" align="start" title="No events yet" description="Create one, then submit it for OutClass approval." /> : !visible.length ? <EmptyState tone="outlined" density="compact" align="start" title={`No ${tab === "Upcoming" ? "upcoming" : tab.toLowerCase()} events`} description={`None of your club’s events are ${tab === "Upcoming" ? "upcoming" : `in ${tab.toLowerCase()}`}.`} /> : <ul className="oc-managed-events">{visible.map(e => <li className="oc-managed-event" key={e.id}>
         <div aria-hidden="true"><EventFlyer event={e} /></div><div className="min-w-0"><h3 className="break-words font-semibold">{e.title}</h3><p className="mt-2 text-sm">{eventScheduleLabel(e, timeZone)}</p><p className="break-words text-sm text-muted-foreground">{e.location}</p><div className="flex flex-wrap items-center gap-x-2"><EventStatus event={e} />{+new Date(e.endDate) <= Date.now() && <span className="mt-2 text-xs text-muted-foreground">Ended</span>}</div><p className="mt-2 text-sm">{eventRsvpSummary(e.rsvpCount, e.capacity)}</p>{e.status === "PENDING" && <p className="mt-2 text-xs">Waiting for OutClass approval.</p>}{e.rejectionReason && <p className="mt-2 break-words text-sm">Review feedback: {e.rejectionReason}</p>}</div>{actions(e)}
       </li>)}</ul>}
     </>}
-    <Dialog open={!!confirm} onOpenChange={open => { if (!open && !busy) setConfirm(null) }}><DialogContent onCloseAutoFocus={e => { e.preventDefault(); const target = removed.current ? detailHeading.current || overviewHeading.current : removeOrigin.current; if (target?.isConnected) target.focus(); }}><DialogTitle>Remove from Corkboard?</DialogTitle><DialogDescription>{confirm?.title} will leave the public Corkboard. Its event history and RSVP records will remain. Publishing again requires approval.</DialogDescription>{error && <p role="alert">{error}</p>}<div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>Keep event</Button><Button disabled={busy} onClick={() => confirm && void command(confirm, "WITHDRAW")}>Remove from Corkboard</Button></div></DialogContent></Dialog>
+    <Dialog open={!!confirm} onOpenChange={open => { if (!open && !busy) setConfirm(null) }}><DialogContent onCloseAutoFocus={e => { e.preventDefault(); const target = removed.current ? detailHeading.current || overviewHeading.current : removeOrigin.current; if (target?.isConnected) target.focus(); }}><DialogTitle>Remove from Corkboard?</DialogTitle><DialogDescription>{confirm?.title} will leave the Corkboard. RSVPs are kept. Publishing again needs approval.</DialogDescription>{error && <p role="alert">{error}</p>}<div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>Keep event</Button><Button disabled={busy} onClick={() => confirm && void command(confirm, "WITHDRAW")}>Remove from Corkboard</Button></div></DialogContent></Dialog>
   </section>;
 }
 function RsvpDashboard({ event, membership }: { event: ManagedCampusEvent; membership?: ClubAccess | null }) {
@@ -278,9 +278,9 @@ function EventEditor({
         </Button>
       </div>
       <p className="mb-5 text-sm text-muted-foreground">
-        Your private draft saves automatically.
+        Your draft saves automatically.
       </p>
-      {event?.status === "PUBLISHED" && <p role="note" className="mb-5 rounded-lg border border-warning/40 bg-warning-subtle p-4 text-sm text-foreground">Changing these event details or the flyer will remove the event from the public Corkboard until the changes are approved.</p>}
+      {event?.status === "PUBLISHED" && <p role="note" className="mb-5 rounded-lg border border-warning/40 bg-warning-subtle p-4 text-sm text-foreground">Changes take this event off the Corkboard until OutClass approves them.</p>}
       <AutosaveStatus save={draftSave} />
       <form data-autosave-editor="true" onBlur={draftSave.onBlur} data-unsaved={draftSave.dirty}
         className="oc-event-editor"
@@ -319,7 +319,7 @@ function EventEditor({
               onChange={(e) => setDescription(e.target.value)}
             />
           </label>
-          <p id="event-description-help" className="text-control leading-relaxed text-muted-foreground">Include every flyer detail here, including anything shown only in the image.</p>
+          <p id="event-description-help" className="text-control leading-relaxed text-muted-foreground">Repeat anything shown only on the flyer.</p>
           <div className="oc-event-editor-pair">
             <label>
               Category
@@ -435,7 +435,7 @@ function EventEditor({
         <aside className="oc-event-editor-preview" id="event-flyer-preview" aria-label="Flyer preview">
           <EventFlyer event={preview} />
           <p className="mt-3 text-xs text-muted-foreground">
-            Preview · Structured details above are authoritative.
+            Preview
           </p>
         </aside>
       </form>

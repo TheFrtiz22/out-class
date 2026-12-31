@@ -10,7 +10,7 @@ export default function PlatformError({ error, reset }: { error: Error & { diges
   useEffect(() => reportClientError(error), [error])
   return <section className="oc-feedback oc-workspace-stack">
     <PageHeader title="Admin couldn’t load this page" />
-    <p role="alert" className="text-sm leading-relaxed text-muted-foreground">Please try again. If the problem continues, return to the Admin overview.</p>
+    <p role="alert" className="text-sm leading-relaxed text-muted-foreground">Try again, or return to the Admin overview.</p>
     <div className="flex flex-wrap gap-3"><Button onClick={reset}>Try again</Button><Button variant="outline" asChild><Link href="/platform">Admin overview</Link></Button></div>
   </section>
 }

@@ -26,9 +26,11 @@ function createPrisma() {
           : ['error'],
     })
 
-  if (process.env.NODE_ENV !== 'production') {
-    globalForPrisma.outclassPrismaBase = client
-  }
+  // Shared in production too. Next.js bundles this module once for pages, once for Server Actions
+  // and once per API route, and each copy would otherwise open its own pool of
+  // POOLER_CONNECTION_LIMIT connections in the same instance. When the pooler was full, the pages'
+  // copy kept its connections while the actions' copy could never open one, so every submit failed.
+  globalForPrisma.outclassPrismaBase = client
 
   return tracePrismaTransactions(client.$extends({
     name: 'support-actor-audit',

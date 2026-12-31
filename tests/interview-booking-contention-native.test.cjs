@@ -201,6 +201,21 @@ test('interview self-booking bursts under simulated latency', { skip: !databaseU
     assert.equal(await operator.interviewBooking.count({ where: { slotId } }), 1);
   });
 
+  await t.test('a rush for the same few times, then everyone booked cancels at once', async () => {
+    rttMs = 0; const club = await bookableClub(40), wanted = club.students.slice(0, 4).map(s => s.slotId);
+    rttMs = 2; const results = await Promise.all(club.students.map((s, i) => attempt(s, wanted[i % 4]))); rttMs = 0;
+    assert.equal(results.filter(r => r.ok).length, 4, JSON.stringify(results.filter(r => !r.ok).slice(0, 3)));
+    for (const lost of results.filter(r => !r.ok)) { assert.equal(lost.refused, true); assert.match(lost.error, /just booked/); }
+    for (const slotId of wanted) assert.equal(await operator.interviewBooking.count({ where: { slotId } }), 1);
+    // Fill more times, then cancel all of them together: every cancellation goes through.
+    await Promise.all(club.students.slice(4, 24).map(s => attempt(s, s.slotId)));
+    const booked = await operator.interviewBooking.findMany({ where: { slot: { clubId: club.club.id } }, select: { id: true, application: { select: { studentId: true } } } });
+    assert.ok(booked.length >= 20);
+    rttMs = 2; await Promise.all(booked.map(b => as({ id: b.application.studentId }, () => rooms.cancelRoomBooking(b.id)))); rttMs = 0;
+    assert.equal(await operator.interviewBooking.count({ where: { slot: { clubId: club.club.id } } }), 0);
+    assert.equal(await operator.interviewPanelAssignment.count({ where: { application: { clubId: club.club.id }, revokedAt: null } }), 0, 'every interviewer’s access ended with the booking');
+  });
+
   await t.test('one student booking overlapping interviews in two clubs at once: exactly one is booked', async () => {
     rttMs = 0; const [a, b] = [await bookableClub(1), await bookableClub(1)];
     const student = a.students[0];

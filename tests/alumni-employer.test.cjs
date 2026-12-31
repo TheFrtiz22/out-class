@@ -495,7 +495,7 @@ test('privacy policy names what members and the public see, and the opt-outs', (
   const text = src('lib/legal-content.ts')
   assert.match(text, /your name, university email address, employer, role and graduation year are shown to the current members of the Clubs you were a member of[^"]*unless you turn off/)
   assert.match(text, /its name \(without your name or any other detail about you\) is added to the public \\"Where members go\\" list[^"]*once per Club, unless you turn sharing off\. In a small Club, members may be able to tell who it is\./)
-  assert.match(src('components/alumni-details-fields.tsx'), /Added once to each club, without your name\. In a small club, members may be able to tell it’s you\. You can turn this off\./)
+  assert.match(src('components/alumni-details-fields.tsx'), /Shown to each club without your name\. In a small club, members may guess it’s you\./)
 })
 
 test('account deletion: the new columns are StudentProfile fields (deleted with it); no new User relation', () => {

@@ -111,7 +111,7 @@ test('Remove asks with the person’s name and email; declining changes nothing'
   assert.deepEqual(h.buttons().map(text), ['Remove Jack Lee', 'Remove Mia Chen'], 'no button on a row that doesn’t say who it is')
   h.buttons()[0].props.onClick(); await flush()
   assert.equal(h.asked[0].title, 'Remove Jack Lee from attendance?')
-  assert.match(h.asked[0].description, /^jack@virginia\.edu will no longer count as present at Kickoff\./)
+  assert.match(h.asked[0].description, /^jack@virginia\.edu won’t count as present at Kickoff\./)
   assert.deepEqual([h.removed.length, h.names().length, h.focused()], [0, 3, 0])
   assert.equal((await list({ allowed: false })).buttons().length, 0)
 })

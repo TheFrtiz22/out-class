@@ -25,25 +25,23 @@
 .oc-explore-card article { position: relative; height: 100%; display: flex; flex-direction: column; border: 1px solid var(--oc-content-edge); border-radius: var(--oc-content-radius); background: var(--oc-content-surface); box-shadow: var(--oc-content-shadow); transition: box-shadow var(--oc-content-motion), border-color var(--oc-content-motion), transform var(--oc-spring-quick) var(--oc-spring); }
 .oc-explore-card article:hover { border-color: var(--input); box-shadow: var(--oc-content-shadow-hover); }
 .oc-explore-card article:focus-within { outline: 2px solid var(--ring); outline-offset: 4px; }
-.oc-explore-card-cover { position: relative; isolation: isolate; height: 11rem; flex-shrink: 0; border-radius: calc(var(--oc-content-radius) - 1px) calc(var(--oc-content-radius) - 1px) 0 0; background: var(--oc-content-soft-blue); }
+.oc-explore-card-cover { position: relative; isolation: isolate; height: 6rem; flex-shrink: 0; border-radius: calc(var(--oc-content-radius) - 1px) calc(var(--oc-content-radius) - 1px) 0 0; background: var(--oc-content-soft-blue); }
 .oc-explore-card-cover[data-has-banner="false"] { background: linear-gradient(120deg,var(--oc-club-accent),#708097); }
 .oc-explore-card-cover > img { object-fit: cover; border-radius: inherit; z-index: -1; }
-.oc-explore-card-logo { position: absolute; inset: auto auto -1.5rem 1.25rem; display: grid; z-index: 1; }
-.oc-explore-card-logo > :first-child { width: 4rem; height: 4rem; border: 4px solid var(--card); border-radius: var(--oc-content-radius-small); background: var(--card); box-shadow: var(--oc-shadow-surface); }
+.oc-explore-card-logo { position: absolute; inset: auto auto -1.375rem 1rem; display: grid; z-index: 1; }
+.oc-explore-card-logo > :first-child { width: 3.5rem; height: 3.5rem; border: 3px solid var(--card); border-radius: var(--oc-content-radius-small); background: var(--card); box-shadow: var(--oc-shadow-surface); }
 .oc-explore-category { position: absolute; right: 1rem; bottom: .75rem; max-width: calc(100% - 7rem); padding: .3rem .55rem; border: 1px solid var(--oc-content-edge); border-radius: var(--oc-radius-sm); background: var(--oc-content-surface); color: var(--foreground); font-size: var(--oc-text-caption); line-height: 1.4; overflow-wrap: anywhere; }
-.oc-explore-card-body { display: flex; flex: 1; flex-direction: column; padding: 2.5rem 1.25rem 1.25rem; }
+.oc-explore-card-body { display: flex; flex: 1; flex-direction: column; padding: 2rem 1rem 1rem; }
 .oc-explore-card h3 { color: var(--primary); font-family: var(--oc-font-sans); font-size: 1.125rem; font-weight: 600; line-height: 1.35; letter-spacing: -.015em; }
 .oc-explore-card h3 button { font: inherit; text-align: left; overflow-wrap: anywhere; }
 .oc-explore-card h3 button::after { content: ""; position: absolute; inset: 0; border-radius: var(--oc-content-radius); }
 .oc-explore-card h3 button:focus-visible { outline: none; }
-.oc-explore-pitch { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 3em; margin: .625rem 0 1rem; color: var(--muted-foreground); font-size: var(--oc-text-small); line-height: 1.6; }
+.oc-explore-pitch { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: .25rem 0 .75rem; color: var(--muted-foreground); font-size: var(--oc-text-small); line-height: 1.6; }
 .oc-explore-card-footer { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin-top: auto; color: var(--muted-foreground); font-size: var(--oc-text-caption); }
-.oc-explore-recruitment { display: grid; gap: .375rem; min-width: 0; }
+.oc-explore-save { position: relative; z-index: 1; flex: none; }
+.oc-explore-recruitment { display: grid; gap: .125rem; min-width: 0; }
 .oc-explore-recruitment :is(time,small) { font-size: var(--oc-text-caption); line-height: 1.6; overflow-wrap: anywhere; }
 .oc-explore-card-footer [data-available="true"] { width: fit-content; color: var(--success); background: var(--success-subtle); padding: .25rem .5rem; border-radius: var(--oc-radius-sm); }
-.oc-explore-open { position: relative; z-index: 1; display: grid; place-items: center; flex: 0 0 2.75rem; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%; background: var(--oc-content-soft); color: var(--foreground); }
-.oc-explore-open svg { width: 1.25rem; height: 1.25rem; }
-.oc-explore-card:hover .oc-explore-open { background: var(--brand-subtle); color: var(--brand-ink); }
 .oc-explore-available { padding-block: .5rem; border-block: 1px solid var(--border); margin-bottom: var(--oc-content-gap); }
 .oc-explore-available p { color: var(--muted-foreground); font-size: var(--oc-text-small); }
 .oc-explore-available ul { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .75rem; list-style: none; margin-block: 1rem; }
@@ -111,5 +109,4 @@
   .oc-explore-card-body { padding: 2.125rem 1rem 1rem; }
   .oc-explore-card h3 { color: var(--foreground); font-family: var(--oc-font-display); font-size: 1.25rem; font-weight: 400; line-height: 1.2; letter-spacing: -.01em; }
   .oc-explore-pitch { min-height: 0; margin: .375rem 0 .75rem; line-height: 1.5; }
-  .oc-explore-card .oc-explore-open { width: 2.75rem; height: 2.75rem; }
 }

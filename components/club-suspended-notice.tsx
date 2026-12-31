@@ -14,7 +14,7 @@ export function ClubSuspendedNotice({ clubId, clubName }: { clubId: string; club
   const others = (user?.memberships ?? []).filter(member => member.clubId !== clubId && isActiveMembership(member) && !isClubSuspended(member))
   return <div className="max-w-[var(--oc-reading-width)] space-y-4">
     <PageHeader title="This club is suspended" />
-    <p>{clubName ? `${clubName} is` : "It is"} unavailable until an administrator restores it. Your membership and existing records are preserved.</p>
+    <p>{clubName ? `${clubName} is` : "It is"} suspended until OutClass restores it. Your membership and records are safe.</p>
     <ul aria-label="Other places to go">
       {others.map(member => <li key={member.clubId}><Link className={linkClass} href={clubWorkspaceHref(member.clubId)}>Open {member.club.name}</Link></li>)}
       <li><Link className={linkClass} href="/home">Return to Personal workspace</Link></li>

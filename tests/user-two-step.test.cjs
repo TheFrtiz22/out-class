@@ -205,7 +205,7 @@ test('settings: the section is hidden when the flag is off and shows state when 
  const source=fs.readFileSync('components/settings/account-settings.tsx','utf8');
  assert.match(source,/\{twoStep && <TwoStepSettings/);
  const settings=fs.readFileSync('components/settings/two-step-settings.tsx','utf8');
- assert.match(settings,/contact OutClass support/);
+ assert.match(settings,/email OutClass support/);
  assert.match(fs.readFileSync('app/(focus)/platform/login/page.tsx','utf8'),/AuthenticatorQr/,'admin and personal set-up share one QR component');
 });
 

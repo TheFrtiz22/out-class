@@ -5,15 +5,20 @@ import { prisma, type AppTransactionClient } from "@/utils/prisma"
 import { requireAuth } from "@/utils/auth"
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization"
 import { editorScopeSchema, editorSaveSchema, editorDraftKey, draftPermissions, type EditorScope } from "@/lib/editor-drafts"
+import { reviewTransactionLimits } from "@/lib/review-transaction-limits"
 import { clubWriteTransaction } from "@/utils/club-write-transaction"
 
-// Preserve Prisma's existing acquisition/execution limits. Provider-backed
-// support validation belongs before acquisition, not inside this five seconds.
-const editorDraftLimits = { maxWait: 2_000, timeout: 5_000 } as const
+// Provider-backed support validation belongs before acquisition, not inside these five
+// seconds. Waiting for a connection has its own, longer budget (lib/review-transaction-limits.ts).
+const editorDraftLimits = { maxWait: reviewTransactionLimits.maxWait, timeout: 5_000 } as const
 
+// A draft is one person's private row, serialized by its own advisory lock. It needs the club row only shared: enough
+// to hold off membership and permission changes, without making every grader in the club wait for each other's autosave
+// (or for an export, which also holds the club row shared).
+const draftLock = { sharedClubLock: true } as const
 async function authorize(tx: AppTransactionClient, scope: ReturnType<typeof editorScopeSchema.parse>, userId: string) {
   if (scope.kind === "task-submission") {
-    const member = scope.clubId ? await authorizeClubTransaction(tx, scope.clubId, userId, []) : null
+    const member = scope.clubId ? await authorizeClubTransaction(tx, scope.clubId, userId, [], draftLock) : null
     // A graduate kept as owner is read-only in the club (lib/graduation.ts).
     assertGraduateMayOperate(member)
     const assignment = member && await tx.taskAssignment.findFirst({ where: { id: scope.resourceId, memberId: member.id, task: { clubId: scope.clubId, status: { not: "DRAFT" } } }, select: { id: true } })
@@ -25,7 +30,7 @@ async function authorize(tx: AppTransactionClient, scope: ReturnType<typeof edit
     if (!user || user.disabledAt) throw Error("Account unavailable.")
   } else {
     if (!scope.clubId) throw Error("Club required.")
-    await authorizeClubTransaction(tx, scope.clubId, userId, scope.kind === "voting-setup" ? ["applications.review", "decisions.manage", "decisions.start"] : [draftPermissions[scope.kind]])
+    await authorizeClubTransaction(tx, scope.clubId, userId, scope.kind === "voting-setup" ? ["applications.review", "decisions.manage", "decisions.start"] : [draftPermissions[scope.kind]], draftLock)
   }
 }
 export async function getEditorDraft(input: EditorScope) {
@@ -33,7 +38,7 @@ export async function getEditorDraft(input: EditorScope) {
   return prisma.$transaction(async tx => {
     await authorize(tx, scope, user.id)
     return tx.editorDraft.findUnique({ where: { userId_key: { userId: user.id, key: editorDraftKey(scope) } } })
-  })
+  }, editorDraftLimits)
 }
 /** Draft storage has no path to publishing, scheduling, assignments, or submissions. */
 export async function saveEditorDraft(input: unknown) {

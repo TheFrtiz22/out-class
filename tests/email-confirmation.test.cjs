@@ -62,6 +62,7 @@ function authServer({ confirmedAt = null, password = null, appMetadata = {}, ske
               return { data: { session: current, user: user() }, error: null }
             }
             assert.equal(type, "email")
+            if (failures.busy) return { data: { session: null, user: null }, error: { code: "over_request_rate_limit", status: 429 } }
             server.verifies++
             if (email !== account.email || token !== code) return { data: { session: null, user: null }, error: { code: "otp_expired", status: 403 } }
             if (!account.email_confirmed_at) account.email_confirmed_at = authNow()
@@ -617,6 +618,34 @@ test("code attempts are limited per client network", async () => {
   assert.equal(server.account.email_confirmed_at, null)
   const elsewhere = await route(server, { db }).send({ email: EMAIL, code: server.code, password: "Owner-Pass-22!" }, "198.51.100.10")
   assert.equal(elsewhere.status, 200, "another network is not limited")
+})
+
+test("a sign-up wave behind one campus address is not limited", async () => {
+  const { recordEmailCodeAttempt, recordEmailCodeSuccess, EMAIL_CODE_LIMIT_PER_IP } = load("lib/email-confirmation.ts")
+  const { RATE_LIMITS } = load("lib/rate-limit-core.ts")
+  const db = attemptStore(), campus = "198.51.100.9", students = 500
+  for (let i = 0; i < students; i++) {
+    assert.equal(await recordEmailCodeAttempt(db, `s${i}@virginia.edu`, campus), true, `student ${i}`)
+    await recordEmailCodeSuccess(db, `s${i}@virginia.edu`, campus)
+  }
+  assert.ok(RATE_LIMITS.signup.limit >= students && RATE_LIMITS.emailCode.limit >= students)
+  // Wrong codes from that address are still bounded across all accounts.
+  for (let i = 0; i < EMAIL_CODE_LIMIT_PER_IP; i++) assert.equal(await recordEmailCodeAttempt(db, `w${i}@virginia.edu`, campus), true)
+  assert.equal(await recordEmailCodeAttempt(db, "next@virginia.edu", campus), false)
+})
+
+test("a code Auth was too busy to check still works and does not count as a failure", async () => {
+  const { EMAIL_CODE_BUSY, EMAIL_CODE_LIMIT_PER_EMAIL_IP } = load("lib/email-confirmation.ts")
+  const server = authServer(), db = attemptStore()
+  server.signUp("Owner-Pass-22!")
+  server.failures.busy = true
+  for (let i = 0; i <= EMAIL_CODE_LIMIT_PER_EMAIL_IP; i++) {
+    const busy = await route(server, { db }).send({ email: EMAIL, code: server.code, password: "Owner-Pass-22!" })
+    assert.equal(busy.status, 429)
+    assert.deepEqual(await busy.json(), { error: EMAIL_CODE_BUSY })
+  }
+  server.failures.busy = false
+  assert.equal((await route(server, { db }).send({ email: EMAIL, code: server.code, password: "Owner-Pass-22!" })).status, 200)
 })
 
 test("an invalid forwarded address is treated as no address", async () => {

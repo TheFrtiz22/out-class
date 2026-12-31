@@ -20,7 +20,7 @@ const memberName = (member: Member) => member.user.studentProfile ? `${member.us
 const emptyCriteria: MemberGroupCriteria = { everyone: false, years: [], roles: [], groups: [], recent: false, people: [], match: "ANY" }
 /** Opened from Members → "Add members ▾" → Create groups (controlled), or with its own trigger when `open` is omitted. */
 export function MemberGroupBuilder({ clubId, members, onSaved, open, onOpenChange }: { clubId: string; members: Member[]; onSaved: () => Promise<void>; open?: boolean; onOpenChange?: (open: boolean) => void }) {
-  return <ActionWorkflow title="Create group(s)" description="Name your group, choose who belongs, then optionally divide it into smaller groups." trigger={open === undefined ? "Create group(s)" : undefined} open={open} onOpenChange={onOpenChange} presentation="sheet" showCloseAction={false}>
+  return <ActionWorkflow title="Create group(s)" trigger={open === undefined ? "Create group(s)" : undefined} open={open} onOpenChange={onOpenChange} presentation="sheet" showCloseAction={false}>
     {done => <GroupWizard clubId={clubId} members={members} onSaved={onSaved} done={done} />}
   </ActionWorkflow>
 }
@@ -80,7 +80,7 @@ function GroupWizard({ clubId, members, onSaved, done }: { clubId: string; membe
         {dimensions.includes("people") && <section className="space-y-3"><Input type="search" aria-label="Search people for group" placeholder="Search people…" value={query} onChange={event => setQuery(event.target.value)} /><div className="max-h-60 overflow-y-auto">{active.filter(member => `${memberName(member)} ${member.user.email}`.toLowerCase().includes(query.toLowerCase())).map(member => <label key={member.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={criteria.people.includes(member.id)} onChange={() => toggle("people", member.id)} />{memberName(member)}</label>)}</div></section>}
         <p role="status" className="text-sm font-medium">{selected.length} {selected.length === 1 ? "member" : "members"} selected</p>
         {!!selected.length && <details className="text-sm"><summary className="min-h-11 cursor-pointer py-2">Preview selected people</summary><ul className="max-h-48 overflow-y-auto">{selected.map(member => <li key={member.id} className="py-1">{memberName(member)}</li>)}</ul></details>}
-        {selected.length > 500 && <p role="alert" className="text-sm text-destructive">Choose up to 500 members per group creation.</p>}
+        {selected.length > 500 && <p role="alert" className="text-sm text-destructive">Up to 500 members.</p>}
       </>}
       {step === 3 && <>
         <h3 className="oc-card-heading">{name.trim()} · {selected.length} {selected.length === 1 ? "member" : "members"}</h3>

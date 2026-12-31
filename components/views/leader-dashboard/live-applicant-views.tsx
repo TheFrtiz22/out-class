@@ -5,14 +5,14 @@ import { joinFacts } from "@/lib/join-facts"
 import { StatusPill } from "@/components/ui/status-pill"
 import { PreviouslyAppliedBadge } from "@/components/previously-applied-badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import type { getClubPipeline } from "@/lib/workspace-api"
+import type { getClubPipelinePage } from "@/lib/workspace-api"
 import type { ApplicantSort } from "@/lib/live-applicant-sorting"
 import { stagedIsStale, stagedLabel, type StagedDecisionView } from "@/lib/staged-decisions"
 import { formatAverage, scoredEvaluationsLabel } from "@/lib/interview-review-summary"
 import { defaultProfileFieldVisibility, type ProfileFieldVisibility } from "@/lib/profile-field-visibility"
 import { scholarSummary } from "@/lib/scholar-status"
 
-type Pipeline = Awaited<ReturnType<typeof getClubPipeline>>
+type Pipeline = Awaited<ReturnType<typeof getClubPipelinePage>>
 type Candidate = Pipeline["applications"][number]
 type Props = { votingSelection?: {ids:string[];toggle:(id:string)=>void}; applicants: Candidate[]; rounds: Pipeline["rounds"]; open: (app: Candidate) => void; compact: boolean; name: (app: Candidate) => string; sort?: ApplicantSort; descending?: boolean; sortBy?: (key: ApplicantSort) => void; profileFields?: ProfileFieldVisibility; staged?: ReadonlyMap<string, StagedDecisionView>; showScholar?: boolean }
 /** The photo URL is the server-authorized CRM source; anonymous rows and clubs that hide photos get none. */

@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Pressable, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Field, type FieldRef } from "~/components/field";
 import { ArrowLeft } from "~/components/icons";
@@ -11,6 +11,7 @@ import { Button, TARGET, useScreenGutters } from "~/components/ui";
 import { api, errorMessage } from "~/lib/api";
 import { config } from "~/lib/config";
 import { haptics } from "~/lib/haptics";
+import { useFieldGap } from "~/lib/keyboard";
 import { useApiQuery } from "~/lib/query";
 import { PASSWORD_HINT, emailIssue, nameIssue, passwordIssue, rememberPasswordNotSaved, rememberTermsAccepted, type SignupOptions } from "~/lib/signup";
 import { supabase } from "~/lib/supabase";
@@ -28,6 +29,7 @@ export default function SignUp() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const gutters = useScreenGutters(24);
+  const fieldGap = useFieldGap();
   const router = useRouter();
   const options = useApiQuery<SignupOptions>("auth.signupOptions", undefined, { anonymous: true, staleTime: 10 * 60_000 });
   const siteKey = options.data?.turnstileSiteKey ?? config.turnstileSiteKey ?? null;
@@ -116,8 +118,9 @@ export default function SignUp() {
 
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, ...gutters.padding, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24, gap: 24 }}>
+    // iOS: the scroll view brings the focused field above the keyboard itself, which only shrinking the page did not.
+    <KeyboardAvoidingView enabled={Platform.OS === "android"} behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
+      <ScrollView {...fieldGap} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, ...gutters.padding, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24, gap: 24 }}>
         <Pressable testID="sign-up-back" accessibilityRole="button" accessibilityLabel={step === "code" ? "Back to your details" : "Back to sign in"} hitSlop={8}
           onPress={() => step === "code" ? changeEmail() : router.canGoBack() ? router.back() : router.replace("/sign-in")}
           style={{ width: TARGET, height: TARGET, marginLeft: -10, alignItems: "center", justifyContent: "center" }}>

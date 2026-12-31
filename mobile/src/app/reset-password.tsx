@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useLinkingURL } from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Field, type FieldRef } from "~/components/field";
 import { Text } from "~/components/text";
@@ -11,6 +11,7 @@ import { ApiError, api, errorMessage } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { config } from "~/lib/config";
 import { haptics } from "~/lib/haptics";
+import { useFieldGap } from "~/lib/keyboard";
 import { authenticatorIssue, resetTokenFrom } from "~/lib/password-reset";
 import { PASSWORD_HINT, passwordIssue } from "~/lib/signup";
 import { useTheme } from "~/lib/theme";
@@ -24,6 +25,7 @@ export default function ResetPassword() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const gutters = useScreenGutters(24);
+  const fieldGap = useFieldGap();
   const router = useRouter();
   const { session, signOut } = useAuth();
   const params = useLocalSearchParams();
@@ -71,8 +73,9 @@ export default function ResetPassword() {
   }
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24, ...gutters.padding, gap: 16 }}>
+    // iOS: the scroll view brings the focused field above the keyboard itself, which only shrinking the page did not.
+    <KeyboardAvoidingView enabled={Platform.OS === "android"} behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
+      <ScrollView {...fieldGap} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24, ...gutters.padding, gap: 16 }}>
         <View style={{ gap: 6 }}>
           <View style={{ width: 36, height: 3, borderRadius: 2, backgroundColor: colors.brandOrange }} />
           <Text variant="title" accessibilityRole="header">{done ? "Password updated" : "Set a new password"}</Text>

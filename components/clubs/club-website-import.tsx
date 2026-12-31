@@ -1,6 +1,5 @@
 "use client"
 import { useId, useState } from "react"
-import { Globe } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Toggle } from "@/components/ui/toggle"
@@ -56,8 +55,9 @@ export function ClubWebsiteImport({ clubId, draft, onApply, onUpload, onBusyChan
     } finally { setBusy(false); onBusyChange?.(false) }
   }
 
-  return <section aria-labelledby={`${id}-heading`} className="oc-content-panel space-y-4" data-saving={busy}>
-    <div><h3 id={`${id}-heading`} className="inline-flex items-center gap-2 text-sm font-semibold"><Globe size={16} aria-hidden="true" />Fill from the club’s website</h3><p className="mt-1 text-sm text-muted-foreground">Paste the club’s website link. OutClass reads the public page and fills the profile for you to review.</p></div>
+  return <details aria-labelledby={`${id}-heading`} className="oc-content-panel" data-saving={busy}>
+    <summary className="cursor-pointer text-sm font-semibold"><span id={`${id}-heading`}>Fill from your website</span></summary>
+    <div className="space-y-3 pt-3">
     <div className="flex flex-col gap-2 sm:flex-row">
       {/* type="text": this field sits inside the profile form, and a url-typed field would block Publish. */}
       <Input aria-label="Club website link" type="text" inputMode="url" autoComplete="url" spellCheck={false} placeholder="https://yourclub.org" maxLength={2000} value={url} disabled={disabled || busy}
@@ -67,5 +67,6 @@ export function ClubWebsiteImport({ clubId, draft, onApply, onUpload, onBusyChan
     <Toggle label="Replace fields that already have content" checked={replace} disabled={disabled || busy} onCheckedChange={setReplace} />
     <div aria-live="polite">{status && <p className="text-sm">{status}</p>}</div>
     {error && <p role="alert" className="text-control text-destructive">{error}</p>}
-  </section>
+    </div>
+  </details>
 }

@@ -247,17 +247,14 @@ test('tutorial UI advances, goes back, skips with Escape, restarts, highlights c
     await click('Back'); assert.equal(saved.at(-1).step, 0);
     listeners.keydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
     await new Promise(resolve => setImmediate(resolve)); await render();
-    assert.equal(saved.at(-1).action, 'skip'); assert.ok(button('Tutorial help'));
-    await click('Tutorial help'); assert.equal(saved.at(-1).action, 'restart');
+    assert.equal(saved.at(-1).action, 'skip'); assert.equal(walk(tree).some(node => node.props?.role === 'dialog'), false);
+    // The account menu's Tutorial help dispatches this event; nothing floats over the page while the guide is closed.
+    listeners['outclass:tutorial-help'](); await new Promise(resolve => setImmediate(resolve)); await render(); assert.equal(saved.at(-1).action, 'restart');
     fail = true; await click('Next'); assert.ok(button('Close for now'));
-    await click('Close for now'); assert.ok(button('Tutorial help'));
-    const hide = walk(tree).find(node => node.type === 'button' && node.props['aria-label'] === 'Hide Tutorial help');
-    assert.ok(hide); hide.props.onClick(); await render();
+    await click('Close for now');
     assert.equal(button('Tutorial help'), undefined);
-    assert.equal(preferences.get('fixture:help'), true);
-    // A new mount respects the saved launcher preference, including offline progress.
+    // A new mount respects the dismissal, including offline progress.
     slots.length = 0; await render();
-    assert.equal(button('Tutorial help'), undefined);
     assert.equal(walk(tree).some(node => node.props?.role === 'dialog'), false);
   } finally { Object.assign(global, old); }
 });

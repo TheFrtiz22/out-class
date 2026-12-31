@@ -425,7 +425,7 @@ export function ApplicationForm({
       {!!changes.length && (
         <section id="form-changes" tabIndex={-1} aria-labelledby="form-changes-title" data-form-changes className="space-y-3 rounded-md border p-4 text-sm">
           <h2 id="form-changes-title" className="text-base font-medium">The club changed {changes.length === 1 ? "a question" : `${changes.length} questions`} since you last saved</h2>
-          <p className="text-muted-foreground">Your earlier answer is shown with the question it answered. Check it against the new wording before you submit.</p>
+          <p className="text-muted-foreground">The club reworded this question. Check your answer before you submit.</p>
           <ul className="space-y-3">
             {changes.map(item => (
               <li key={item.previous.questionId} data-form-change className="space-y-1">
@@ -491,8 +491,8 @@ export function ApplicationForm({
                   : question.type === "SHORT_ANSWER"
                     ? `${characterCount(responses[question.id] || "")} / ${shortAnswerLimit(question)} characters`
                   : question.type === "FILE_UPLOAD"
-                    ? "Use a document link the club can access. Attachments save automatically; uploading never submits your application."
-                    : question.type === "MULTIPLE_CHOICE" ? question.options?.length ? "Select one option." : "This question has no choices yet. Ask the club, then come back to answer it." : "Enter your response."}
+                    ? "Attach a file or add a link the club can open."
+                    : question.type === "MULTIPLE_CHOICE" ? question.options?.length ? "Select one option." : "This question has no choices yet. Ask the club to add them." : "Enter your response."}
                 {errors[question.id] && (
                   <p className="mt-2 text-destructive">
                     {errors[question.id]}
@@ -503,8 +503,7 @@ export function ApplicationForm({
           ))}
           {!questions.length && (
             <p className="py-5 text-sm text-muted-foreground">
-              This club has not added application questions. Your submission will use your shared
-              profile.
+              No questions to answer. This club reviews your profile.
             </p>
           )}
         </fieldset>
@@ -517,7 +516,7 @@ export function ApplicationForm({
         </div>
         <div className="oc-application-actions oc-writing-actions">
           <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
-            Your draft saves automatically. Nothing is submitted until you confirm.
+            Your draft saves automatically.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" disabled={busy} onClick={() => void persist(false)}>Save draft</Button>
@@ -530,8 +529,8 @@ export function ApplicationForm({
       <details className="oc-writing-profile">
         <summary>Shared profile & requirements</summary>
         <div className="space-y-2 pt-3 text-sm leading-relaxed text-muted-foreground">
-          <p>Your shared profile gives the club your academic and experience details.</p>
-          <p>{testRequirementLabels[(application.club.testRequirement || "OPTIONAL") as keyof typeof testRequirementLabels]}. Scores are taken from your profile; SAT and ACT are never converted.</p>
+          <p>The club gets your academics and experience from your profile.</p>
+          <p>{testRequirementLabels[(application.club.testRequirement || "OPTIONAL") as keyof typeof testRequirementLabels]}. Scores come from your profile.</p>
           <Button type="button" variant="link" className="h-auto px-0 py-1" disabled={busy} onClick={onProfile}>Review your profile</Button>
         </div>
       </details>
@@ -548,8 +547,7 @@ export function ApplicationForm({
           <DialogHeader>
             <DialogTitle>Ready to send your application?</DialogTitle>
             <DialogDescription>
-              You’re applying to {application.club.name}. Your answers cannot be edited after
-              submission.
+              You’re applying to {application.club.name}. You can’t edit answers after you submit.
             </DialogDescription>
           </DialogHeader>
           <p className="flex items-center gap-2 text-sm">

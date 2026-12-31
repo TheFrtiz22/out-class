@@ -3,6 +3,7 @@ import { prisma } from "@/utils/prisma";
 import { invitationEmailConfig, sendApplicationClaimEmail } from "@/utils/email";
 import { optionalEmailAllowed } from "@/lib/communications-policy";
 import { hasPermission } from "@/lib/permissions";
+import { emailsBarredFromReapplying } from "@/lib/recruitment-cycle";
 
 /**
  * Claim emails for imported applications (ImportedApplication.emailStatus = QUEUED), queued only when a
@@ -13,8 +14,8 @@ import { hasPermission } from "@/lib/permissions";
  * marked FAILED rather than emailed again; the leader can press Send once more.
  * Nothing is sent, and no row is touched, while email is paused or not configured. A rejected mail
  * login stops the run and puts the row back. Suspended clubs, clubs with invitation emails off,
- * senders who no longer hold the import permission, withdrawn or claimed imports, and people who
- * turned invitation emails off are never sent to.
+ * senders who no longer hold the import permission, withdrawn or claimed imports, students the club
+ * rejected this cycle, and people who turned invitation emails off are never sent to.
  */
 const LEASE_MS = 15 * 60_000, RETRY_LOGIN_MS = 15 * 60_000;
 const emptyFilter = Prisma.empty;
@@ -41,6 +42,8 @@ export async function processApplicationClaimEmails(limit = 10, clubId?: string,
       if (current.status !== "PENDING") return stop("closed", "NONE");
       if (current.emailAttemptCount >= 1) return stop("uncertain", "FAILED");
       if (!current.club.invitationEmailEnabled) return stop("club-emails-off", "FAILED");
+      // Rejected since Send was pressed: they couldn't submit it.
+      if ((await emailsBarredFromReapplying(tx, current.clubId, [current.email])).size) return stop("rejected", "NONE");
       const sender = await tx.clubMember.findUnique({ where: { userId_clubId: { userId: current.emailRequestedById!, clubId: current.clubId } } });
       if (!sender || sender.status !== "ACTIVE" || !hasPermission(sender, "applicants.import")) return stop("sender-lost-access", "FAILED");
       // An exact, index-friendly match on the lower-cased email (no pattern matching).

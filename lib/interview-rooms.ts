@@ -60,11 +60,18 @@ export type ApplicantSchedule = { applicationId: string; clubName: string; round
 export function bookingSlotSnapshot(slot: { id: string; startTime: Date | string; endTime: Date | string; capacity: number }, room: { id: string; duration: number; buffer: number }) {
   return { id: slot.id, roomId: room.id, startTime: new Date(slot.startTime).toISOString(), endTime: new Date(slot.endTime).toISOString(), capacity: slot.capacity, duration: room.duration, buffer: room.buffer }
 }
+const savedInstant = z.union([z.string(), z.date()]).transform(v => v instanceof Date ? v.toISOString() : v)
+const publishedSlotsSchema = z.array(z.object({ id: z.string(), roomId: z.string(), startTime: savedInstant, endTime: savedInstant, capacity: z.number(), duration: z.number(), buffer: z.number() })).max(500)
+/** Reads the published times once and returns the check for each slot. Use this over many slots: the list can hold hundreds. */
+export function publishedBookingSlots(snapshot: unknown) {
+  const parsed = publishedSlotsSchema.safeParse(snapshot), saved = new Map(parsed.success ? parsed.data.map(s => [s.id, s]) : [])
+  return (slot: Parameters<typeof bookingSlotSnapshot>[0], room: Parameters<typeof bookingSlotSnapshot>[1]) => {
+    const current = bookingSlotSnapshot(slot, room), match = saved.get(slot.id)
+    return !!match && Object.keys(current).every(key => match[key as keyof typeof match] === current[key as keyof typeof current])
+  }
+}
 export function isPublishedBookingSlot(snapshot: unknown, slot: Parameters<typeof bookingSlotSnapshot>[0], room: Parameters<typeof bookingSlotSnapshot>[1]) {
-  const instant = z.union([z.string(), z.date()]).transform(v => v instanceof Date ? v.toISOString() : v)
-  const parsed = z.array(z.object({ id: z.string(), roomId: z.string(), startTime: instant, endTime: instant, capacity: z.number(), duration: z.number(), buffer: z.number() })).max(500).safeParse(snapshot)
-  const current = bookingSlotSnapshot(slot, room)
-  return parsed.success && parsed.data.some(saved => Object.keys(current).every(key => saved[key as keyof typeof saved] === current[key as keyof typeof current]))
+  return publishedBookingSlots(snapshot)(slot, room)
 }
 
 function wall(date: Date, timezone: string) {

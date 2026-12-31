@@ -216,7 +216,7 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
   const available = filterDirectory(clubs, emptyDirectoryFilters, now).filter(club => clubRecruitment(club, now).available)
   function card(club: DirectoryClub, section: string) {
     const entry = `${section}-${club.id}`
-    return <DiscoveryCard key={club.id} club={club} now={now} entry={entry} onOpen={() => open(club, entry)} action={<CorkboardButton club={club} onNavigate={onNavigate} />} />
+    return <DiscoveryCard key={club.id} club={club} now={now} entry={entry} onOpen={() => open(club, entry)} action={<CorkboardButton club={club} onNavigate={onNavigate} mode="follow" className="" />} />
   }
   if (selected) {
     // Demo data is already complete. If the full profile cannot load, show the
@@ -351,10 +351,10 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
             </section>
           )}
           {!active.length && available.length > 0 && <details className="oc-explore-available group"><summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden"><ChevronDown aria-hidden="true" className="size-4 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0 motion-reduce:transition-none" />Applications open · {pluralize(available.length, "club")}</summary>
-            <p>An A–Z selection of clubs accepting applications. Check their profiles for requirements.</p>
+
             <ul>{available.slice(0, 6).map(club => <li key={club.id}><button data-directory-entry={`available-${club.id}`} onClick={() => open(club, `available-${club.id}`)}><DirectoryLogo club={club} /><span><strong>{club.name}</strong><small>Applications open</small></span><ArrowRight size={16} aria-hidden="true" /></button></li>)}</ul>
           </details>}
-          <p id="directory-availability-note" className={filters.recruitment === "all" ? "sr-only" : "oc-explore-directory-note"}>Availability reflects applications on OutClass. Check each club’s website for external recruitment.</p>
+          <p id="directory-availability-note" className={filters.recruitment === "all" ? "sr-only" : "oc-explore-directory-note"}>Some clubs also recruit on their own websites.</p>
           <section aria-labelledby="directory-results-title">
             <div className="oc-directory-results-heading">
               <h2 id="directory-results-title">{active.length ? "Search results" : "All clubs"}</h2>
@@ -365,7 +365,7 @@ export function ExploreView({ onNavigate, section = "explore", initialDirectory,
             {filtered.length ? (
               <ul className="oc-explore-grid">{filtered.map(club => card(club, "results"))}</ul>
             ) : (
-              <EmptyState density="compact" tone="subtle" icon={<Compass />} title={clubs.length ? "No clubs match this search." : "No clubs available yet."} description={clubs.length ? "No club fits the current keyword or filters." : "No club profiles are published at your school yet."} action={active.length > 0 ? <Button variant="outline" onClick={() => updateFilters(emptyDirectoryFilters)}>Clear search and filters</Button> : <Button variant="outline" onClick={() => onNavigate("corkboard")}>See campus events</Button>} />
+              <EmptyState density="compact" tone="subtle" icon={<Compass />} title={clubs.length ? "No clubs match this search." : "No clubs available yet."} description={clubs.length ? "No clubs match. Clear a filter or try another word." : "No clubs at your school yet."} action={active.length > 0 ? <Button variant="outline" onClick={() => updateFilters(emptyDirectoryFilters)}>Clear search and filters</Button> : <Button variant="outline" onClick={() => onNavigate("corkboard")}>See campus events</Button>} />
             )}
           </section>
         </>

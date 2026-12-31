@@ -14,6 +14,8 @@ import { getInterviewWorkspace } from "@/actions/interview-kits";
 import { nextInterviewApplicant } from "@/lib/interview-queue";
 import { interviewTiming } from "@/lib/interview-session-timing";
 import { presentTimer } from "@/lib/interview-shared-timer";
+import { CHAT_IDLE_MS } from "@/lib/interview-chat";
+import { clearInterviewChatOnLeave, presentInterviewChat } from "@/utils/interview-chat";
 
 const inputSchema = interviewScopeSchema.extend({ clientId: z.string().uuid() });
 // Current-access checks for each peer span several pooler round trips. Keep the
@@ -38,13 +40,18 @@ async function validInvite(tx: AppTransactionClient, id: string, sourceId: strin
 /** Authorized polling replaces the old unauthenticated shared-notes broadcast.
  * No browser SQL/realtime subscription exists; every refresh checks current access. */
 async function getInterviewCollaborationCommand(input: z.infer<typeof inputSchema>): Promise<CollaborationView> {
-  const data = inputSchema.parse(input); const { user } = await requireAuth();
+  const data = inputSchema.parse(input); const { user, impersonation } = await requireAuth();
   const read = (readOnly: boolean) => prisma.$transaction(async tx => {
-    const { member, session, roomKey, app, round, booking, panelIds } = await collaborationSession(tx, data, user.id, readOnly);
+    const { member, session, record, roomKey, app, round, booking, panelIds } = await collaborationSession(tx, data, user.id, readOnly);
     const now = new Date();
-    await tx.interviewPresence.deleteMany({ where: { sessionId: session.id, seenAt: { lt: new Date(Date.now() - PRESENCE_TTL_MS) } } });
+    // Before this viewer's presence is refreshed, so a chat left behind by an emptied room is cleared, not shown.
+    // A support session never sees the interviewers' chat.
+    const chat = impersonation ? null : await presentInterviewChat(tx, data, session, member, panelIds, record.completedAt);
+    // Rows outlive the 45-second presence display so a slowed background tab still counts as in the room for chat.
+    await tx.interviewPresence.deleteMany({ where: { sessionId: session.id, seenAt: { lt: new Date(Date.now() - CHAT_IDLE_MS) } } });
     const old = await tx.interviewPresence.findUnique({ where: { memberId_clientId: { memberId: member.id, clientId: data.clientId } } });
-    if (!old || old.sessionId !== session.id || now.getTime() - old.seenAt.getTime() > 12000) await tx.interviewPresence.upsert({ where: { memberId_clientId: { memberId: member.id, clientId: data.clientId } }, create: { sessionId: session.id, memberId: member.id, clientId: data.clientId }, update: { sessionId: session.id, seenAt: now } });
+    // Support viewing as a member is not that member being in the room: it must not keep a chat alive.
+    if (!impersonation && (!old || old.sessionId !== session.id || now.getTime() - old.seenAt.getTime() > 12000)) await tx.interviewPresence.upsert({ where: { memberId_clientId: { memberId: member.id, clientId: data.clientId } }, create: { sessionId: session.id, memberId: member.id, clientId: data.clientId }, update: { sessionId: session.id, seenAt: now } });
     const presences = await tx.interviewPresence.findMany({ where: { sessionId: session.id, seenAt: { gt: new Date(Date.now() - PRESENCE_TTL_MS) } }, orderBy: [{ memberId: "asc" }] });
     const presentIds = [...new Set(presences.map(p => p.memberId))];
     // The actor already holds the club/application/round locks. Check current
@@ -80,7 +87,7 @@ async function getInterviewCollaborationCommand(input: z.infer<typeof inputSchem
     }
     const timing = interviewTiming(data, round.configuration, booking);
     const timer = presentTimer(await tx.interviewTimer.findUnique({ where: { sessionId: session.id } }), timing, Date.now());
-    return { sessionId: session.id, revision: session.revision, participants, selection, invitation, timing, timer };
+    return { sessionId: session.id, revision: session.revision, participants, selection, invitation, timing, timer, chat };
   }, transactionOptions);
   // Bootstrap alone needs an exclusive lock. End the shared transaction before
   // retrying, so simultaneous first joins cannot deadlock on a lock upgrade.
@@ -115,8 +122,10 @@ async function selectSharedInterviewQuestionCommand(input: z.infer<typeof inputS
 }
 
 async function leaveInterviewCollaborationCommand(input: z.infer<typeof inputSchema>) {
-  const data = inputSchema.parse(input); const { user } = await requireAuth();
-  return prisma.$transaction(async tx => { const { member, session } = await collaborationSession(tx, data, user.id); await tx.interviewPresence.deleteMany({ where: { memberId: member.id, clientId: data.clientId, sessionId: session.id } }); }, transactionOptions);
+  const data = inputSchema.parse(input); const { user, impersonation } = await requireAuth();
+  // Support sessions were never marked present, so they have nothing to clear.
+  if (impersonation) return;
+  return prisma.$transaction(async tx => { const { member, session, record, panelIds } = await collaborationSession(tx, data, user.id); await tx.interviewPresence.deleteMany({ where: { memberId: member.id, clientId: data.clientId, sessionId: session.id } }); await clearInterviewChatOnLeave(tx, data, session.id, panelIds, record.completedAt); }, transactionOptions);
 }
 
 async function dismissInterviewInvitationCommand(input: z.infer<typeof inputSchema> & { invitationId: string }) {

@@ -292,8 +292,8 @@ export function InboxView({ onNavigate }: { onNavigate: (view: ViewId) => void }
               <EmptyState density="compact" icon={<Bell />}
                 title={items.length ? "No matching notifications" : "No notifications yet"}
                 description={items.length
-                  ? "Your keyword or filters hide every notification."
-                  : "Nothing has been sent to you yet. Choose which updates you want by email."}
+                  ? "Nothing matches your filters."
+                  : "Nothing yet. Choose what we email you."}
                 action={items.length
                   ? <Button size="sm" variant="outline" onClick={resetFilters}>Clear filters</Button>
                   : !demo.isDemoEnabled && <Button size="sm" variant="outline" asChild><Link href={notificationSettingsHref} scroll={false}>Notification settings</Link></Button>} />

@@ -93,7 +93,7 @@ async function verify(config, root) {
     await owner.page.getByRole('combobox', { name: 'Recruitment round', exact: true }).click(); await owner.page.locator(`[role=option][data-value="${club.roundId}"]`).click()
     await pickDate(owner.page, 'Week of', '2026-10-12')
     await owner.page.getByRole('heading', { name: 'Session coverage' }).waitFor()
-    await owner.page.getByText('No confirmed availability at this time.', { exact: true }).waitFor()
+    await owner.page.getByText('No one is free at this time.', { exact: true }).waitFor()
     await owner.page.screenshot({ path: path.join(root, 'overview.png'), fullPage: false })
     await owner.page.goto(`${config.appUrl}/club/${club.id}/workspace?section=members`)
     await owner.page.getByRole('heading', { name: 'Interviewers', exact: true }).waitFor()

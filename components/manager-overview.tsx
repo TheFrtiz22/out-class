@@ -62,7 +62,7 @@ export function ManagerOverview({ data, refreshing = false, onChanged = () => {}
       <TeamPulse data={data} hrefs={hrefs} index={n + 4} />
       {hasPermission(data.membership, "tasks.manage") && data.work.length > 0 && <AssignmentsCard data={data} hrefs={hrefs} index={n + 5} onOpen={item => openTask(item.task.id, item.id, item.task.title)} />}
     </>} />
-    {preview && !gone && <DashboardDrawer title={preview.title} description={preview.kind === "task" ? preview.review ? "Review the submitted work and save feedback." : "Instructions and your saved submission." : preview.kind === "meeting" ? "Meeting agenda, resources, attendance and available actions." : "Announcement delivered to you."} onClose={() => setPreview(null)}>
+    {preview && !gone && <DashboardDrawer title={preview.title} description={preview.kind === "task" ? preview.review ? "Read the work and leave feedback." : "Instructions and your saved submission." : preview.kind === "meeting" ? "Meeting agenda, resources, attendance and available actions." : "Announcement delivered to you."} onClose={() => setPreview(null)}>
       {preview.kind === "task" ? <Task key={preview.assignmentId ?? preview.id} clubId={club.id} taskId={preview.id} assignmentId={preview.assignmentId} review={preview.review} onChanged={onChanged} onClose={() => setPreview(null)} />
         : preview.kind === "meeting" ? <Meeting id={preview.id} canRsvp={op.meetings.find(m => m.id === preview.id)?.canRsvp ?? false} onUpdated={onChanged} />
         : announcement && <article className="oc-announcement-detail space-y-4 py-5"><p>{memberDate(announcement.publishedAt, timeZone)}</p><p className="whitespace-pre-wrap break-words leading-7">{announcement.body}</p></article>}

@@ -45,7 +45,7 @@ test('round discovery distinguishes denial, transport failure, archives and curr
 test('round loader reports loading, real empty state, permission denial and failed request distinctly; deep link selects the saved ID',async t=>{
  const before=global.window;global.window={dispatchEvent(){},addEventListener(){},removeEventListener(){},confirm:()=>true,dispatchEvent(){}};t.after(()=>global.window=before);
  const member={clubId:id(1),status:'ACTIVE',isOwner:true,interviewOffices:['BOARD']},auth={'@/contexts/auth-context':{useAuth:()=>({user:{memberships:[member]}})}};
- for(const [result,expected]of [[{status:'ready',rounds:[]},/No active interview rounds/],[{status:'denied',rounds:[]},/access denied/],[Error('Synthetic unavailable'),/Could not load interview rounds/]]){
+ for(const [result,expected]of [[{status:'ready',rounds:[]},/No interview rounds yet/],[{status:'denied',rounds:[]},/You don’t have access/],[Error('Synthetic unavailable'),/Could not load interview rounds/]]){
   const h=ui('components/interview-kit-editor.tsx','ClubInterviewKitSettings',{clubId:id(1)},{...auth,'@/lib/workspace-api':{getInterviewRounds:async()=>{if(result instanceof Error)throw result;return result}}});
   assert.ok(nodes(h.render()).some(n=>n.type==='LoadingState'&&/Loading interview rounds/.test(n.props.label)));await flush();const value=text(h.render());assert.match(value,expected);if(result.status!=='ready')assert.doesNotMatch(value,/No active|Create a recruitment/);h.close();
  }
@@ -56,7 +56,7 @@ test('round loader reports loading, real empty state, permission denial and fail
 test('an owner lacking an office sees the saved round and access setup rather than issuing an unauthorized kit read',async t=>{
  const before=global.window;global.window={dispatchEvent(){},addEventListener(){},removeEventListener(){}};t.after(()=>global.window=before);let reads=0;
  const h=ui('components/interview-kit-editor.tsx','RoundKitEditor',{clubId:id(1),roundInfo:{id:id(3),name:'Round 2',canReadKit:false}},{'@/contexts/auth-context':{useAuth:()=>({user:{memberships:[{clubId:id(1),status:'ACTIVE',isOwner:true,interviewOffices:[]}]}})},'@/lib/workspace-api':{getInterviewKit:async()=>{reads++}}});
- const tree=h.render();await flush();assert.match(text(tree),/Only a President, Vice-president or Board member can edit these questions/);assert.equal(reads,0);const link=nodes(tree).find(n=>n.type==='Link');const url=new URL(link.props.href,'https://example.test');assert.equal(url.searchParams.get('roundId'),id(3));assert.equal(url.searchParams.get('interviewTab'),'access');assert.equal(nodes(tree).some(n=>n.type==='Textarea'),false);h.close();
+ const tree=h.render();await flush();assert.match(text(tree),/Presidents, vice-presidents and board members can edit them/);assert.equal(reads,0);const link=nodes(tree).find(n=>n.type==='Link');const url=new URL(link.props.href,'https://example.test');assert.equal(url.searchParams.get('roundId'),id(3));assert.equal(url.searchParams.get('interviewTab'),'access');assert.equal(nodes(tree).some(n=>n.type==='Textarea'),false);h.close();
 });
 test('pipeline configuration link targets the exact persisted round and successful saves refresh setup through its existing callback',async t=>{
  const before=global.window;global.window={dispatchEvent(){},addEventListener(){},removeEventListener(){},confirm:()=>true};t.after(()=>global.window=before);let saved=0,payload;

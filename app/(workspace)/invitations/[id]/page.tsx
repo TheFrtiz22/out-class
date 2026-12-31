@@ -31,11 +31,11 @@ export default async function Invitation({
     const preview = await invitationPreview(id);
     return preview ? (
       <SignInCard eyebrow="Club invitation" title={<>You’ve been invited to join {preview.clubName} as {preview.owner ? "its owner" : `${/^[AEIOU]/.test(preview.role) ? "an" : "a"} ${preview.role.toLowerCase()}`}</>} next={next}>
-        <p>Sign in with the UVA email address this invitation was sent to, or create your account with it.</p>
+        <p>Sign in or sign up with the UVA email this was sent to.</p>
       </SignInCard>
     ) : (
       <SignInCard invalid title="This invitation link isn’t valid" next={next}>
-        <p>It may have expired, been withdrawn or already been answered. Ask the club for a new invitation, or sign in to see invitations sent to you.</p>
+        <p>It may have expired or been answered. Ask the club for a new one, or sign in to see yours.</p>
       </SignInCard>
     );
   }
@@ -79,8 +79,7 @@ export default async function Invitation({
       <div className="max-w-xl space-y-4">
         <PageHeader title="Invitation unavailable" />
         <p className="text-sm leading-7 text-muted-foreground">
-          This link may have expired or already been answered, or it was sent to a
-          different UVA account. Ask the club for a new invitation if you still need one.
+          It may have expired, been answered, or gone to a different UVA account. Ask the club for a new one.
         </p>
         <Button variant="outline" asChild><Link href="/clubs">Go to My Clubs</Link></Button>
       </div>
@@ -89,11 +88,10 @@ export default async function Invitation({
     <div className="max-w-xl space-y-5">
       <PageHeader title={<>{(invitation.schoolIdentityId && invitation.requestedRole === "OWNER") ? "Claim" : "Join"} {invitation.club.name}</>} />
       <p className="text-sm leading-7 text-muted-foreground">
-        Accept with the UVA account this invitation was sent to. Your personal
-        profile and existing memberships stay intact.
+        Accept with the UVA account this was sent to.
       </p>
       <Panel as="section" aria-labelledby="invitation-access-heading"><h2 id="invitation-access-heading" className="oc-section-heading">Your organization access</h2><ul className="mt-3 flex flex-wrap gap-2">{(invitation.permissions.length ? invitation.permissions : ["membership"]).map(permission => <li key={permission} className="rounded-md bg-muted px-2.5 py-1.5 text-xs leading-5">{permissionLabels[permission as ClubPermission] || "Club membership"}</li>)}</ul></Panel>
-      {(invitation.schoolIdentityId && invitation.requestedRole === "OWNER") && <p className="text-sm leading-7">You’ve been designated as an administrator. Claiming gives you owner access to manage members, roles, applications, recruiting, interviews, and organization settings.</p>}
+      {(invitation.schoolIdentityId && invitation.requestedRole === "OWNER") && <p className="text-sm leading-7">Claiming makes you an owner, with full control of the club.</p>}
       <InvitationResponse id={id} owner={!!invitation.schoolIdentityId && invitation.requestedRole === "OWNER"} />
     </div>
   );

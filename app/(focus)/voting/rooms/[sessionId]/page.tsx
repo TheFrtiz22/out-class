@@ -11,7 +11,7 @@ export default async function Page({params,searchParams}:{params:Promise<{sessio
 // Leader and presentation views check access before rendering, so a refused viewer sees an access state, not a connection error. The member view has its own join check.
 const access=view!=="member"&&q.demo!=="1"?await votingRoomPageAccess(q.clubId!,p.sessionId):"CONTINUE";
 const present=(node:React.ReactNode)=>view==="present"?<div data-theme="present" className="oc-present-surface">{node}</div>:node;
-if(access!=="CONTINUE")return present(<div className="vr-page vr-member"><PageHeader title="Live voting" />{access==="DENIED"?<p role="alert">You don’t have access to this voting session. Ask a club leader if you think that’s wrong.</p>:access==="SUSPENDED"?<p role="alert">{CLUB_SUSPENDED_MESSAGE}</p>:<p role="status">This session link is expired or unavailable.</p>}<Link className="vr-link" href="/">Return to OutClass</Link></div>);
+if(access!=="CONTINUE")return present(<div className="vr-page vr-member"><PageHeader title="Live voting" />{access==="DENIED"?<p role="alert">You don’t have access to this vote. Ask a club leader to add you.</p>:access==="SUSPENDED"?<p role="alert">{CLUB_SUSPENDED_MESSAGE}</p>:<p role="status">This link has expired. Ask the leader for a new one.</p>}<Link className="vr-link" href="/">Return to OutClass</Link></div>);
 const entry=<LiveVotingEntry clubId={q.clubId!} sessionId={p.sessionId} view={view} demoScoped={q.demo==="1"}/>;
 // The projector is the only dark surface; the focus frame follows this marker in CSS, from the server render on.
 return present(entry);}

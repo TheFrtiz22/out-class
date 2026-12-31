@@ -6,13 +6,13 @@ import { type ScrollViewInstance, View } from "react-native";
 import { AlumniBanner, isAlumniProfile } from "~/components/alumni-banner";
 import { Header, useHeaderInset } from "~/components/header";
 import { useRefetchOnFocus } from "~/components/inbox/use-refetch-on-focus";
-import { Check, ChevronRight, ExternalLink, FileText, Linkedin, Pencil, Settings } from "~/components/icons";
+import { Check, ExternalLink, FileText, Linkedin, Pencil, Settings } from "~/components/icons";
 import { AlumniDetailsSheet, alumniDetailsDraft } from "~/components/profile/alumni-details-sheet";
 import { EditProfileSheet } from "~/components/profile/edit-sheet";
 import { PrivateImage, openPrivateDocument, photoParams } from "~/components/private-image";
 import { initials, isStoragePath, profileChecklist, resumeHref, safeProfileUrl, scholarSummary } from "~/components/profile/model";
 import { Text } from "~/components/text";
-import { Button, Card, ErrorState, IconButton, Row, ScreenScroll, Skeleton, StaleNote } from "~/components/ui";
+import { Button, Card, Columns, ErrorState, IconButton, ScreenScroll, Skeleton, StaleNote } from "~/components/ui";
 import { ApiError, errorMessage } from "~/lib/api";
 import { openExternal, openOnWeb } from "~/lib/links";
 import { useApiQuery } from "~/lib/query";
@@ -27,7 +27,7 @@ function Line({ label, value }: { label: string; value: string }) {
 
 /** The web's condensed profile (components/views/unified-student-profile-view.tsx). */
 export default function Profile() {
-  const { colors, radius } = useTheme();
+  const { colors } = useTheme();
   const router = useRouter();
   const top = useHeaderInset();
   const query = useApiQuery<{ profile: FullStudentProfile | null }>("profile");
@@ -38,7 +38,7 @@ export default function Profile() {
   const [lastSection, setLastSection] = useState<ProfileSectionId>("identity");
   // A photo chosen in this session shows at once; the saved one comes through the media route.
   const [localPhoto, setLocalPhoto] = useState<string | null>(null);
-  const [resumeNote, setResumeNote] = useState("");
+  const [linkNote, setLinkNote] = useState("");
   const [alumniEditing, setAlumniEditing] = useState(false);
   const profile = query.data?.profile ?? null;
   const edit = (section: ProfileSectionId) => { setLastSection(section); setEditing(section); };
@@ -91,96 +91,94 @@ export default function Profile() {
             </View>
             {/* The three profile actions share one row under the name block. Each is as wide as its label, plus a share of what is left, so "LinkedIn" stays on one line on a small phone. */}
             <View testID="profile-actions" style={{ flexDirection: "row", gap: 8 }}>
-              <Button size="compact" icon={Pencil} testID="profile-edit" label="Edit" accessibilityHint="Edit your profile" onPress={() => edit("identity")} style={{ flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 }} />
-              {linkedin ? <Button size="compact" variant="secondary" icon={Linkedin} testID="profile-linkedin-open" label="LinkedIn" accessibilityHint="Opens in the browser" onPress={() => { openExternal(linkedin); }} style={{ flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 }} /> : null}
+              <Button size="compact" variant="secondary" icon={Pencil} testID="profile-edit" label="Edit" accessibilityHint="Edit your profile" onPress={() => edit("identity")} style={{ flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 }} />
+              {linkedin ? <Button size="compact" variant="secondary" icon={Linkedin} testID="profile-linkedin-open" label="LinkedIn" accessibilityHint="Opens LinkedIn" onPress={async () => { setLinkNote(""); if (!(await openExternal(linkedin))) setLinkNote("LinkedIn couldn’t open. Try again."); }} style={{ flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 }} /> : null}
               {resume ? <Button size="compact" variant="secondary" icon={FileText} testID="profile-resume-view" label="Resumé" accessibilityHint="Opens your resumé in the browser" onPress={async () => {
-                setResumeNote("");
+                setLinkNote("");
                 if (/^https?:\/\//i.test(resume)) { openExternal(resume); return; }
                 // An uploaded PDF: the owner's own file, through the media route.
-                if (isStoragePath(profile.resumeUrl) ? !(await openPrivateDocument("resumes", { path: profile.resumeUrl! })) : !(await openOnWeb(resume))) setResumeNote(errorMessage(null));
+                if (isStoragePath(profile.resumeUrl) ? !(await openPrivateDocument("resumes", { path: profile.resumeUrl! })) : !(await openOnWeb(resume))) setLinkNote(errorMessage(null));
               }} style={{ flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 }} /> : null}
             </View>
-            {resumeNote ? <Text variant="small" accessibilityRole="alert" color={colors.destructive}>{resumeNote}</Text> : null}
+            {linkNote ? <Text variant="small" accessibilityRole="alert" color={colors.destructive}>{linkNote}</Text> : null}
             <AlumniBanner />
 
-            {!allAdded ? (
-              <Card style={{ gap: 10 }} testID="profile-checklist">
-                <Text variant="card" accessibilityRole="header">Profile details</Text>
-                <Text variant="caption">{completed} of {checklist.length} profile details added. These are suggestions, not application requirements.</Text>
-                <View accessibilityRole="progressbar" accessibilityLabel="Profile details added" accessibilityValue={{ min: 0, max: checklist.length, now: completed }} style={{ height: 4, borderRadius: 2, backgroundColor: colors.secondary, overflow: "hidden" }}>
-                  <View style={{ height: 4, width: `${(completed / checklist.length) * 100}%`, backgroundColor: colors.primary }} />
-                </View>
-                <View style={{ gap: 8 }}>
-                  {checklist.map(item => (
-                    <View key={item.label} accessible accessibilityLabel={`${item.label}${item.complete ? " added" : " not yet added"}`} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <View style={{ width: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: item.complete ? colors.secondary : "transparent", borderWidth: item.complete ? 0 : 1, borderColor: colors.border }}>
-                        {item.complete ? <Check size={12} color={colors.primary} /> : null}
-                      </View>
-                      <Text variant="small">{item.label}</Text>
+            <Columns
+              left={<>
+                {!allAdded ? (
+                  <Card style={{ gap: 10 }} testID="profile-checklist">
+                    <Text variant="card" accessibilityRole="header">Profile details</Text>
+                    <Text variant="caption">{completed} of {checklist.length} profile details added. These are suggestions, not application requirements.</Text>
+                    <View accessibilityRole="progressbar" accessibilityLabel="Profile details added" accessibilityValue={{ min: 0, max: checklist.length, now: completed }} style={{ height: 4, borderRadius: 2, backgroundColor: colors.secondary, overflow: "hidden" }}>
+                      <View style={{ height: 4, width: `${(completed / checklist.length) * 100}%`, backgroundColor: colors.primary }} />
                     </View>
-                  ))}
-                </View>
-              </Card>
-            ) : null}
-
-            <Card style={{ gap: 8 }} testID="profile-education">
-              <View style={{ flexDirection: "row", alignItems: "center", marginTop: -10, marginBottom: -8 }}>
-                <Text variant="card" accessibilityRole="header" style={{ flex: 1 }}>Education</Text>
-                <Button variant="ghost" size="compact" flush="right" testID="profile-edit-education" label="Edit" accessibilityHint="Edit education" onPress={() => edit("education")} />
-              </View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
-                <Text variant="bodyStrong">University of Virginia</Text>
-                {classOf ? <Text variant="small" style={{ fontVariant: ["tabular-nums"] }}>{classOf}</Text> : null}
-              </View>
-              <Text variant="small">{profile.major?.trim() || "Major not added"}</Text>
-              {profile.highSchool ? <Text variant="small" color={colors.foreground}>High school: {profile.highSchool}</Text> : null}
-              {profile.gender || profile.pronouns ? <Text variant="small" color={colors.foreground}>{[profile.gender && `Gender: ${profile.gender}`, profile.pronouns && `Pronouns: ${profile.pronouns}`].filter(Boolean).join(" · ")}</Text> : null}
-              {profile.transferStudent ? <Text variant="small" color={colors.foreground}>Transfer student</Text> : null}
-              <Line label="Scholar status:" value={scholar ?? "Not provided"} />
-              {profile.gpa != null || profile.satScore != null || profile.actScore != null ? (
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 18, marginTop: 4 }}>
-                  {profile.gpa != null ? <Line label="GPA" value={profile.gpa >= 0 && profile.gpa <= 4 ? `${profile.gpa} / 4.00` : `${profile.gpa} · Confirm a GPA out of 4.0 in Education`} /> : null}
-                  {profile.actScore != null ? <Line label="ACT" value={String(profile.actScore)} /> : null}
-                  {profile.satScore != null ? <Line label="SAT" value={String(profile.satScore)} /> : null}
-                </View>
-              ) : null}
-            </Card>
-
-            <Card style={{ gap: 8 }} testID="profile-experience">
-              <View style={{ flexDirection: "row", alignItems: "center", marginTop: -10, marginBottom: -8 }}>
-                <Text variant="card" accessibilityRole="header" style={{ flex: 1 }}>Experience</Text>
-                <Button variant="ghost" size="compact" flush="right" testID="profile-edit-experience" label={experiences.length ? "Edit" : "Add"} accessibilityHint="Edit experience" onPress={() => edit("experience")} />
-              </View>
-              {experiences.length ? experiences.map((item, index) => (
-                <View key={index} style={{ gap: 2 }}>
-                  <Text variant="bodyStrong">{item.title.trim()}</Text>
-                  {[item.subtitle.trim(), item.period.trim()].some(Boolean) ? <Text variant="small">{[item.subtitle.trim(), item.period.trim()].filter(Boolean).join(" · ")}</Text> : null}
-                </View>
-              )) : <Text variant="small">Internships, research, projects or leadership. Not added yet.</Text>}
-            </Card>
-
-            <Card style={{ gap: 8 }} testID="profile-phone-card">
-              <View style={{ flexDirection: "row", alignItems: "center", marginTop: -10, marginBottom: -8 }}>
-                <Text variant="card" accessibilityRole="header" style={{ flex: 1 }}>Phone</Text>
-                <Button variant="ghost" size="compact" flush="right" testID="profile-edit-phone" label="Edit" accessibilityHint="Edit phone" onPress={() => edit("contact")} />
-              </View>
-              <Text variant="small">Clubs call applicants they accept. Only a club that accepts you sees your number.</Text>
-              {formatPhone(profile.phone) ? <Text testID="profile-phone-value" variant="body" style={{ fontVariant: ["tabular-nums"] }}>{formatPhone(profile.phone)}</Text> : <Text variant="small">Not added. Required before you submit an application.</Text>}
-            </Card>
-
-            {afterGraduation ? (
-              <Card style={{ gap: 8 }} testID="profile-after-graduation">
-                <Text variant="card" accessibilityRole="header">After graduation</Text>
-                <Line label="Working at" value={work || "Not added"} />
-                <Line label="Clubs’ alumni list" value={profile.alumniDirectoryVisible ?? true ? "Shown to current members" : "Hidden"} />
-                <Line label="“Where members go”" value={profile.alumniPlacementShare ?? true ? "Company name added" : "Not added"} />
-                <Button variant="secondary" size="compact" icon={Pencil} testID="profile-after-graduation-edit" label="Edit" accessibilityHint="Edit your after-graduation details" onPress={() => setAlumniEditing(true)} />
-              </Card>
-            ) : null}
-
-            <Card padded={false} style={{ paddingHorizontal: 16, borderRadius: radius.lg }}>
-              <Row testID="profile-settings" leading={<Settings size={22} color={colors.brandInk} />} title="Settings" trailing={<ChevronRight size={18} color={colors.mutedForeground} />} onPress={() => router.push("/settings" as never)} />
-            </Card>
+                    <View style={{ gap: 8 }}>
+                      {checklist.map(item => (
+                        <View key={item.label} accessible accessibilityLabel={`${item.label}${item.complete ? " added" : " not yet added"}`} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                          <View style={{ width: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: item.complete ? colors.secondary : "transparent", borderWidth: item.complete ? 0 : 1, borderColor: colors.border }}>
+                            {item.complete ? <Check size={12} color={colors.primary} /> : null}
+                          </View>
+                          <Text variant="small">{item.label}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  </Card>
+                ) : null}
+                <Card style={{ gap: 8 }} testID="profile-education">
+                  <View style={{ flexDirection: "row", alignItems: "center", marginTop: -10, marginBottom: -8 }}>
+                    <Text variant="card" accessibilityRole="header" style={{ flex: 1 }}>Education</Text>
+                    <Button variant="ghost" size="compact" flush="right" testID="profile-edit-education" label="Edit" accessibilityHint="Edit education" onPress={() => edit("education")} />
+                  </View>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
+                    <Text variant="bodyStrong">University of Virginia</Text>
+                    {classOf ? <Text variant="small" style={{ fontVariant: ["tabular-nums"] }}>{classOf}</Text> : null}
+                  </View>
+                  <Text variant="small">{profile.major?.trim() || "Major not added"}</Text>
+                  {profile.highSchool ? <Text variant="small" color={colors.foreground}>High school: {profile.highSchool}</Text> : null}
+                  {profile.gender || profile.pronouns ? <Text variant="small" color={colors.foreground}>{[profile.gender && `Gender: ${profile.gender}`, profile.pronouns && `Pronouns: ${profile.pronouns}`].filter(Boolean).join(" · ")}</Text> : null}
+                  {profile.transferStudent ? <Text variant="small" color={colors.foreground}>Transfer student</Text> : null}
+                  <Line label="Scholar status:" value={scholar ?? "Not provided"} />
+                  {profile.gpa != null || profile.satScore != null || profile.actScore != null ? (
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 18, marginTop: 4 }}>
+                      {profile.gpa != null ? <Line label="GPA" value={profile.gpa >= 0 && profile.gpa <= 4 ? `${profile.gpa} / 4.00` : `${profile.gpa} · Confirm a GPA out of 4.0 in Education`} /> : null}
+                      {profile.actScore != null ? <Line label="ACT" value={String(profile.actScore)} /> : null}
+                      {profile.satScore != null ? <Line label="SAT" value={String(profile.satScore)} /> : null}
+                    </View>
+                  ) : null}
+                </Card>
+              </>}
+              right={<>
+                <Card style={{ gap: 8 }} testID="profile-experience">
+                  <View style={{ flexDirection: "row", alignItems: "center", marginTop: -10, marginBottom: -8 }}>
+                    <Text variant="card" accessibilityRole="header" style={{ flex: 1 }}>Experience</Text>
+                    <Button variant="ghost" size="compact" flush="right" testID="profile-edit-experience" label={experiences.length ? "Edit" : "Add"} accessibilityHint="Edit experience" onPress={() => edit("experience")} />
+                  </View>
+                  {experiences.length ? experiences.map((item, index) => (
+                    <View key={index} style={{ gap: 2 }}>
+                      <Text variant="bodyStrong">{item.title.trim()}</Text>
+                      {[item.subtitle.trim(), item.period.trim()].some(Boolean) ? <Text variant="small">{[item.subtitle.trim(), item.period.trim()].filter(Boolean).join(" · ")}</Text> : null}
+                    </View>
+                  )) : <Text variant="small">Internships, research, projects or leadership. Not added yet.</Text>}
+                </Card>
+                <Card style={{ gap: 8 }} testID="profile-phone-card">
+                  <View style={{ flexDirection: "row", alignItems: "center", marginTop: -10, marginBottom: -8 }}>
+                    <Text variant="card" accessibilityRole="header" style={{ flex: 1 }}>Phone</Text>
+                    <Button variant="ghost" size="compact" flush="right" testID="profile-edit-phone" label="Edit" accessibilityHint="Edit phone" onPress={() => edit("contact")} />
+                  </View>
+                  <Text variant="small">Clubs call applicants they accept. Only a club that accepts you sees your number.</Text>
+                  {formatPhone(profile.phone) ? <Text testID="profile-phone-value" variant="body" style={{ fontVariant: ["tabular-nums"] }}>{formatPhone(profile.phone)}</Text> : <Text variant="small">Not added. Required before you submit an application.</Text>}
+                </Card>
+                {afterGraduation ? (
+                  <Card style={{ gap: 8 }} testID="profile-after-graduation">
+                    <Text variant="card" accessibilityRole="header">After graduation</Text>
+                    <Line label="Working at" value={work || "Not added"} />
+                    <Line label="Clubs’ alumni list" value={profile.alumniDirectoryVisible ?? true ? "Shown to current members" : "Hidden"} />
+                    <Line label="“Where members go”" value={profile.alumniPlacementShare ?? true ? "Company name added" : "Not added"} />
+                    <Button variant="secondary" size="compact" icon={Pencil} testID="profile-after-graduation-edit" label="Edit" accessibilityHint="Edit your after-graduation details" onPress={() => setAlumniEditing(true)} />
+                  </Card>
+                ) : null}
+              </>}
+            />
           </>
         )}
       </ScreenScroll>

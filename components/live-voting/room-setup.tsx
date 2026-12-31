@@ -129,7 +129,7 @@ export function VotingRoomSetup({clubId,demoScoped,initialCycleId="",initialRoun
  const confirmedDiscard=useRef<string[]>([]),requestRef=useRef('');
  function renewRequest(){const id=crypto.randomUUID();requestRef.current=id;setUpdateRequestId(id);}
  const sendUpdate=()=>{updateSent.current=true;return updateVotingSessionSetup({...pending.current!,revision:planRevision!,requestId:requestRef.current||updateRequestId,...(confirmedDiscard.current.length?{confirmDiscard:confirmedDiscard.current}:{})});};
- const askDiscard=(count:number)=>confirm({title:'Discard prepared highlights?',description:`Removing ${pluralize(count,'applicant')} will discard their prepared slide highlights.`,confirmLabel:'Remove and save',cancelLabel:'Keep editing',tone:'danger',key:'voting-setup-discard-highlights'});
+ const askDiscard=(count:number)=>confirm({title:'Discard prepared highlights?',description:`This deletes the highlights you prepared for ${pluralize(count,'applicant')}.`,confirmLabel:'Remove and save',cancelLabel:'Keep editing',tone:'danger',key:'voting-setup-discard-highlights'});
  async function finish(result:{sessionId:string}){
   if(details.timing==='NOW'){const room=await getLiveVotingRoom({clubId,sessionId:result.sessionId});if(room.status==='DRAFT'){const started=await commandLiveVotingRoom({clubId,sessionId:result.sessionId,revision:room.revision,requestId:startRequestId,action:'START'});if(!started.ok)throw Error(started.message);}else if(room.status!=='OPEN')throw Error('Session changed. Open its details to review the current state.');}
   await draft.clear();navigating.current=true;router.push(liveRoomPath(clubId,result.sessionId,'leader',demoScoped)+`&cycleId=${encodeURIComponent(cycle)}&roundId=${encodeURIComponent(round)}`);
@@ -168,7 +168,7 @@ export function VotingRoomSetup({clubId,demoScoped,initialCycleId="",initialRoun
  }
  async function loadLatest(){
   if(!editConflict)return;
-  if(editConflict.unsaved&&!await confirm({title:'Discard unsaved changes?',description:'This loads the latest saved session in their place.',confirmLabel:'Discard and load latest',cancelLabel:'Keep editing',tone:'danger'}))return;
+  if(editConflict.unsaved&&!await confirm({title:'Discard unsaved changes?',description:'This loads the latest saved version.',confirmLabel:'Discard and load latest',cancelLabel:'Keep editing',tone:'danger'}))return;
   applySavedSession(editConflict.latest);setEditConflict(null);setError('');pending.current=null;updateSent.current=false;renewRequest();confirmedDiscard.current=[];setTouched(true);
   // The working copy now follows the latest saved session, so later autosaves supersede the other tab's copy instead of conflicting forever.
   await draft.rebase().catch(()=>{});
@@ -195,7 +195,7 @@ export function VotingRoomSetup({clubId,demoScoped,initialCycleId="",initialRoun
  {selectionKey&&!selected&&!selectionError&&<LoadingState label="Checking selected applicants?" layout="inline"/>}
  {selected&&selected.rejected>0&&<p role="status">{selected.rejected} selected {selected.rejected===1?"applicant is":"applicants are"} no longer eligible or available. Review the valid selection before starting.</p>}
  {selected&&!selected.scopes.length&&<p role="alert">None of the selected applicants can be voted on. Go back to Applicants and choose again.</p>}
- {selected&&selected.scopes.length>1&&<label>Choose one recruitment cycle and round<p className="text-sm text-muted-foreground">The selection spans incompatible scopes. Choose a group; other groups will not be included.</p><NativeSelect aria-label="Selected applicant scope" value={approvedScope} onChange={e=>{setApprovedScope(e.target.value);const g=selected.scopes.find(g=>`${g.cycleId}:${g.roundId}`===e.target.value);if(g){setCycle(g.cycleId);setRound(g.roundId)}}}><option value="">Choose a group</option>{selected.scopes.map(g=><option key={`${g.cycleId}:${g.roundId}`} value={`${g.cycleId}:${g.roundId}`}>{g.cycleName} · {g.roundName} · {pluralize(g.applicationIds.length,"applicant")}</option>)}</NativeSelect></label>}
+ {selected&&selected.scopes.length>1&&<label>Choose one recruitment cycle and round<p className="text-sm text-muted-foreground">These applicants are in different rounds or cycles. Choose one group.</p><NativeSelect aria-label="Selected applicant scope" value={approvedScope} onChange={e=>{setApprovedScope(e.target.value);const g=selected.scopes.find(g=>`${g.cycleId}:${g.roundId}`===e.target.value);if(g){setCycle(g.cycleId);setRound(g.roundId)}}}><option value="">Choose a group</option>{selected.scopes.map(g=><option key={`${g.cycleId}:${g.roundId}`} value={`${g.cycleId}:${g.roundId}`}>{g.cycleName} · {g.roundName} · {pluralize(g.applicationIds.length,"applicant")}</option>)}</NativeSelect></label>}
 
  {!draft.ready&&!draft.error&&<LoadingState label="Restoring your setup…" layout="form" rows={3}/>}
  {draft.ready&&!data&&!error&&selectionReady&&<LoadingState label="Loading rounds…" layout="form" rows={3}/>}
@@ -242,17 +242,17 @@ export function VotingRoomSetup({clubId,demoScoped,initialCycleId="",initialRoun
  </SetupRow>
  <SetupRow title="Target" why="Optional. A goal, not a limit.">
   <label className="vr-setup-field vr-setup-narrow"><span>Target number to pass <span className="vr-setup-optional">· Optional</span></span><Input aria-label="Target number to pass" aria-describedby={`${uid}-target-help ${describe('target')??''}`.trim()} aria-invalid={problem?.field==='target'||undefined} type="number" min="1" max="2000" step="1" value={target} onChange={e=>setTarget(e.target.value)}/></label>
-  <p className="vr-setup-help" id={`${uid}-target-help`}>Voting can continue after the target is reached.</p>{show('target')}
+  <p className="vr-setup-help" id={`${uid}-target-help`}>You can keep voting past the target.</p>{show('target')}
  </SetupRow>
  </div>
  <div hidden={step!==3}>
  <p className="vr-setup-intro" id={`${uid}-intro-3`} tabIndex={-1}>{intros[2]}</p>
  <section className="vr-setup-split" aria-labelledby={`${uid}-fields`}>
   <div>
-   <h2 id={`${uid}-fields`}>On the slide</h2><p className="vr-setup-why">Everything you turn on is shown in full. Nothing hides behind a button.</p>
+   <h2 id={`${uid}-fields`}>On the slide</h2>
    <div className="vr-setup-switches">{fieldGroups.map(([group,list])=>{const offered=list.filter(f=>data.allowedFields.includes(f));return offered.length?<div key={group} role="group" aria-label={group}><p className="vr-setup-group" aria-hidden="true">{group}</p>{offered.map(f=><label key={f} className="vr-setup-switch"><span>{label(f)}</span><Switch aria-label={label(f)} checked={fields.includes(f)} onCheckedChange={on=>{setTouched(true);setFields(old=>on?[...old.filter(v=>v!==f),f]:old.filter(v=>v!==f));}}/></label>)}</div>:null;})}</div>
    {!!data.hiddenProfileFields?.length&&<p className="vr-setup-help" data-hidden-profile-fields="">{data.hiddenProfileFields.map(label).join(", ")}: hidden by club profile settings.{data.canEditProfileFields&&<> <Link className="underline underline-offset-4" href={`/club/${encodeURIComponent(clubId)}/workspace?section=settings&setting=profiles`}>Applicant profile settings</Link></>}</p>}
-   {fields.includes("resumeHighlight")&&<fieldset className="vr-setup-excerpt"><legend className="vr-setup-label">Choose a preserved resumé excerpt</legend><label className="vr-setup-field">Applicant<NativeSelect aria-label="Excerpt applicant" value={preview} onChange={e=>setPreview(e.target.value)}>{data.applicants.filter(a=>applicants.includes(a.id)).map(a=><option value={a.id} key={a.id}>{a.label}</option>)}</NativeSelect></label><label className="vr-setup-field">Saved text highlight<NativeSelect aria-label="Saved resumé highlight" value={highlights[preview]??""} onChange={e=>setHighlights(v=>({...v,[preview]:e.target.value}))}><option value="">No excerpt for this applicant</option>{quotes.map(q=><option key={q.id} value={q.id}>Page {q.page} · {q.quote.slice(0,160)}</option>)}</NativeSelect></label>{!quotes.length&&<p className="vr-setup-help">No authorized saved text highlights. No resumé claim will be generated.</p>}</fieldset>}
+   {fields.includes("resumeHighlight")&&<fieldset className="vr-setup-excerpt"><legend className="vr-setup-label">Choose a preserved resumé excerpt</legend><label className="vr-setup-field">Applicant<NativeSelect aria-label="Excerpt applicant" value={preview} onChange={e=>setPreview(e.target.value)}>{data.applicants.filter(a=>applicants.includes(a.id)).map(a=><option value={a.id} key={a.id}>{a.label}</option>)}</NativeSelect></label><label className="vr-setup-field">Saved text highlight<NativeSelect aria-label="Saved resumé highlight" value={highlights[preview]??""} onChange={e=>setHighlights(v=>({...v,[preview]:e.target.value}))}><option value="">No excerpt for this applicant</option>{quotes.map(q=><option key={q.id} value={q.id}>Page {q.page} · {q.quote.slice(0,160)}</option>)}</NativeSelect></label>{!quotes.length&&<p className="vr-setup-help">No resumé highlights saved.</p>}</fieldset>}
   </div>
   <aside className="vr-setup-preview" aria-label="Projector preview">
    <div className="vr-setup-preview-top"><span className="vr-setup-help" aria-hidden="true">Projector preview</span><NativeSelect aria-label="Setup preview applicant" density="compact" value={preview} onChange={e=>setPreview(e.target.value)}><option value="">Choose applicant</option>{chosen.map(a=><option key={a.id} value={a.id}>{a.label}</option>)}</NativeSelect></div>

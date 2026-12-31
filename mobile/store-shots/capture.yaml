@@ -30,6 +30,14 @@ appId: net.outclass.app
       - hideKeyboard
       - tapOn:
           id: "sign-in-submit"
+      # The clock stays white after the navy sign-in screen; a restart draws it dark again.
+      - extendedWaitUntil:
+          visible:
+            id: "home-screen"
+          timeout: 60000
+      - stopApp
+      - launchApp:
+          permissions: { all: deny }
 # iOS offers to save the password a few seconds later, over the home screen.
 - extendedWaitUntil:
     visible: "Not Now"
@@ -75,10 +83,10 @@ appId: net.outclass.app
       id: "explore-count"
     timeout: 30000
 - waitForAnimationToEnd
-# The iPad shows the list and a club side by side, so open one there.
+# The iPad and an open iPhone Duo show the list and a club side by side, so open one there.
 - runFlow:
     when:
-      true: ${typeof DEVICE !== "undefined" && DEVICE === "ipad"}
+      true: ${typeof DEVICE !== "undefined" && (DEVICE === "ipad" || DEVICE === "duo-open")}
     commands:
       - tapOn:
           id: "explore-club-1"
@@ -117,7 +125,7 @@ appId: net.outclass.app
     commands:
       - tapOn: "Open"
 - extendedWaitUntil:
-    visible: ".*3:00\\s?.?PM.*"
+    visible: "20 minute interviews"
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: 05-interview

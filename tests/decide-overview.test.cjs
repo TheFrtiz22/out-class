@@ -58,7 +58,7 @@ test("members without Decide access get no tab, so the page shows the unavailabl
     assert.equal(tabFor(permissions, "overview"), null)
   }
   const page = fs.readFileSync("components/live-voting/decide-page.tsx", "utf8")
-  assert.match(page, /if \(!tab\) return <p role="alert">Decide is unavailable with your current access\.<\/p>;/)
+  assert.match(page, /if \(!tab\) return <p role="alert">You don’t have access to Decide\.<\/p>;/)
 })
 
 test("the Decide link, tab changes and Back/Forward keep the round in the URL", () => {
@@ -205,7 +205,7 @@ test("a refused identified round is a quiet state; an outage keeps Retry", () =>
   const { DecisionTotals } = loadOverview()
   const html = s => renderToStaticMarkup(React.createElement(DecisionTotals, { state: s, onRetry: () => {} }))
   const denied = html(state({}))
-  assert.match(denied, /Decision totals aren’t available with your access\./)
+  assert.match(denied, /You don’t have access to decision totals\./)
   assert.doesNotMatch(denied, /role="alert"|Retry/)
   const failed = html(state({ canIdentify: true }))
   assert.match(failed, /role="alert"/); assert.match(failed, />Retry</)
