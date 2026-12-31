@@ -30,7 +30,7 @@ const stores = {
   android: [1080, 1920, 800, 340, 80, 64, false],
 };
 const fonts = `@font-face{font-family:Caslon;src:url(file://${mobile}/assets/fonts/LibreCaslonText-Regular.ttf)}
-@font-face{font-family:Sans;src:url(file://${mobile}/node_modules/@expo-google-fonts/source-sans-3/400Regular/SourceSans3_400Regular.ttf)}
+@font-face{font-family:Sans;src:url(file://${mobile}/assets/fonts/SourceSans3-Regular.ttf)}
 *{margin:0;box-sizing:border-box}html,body{height:100%}body{overflow:hidden;position:relative;background:linear-gradient(#303d62,#232d4b 50%,#1a2239);color:#fff9f1}`;
 
 const shot = (file, caption, [, , width, top, size, radius, mark]) => `<style>${fonts}
