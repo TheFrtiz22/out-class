@@ -1,9 +1,9 @@
 "use server"
 
 import { lockSchedulingPeople } from "@/utils/panel-publication"
-import { isWriteContention, logContentionExhausted, retryTransactionConflict, TransactionConflictError } from "@/utils/club-write-transaction"
+import { isConnectionPressure, isWriteContention, logContentionExhausted, retryTransactionConflict, TransactionConflictError } from "@/utils/club-write-transaction"
 import { assertOfficialPanelConflicts } from "@/utils/official-panel-conflicts"
-import { lockOperationalClub, assertClubOperational } from "@/lib/club-suspension";
+import { lockOperationalClub, assertClubOperational, assertClubNotSuspended } from "@/lib/club-suspension";
 import type { AppTransactionClient } from "@/utils/prisma";
 import { Prisma } from "@prisma/client"
 import { z } from "zod"
@@ -12,7 +12,7 @@ import { requireAuth, requireClubPermission } from "@/utils/auth"
 import { hasPermission, activeMemberWhere } from "@/lib/permissions"
 import { interviewCapabilities } from "@/lib/interview-access"
 import { authorizeClubTransaction } from "@/lib/club-transaction-authorization"
-import { roomInputSchema, roomTimesInputSchema, roomTimeRemovalSchema, slotHasInterviewers, roomRenameSchema, roomExternalBookingSchema, roomSlots, overlaps, isPublishedBookingSlot, type RoomInput, type InterviewRoom, type RoomWorkspace, type ApplicantSchedule } from "@/lib/interview-rooms";
+import { roomInputSchema, roomTimesInputSchema, roomTimeRemovalSchema, slotHasInterviewers, roomRenameSchema, roomExternalBookingSchema, roomSlots, overlaps, isPublishedBookingSlot, publishedBookingSlots, type RoomInput, type InterviewRoom, type RoomWorkspace, type ApplicantSchedule } from "@/lib/interview-rooms";
 import { revalidatePath } from "next/cache"
 
 
@@ -32,6 +32,7 @@ function presentRoom(room: StoredRoom, applicant = false): InterviewRoom {
     ...(!applicant ? { externallyBookedAt: room.externallyBookedAt?.toISOString() ?? null, interviewersNeeded: room.interviewersNeeded, staffingRevision: room.staffingRevision, approvedPanelMemberIds: room.approvedPanelMemberIds } : {}),
     slots: room.slots.filter(s => !applicant || +s.startTime > Date.now() && (!s.panelScheduleVersionId || s.publishedPanelMemberIds.length>0)).map(s => ({ id: s.id, startTime: s.startTime.toISOString(), endTime: s.endTime.toISOString(), capacity: s.capacity, booked: s._count.bookings, ...(!applicant ? { interviewersNeeded: s.interviewersNeeded, staffingRevision: s.staffingRevision, publishedPanelMemberIds:s.publishedPanelMemberIds,panelScheduleVersionId:s.panelScheduleVersionId } : {}) })) }
 }
+const slotTaken = "That time was just booked. Choose another slot."
 async function atomic<T>(fn: (tx: AppTransactionClient) => Promise<T>, freshReads=false): Promise<T> {
   try {
     // A deadlock (e.g. with a manual panel grant locking the same people in another order)
@@ -46,7 +47,7 @@ async function atomic<T>(fn: (tx: AppTransactionClient) => Promise<T>, freshRead
     const code = error && typeof error === "object" && "code" in error ? error.code : ""
     if (error instanceof TransactionConflictError) logContentionExhausted("interview.rooms", error)
     if (error instanceof TransactionConflictError || code === "P2002") throw new ActionError("The schedule changed while saving. Reload the page and try again.")
-    if (isWriteContention(error)) {
+    if (isWriteContention(error) || isConnectionPressure(error)) {
       logContentionExhausted("interview.rooms", error, "timeout")
       throw new ActionError("Many people are scheduling right now. Your current reservation is unchanged. Please try again.")
     }
@@ -74,8 +75,8 @@ export async function getRoomWorkspace(clubId: string): Promise<RoomWorkspace> {
     if (!r.bookingPublishedAt) return undefined
     const cohort = new Set(finalists.filter(a => a.roundId === r.id && a.recruitmentCycleId === r.bookingCycleId).map(a => a.id))
     const booked = new Set(bookings.filter(b => b.roundId === r.id && cohort.has(b.applicationId)).map(b => b.applicationId)).size
-    const now = Date.now()
-    const open = rooms.filter(room => room.roundId === r.id && room.isOpen).flatMap(room => room.slots.filter(s => +s.startTime > now && (!s.panelScheduleVersionId || s.publishedPanelMemberIds.length > 0) && isPublishedBookingSlot(r.bookingSlots, s, room)).map(s => Math.max(0, s.capacity - s._count.bookings))).reduce((n, v) => n + v, 0)
+    const now = Date.now(), published = publishedBookingSlots(r.bookingSlots)
+    const open = rooms.filter(room => room.roundId === r.id && room.isOpen).flatMap(room => room.slots.filter(s => +s.startTime > now && (!s.panelScheduleVersionId || s.publishedPanelMemberIds.length > 0) && published(s, room)).map(s => Math.max(0, s.capacity - s._count.bookings))).reduce((n, v) => n + v, 0)
     return { invited: cohort.size, booked, open }
   }
   return { clubName: club.name, canEditQuestions: interviewCapabilities(membership).editKit, cycles, rounds: rounds.map(({ bookingSlots: _published, interviewKit, ...r })=>({id:r.id,name:r.name,type:r.type,configuration:r.configuration,questions:Array.isArray(interviewKit)?interviewKit.length:0,booking:{...r,bookingPublishedAt:r.bookingPublishedAt?.toISOString()??null},progress:progress({ ...r, interviewKit, bookingSlots: _published })})), members: members.map(m => ({ id: m.id, name: m.user.studentProfile ? `${m.user.studentProfile.firstName} ${m.user.studentProfile.lastName}` : m.user.email })), rooms: rooms.map(r => ({ ...presentRoom(r), imported: imported.has(r.id) })), bookings: bookings.map(b => ({ id: b.id, slotId: b.slotId, roomId: b.slot.roomId!, roundId: b.roundId!, applicationId: b.applicationId, candidate: hasPermission(membership, "applicants.identify") && b.round?.anonymousReview === false && b.application.round.anonymousReview === false && b.application.student.studentProfile ? `${b.application.student.studentProfile.firstName} ${b.application.student.studentProfile.lastName}` : `Applicant ${b.applicationId.slice(-6)}`, startTime: b.slot.startTime.toISOString(), endTime: b.slot.endTime.toISOString(), location: b.slot.location })) }
@@ -276,7 +277,7 @@ async function getApplicantScheduleCommand(applicationId: string): Promise<Appli
     // When booking opens, many finalists load their times at once. Waiting for a pooled
     // connection is allowed longer than Prisma's two-second default; if it still runs out,
     // the applicant gets a calm retry message instead of a server error.
-    if (!isWriteContention(error)) throw error
+    if (!isWriteContention(error) && !isConnectionPressure(error)) throw error
     logContentionExhausted("interview.applicant-schedule", error, "timeout")
     throw new ActionError("Many people are booking right now. Please try again in a moment.")
   }
@@ -297,8 +298,9 @@ async function applicantScheduleRead(applicationId: string, userId: string): Pro
     // overlapping time, so those times are left out up front instead of failing on submit.
     const elsewhere = publicationState === "PUBLISHED" ? await tx.interviewBooking.findMany({ where: { application: { studentId: user.id }, ...(booking ? { id: { not: booking.id } } : {}), slot: { endTime: { gt: new Date() } } }, select: { slot: { select: { startTime: true, endTime: true } } } }) : []
     let conflictingTimes = 0
+    const publishedTime = publishedBookingSlots(round.bookingSlots)
     const bookable = rooms.map(r => presentRoom(r, true)).map(r => ({ ...r, slots: r.slots.filter(s => {
-      if (!available.has(s.id) || !isPublishedBookingSlot(round.bookingSlots, s, r)) return false
+      if (!available.has(s.id) || !publishedTime(s, r)) return false
       if (elsewhere.some(other => overlaps(s, other.slot))) { conflictingTimes++; return false }
       return true
     }) })).filter(r => r.slots.length)
@@ -315,6 +317,13 @@ async function reserveInterviewCommand(raw: { applicationId: string; slotId: str
     await assertNotAlumni(tx, user.id, "book")
     // Refuse before taking any lock on other people or sessions; re-checked under lock below.
     if (initial.status !== "INTERVIEWING") throw new ActionError("An interview invitation is required to book a time.")
+    // When a popular time is already gone, say so now: the students still reaching for it don't
+    // queue for its lock. Only saved bookings count here; the check under lock below decides.
+    // A time that isn't on offer (paused, closed, past) falls through to its own message.
+    const wanted = await tx.interviewSlot.findUnique({ where: { id: input.slotId }, select: { clubId: true, capacity: true, startTime: true, room: { select: { roundId: true, isOpen: true, round: { select: { bookingPublishedAt: true, bookingPaused: true } } } }, _count: { select: { bookings: true } } } })
+    if (wanted?.clubId === initial.clubId && wanted.room?.roundId === initial.roundId && wanted.room.isOpen && +wanted.startTime > Date.now()
+      && wanted.room.round?.bookingPublishedAt && !wanted.room.round.bookingPaused && wanted._count.bookings >= wanted.capacity
+      && !await tx.interviewBooking.findUnique({ where: { applicationId_roundId: { applicationId: initial.id, roundId: initial.roundId } }, select: { id: true } })) { await assertClubNotSuspended(tx, initial.clubId); throw new ActionError(slotTaken) }
     // Club-wide scheduling changes (panels, rooms, booking policy, membership) lock the
     // club row exclusively; a reservation only needs them excluded, so reservations in
     // one club no longer wait for each other here.
@@ -340,10 +349,11 @@ async function reserveInterviewCommand(raw: { applicationId: string; slotId: str
     const round = await tx.pipelineRound.findUniqueOrThrow({ where: { id: application.roundId }, include: { bookingCycle: true } })
     if (!isPublishedBookingSlot(round.bookingSlots, slot, slot.room) || !round.bookingPublishedAt || round.bookingPaused || round.archivedAt || round.anonymousReview || !["INTERVIEW", "GROUP_INTERVIEW"].includes(round.type) || round.bookingCycleId !== application.recruitmentCycleId || round.bookingCycle?.archivedAt) throw new ActionError("Interview times aren’t open for your round right now.")
     if (existing && !round.bookingAllowRescheduling) throw new ActionError("This club does not allow self-service rescheduling. Your original reservation is retained; contact the club.")
+    // Before the staffing check, which is the expensive part and runs while others wait for this session.
+    if (slot._count.bookings >= slot.capacity) throw new ActionError(slotTaken)
     const coverage = await interviewBookingCoverage(tx, application.clubId, round.id, application)
     if (!coverage.some(s => s.slotId === slot.id && s.bookable)) throw new ActionError("This time can no longer provide an approved, fully staffed interview. Your current reservation is retained. Choose another time or contact the club.")
     await assertOfficialPanelConflicts(tx,[user.id],[{id:slot.id,startTime:slot.startTime.toISOString(),endTime:slot.endTime.toISOString(),buffer:slot.room.buffer}])
-    if (slot._count.bookings >= slot.capacity) throw new ActionError("That time was just booked. Choose another slot.")
     const others = await tx.interviewBooking.findMany({ where: { application: { studentId: user.id }, ...(existing ? { id: { not: existing.id } } : {}), slot: { endTime: { gt: new Date() } } }, include: { slot: true } })
     if (others.some(b => overlaps(slot, b.slot))) throw new ActionError("You already have an interview at that time.")
     if (others.some(b => b.applicationId === application.id && b.roundId === null)) throw new ActionError("You already have an interview with this club. Contact the club before booking another time.")
@@ -379,7 +389,9 @@ async function cancelRoomBookingCommand(bookingId: string) {
     await tx.interviewBooking.delete({ where: { id: bookingId } })
     if (booking.roundId) await syncBookingPanel(tx, booking.applicationId, booking.roundId, user.id);
     await tx.auditLog.create({ data: { actorId: user.id, clubId: booking.slot.clubId, targetId: bookingId, action: "interview.booking.cancel" } })
-  })
+    // Like a reservation: the booking and policy are re-read after the locks above, so several students
+    // cancelling at once wait their turn instead of failing as serialization conflicts.
+  }, true)
   revalidatePath("/", "layout")
 }
 export async function getBookingApplication(clubId: string, roundId: string) {

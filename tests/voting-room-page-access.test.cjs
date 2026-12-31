@@ -41,7 +41,7 @@ test('requireAuth account rules and the suspended-club check give a clear refusa
 test('the room page renders the access states with no applicant data and leaves the member view to its join check',()=>{
  const page=fs.readFileSync('app/(focus)/voting/rooms/[sessionId]/page.tsx','utf8');
  assert.match(page,/view!=="member"&&q\.demo!=="1"\?await votingRoomPageAccess\(/);
- assert.match(page,/You don’t have access to this voting session\./);
+ assert.match(page,/You don’t have access to this vote\. Ask a club leader to add you\./);
  assert.match(page,/access==="SUSPENDED"\?<p role="alert">\{CLUB_SUSPENDED_MESSAGE\}<\/p>/);
  assert.ok(page.includes('if(access!=="CONTINUE")return present('),"a refused projector keeps the dark present theme");
  assert.ok(page.includes('return present(entry)'));

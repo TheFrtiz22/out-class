@@ -69,7 +69,7 @@ test('browser: Club home dashboard, permissions, header glass, blur budget and a
   assert.ok(blurred.length <= 6, JSON.stringify(blurred))
   assert.equal(blurred.filter(b => b.name.includes('club-home') || b.name.includes('needs')).length, 0)
   assert.ok(!blurred.some(b => b.name.startsWith('header.oc-product-header::before')), 'the header band is frosted, not blurred')
-  assert.notEqual(await page.locator('.oc-product-header').evaluate(el => getComputedStyle(el, '::before').backgroundImage), 'none', 'the header band has the frosted material')
+  assert.match(await page.locator('.oc-product-header').evaluate(el => getComputedStyle(el, '::before').backgroundColor), /\/ 0\.96\)$/, 'the header band is the page colour, slightly translucent')
   const card = await page.locator('.oc-club-home-meeting').evaluate(el => [getComputedStyle(el).backdropFilter, getComputedStyle(el, '::before').backdropFilter])
   assert.ok(card.every(value => !value || value === 'none'))
   console.log('PASS blur budget', blurred.length, 'surfaces')
@@ -88,7 +88,8 @@ test('browser: Club home dashboard, permissions, header glass, blur budget and a
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-selected') === 'true' && document.activeElement.textContent === 'Upcoming')
   for (const target of await page.locator('.oc-club-home a, .oc-club-home button, .oc-club-home-hero a').all()) {
     if (!await target.isVisible()) continue
-    const box = await target.boundingBox(); assert.ok(box.height >= 43.5, `${await target.textContent()} is at least 44px tall`)
+    // 28px with a mouse; dashboard.css gives these links 44px on touch screens (pointer: coarse).
+    const box = await target.boundingBox(); assert.ok(box.height >= 27.5, `${await target.textContent()} is at least 28px tall`)
   }
   console.log('PASS segmented tabs, keyboard and 44px targets')
 

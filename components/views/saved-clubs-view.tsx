@@ -36,7 +36,7 @@ export function SavedClubsView({
     <div className="oc-corkboard space-y-6">
       <PageHeader
         title="Saved clubs"
-        description="Saving a club doesn’t apply, join or subscribe you."
+        description="Saving a club isn’t applying to it."
         action={headerAction}
       />
       {error && items.length > 0 && (
@@ -75,13 +75,13 @@ export function SavedClubsView({
                 club={club}
                 entry={`corkboard-${club.id}`}
                 onOpen={() => setSelected(club)}
-                action={<CorkboardButton club={club} onNavigate={onNavigate} />}
+                action={<CorkboardButton club={club} onNavigate={onNavigate} mode="follow" className="" />}
               />
             ))}
           </ul>
         </>
       ) : (
-        <EmptyState density="compact" tone="subtle" icon={<Bookmark />} title="No saved clubs yet." description="Save a club from Explore or its profile, and you’ll find it here." action={<Button onClick={() => onNavigate("explore")}>Browse clubs<ArrowRight className="size-4" /></Button>} />
+        <EmptyState density="compact" tone="subtle" icon={<Bookmark />} title="No saved clubs yet." description="Save clubs from Explore to find them here." action={<Button onClick={() => onNavigate("explore")}>Browse clubs<ArrowRight className="size-4" /></Button>} />
       )}
     </div>
   );

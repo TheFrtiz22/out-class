@@ -892,6 +892,24 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - Both main push runs passed, including the browser job. Deploy dpl_3wXbUqtBgJp2h61ZJ3AqXycWGjsu READY; no new runtime errors at the time of the check. Rollback target dpl_DskgS6jwAwX3FmH9n3qwfWxQTR5T.
 - Not checked: Supabase advisors (no schema change).
 
+## 2026-12-30 — Interviewer chat within a second (ROOM-CHAT)
+
+- `test:migrations` (117 migrations, 100 tables), lint (0 errors, 16 warnings), typecheck and production build pass. The full suite was run in parts on this machine; every failure was a test stub or inventory that did not know the new chat code, and each was re-run and passes. CI runs it whole.
+- Delay, local only: PostgreSQL 16 with a Realtime stand-in, send plus read 33 to 97 ms; real components in Chromium with 150 ms requests, shown in about 160 ms by signal and 103 to 752 ms on fallback reads.
+- Not verified: Supabase Realtime delivery and the delay on staging or production; two real people in a room.
+
+## 2026-12-30 — Reviewing 500+ applicants together (`recruiting/review-under-load`)
+
+- Load runs on a local PostgreSQL 16, one server process, two connections (`connection_limit=2, pool_timeout=5`, as production), made-up data. No run showed a wrong search count, a short export or a lost or duplicate grade.
+- Before, 500 applicants, 15 leaders without pauses: 3 applicant opens, 2 of 8 workbook downloads, 3 draft reads and 3 recusal checks failed, most shown as "access unavailable". 1,000 applicants, 15 leaders with about 2 s pauses: 2 of 75 grades failed, plus opens, autosaves and a download.
+- After, 1,000 applicants, 15 leaders with about 1.5 s pauses: no failures, 75/75 grades stored. The first list page went from about 2.3 MB to 0.28 MB (1.3 MB to 0.28 MB at 500), and the median search from 1,151 ms to 447 ms. Eight workbook downloads at once now queue: median 6.3 s, longest 8.8 s.
+- After, 500 applicants, 15 leaders without pauses: no failures, 90/90 grades stored. Response times under that nonstop load are not clearly better than before (median search 0.9 s, grade submit 1.5 s); the gain is that nothing is refused.
+- New `tests/review-under-load.test.cjs` 5/5. 86 related test files: 847 pass, 0 fail. Six related browser tests pass. Native on PostgreSQL 16: club-exports, decision-sheet, answers-voting-exports, interview-schedule, offer-phone, decision-release-switch, voting-room and mock-recruiting-cycle pass; decision-release passes 14/14 only with its 240 s limit raised, because this machine takes about 20 s a step (main is as slow here). Typecheck, lint, test:migrations and build pass. The complete suite was run once while edits were under way: 3,761 pass, 48 fail, 59 skipped; every failing file passes since. CI runs it complete.
+- Automatic review found that a queued export ran with the previous request's cookies, which support audit reads; each export is now bound to its own request, with a test. `pipeline-release-e2e` compared list rows with full details, so it now requires every other field to match and one opened applicant to return everything; it runs in CI only.
+- CodeQL flags lines 20, 21 and 26 of `actions/editor-drafts.ts`. The checks are the same as on main apart from the shared lock; traced and separately reviewed as false positives, and the owner approved merging with them (Dec 30).
+- The export queue is per server instance and has no length limit, so one club's exports can delay another's there.
+- Not verified: production or staging. An answers CSV can pass 4.5 MB (16.9 MB at 1,000 applicants with long essays), Vercel's limit for responses that are not streamed; whether this route is streamed there was not checked.
+
 ## 2026-12-30 — Voting room at 500 applicants (`perf/voting-500`)
 
 - `tests/voting-room-scale-native.test.cjs` 7/7 on a disposable PostgreSQL 16 with the production app role: equal statement counts for small and large rooms, snapshots equal to the one-applicant read, and batch-published applicants equal to single-published ones (status, offer, letter, notices, emails, audit). voting-room, decision-release, decision-release-switch, interview-collaboration, mock-recruiting-cycle, voting-ballot-race and voting-leaders native suites pass.
@@ -905,3 +923,35 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - `tests/voting-room-scale-native.test.cjs` 8/8 on disposable PostgreSQL 16 with the production app role. The Decide part compares accept, reject, waitlist, hold, moves to two rounds and a second decision after a waitlist with one-at-a-time publishing. offer-phone, decision-release, decision-release-switch and voting-room native suites pass.
 - Related unit and browser tests, typecheck, lint and build pass. The complete suite runs in CI only.
 - Not verified: production or staging. An applicant with an offer already on record is still sent one at a time.
+- 2026-12-30 APPLY-DEADLINE-1000 (`perf/apply-shared-pool`): typecheck, lint, migration checks, production build and `tests/prisma-shared-client.test.cjs` pass (the test fails without the change). Load results in `docs/loadtest.md`. The complete suite runs in CI. Not verified: Vercel or hosted Supabase.
+
+## 2026-12-30 — Late voting slides (`voting/late-slide-reads`)
+
+- 500 applicants, 40 voters, applicant 498 with voting open (19,899 ballots), local PostgreSQL 16, about 2.5 ms per query, 4-core machine shared by the database and every client. Medians before / after: one slide alone 680 / 344 ms (server CPU 446 / 91 ms); one room refresh alone 317 / 204 ms (221 / 82 ms); 40 slides at once 4.7 / 0.8 s; 40 slides at once while everyone polls 7.4 / 1.1 s. The remaining quiet slide time is about 100 short statements one after another, not session size.
+- The room and slide responses of all 41 people, read by the code before and after on the same session, are byte-identical (read time and its signature left out).
+- `voting-room-scale-native` has a new part: the viewer read projects exactly what the full read does, for every member, with voting open, closed, decided, in a second pass and with nobody on screen; a slide touches no ballot. It and six other voting, decision and interview native suites pass. The "Decide › Send: fixed statements" part is off by one statement now and then on a busy machine; the same failure was reproduced on main without this change.
+- 1,112 related unit tests pass, 16 skipped (need a database). 48 voting browser tests pass. Typecheck, lint, test:migrations and build pass. The complete suite runs in CI only.
+- Not verified: production or staging.
+
+## 2026-12-30 — Mobile app redesign (`mobile/redesign-ui`)
+
+- Mobile suite 894/894, both mobile typechecks, `styles/tokens.css` unchanged from the generator, 120/120 of the root tests that read `mobile/`, `packages/shared` or `.claude`, and an iOS bundle export pass. The complete root suite runs in CI.
+- Text contrast is checked in both schemes on every surface (4.5:1 for text, 3:1 for outlines and the focus ring).
+- Looked at in a browser with made-up data at 320, 402, 466 × 678 (closed Duo), 951 × 669 and 669 × 951 (open Duo) and both iPad orientations.
+- Later rounds on the iPhone Duo, iPad and iPhone simulators (iOS 27.2, last at 0c326715): Duo freeze 0 of 20, opening animation plays, keyboard gap right in 30 of 30. Mobile suite 902/902.
+- Not verified: a real phone; the reset-password and two-step forms with the keyboard up.
+
+## 2026-12-30 — Website simplified (`ui/simplify-web`)
+
+- 549 support texts rewritten: 8,010 to 4,728 words in them, 16,360 to 12,737 across the signed-in website. Same actions, permissions and data; no schema change.
+- 40 screens photographed before and after on a disposable stack at 1440 px, and the main ones at 390 px, and looked at.
+- The non-browser and 138 browser test files ran locally in parts, not as one run; the first complete run was in CI, which found 9 more tests in 7 files (4,044 passed, 127 skipped) that expected old text. All 9 now pass. Failures were expectations of old text, sizes or structure, updated and rerun, except two real ones that were fixed: a light button on the dark voting projector (text could not be read) and the Review settings menu missing in Demo Mode. Tests that need a database are skipped here (46 in the browser part) and run in CI.
+- Typecheck, lint, ui-controls, token check and production build pass.
+- Not verified: production, staging, Safari or a real phone.
+
+## 2026-12-30 — ws and js-yaml advisories (`deps/ws-js-yaml-advisories`)
+
+- `scripts/check-dependency-audit.cjs`: 3 blocking findings on main 921b9d7, none after. Frozen install, lint (0 errors), typecheck, test:migrations and build pass. Mobile typechecks pass; mobile Jest 886/886.
+- The Expo dev server starts and accepts connections on `/hot` and `/message` with the new ws.
+- Local web suite is partial: this machine lacks the Chromium build the browser tests need, and the run hit its time limit. 2,510 tests had passed; `club-exports.test.cjs` hit a 120 s cap in that run and passed 35/35 alone. The complete suite runs in CI.
+- Not verified: production or a native device build.

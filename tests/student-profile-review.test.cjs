@@ -24,7 +24,7 @@ test('Preview renders the recruiter projection: gender, phone and high school ne
 test('Profile shows experience, notes who sees gender, labels the GPA, and the editor keeps one height',()=>{
   const view=read('components/views/unified-student-profile-view.tsx'),dialog=read('components/edit-student-profile-dialog.tsx')
   assert.match(view,/"Experience",\s*"experience"/);assert.match(view,/profile\.experiences\.map/)
-  assert.match(view,/Clubs see your gender only when they turn it on for a round\./)
+  assert.match(view,/Clubs see your gender only if they turn it on for a round\./)
   assert.match(view,/\{gpaLabel\(profile\)\}/)
   assert.match(view,/<StudentProfilePreview profile=\{profile\} \/>/)
   assert.match(dialog,/sections \? \{ height: "min\(46rem, calc\(100dvh - 2rem\)\)"/)

@@ -8,9 +8,9 @@ import { hasPermission, type ClubAccess } from "@/lib/permissions"
  */
 export const RECRUITING_SETTINGS_PARAM = "recruitingSettings"
 export const recruitingSettingsSections = [
-  { id: "anonymous", label: "Anonymous review", description: "Round privacy and requirements for future submissions." },
-  { id: "rules", label: "Auto-reject rules", description: "Saved round thresholds, applicant previews, and reversible review flags." },
-  { id: "grading", label: "Grading", description: "The categories reviewers score applicants on, each on its own scale." },
+  { id: "anonymous", label: "Anonymous review", description: "Choose what reviewers see and which scores you require." },
+  { id: "rules", label: "Auto-reject rules", description: "Flag applicants below your minimums. Nothing is rejected for you." },
+  { id: "grading", label: "Grading", description: "What reviewers score applicants on." },
 ] as const
 export type RecruitingSettingsSection = typeof recruitingSettingsSections[number]["id"]
 

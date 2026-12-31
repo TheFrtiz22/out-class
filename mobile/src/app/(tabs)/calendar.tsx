@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, SectionList, View } from "react-native";
+import { Pressable, ScrollView, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlumniBanner, useIsAlumni } from "~/components/alumni-banner";
 import { GlobalAvailabilityEditor } from "~/components/availability/global-editor";
@@ -12,12 +12,13 @@ import { useRefetchOnFocus } from "~/components/inbox/use-refetch-on-focus";
 import { CalendarFeedSheet } from "~/components/profile/calendar-feed-sheet";
 import { Sheet } from "~/components/sheet";
 import { Text } from "~/components/text";
-import { Button, Chip, type ChipTone, DOCK_CLEARANCE, EmptyState, ErrorState, IconButton, Press, Segmented, SkeletonRows, StaleNote, TARGET, Toggle, usePullControl, useScreenGutters } from "~/components/ui";
+import { Button, Chip, type ChipTone, clubLine, useDockClearance, EmptyState, ErrorState, IconButton, Press, Segmented, SkeletonRows, StaleNote, TARGET, Toggle, usePullControl, useScreenGutters } from "~/components/ui";
 import { ApiError, errorMessage } from "~/lib/api";
 import { addDays, addToCalendar, easternDateKey, easternTime, formatDateKey } from "~/lib/eastern";
 import { haptics } from "~/lib/haptics";
 import { useApiQuery } from "~/lib/query";
 import { useTabScrollToTop } from "~/lib/scroll-to-top";
+import { useLayoutClass } from "~/lib/layout";
 import { fonts, useTheme } from "~/lib/theme";
 import type { AgendaEvent, CalendarView, Me, MyApplicationSummary } from "~/lib/types";
 
@@ -25,7 +26,7 @@ import type { AgendaEvent, CalendarView, Me, MyApplicationSummary } from "~/lib/
 const MEETINGS_FILTER = "club-meetings";
 // Stored event types are title case ("Interest Meeting", shared with web); labels follow the app's sentence case.
 const typeLabel = (type: string) => type.charAt(0) + type.slice(1).toLowerCase();
-const typeOptions = [{ value: "all", label: "All event types" }, { value: MEETINGS_FILTER, label: "Club meetings" }, ...["Other", "Deadline", "Interview", "Interest Meeting", "Coffee Chat"].map(type => ({ value: type, label: typeLabel(type) }))];
+const typeOptions = [{ value: "all", label: "All events" }, { value: MEETINGS_FILTER, label: "Club meetings" }, ...["Other", "Deadline", "Interview", "Interest Meeting", "Coffee Chat"].map(type => ({ value: type, label: typeLabel(type) }))];
 const typeTone: Record<string, ChipTone> = { Interview: "interview", Deadline: "warning", "Interest Meeting": "info", "Coffee Chat": "brand", Other: "neutral" };
 type CalendarMode = "agenda" | "month" | "availability";
 const viewOptions: { value: CalendarMode; label: string }[] = [{ value: "agenda", label: "Agenda" }, { value: "month", label: "Month" }, { value: "availability", label: "Availability" }];
@@ -55,7 +56,7 @@ function agendaGroups(events: AgendaEvent[], now: number, includePast: boolean) 
 }
 
 function EventRow({ event, first, last, onPress }: { event: AgendaEvent; first: boolean; last: boolean; onPress: () => void }) {
-  const { colors, radius } = useTheme();
+  const { colors, radius, dark } = useTheme();
   const status = event.response === "declined" ? " · Declined" : event.response === "confirmed" ? " · Confirmed" : "";
   return (
     <Press large testID={`calendar-event-${event.id.split("-")[0]}`} onPress={onPress}
@@ -65,11 +66,14 @@ function EventRow({ event, first, last, onPress }: { event: AgendaEvent; first: 
         <Text variant="smallStrong" style={{ fontVariant: ["tabular-nums"] }}>{timeLabel(event)}</Text>
         <Text variant="caption" style={{ marginTop: 2 }}>{formatDateKey(event.date, { month: "short", day: "numeric" })}</Text>
       </View>
+      {/* The club's colour, so whose event it is reads down the list before any word does. */}
+      <View style={{ width: 4, alignSelf: "stretch", borderRadius: 2, backgroundColor: clubLine(event.color, dark) }} />
       <View style={{ flex: 1, gap: 4 }}>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-          <Chip label={typeLabel(event.type)} tone={typeTone[event.type] ?? "neutral"} />
+        {/* "Other" says nothing a reader can use, so an ordinary event starts at its name. */}
+        {event.type !== "Other" || status ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          {event.type !== "Other" ? <Chip label={typeLabel(event.type)} tone={typeTone[event.type] ?? "neutral"} /> : null}
           {status ? <Text variant="caption">{status.slice(3)}</Text> : null}
-        </View>
+        </View> : null}
         <Text variant="bodyStrong" numberOfLines={3}>{event.title}</Text>
         <Text variant="small" numberOfLines={2}>{event.club}{event.location ? ` · ${event.location}` : ""}</Text>
       </View>
@@ -116,7 +120,9 @@ export default function CalendarScreen() {
   const { colors, space } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const clearance = useDockClearance();
   const gutters = useScreenGutters();
+  const regular = useLayoutClass() === "regular";
   const top = useHeaderInset();
   const params = useLocalSearchParams<{ type?: string }>();
   const calendar = useApiQuery<CalendarView>("calendar.view");
@@ -180,6 +186,20 @@ export default function CalendarScreen() {
   }
   const interviewTarget = (event: AgendaEvent) => event.id.startsWith("booking-") && (me.data?.applications ?? []).some(application => application.clubId === event.clubId);
 
+  // Compact shows the month above its day's events; iPad and the unfolded Duo keep it beside the list in both views.
+  const monthPanel = (
+    <View style={{ gap: 10 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <IconButton icon={ChevronLeft} label="Previous period" tone="surface" onPress={() => stepMonth(-1)} />
+        <Text variant="section" accessibilityRole="header" align="center" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ flex: 1 }}>{formatDateKey(`${month}-01`, { month: "long", year: "numeric" })}</Text>
+        <IconButton icon={ChevronRight} label="Next period" tone="surface" onPress={() => stepMonth(1)} />
+        <Button variant="ghost" size="compact" label="Today" onPress={() => { setMonth(today.slice(0, 7)); setDay(today); }} />
+      </View>
+      <MonthGrid month={month} selected={day} today={today} eventDays={eventDays} onSelect={key => { if (regular) setView("month"); setDay(key); if (!key.startsWith(month)) setMonth(key.slice(0, 7)); }} />
+    </View>
+  );
+  const aside = regular && !availability && events.length > 0;
+
   const header = (
     <View style={{ gap: space.content - 4, paddingBottom: 4 }}>
       {calendar.isRefetchError && !availability ? <StaleNote /> : null}
@@ -195,23 +215,13 @@ export default function CalendarScreen() {
       ) : null}
       {events.length > 0 && !availability ? (
         <>
-          {options.length > 2 || filter !== "all" ? <FilterChips label="Filter event type" testID="calendar-type" value={filter} onChange={setFilter} options={options} inline={4} moreLabel="More types" /> : null}
+          {options.length > 2 || filter !== "all" ? <FilterChips label="Filter event type" testID="calendar-type" value={filter} onChange={setFilter} options={options} inline={2} moreLabel="More types" /> : null}
           {view === "agenda" ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: TARGET }}>
               <Text variant="body" style={{ flex: 1 }}>Include past events</Text>
               <Toggle testID="calendar-include-past" accessibilityLabel="Include past events" value={includePast} onValueChange={setIncludePast} />
             </View>
-          ) : (
-            <View style={{ gap: 10 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <IconButton icon={ChevronLeft} label="Previous period" tone="surface" onPress={() => stepMonth(-1)} />
-                <Text variant="section" accessibilityRole="header" align="center" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ flex: 1 }}>{formatDateKey(`${month}-01`, { month: "long", year: "numeric" })}</Text>
-                <IconButton icon={ChevronRight} label="Next period" tone="surface" onPress={() => stepMonth(1)} />
-                <Button variant="ghost" size="compact" label="Today" onPress={() => { setMonth(today.slice(0, 7)); setDay(today); }} />
-              </View>
-              <MonthGrid month={month} selected={day} today={today} eventDays={eventDays} onSelect={key => { setDay(key); if (!key.startsWith(month)) setMonth(key.slice(0, 7)); }} />
-            </View>
-          )}
+          ) : aside ? null : monthPanel}
         </>
       ) : null}
     </View>
@@ -225,25 +235,35 @@ export default function CalendarScreen() {
   const pullControl = usePullControl(() => Promise.all([calendar.refetch(), me.refetch()]), top);
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <SectionList
-        ref={list}
-        testID="calendar-screen"
-        sections={calendar.isPending || failed || availability ? [] : sections.filter(section => view === "month" || section.data.length)}
-        keyExtractor={item => item.id}
-        stickySectionHeadersEnabled={false}
-        contentInsetAdjustmentBehavior="never"
-        contentContainerStyle={{ paddingTop: top + space.control, ...gutters.padding, paddingBottom: insets.bottom + DOCK_CLEARANCE }}
-        scrollIndicatorInsets={{ top, bottom: DOCK_CLEARANCE }}
-        refreshControl={pullControl}
-        ListHeaderComponent={header}
-        renderSectionHeader={({ section }) => <Text variant="section" accessibilityRole="header" style={{ paddingTop: 18, paddingBottom: 10 }}>{section.title}</Text>}
-        renderSectionFooter={({ section }) => (view === "month" && !section.data.length ? <Text variant="small" style={{ paddingVertical: 8 }}>{filtered ? "No events on this day match your filters." : "Nothing scheduled."}</Text> : null)}
-        renderItem={({ item, index, section }) => <EventRow event={item} first={index === 0} last={index === section.data.length - 1} onPress={() => { setCalendarNote(""); setSelectedId(item.id); }} />}
-        ListEmptyComponent={availability ? undefined : view === "agenda" || calendar.isPending || failed ? empty : undefined}
-        scrollEnabled={!painting}
-      />
+      {/* One row in both size classes, so folding resizes the list instead of remounting it; the two panes are even, so the fold falls between them. */}
+      <View style={{ flex: 1, flexDirection: "row" }}>
+        <SectionList
+          ref={list}
+          style={{ flex: 1 }}
+          testID="calendar-screen"
+          sections={calendar.isPending || failed || availability ? [] : sections.filter(section => view === "month" || section.data.length)}
+          keyExtractor={item => item.id}
+          stickySectionHeadersEnabled={false}
+          contentInsetAdjustmentBehavior="never"
+          contentContainerStyle={{ paddingTop: top + space.control, ...gutters.padding, ...(aside ? { paddingRight: 12 } : null), paddingBottom: insets.bottom + clearance }}
+          scrollIndicatorInsets={{ top, bottom: clearance }}
+          refreshControl={pullControl}
+          ListHeaderComponent={header}
+          renderSectionHeader={({ section }) => <Text variant="section" accessibilityRole="header" style={{ paddingTop: 18, paddingBottom: 10 }}>{section.title}</Text>}
+          renderSectionFooter={({ section }) => (view === "month" && !section.data.length ? <Text variant="small" style={{ paddingVertical: 8 }}>{filtered ? "No events on this day match your filters." : "Nothing scheduled."}</Text> : null)}
+          renderItem={({ item, index, section }) => <EventRow event={item} first={index === 0} last={index === section.data.length - 1} onPress={() => { setCalendarNote(""); setSelectedId(item.id); }} />}
+          ListEmptyComponent={availability ? undefined : view === "agenda" || calendar.isPending || failed ? empty : undefined}
+          scrollEnabled={!painting}
+        />
+        {aside ? (
+          <ScrollView testID="calendar-month-pane" style={{ flex: 1 }} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingTop: top + space.control, paddingLeft: 12, paddingRight: gutters.right, paddingBottom: insets.bottom + clearance }}>
+            {monthPanel}
+          </ScrollView>
+        ) : null}
+      </View>
       {availability ? <HeaderBackdrop /> : null}
-      <Header title="Calendar" actions={<Button variant="ghost" size="compact" icon={CalendarPlus} testID="calendar-subscribe" label="Subscribe" accessibilityHint="Add OutClass to your calendar" onPress={() => setFeed(true)} style={{ alignSelf: "center" }} />} />
+      <Header title="Calendar" actions={<IconButton icon={CalendarPlus} testID="calendar-subscribe" label="Subscribe" accessibilityHint="Add OutClass to your calendar" onPress={() => setFeed(true)} />} />
       <CalendarFeedSheet open={feed} onClose={() => setFeed(false)} />
 
       <Sheet open={!!selected} onClose={() => setSelectedId(null)} title={selected?.title} testID="calendar-event-sheet">

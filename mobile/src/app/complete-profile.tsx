@@ -2,7 +2,7 @@ import { PHONE_INVALID_MESSAGE, normalizePhone } from "@outclass/shared/phone";
 import { useQueryClient } from "@tanstack/react-query";
 import * as WebBrowser from "expo-web-browser";
 import { useRef, useState } from "react";
-import { KeyboardAvoidingView, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FilterChip } from "~/components/explore/parts";
 import { Field, type FieldRef } from "~/components/field";
@@ -12,6 +12,7 @@ import { Button, Skeleton, useScreenGutters } from "~/components/ui";
 import { api, errorMessage } from "~/lib/api";
 import { useAuth } from "~/lib/auth";
 import { haptics } from "~/lib/haptics";
+import { useFieldGap } from "~/lib/keyboard";
 import { config } from "~/lib/config";
 import { useApiQuery } from "~/lib/query";
 import { PASSWORD_NOT_SAVED_NOTICE, nameIssue, passwordNotSavedFor, termsAcceptedFor, type SignupOptions } from "~/lib/signup";
@@ -29,6 +30,7 @@ export default function CompleteProfile() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const gutters = useScreenGutters(24);
+  const fieldGap = useFieldGap();
   const queryClient = useQueryClient();
   const { session, signOut } = useAuth();
   const metadata = session?.user.user_metadata ?? {};
@@ -74,8 +76,9 @@ export default function CompleteProfile() {
 
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, ...gutters.padding, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, gap: 24 }}>
+    // iOS: the scroll view brings the focused field above the keyboard itself, which only shrinking the page did not.
+    <KeyboardAvoidingView enabled={Platform.OS === "android"} behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
+      <ScrollView {...fieldGap} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, ...gutters.padding, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, gap: 24 }}>
         <View style={{ gap: 6 }}>
           <Text variant="eyebrow">Almost done</Text>
           <Text variant="display" accessibilityRole="header">Finish your profile</Text>

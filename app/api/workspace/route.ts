@@ -20,6 +20,7 @@ import { getApplicantDisplay } from "@/actions/applicant-intelligence"
 import { recruitmentAttendanceSummary } from "@/actions/meetings"
 import { getStudentDashboardData } from "@/actions/applications"
 import { encodeWorkspaceData } from "@/lib/workspace-wire"
+import { isConnectionPressure, isWriteContention } from "@/lib/write-contention"
 import { assertBoundedInput } from "@/lib/bounded-input"
 
 export const dynamic = "force-dynamic"
@@ -100,9 +101,11 @@ export async function GET(request: Request) {
     if (error instanceof UniversityVerificationError) return Response.json(error.code === "UNIVERSITY_VERIFICATION_REQUIRED" ? { error: error.code, remedy: error.context.remedy ?? null, school: error.context.school ?? null } : { error: error.code }, { status: error.code === "UNIVERSITY_VERIFICATION_REQUIRED" ? 403 : 503, headers })
     const redirect = error && typeof error === "object" && "digest" in error && String(error.digest).startsWith("NEXT_REDIRECT")
     const invalid = error instanceof z.ZodError || error instanceof SyntaxError
+    // Too busy is not a refusal: the browser then offers Try again instead of saying access changed.
+    const busy = !redirect && !invalid && (isConnectionPressure(error) || isWriteContention(error))
     // Name the refused read kind (an allowlisted constant) so a recurring 403 can be traced; no arguments, ids or messages.
-    if (!redirect) console.warn(JSON.stringify({ event: "workspace.read.refused", kind: loggedReadKind(new URL(request.url).searchParams.get("kind")), status: invalid ? 400 : 403, error: error instanceof Error ? error.name : typeof error }))
-    return Response.json({ error: invalid ? "Invalid workspace read" : "Workspace access unavailable" }, { status: invalid ? 400 : redirect ? 401 : 403, headers })
+    if (!redirect) console.warn(JSON.stringify({ event: "workspace.read.refused", kind: loggedReadKind(new URL(request.url).searchParams.get("kind")), status: invalid ? 400 : busy ? 503 : 403, error: error instanceof Error ? error.name : typeof error }))
+    return Response.json({ error: invalid ? "Invalid workspace read" : busy ? "Workspace busy" : "Workspace access unavailable" }, { status: invalid ? 400 : busy ? 503 : redirect ? 401 : 403, headers })
   }
   })
 }

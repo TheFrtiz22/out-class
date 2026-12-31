@@ -113,8 +113,8 @@ export function UnifiedStudentProfileView({ settings = false, initialProfile, on
         <h2 className="oc-section-heading ">Complete your student profile.</h2>
         <p className="text-muted-foreground">
           {user
-            ? "Complete student onboarding to create your recruiting profile."
-            : "Sign in to see your saved education, experience, and resumé. This preview contains no sample personal details."}
+            ? "Finish signing up to create your profile."
+            : "Sign in to see your profile."}
         </p>
       </div>
     )
@@ -199,7 +199,7 @@ export function UnifiedStudentProfileView({ settings = false, initialProfile, on
               <p className="mt-2 text-sm text-muted-foreground">{profile.major}</p>
               {profile.highSchool && <p className="mt-2 text-sm">High school: {profile.highSchool}</p>}
               {(profile.gender || profile.pronouns) && <p className="mt-2 text-sm">{[profile.gender && `Gender: ${profile.gender}`, profile.pronouns && `Pronouns: ${profile.pronouns}`].filter(Boolean).join(" · ")}</p>}
-              {profile.gender && <p className="mt-1 text-xs text-muted-foreground">Clubs see your gender only when they turn it on for a round.</p>}
+              {profile.gender && <p className="mt-1 text-xs text-muted-foreground">Clubs see your gender only if they turn it on for a round.</p>}
               {profile.transferStudent && <p className="mt-2 text-sm">Transfer student</p>}
               <p className="mt-2 text-sm"><span className="text-muted-foreground">Scholar status: </span>{scholarSummary(profile.scholarStatus) ?? <span className="text-muted-foreground">Not provided</span>}</p>
               {(profile.gpa != null || profile.satScore != null || profile.actScore != null) && (
@@ -225,20 +225,20 @@ export function UnifiedStudentProfileView({ settings = false, initialProfile, on
             "Experience",
             "experience",
             profile.experiences.length ? <ul className="space-y-3">{profile.experiences.map(item => <li key={item.id} className="text-sm"><p className="font-medium">{item.title}</p>{(item.subtitle || item.period) && <p className="text-muted-foreground">{[item.subtitle, item.period].filter(Boolean).join(" · ")}</p>}</li>)}</ul>
-              : <p className="text-sm text-muted-foreground">Not added. Add roles, jobs or activities in Edit profile.</p>,
+              : <p className="text-sm text-muted-foreground">Not added yet.</p>,
           )}
           {section(
             "Resumé and links",
             "links",
             <ul className="space-y-2 text-sm">
-              <li>{resume ? <a href={resume} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">View resumé<span className="sr-only"> (opens in a new tab)</span></a> : <span className="text-muted-foreground">No resumé added. Upload one in Edit profile.</span>}</li>
+              <li>{resume ? <a href={resume} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">View resumé<span className="sr-only"> (opens in a new tab)</span></a> : <span className="text-muted-foreground">Not added yet.</span>}</li>
               <li>{linkedin ? <a href={linkedin} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-4">LinkedIn profile<span className="sr-only"> (opens in a new tab)</span></a> : <span className="text-muted-foreground">No LinkedIn added.</span>}</li>
             </ul>,
           )}
           {section(
             "Phone",
             "contact",
-            <p className="text-sm tabular-nums">{formatPhone(profile.phone) || <span className="text-muted-foreground">Not added. Required before you submit an application.</span>}</p>,
+            <p className="text-sm tabular-nums">{formatPhone(profile.phone) || <span className="text-muted-foreground">Not added. You need one to apply.</span>}</p>,
             "Clubs call applicants they accept. Only a club that accepts you sees your number.",
           )}
           <AlumniDetailsPanel key={profile.userId} profile={profile} />
@@ -246,8 +246,7 @@ export function UnifiedStudentProfileView({ settings = false, initialProfile, on
         {showChecklist && <Panel as="aside">
           <h3 className="oc-card-heading ">Profile details</h3>
           <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-            {completed} of {checklist.length} profile details added. These are suggestions, not
-            application requirements.
+            {completed} of {checklist.length} details added. Optional.
           </p>
           <div
             role="progressbar"

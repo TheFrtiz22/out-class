@@ -39,8 +39,8 @@ export function InterestSurveyPrompt() {
     {open
       ? <InterestSurveyForm initial={survey} idPrefix="home-interests" onSaved={update}
         secondary={working => <Button type="button" variant="ghost" disabled={working} onClick={() => { setOpen(false); document.getElementById("home-interests-title")?.focus() }}>Cancel</Button>} />
-      : <div className="oc-dashboard-state">
-        <DashboardQuiet>Four quick questions, about a minute. Only you see your answers.</DashboardQuiet>
+      : <div className="flex flex-wrap items-center justify-between gap-3">
+        <DashboardQuiet>Four questions, about a minute. Only you see your answers.</DashboardQuiet>
         <Button onClick={() => setOpen(true)}>Answer</Button>
       </div>}
   </DashboardCard>

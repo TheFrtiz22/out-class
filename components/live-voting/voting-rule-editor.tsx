@@ -64,7 +64,7 @@ export function VotingRuleEditor({value,onChange,eligibleCount,disabled=false,er
         </div>{problem("base")}</div>
       <div className="vr-setup-field"><p className="vr-setup-label" id={`${id}-p`}>Minimum participation: at least</p>
         <div className="vr-fraction" role="group" aria-labelledby={`${id}-p`} aria-describedby={`${id}-p-help ${describedBy("fractions")??""}`.trim()}><input aria-label="Participation numerator" className="vr-fraction-input" inputMode="numeric" value={value.pNumerator} onChange={e=>set({pNumerator:e.target.value})}/> / <input aria-label="Participation denominator" className="vr-fraction-input" inputMode="numeric" value={value.pDenominator} onChange={e=>set({pDenominator:e.target.value})}/><span className="vr-setup-help">of eligible voters must vote</span></div>
-        <p className="vr-setup-help" id={`${id}-p-help`}>If fewer vote, nobody is rejected. The leader holds the applicant for another vote or decides with a reason.</p>{problem("fractions")}</div>
+        <p className="vr-setup-help" id={`${id}-p-help`}>If fewer vote, the leader holds the applicant or decides with a reason.</p>{problem("fractions")}</div>
       <div role="radiogroup" aria-labelledby={`${id}-o`} aria-describedby={describedBy("below")} className="vr-setup-field"><p className="vr-setup-label" id={`${id}-o`}>Below the threshold</p>
         <div className="vr-setup-inline">
           <label><input type="radio" name={`${id}-below`} checked={value.below==="HOLD"} onChange={()=>set({below:"HOLD"})}/>Hold (vote again later)</label>

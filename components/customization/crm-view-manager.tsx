@@ -47,7 +47,7 @@ export function CRMViewManager({ clubId = "vvf" }: { clubId?: string }) {
           <PopoverContent className="rounded-xl border-border bg-popover shadow-none" align="end">
             <form className="space-y-3" onSubmit={event => { event.preventDefault(); saveView() }}>
               <label className="space-y-1 text-sm">View name<Input value={name} onChange={event => setName(event.target.value)} placeholder="Target Sophomores" maxLength={60} /></label>
-              <p className="text-xs text-muted-foreground">Saves your current search, stage, and all applied filters. Changes to filters are temporary until saved.</p>
+              <p className="text-xs text-muted-foreground">Saves your current search, stage and filters.</p>
               {error && <p role="alert" className="text-control text-destructive">{error}</p>}
               <Button type="submit" className="shadow-none">Save as new view</Button>
             </form>
@@ -55,6 +55,6 @@ export function CRMViewManager({ clubId = "vvf" }: { clubId?: string }) {
         </Popover>
       </div>
     </div>
-    {storageError && <p role="status" className="text-xs text-warning">Browser storage is unavailable or was invalid. Changes remain available during this visit.</p>}
+    {storageError && <p role="status" className="text-xs text-warning">Your browser can’t save views. They’ll last until you leave.</p>}
   </fieldset>
 }

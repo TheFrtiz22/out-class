@@ -145,7 +145,7 @@ test('a failed confirmation email is surfaced to the person and to admins', asyn
   const [row] = await h.actions.listAccountDeletionRequests();
   assert.equal(row.emailSent, false);
   const ui = fs.readFileSync(path.join(root, 'components/settings/account-deletion.tsx'), 'utf8');
-  assert.match(ui, /!pending\.emailSent && <p role="status"[^>]*>We couldn’t send the confirmation email/);
+  assert.match(ui, /!pending\.emailSent && <p role="status"[^>]*>Request saved, but we couldn’t email you/);
   assert.match(fs.readFileSync(path.join(root, 'components/admin/admin-deletion-requests.tsx'), 'utf8'), /row\.emailSent === false \? "Confirmation email failed to send"/);
   const ok = harness({ amrAgo: 0, passwordAccount: false });
   await ok.actions.requestAccountDeletion({ confirmation: 'DELETE' });

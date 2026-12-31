@@ -104,7 +104,7 @@ export function LiveLeaderWorkspace({ scoped = false, decisionsOnly = false, rej
       <div className="space-y-3 py-10">
         <h2 className="oc-section-heading ">No recruitment workspace assigned</h2>
         <p className="text-sm text-muted-foreground">
-          Your club manager can grant applicant access. Use Settings for your other workspace capabilities.
+          Ask your club manager for applicant access.
         </p>
       </div>
     )
@@ -464,7 +464,7 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
       {message && <p role="status" className="text-sm">{message}</p>}
       {/* The one review entry point: the current tab and filters (Pending when nothing narrows the list). */}
       {!decisionsOnly && reviewButton && actionSlot !== undefined && (actionSlot ? createPortal(<div role="group" aria-label="Recruitment review" className="flex flex-wrap items-center justify-end gap-2">{reviewButton}</div>, actionSlot) : <div className="flex justify-end">{reviewButton}</div>)}
-      {decisionsOnly && <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">Applicants still waiting for a decision. Advance, Hold and Reject are saved here and sent from the Send step.</p>{reviewButton}</div>}
+      {decisionsOnly && <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">Advance, Hold and Reject are saved here. Nothing is sent until the Send step.</p>{reviewButton}</div>}
       <div className="oc-applicants-toolbar-wrap"><div className="oc-toolbar oc-applicants-toolbar">
         {!decisionsOnly && <SegmentedControl label="Applicant view" size="compact" className="oc-view-switch" value={view} onChange={setView} options={[
           { value: "list", label: null, ariaLabel: "List", icon: <Rows3 /> },
@@ -552,23 +552,23 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
             {interviewOfficeNote && <><DropdownMenuSeparator /><DropdownMenuItem aria-disabled="true" onSelect={e => e.preventDefault()} className="max-w-64 text-xs text-muted-foreground focus:bg-transparent focus:text-muted-foreground">{interviewOfficeExportNote(membership)}</DropdownMenuItem></>}
           </DropdownMenuContent>
         </DropdownMenu>}
-        {pickerKinds.length > 1 && <ActionWorkflow title="Export several" description="Choose what to download: one Excel workbook with a tab for each, or separate CSV files." open={pickerOpen} onOpenChange={setPickerOpen}>
+        {pickerKinds.length > 1 && <ActionWorkflow title="Export several" description="Choose what to download." open={pickerOpen} onOpenChange={setPickerOpen}>
           <ClubExportPicker clubId={membership.clubId} kinds={pickerKinds} roundId={round || null} />
         </ActionWorkflow>}
         {/* Asks for the round here, starting on the round filter, so the Filters popover is not a detour. */}
-        {sheetDownload && <ActionWorkflow title="Download decision sheet" description="Choose the round to download. The sheet lists its applicants still waiting for a decision." open={sheetDownloadOpen} onOpenChange={setSheetDownloadOpen} showCloseAction={false}>
+        {sheetDownload && <ActionWorkflow title="Download decision sheet" description="Lists applicants still waiting for a decision." open={sheetDownloadOpen} onOpenChange={setSheetDownloadOpen} showCloseAction={false}>
           {done => <DecisionSheetDownload clubId={membership.clubId} rounds={data.rounds} filterRoundId={round} onDone={done} />}
         </ActionWorkflow>}
-        {sheetUpload && <ActionWorkflow title="Upload decision sheet" description="Stage decisions made outside OutClass. Nothing is sent until you send from Decide." open={sheetOpen} onOpenChange={setSheetOpen} presentation="sheet">
+        {sheetUpload && <ActionWorkflow title="Upload decision sheet" description="Add decisions made elsewhere. Nothing is sent until you send from Decide." open={sheetOpen} onOpenChange={setSheetOpen} presentation="sheet">
           <DecisionSheetImporter clubId={membership.clubId} decideHref={decisionsHref(membership.clubId, "letters")} onImported={() => staged.reload()} />
         </ActionWorkflow>}
-        {scoreImport && <ActionWorkflow title="Upload scores" description="Reviewer scores or interview results kept in another spreadsheet. They count in each applicant’s round average, marked imported." open={scoresOpen} onOpenChange={setScoresOpen} presentation="sheet">
+        {scoreImport && <ActionWorkflow title="Upload scores" description="Add scores from another spreadsheet." open={scoresOpen} onOpenChange={setScoresOpen} presentation="sheet">
           <ScoreSheetImporter clubId={membership.clubId} rounds={data.rounds} filterRoundId={round} />
         </ActionWorkflow>}
-        {applicantImport && <ActionWorkflow title="Import applicants" description="Bring in applications from another form. Students claim them with their school email." open={importOpen} onOpenChange={setImportOpen} presentation="sheet">
+        {applicantImport && <ActionWorkflow title="Import applicants" description="Add applications from another form. Students claim them with their school email." open={importOpen} onOpenChange={setImportOpen} presentation="sheet">
           <ApplicantImporter clubId={membership.clubId} onOpenList={importedList ? () => { setImportOpen(false); requestAnimationFrame(() => setImportedOpen(true)) } : undefined} />
         </ActionWorkflow>}
-        {importedList && <ActionWorkflow title="Imported applicants" description="Applications from another form, waiting for students to claim them. Scores and notes carry into the pipeline when they do." open={importedOpen} onOpenChange={setImportedOpen} presentation="sheet">
+        {importedList && <ActionWorkflow title="Imported applicants" description="Waiting for students to claim them. Scores and notes carry over." open={importedOpen} onOpenChange={setImportedOpen} presentation="sheet">
           <ImportedApplicants clubId={membership.clubId} />
         </ActionWorkflow>}
         </div>
@@ -583,8 +583,8 @@ function ClubWorkspace({ membership, decisionsOnly = false, rejectedOnly = false
         {interviewOfficeNoteInline && <p className="w-full text-xs text-muted-foreground">{interviewOfficeExportNote(membership)}</p>}
         {revalidateFailures >= 2 && <p role="status" className="flex w-full flex-wrap items-center gap-2 text-xs text-muted-foreground">Couldn’t update applicants. Showing the last loaded list.<Button variant="ghost" size="sm" disabled={busy} onClick={() => void revalidate()}>Try again</Button></p>}
       </div>
-      {decisionGroup === "rejected" && <p className="text-sm text-muted-foreground">Reconsidering returns an application to review; its history is kept.</p>}
-      {invalidFilter ? <p role="alert">Enter filters within the displayed numeric ranges.</p> : updating ? <p role="status" aria-live="polite">Updating applicants…</p> : !displayed.items.length ? <div role="status" className="space-y-3 border-y py-10 text-sm text-muted-foreground"><p>{baseTotal ? (decisionsOnly ? "Every applicant here has a decision. Send them from the Send step." : "No applicants match these filters.") : rejectedOnly ? "No applications have been rejected." : decisionsOnly ? "No applications are waiting for a decision." : "No one has submitted an application yet. Student drafts stay private until they submit."}</p>{baseTotal && !decisionsOnly ? <Button variant="outline" size="sm" onClick={clearApplicantFilters}>Clear filters</Button> : !decisionsOnly && <Button variant="outline" size="sm" asChild><Link href={rejectedOnly ? `/club/${encodeURIComponent(membership.clubId)}/workspace?section=recruitment&tool=applicants` : `/club/${encodeURIComponent(membership.clubId)}/workspace?section=recruitment&tool=application`}>{rejectedOnly ? "View all applicants" : "Review your application form"}</Link></Button>}</div>
+      {decisionGroup === "rejected" && <p className="text-sm text-muted-foreground">Reconsider returns an application to review.</p>}
+      {invalidFilter ? <p role="alert">Enter numbers inside the ranges shown.</p> : updating ? <p role="status" aria-live="polite">Updating applicants…</p> : !displayed.items.length ? <div role="status" className="space-y-3 border-y py-10 text-sm text-muted-foreground"><p>{baseTotal ? (decisionsOnly ? "Every applicant here has a decision. Send them from the Send step." : "No applicants match these filters.") : rejectedOnly ? "No applications have been rejected." : decisionsOnly ? "No applications are waiting for a decision." : "No applications yet."}</p>{baseTotal && !decisionsOnly ? <Button variant="outline" size="sm" onClick={clearApplicantFilters}>Clear filters</Button> : !decisionsOnly && <Button variant="outline" size="sm" asChild><Link href={rejectedOnly ? `/club/${encodeURIComponent(membership.clubId)}/workspace?section=recruitment&tool=applicants` : `/club/${encodeURIComponent(membership.clubId)}/workspace?section=recruitment&tool=application`}>{rejectedOnly ? "View all applicants" : "Review your application form"}</Link></Button>}</div>
         : decisionsOnly ? <LiveDecisionList sort={sort} descending={descending} sortBy={listSort.toggle} applicants={displayed.items} rounds={data.rounds} open={open} compact={compact} name={name} staged={staged.items} />
         : view === "kanban" ? <ApplicantBoard showScholar={scholarVisible} applicants={displayed.items} rounds={data.rounds} counts={boardCounts} staged={canDecide ? staged : null} canDecide={canDecide} name={name} open={open}
             note={displayed.count > 1 ? `Showing ${displayed.items.length} of ${total} on this page. Column counts cover all ${total}.` : undefined} />

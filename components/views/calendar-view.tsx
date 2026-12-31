@@ -316,7 +316,7 @@ export function CalendarView({ onNavigate, serverNow }: { onNavigate?: (view: Vi
                 <EmptyState density="compact" align="start" icon={<CalendarDays />}
                   title={query || filter !== "all" || hiddenClubs.size ? "No events match these filters" : "Nothing coming up"}
                   description={query || filter !== "all" || hiddenClubs.size
-                    ? "Your search, type filter or hidden club calendars leave nothing to show."
+                    ? "Nothing matches your filters."
                     : "You have no interviews or RSVP’d events coming up."}
                   action={<CalendarEmptyAction filtered={!!(query || filter !== "all" || hiddenClubs.size)} onClear={clearCalendarFilters} onNavigate={onNavigate} />} />
               )}
@@ -554,14 +554,14 @@ export function CalendarView({ onNavigate, serverNow }: { onNavigate?: (view: Vi
               <p className="text-sm leading-6 text-muted-foreground">
                 {selected.description ??
                   (selected.readOnly
-                    ? "Review your scheduled event details below."
+                    ? "Details are below."
                     : selected.type === "Deadline"
-                      ? "Open your application to review your progress and next steps before this deadline."
-                      : "Review this club event and manage your attendance below.")}
+                      ? "Open your application before this deadline."
+                      : "Manage your attendance below.")}
               </p>
               {selected.readOnly && !selectedPanel && (
                 <p className="text-sm text-muted-foreground">
-                  Contact the club if you need to change these arrangements.
+                  Contact the club to change this.
                 </p>
               )}
               {selected.response && (
@@ -687,8 +687,7 @@ export function CalendarView({ onNavigate, serverNow }: { onNavigate?: (view: Vi
           <DialogHeader>
             <DialogTitle>Book an interview</DialogTitle>
             <DialogDescription>
-              Available times from the club&#39;s interview scheduler. Booking another slot replaces
-              your previous reservation.
+              A new time replaces your current one.
             </DialogDescription>
           </DialogHeader>
           {bookingDates.length ? (
@@ -703,7 +702,7 @@ export function CalendarView({ onNavigate, serverNow }: { onNavigate?: (view: Vi
             </>
           ) : (
             <p className="text-sm text-muted-foreground">
-              No future interview slots have been published.
+              No times yet.
             </p>
           )}
         </DialogContent>

@@ -1,0 +1,51 @@
+diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
+index 5da11964f5932cb44e1131c44a2480803c0a62b5..706a902bd71effbdfd3898051a27d89e507c5ab9 100644
+--- a/ios/RNSScreenStack.mm
++++ b/ios/RNSScreenStack.mm
+@@ -261,6 +261,7 @@ namespace react = facebook::react;
+   RNSPercentDrivenInteractiveTransition *_interactionController;
+   __weak RNSScreenStackManager *_manager;
+   BOOL _updateScheduled;
++  BOOL _recheckScheduled; // OutClass patch, see scheduleRecheck
+ }
+ 
+ - (instancetype)initWithFrame:(CGRect)frame
+@@ -662,6 +663,30 @@ RNS_IGNORE_SUPER_CALL_END
+   finish();
+ }
+ 
++// OutClass patch. UIKit can drop an animated pop that overlaps a rotation (iPhone Duo): the screen is gone from
++// _reactSubviews but stays on top of the navigation controller as a dead snapshot, and nothing compares the two again.
++// Compare them once more after the transition should have ended. This changes nothing when they already agree, and
++// waits for a transition that is still running.
++- (void)scheduleRecheck
++{
++  if (_recheckScheduled) {
++    return;
++  }
++  _recheckScheduled = YES;
++  __weak RNSScreenStackView *weakSelf = self;
++  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++    RNSScreenStackView *strongSelf = weakSelf;
++    if (strongSelf == nil) {
++      return;
++    }
++    strongSelf->_recheckScheduled = NO;
++    if (strongSelf->_invalidated || strongSelf.window == nil) {
++      return;
++    }
++    [strongSelf updateContainer];
++  });
++}
++
+ - (void)setPushViewControllers:(NSArray<UIViewController *> *)controllers
+ {
+   // when there is no change we return immediately
+@@ -739,6 +764,7 @@ RNS_IGNORE_SUPER_CALL_END
+ 
+         [_controller setViewControllers:newControllers animated:NO];
+         [_controller popViewControllerAnimated:YES];
++        [self scheduleRecheck];
+       }
+     } else if (![_controller.viewControllers containsObject:top]) {
+       // new top controller is not on the stack

@@ -18,7 +18,7 @@ const expected = [
   "recipient-audiences-e2e", "recipient-audiences-native",
   "recruitment-cycle-start-native", "recruitment-native", "recruitment-offers-native", "resume-import-runtime",
   "scheduler-polling-native", "scheduler-release-native",
-  "session-revocation-e2e", "settings-navigation-e2e", "signup-privacy-e2e",
+  "session-revocation-e2e", "settings-navigation-e2e", "signup-privacy-e2e", "signup-address-e2e",
   "student-claim-e2e", "share-card-production-e2e", "clock-skew-hydration-e2e",
   "application-submit-race-native", "application-single-statement-native", "application-question-version-native", "invitation-accept-race-native",
   "meeting-check-in-race-native", "club-claim-race-native", "voting-ballot-race-native",
@@ -29,7 +29,7 @@ const runners = {
   "scripts/run-onboarding-e2e.cjs": [
     "account-data-e2e", "account-password-retry-e2e", "onboarding-e2e", "resume-import-runtime",
     "session-revocation-e2e", "settings-navigation-e2e", "clock-skew-hydration-e2e",
-    "signup-privacy-e2e", "student-claim-e2e", "share-card-production-e2e",
+    "signup-privacy-e2e", "signup-address-e2e", "student-claim-e2e", "share-card-production-e2e",
     "attacker-pass-e2e",
     "active-interview-navigation-e2e",
   ],
@@ -65,8 +65,8 @@ const gates = {
   "interview-booking-contention-native": ["OUTCLASS_CONTENTION_TEST_DATABASE_URL"],
 };
 const expectedSet = new Set(expected);
-assert.equal(expected.length, 58, "The inventory must track all 58 environment-gated top-level suites");
-assert.equal(expectedSet.size, expected.length, "Duplicate suite in the 58-test inventory");
+assert.equal(expected.length, 59, "The inventory must track all 59 environment-gated top-level suites");
+assert.equal(expectedSet.size, expected.length, "Duplicate suite in the 59-test inventory");
 const covered = new Set();
 for (const [runner, suites] of Object.entries(runners)) {
   const source = fs.readFileSync(runner, "utf8");

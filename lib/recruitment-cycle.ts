@@ -29,6 +29,15 @@ export function currentApplication(tx: CycleClient, studentId: string, clubId: s
 }
 
 /**
+ * The rejections that keep a student from applying again: any of them while the club has no single active
+ * cycle, otherwise those from the active one.
+ */
+const barringRejection = (clubId: string, cycle: { id: string; createdAt: Date } | null) => ({
+  clubId, status: "REJECTED" as const,
+  ...(cycle ? { OR: [{ recruitmentCycleId: cycle.id }, { recruitmentCycleId: null, submittedAt: { gte: cycle.createdAt } }] } : {}),
+});
+
+/**
  * Null when the student may start a new application for the club; otherwise
  * the reason they cannot yet. After a rejection, a student may apply again
  * once the club has a different active recruitment cycle. A legacy rejected
@@ -41,13 +50,20 @@ export async function reapplicationUnavailable(tx: CycleClient, studentId: strin
   const cycle = active === undefined ? await activeRecruitmentCycle(tx, clubId) : active;
   if (!cycle) return "You can apply to this club again when it opens its next recruitment cycle.";
   const sameCycle = await tx.application.findFirst({
-    where: {
-      studentId, clubId, status: "REJECTED",
-      OR: [{ recruitmentCycleId: cycle.id }, { recruitmentCycleId: null, submittedAt: { gte: cycle.createdAt } }],
-    },
+    where: { ...barringRejection(clubId, cycle), studentId },
     select: { id: true },
   });
   return sameCycle ? "You can apply to this club again in its next recruitment cycle." : null;
+}
+
+/** Of these lower-cased emails, those whose account reapplicationUnavailable would refuse now. */
+export async function emailsBarredFromReapplying(tx: CycleClient, clubId: string, emails: string[]): Promise<Set<string>> {
+  if (!emails.length) return new Set();
+  const rows = await tx.application.findMany({
+    where: { ...barringRejection(clubId, await activeRecruitmentCycle(tx, clubId)), student: { email: { in: emails, mode: "insensitive" } } },
+    select: { student: { select: { email: true } } },
+  });
+  return new Set(rows.map(r => r.student.email.toLowerCase()));
 }
 
 /**

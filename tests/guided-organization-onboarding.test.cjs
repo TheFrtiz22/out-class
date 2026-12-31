@@ -34,12 +34,12 @@ function hooks(){const values=[],effects=[];let cursor=0;return{react:{useState:
 
 test('first-login suggestions include dismissed invitations but never offer acceptance before profile completion',async()=>{
  const h=hooks();let argument,defaults;const C=load('components/invitation-profile-suggestions.tsx',{react:h.react,'@/actions/club-onboarding':{getOrganizationInvitations:async include=>{argument=include;return[{id:'owner',requestedRole:'OWNER',invitedName:'John Smith',invitedYear:'2027',club:{name:'Madison Investment Fund'}}];}}}).InvitationProfileSuggestions;
- const render=()=>h.render(()=>C({enabled:true,onDefaults:value=>defaults=value}));assert.ok(JSON.stringify(render()).includes('Checking for profile'));await h.flush();const tree=render();assert.equal(argument,true);assert.deepEqual(defaults,{firstName:'John',lastName:'Smith',gradYear:'2027'});assert.ok(JSON.stringify(tree).includes('designated administrator for'));assert.ok(JSON.stringify(tree).includes('Madison Investment Fund'));assert.equal(nodes(tree).filter(n=>n.type==='Button').length,0);assert.ok(JSON.stringify(tree).includes('complete your profile'));
+ const render=()=>h.render(()=>C({enabled:true,onDefaults:value=>defaults=value}));assert.ok(JSON.stringify(render()).includes('Checking for profile'));await h.flush();const tree=render();assert.equal(argument,true);assert.deepEqual(defaults,{firstName:'John',lastName:'Smith',gradYear:'2027'});assert.ok(JSON.stringify(tree).includes('designated administrator for'));assert.ok(JSON.stringify(tree).includes('Madison Investment Fund'));assert.equal(nodes(tree).filter(n=>n.type==='Button').length,0);assert.ok(JSON.stringify(tree).includes('Your invitations come next'));
 });
 
 test('suggestion failures permit profile completion and retry; unauthenticated requests do not run',async()=>{
  const h=hooks();let calls=0;const C=load('components/invitation-profile-suggestions.tsx',{react:h.react,'@/actions/club-onboarding':{getOrganizationInvitations:async()=>{calls++;if(calls===1)throw Error('Verify identity');return[];}}}).InvitationProfileSuggestions;
- const render=enabled=>h.render(()=>C({enabled,onDefaults:()=>{}}));assert.equal(render(false),null);await h.flush();assert.equal(calls,0);render(true);await h.flush();assert.ok(JSON.stringify(render(true)).includes('complete your profile now'));nodes(render(true)).find(n=>n.type==='Button').props.onClick();render(true);await h.flush();assert.equal(render(true),null);
+ const render=enabled=>h.render(()=>C({enabled,onDefaults:()=>{}}));assert.equal(render(false),null);await h.flush();assert.equal(calls,0);render(true);await h.flush();assert.ok(JSON.stringify(render(true)).includes('Finish your profile'));nodes(render(true)).find(n=>n.type==='Button').props.onClick();render(true);await h.flush();assert.equal(render(true),null);
 });
 
 test('wizard prepopulates blank name/year fields and preserves edits, provider email and existing metadata',()=>{

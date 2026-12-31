@@ -31,7 +31,7 @@ export function useScheduleSheetTools(clubId: string, options: { roundId?: strin
     ...(download ? [{ id: "schedule-download", label: "Download schedule sheet", disabled: options.downloadDisabled, onSelect: downloadSheet }] : []),
     ...(upload ? [{ id: "schedule-upload", label: "Upload schedule sheet…", onSelect: () => { requestAnimationFrame(() => setOpen(true)) } }] : []),
   ]
-  const dialog = upload ? <ActionWorkflow title="Upload schedule sheet" description="Interviews you scheduled outside OutClass, saved for approval." open={open} onOpenChange={setOpen} presentation="sheet">
+  const dialog = upload ? <ActionWorkflow title="Upload schedule sheet" description="Upload interviews you scheduled elsewhere." open={open} onOpenChange={setOpen} presentation="sheet">
     <InterviewScheduleImporter clubId={clubId} onSaved={options.onChanged} />
   </ActionWorkflow> : null
   // Mounted even while hidden, so an open approval result survives the reload approving causes.
@@ -47,6 +47,6 @@ export function InterviewScheduleSheetPanel({ clubId }: { clubId: string }) {
     {sheet.dialog}
     <header className="flex flex-wrap items-center justify-between gap-3"><h2 className="oc-section-heading">Interview schedule</h2><SchedulingOverflowMenu items={sheet.items} /></header>
     {sheet.pending}
-    <p className="text-sm text-muted-foreground">{sheet.download ? "Download the schedule sheet, fill in the interview times, then upload it for approval." : "Upload a schedule sheet of interview times for approval."}</p>
+    <p className="text-sm text-muted-foreground">{sheet.download ? "Download the sheet, add interview times, then upload it." : "Upload a sheet of interview times for approval."}</p>
   </div>
 }

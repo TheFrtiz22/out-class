@@ -192,7 +192,7 @@ export function PublicEventBoard({ initialBoard }: { initialBoard?: PublicEventB
     >
       {linkedLoading && <LoadingState label="Opening linked event…" layout="inline" />}
       {linkedError && <div role="alert" className="mb-4 space-y-2"><p>{linkedError}</p><Button variant="outline" onClick={() => setLinkedRetry(n => n + 1)}>Retry event</Button></div>}
-      {linkedMissing && <p role="status" className="mb-4 text-sm text-muted-foreground">This event is no longer available. Browse the campus events below.</p>}
+      {linkedMissing && <p role="status" className="mb-4 text-sm text-muted-foreground">This event is no longer available.</p>}
       <div className="oc-event-toolbar">
         <div className="oc-event-toolbar-actions">
         <SearchField
@@ -629,9 +629,7 @@ function MyEventRsvps({ onCancelled }: { onCancelled: (id: string) => void }) {
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0 motion-reduce:transition-none" />
         Your RSVPs{!loading && !error && ` (${rows.length})`}
       </summary>
-      <p className="my-3 text-xs text-muted-foreground">
-        You can cancel here even if an event has been withdrawn or cancelled.
-      </p>
+
       {error && (
         <p role="alert" className="text-sm">
           {error}{" "}
@@ -642,7 +640,7 @@ function MyEventRsvps({ onCancelled }: { onCancelled: (id: string) => void }) {
       )}
       {loading && <LoadingState label="Loading your RSVPs…" layout="inline" />}
       {notice && <p role="status" className="my-3 text-sm">{notice}</p>}
-      {!loading && !error && !rows.length && <div className="my-3 space-y-2 text-sm text-muted-foreground"><p>You haven’t RSVP’d to an event. Events you RSVP to also appear on your calendar.</p><Link className="inline-flex min-h-11 items-center underline underline-offset-4" href="/calendar">Open your calendar</Link></div>}
+      {!loading && !error && !rows.length && <div className="my-3 space-y-2 text-sm text-muted-foreground"><p>No RSVPs yet. Events you RSVP to show on your calendar.</p><Link className="inline-flex min-h-11 items-center underline underline-offset-4" href="/calendar">Open your calendar</Link></div>}
       <ul className="space-y-3">
         {rows.map((r) => (
           <li

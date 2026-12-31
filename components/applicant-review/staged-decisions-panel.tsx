@@ -50,7 +50,7 @@ export function StagedDecisionsPanel({ clubId, roundId }: { clubId: string; roun
       if (error instanceof PartialSendError) {
         setStale(error.outcome.stale); setSelected(null)
         toast.error(`${pluralize(error.outcome.sent, "decision")} sent, then sending stopped`, { description: "The decisions still listed here weren’t sent. Try again to send them." })
-      } else toast.error("Couldn’t send these decisions", { description: "Nothing was sent. Check your access and try again." })
+      } else toast.error("Couldn’t send these decisions", { description: "Nothing was sent. Try again." })
     }
     finally { setBusy(false) }
   }
@@ -66,7 +66,7 @@ export function StagedDecisionsPanel({ clubId, roundId }: { clubId: string; roun
       : !rows.length ? <p className="text-sm text-muted-foreground">No saved decisions{roundId ? " in this round" : ""}. Review applicants to add some.</p>
       : <div className="space-y-4">{groups.map(([label, items]) => <section key={label} aria-label={`${label}, ${items.length}`}>
           <h3 className="mb-1 text-sm font-semibold">{label} <span className="font-normal text-muted-foreground">{items.length}</span></h3>
-          {label === OUT_OF_DATE && <p className="mb-1 text-xs text-muted-foreground">Changed since the decision was saved, so it won’t be sent. Save a new decision in Applicants.</p>}
+          {label === OUT_OF_DATE && <p className="mb-1 text-xs text-muted-foreground">This applicant changed, so it won’t send. Save a new decision in Applicants.</p>}
           <ul className="divide-y border-y">{items.map(row => {
             const skipped = stale.find(item => item.applicationId === row.applicationId)
             return <li key={row.id} className="flex flex-wrap items-center gap-3 py-2">

@@ -73,7 +73,7 @@ test('authenticated accessibility against isolated real Auth, MFA, Next actions 
     const essay=studentPage.getByLabel(question.prompt,{exact:true});await essay.waitFor();
     await studentPage.getByRole('button',{name:'Review & submit'}).click();await expect(essay).toHaveAttribute('aria-invalid','true');await scan(studentPage,'real-application-errors');
     await essay.fill('I would like to contribute to this fictional test club.');await studentPage.getByRole('button',{name:'Review & submit'}).click();await studentPage.getByRole('dialog').waitFor();await scan(studentPage,'real-application-review');
-    await studentPage.getByRole('button',{name:'Submit application',exact:true}).click();await expect(studentPage.getByText('Your responses are saved and read-only after submission.')).toBeVisible();
+    await studentPage.getByRole('button',{name:'Submit application',exact:true}).click();await expect(studentPage.getByText('You can’t edit answers after you submit.')).toBeVisible();
     assert.equal((await db.application.findUniqueOrThrow({where:{id:draft.applicationId}})).status,'SUBMITTED');await scan(studentPage,'real-application-submitted');
   });
 });

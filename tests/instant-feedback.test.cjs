@@ -136,7 +136,7 @@ test('every must-wait submit in the listed surfaces is disabled while pending an
     ['components/club-announcements.tsx', /<Button disabled=\{busy[^\n]*?onClick=\{\(\)=>void publish\(\)\}>\{busy\?"Publishing…"/],
     ['components/club-announcements.tsx', /<Button type="submit" disabled=\{busy[^\n]*?>[^]*?\{busy\?"Reviewing recipients…"/],
     ['components/club-tasks.tsx', /<Button className="w-full sm:w-auto" disabled=\{busy \|\| uploading\}>\s*\{busy\s*\? "Submitting…"/],
-    ['components/qr/meeting-check-in.tsx', /disabled=\{busy \|\| !title\}[^]*?\{busy \? "Checking in…" : "Check in"\}/],
+    ['components/qr/meeting-check-in.tsx', /disabled=\{busy \|\| !ready\}[^]*?\{busy \? "Checking in…" : "Check in"\}/],
     ['components/communications-preferences.tsx', /<Button disabled=\{saving\} onClick=\{\(\)=>void save\(\)\}>\{saving\?"Saving…"/],
     ['components/applicant-review/review-grading.tsx', /disabled=\{!ready\} onClick=\{\(\) => void submit\(\)\}>\{busy \? "Submitting…" : "Submit grade"\}/],
     ['components/applicant-review/staged-decisions-panel.tsx', /<Button disabled=\{busy \|\| !chosen\.length\} onClick=\{\(\) => void send\(\)\}>\{busy \? "Sending…"/],

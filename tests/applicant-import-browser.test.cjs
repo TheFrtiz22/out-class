@@ -4,16 +4,18 @@ const { chromium } = require('playwright'), { bundle } = require('./helpers/brow
 // a column is used for, and the warnings while applications are closed.
 const actions = `
 const calls=window.calls=[],closed={applicationOpen:true,applicationDeadline:'2026-01-03T04:59:00.000Z'};
+const open={applicationOpen:true,applicationDeadline:null};
 const questions=[{id:'q1',prompt:'Why do you want to join this club?'},{id:'q2',prompt:'Year'}];
 const headers=[['Contact','ada1@virginia.edu'],['Motivation','To build things.'],['Heard about us','A friend']];
 const ok=data=>data;
 exports.previewApplicantImport=async input=>{calls.push(['preview',input.columns??null]);if(window.failNext){window.failNext=false;throw Error('offline')}const uses=input.columns??['extra','extra','extra'],needsEmail=!uses.includes('email');
  return ok({needsEmail,emailHint:needsEmail?'Contact':null,round:'Application',planKey:'k'+calls.length,applications:closed,questions,
   summary:{ready:needsEmail?0:1,skipped:0,problems:0},matched:questions.filter(q=>uses.includes('question:'+q.id)).map(q=>({prompt:q.prompt,header:'x'})),unanswered:questions.filter(q=>!uses.includes('question:'+q.id)).map(q=>q.prompt),extraHeaders:[],
-  columns:headers.map(([header,sample],i)=>({header,sample,use:uses[i]})),rows:needsEmail?[]:[{rowNumber:2,status:'READY',message:'',email:'ada1@virginia.edu',name:'Ada',answered:1}]})};
+  columns:headers.map(([header,sample],i)=>({header,sample,use:uses[i]})),rows:needsEmail?[]:[{rowNumber:2,status:'READY',message:'',email:'ada1@virginia.edu',name:'Ada',answered:1},{rowNumber:3,status:'ALREADY_REJECTED',message:'',email:'bo2@virginia.edu',name:'Bo',answered:1}]})};
 exports.confirmApplicantImport=async input=>{calls.push(['confirm',input.columns??null,input.planKey]);return ok({imported:1})};
-exports.listImportedApplications=async()=>ok({canReview:true,canImport:true,applications:closed,rows:[{id:'i1',revision:1,status:'PENDING',email:'ada1@virginia.edu',name:'Ada',round:'Application',submittedAt:null,importedAt:'2026-01-01T00:00:00Z',appliedSince:false,own:false,answers:[{prompt:'Teams',response:'Events, Design'}],extraAnswers:[],score:null,note:null,scoredBy:null,scoredAt:null,emailStatus:'NONE',emailSendCount:0,lastEmailSentAt:null,applicationId:null}]});
-exports.sendClaimEmails=async input=>{calls.push(['send',input.importIds,input.sendWhileClosed??false]);return ok({queued:1,skipped:0,limited:0})};
+const person=(id,name,over)=>({id,revision:1,status:'PENDING',email:name.toLowerCase()+'1@virginia.edu',name,round:'Application',submittedAt:null,importedAt:'2026-01-01T00:00:00Z',appliedSince:false,rejected:false,own:false,answers:[{prompt:'Teams',response:'Events, Design'}],extraAnswers:[],score:null,note:null,scoredBy:null,scoredAt:null,emailStatus:'NONE',emailSendCount:0,lastEmailSentAt:null,applicationId:null,...over});
+exports.listImportedApplications=async()=>ok({canReview:true,canImport:true,...(location.search==='?open'?{applications:open,rows:[person('i1','Ada'),person('i2','Bo',{emailStatus:'SENT',emailSendCount:1,lastEmailSentAt:'2026-01-02T00:00:00Z'}),person('i3','Cy',{rejected:true})]}:{applications:closed,rows:[person('i1','Ada')]})});
+exports.sendClaimEmails=async input=>{calls.push(['send',input.importIds,input.sendWhileClosed??false]);return ok({queued:input.importIds.length,skipped:0,limited:0})};
 exports.scoreImportedApplication=exports.withdrawImportedApplication=async()=>ok({});`
 
 test('importing applicants: choose the columns, and see that applications are closed before importing and sending', async () => {
@@ -45,6 +47,7 @@ test('importing applicants: choose the columns, and see that applications are cl
       await use('Motivation').selectOption({ label: 'Why do you want to join this club?' })
       await page.getByRole('button', { name: 'Update preview' }).click()
       await page.getByText('1 to import into Application').waitFor()
+      await page.getByText('1 person on this sheet was already rejected by your club and can’t apply again until its next recruitment cycle. They’re left out: row 3.').waitFor()
       // A change that fails to load is not what Import sends once it is undone.
       await use('Heard about us').selectOption({ label: 'Leave out' })
       await page.evaluate(() => { window.failNext = true; window.calls.length = 0 })
@@ -74,6 +77,26 @@ test('importing applicants: choose the columns, and see that applications are cl
       await ask.getByRole('button', { name: 'Send anyway' }).click()
       await page.getByText('1 claim email on the way.').waitFor()
       assert.deepEqual(await page.evaluate(() => window.calls), [['send', ['i1'], true]])
+
+      // While applications are open, Send still asks first, and says who gets an email.
+      await page.goto(`${base}?open#list`)
+      await page.getByRole('checkbox', { name: 'Select Cy' }).waitFor()
+      assert.equal(await page.getByRole('checkbox', { name: 'Select Cy' }).isDisabled(), true, 'already rejected: can’t be emailed')
+      await page.getByText('Already rejected by your club: can’t apply again until its next recruitment cycle, so they aren’t emailed').waitFor()
+      for (const name of ['Ada', 'Bo']) await page.getByRole('checkbox', { name: `Select ${name}` }).click()
+      const sure = page.getByRole('alertdialog', { name: 'Send 2 claim emails?' }), sendTwo = page.getByRole('button', { name: 'Send claim emails (2)' })
+      await sendTwo.click()
+      await sure.getByText('The 2 people you selected each get an email right away, asking them to check their answers and submit their application. You can’t take it back. 1 of them was already emailed before.').waitFor()
+      await sure.getByRole('button', { name: 'Cancel' }).click(); await sure.waitFor({ state: 'hidden' })
+      await sendTwo.dblclick(); await sure.waitFor({ state: 'hidden' })
+      assert.deepEqual(await page.evaluate(() => window.calls), [], 'neither Cancel nor a double click sends anything')
+      await page.getByRole('button', { name: 'Open Ada' }).click()
+      await page.getByRole('button', { name: 'Send claim email', exact: true }).click()
+      const one = page.getByRole('alertdialog', { name: 'Send 1 claim email?' })
+      await one.getByText('Ada (ada1@virginia.edu) gets an email right away', { exact: false }).waitFor()
+      await one.getByRole('button', { name: 'Send 1 email' }).click()
+      await page.getByText('1 claim email on the way.').waitFor()
+      assert.deepEqual(await page.evaluate(() => window.calls), [['send', ['i1'], false]])
       assert.deepEqual(errors, []); await page.close()
     }
   } finally { await browser?.close(); await new Promise(r => server.close(r)); fs.rmSync(tmp, { recursive: true, force: true }) }

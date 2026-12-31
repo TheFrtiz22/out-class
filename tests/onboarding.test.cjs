@@ -42,6 +42,7 @@ test('signup never bypasses confirmation, even with obsolete skip arguments and 
     'next/headers': { cookies: async () => ({ has: () => false }) },
     '@/lib/onboarding-schemas': schemas,
     '@/lib/auth-email': load('lib/auth-email.ts', { '@/lib/auth': load('lib/auth.ts') }),
+    '@/utils/admin-elevation': { forwardedAuthClient: () => { throw Error('sign-up is not forwarded without an address and a secret key') } },
     '@/utils/supabase/server': { createClient: async () => ({ auth: {
       signUp: async input => { calls.push(input); return result },
       signOut: async () => calls.push('signout'),
@@ -82,6 +83,7 @@ test('signup conceals existing-account outcomes while rejecting sessions and ret
   const {registerStudent}=load('actions/onboarding.ts',{
     'next/headers':{cookies:async()=>({has:()=>false})},
     '@/lib/onboarding-schemas':schemas,
+    '@/utils/admin-elevation': { forwardedAuthClient: () => { throw Error('sign-up is not forwarded without an address and a secret key') } },
     '@/utils/supabase/server':{createClient:async()=>({auth:{signUp:async()=>result,signOut:async()=>{signouts++}}})},
   })
   for(const response of [
@@ -102,6 +104,38 @@ test('signup conceals existing-account outcomes while rejecting sessions and ret
     result={data:{user:null,session:null},error};const response=await registerStudent(account, undefined, terms);assert.ok(response.error);assert.ok(!JSON.stringify(response).includes('sensitive provider detail'))
   }
   result={data:{user:null,session:null},error:null};assert.match((await registerStudent(account, undefined, terms)).error,/Unable to create/)
+})
+
+test('signup passes the student address to Auth on the secret-key client, and only then', async t => {
+  const originalFetch = global.fetch, originalKey = process.env.SUPABASE_SECRET_KEY
+  t.after(() => { global.fetch = originalFetch; if (originalKey === undefined) delete process.env.SUPABASE_SECRET_KEY; else process.env.SUPABASE_SECRET_KEY = originalKey })
+  global.fetch = async () => ({ ok: true, json: async () => ({ mailer_autoconfirm: false, external: { email: true } }) })
+  let forwardedFor = '198.51.100.7, 10.0.0.1'
+  const forwarded = [], cookieBound = [], turnstile = []
+  const auth = calls => ({ auth: { signUp: async input => { calls.push(input); return { data: { user: { id: 'new', identities: [{}] }, session: null }, error: null } }, signOut: async () => {} } })
+  const { registerStudent } = load('actions/onboarding.ts', {
+    'next/headers': { cookies: async () => ({ has: () => false }), headers: async () => new Headers(forwardedFor === null ? {} : { 'x-forwarded-for': forwardedFor }) },
+    '@/lib/onboarding-schemas': schemas,
+    '@/lib/rate-limit-action': { limitAction: async () => ({ ok: true }) },
+    '@/lib/turnstile': { ...load('lib/turnstile.ts'), authTurnstile: async (token, opts) => { turnstile.push(opts); return { ok: true, captcha: opts.verifier === 'outclass' ? {} : { captchaToken: token } } } },
+    '@/utils/admin-elevation': { forwardedAuthClient: address => { forwarded.push(address); return auth(forwarded) } },
+    '@/utils/supabase/server': { createClient: async () => auth(cookieBound) },
+  })
+  process.env.SUPABASE_SECRET_KEY = 'sb_secret_unit_test'
+  assert.deepEqual(await registerStudent(account, 'tok', terms), { authenticated: false })
+  assert.equal(forwarded[0], '198.51.100.7', 'the first forwarded hop is the student')
+  assert.deepEqual(forwarded[1], { email: account.email, password: account.password, options: { data: { first_name: 'Test', last_name: 'Student' } } }, 'Supabase does not check a captcha on the secret-key call, so no token is sent')
+  assert.deepEqual(turnstile[0], { action: 'signup', remoteIp: '198.51.100.7', verifier: 'outclass' }, 'OutClass verifies the bot check itself')
+  assert.equal(cookieBound.length, 0)
+  // No usable address, or no secret key: the browser-key client is used, as before.
+  for (const [header, key] of [[null, 'sb_secret_unit_test'], ['not-an-address', 'sb_secret_unit_test'], ['198.51.100.7', 'legacy-service-role-jwt'], ['198.51.100.7', undefined]]) {
+    forwardedFor = header; if (key === undefined) delete process.env.SUPABASE_SECRET_KEY; else process.env.SUPABASE_SECRET_KEY = key
+    const before = forwarded.length
+    assert.deepEqual(await registerStudent(account, 'tok', terms), { authenticated: false })
+    assert.equal(forwarded.length, before, `not forwarded for ${header} / ${key}`)
+    assert.equal(cookieBound.at(-1).options.captchaToken, 'tok')
+    assert.equal(turnstile.at(-1).verifier, undefined)
+  }
 })
 
 test('profile saving derives identity from session and persists experience', async () => {

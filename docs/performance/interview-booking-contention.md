@@ -129,3 +129,33 @@ Authorization review (2026-11-05, read-only `authz-reviewer`, base bd3e12d3): no
 medium findings. Two low findings fixed before merge: an applicant without an interview
 invitation is refused before any panelist lock, and the session row lock is scoped to the
 applicant's club (`AND "clubId" = …`).
+
+## Opening rush (2026-12-30, branch `interviews/booking-rush`)
+
+The bursts above give every student their own time. This run has them compete: 300 students, 300 times in
+10 rooms, all opening the page within 3 s, taking one of the 60 earliest times left, and picking again
+when they lose it. Three server processes with 5 database connections each, 2 ms per round trip, one
+4-core machine that was at its CPU limit, so treat the times as relative. Made-up students, local PostgreSQL.
+
+| After 60 s | Before (`003b281f`) | After |
+|---|---|---|
+| Students booked | 37 of 300 | 299 of 300 |
+| Page loads refused because no connection was free | 1876 of 2034 (server error) | 238 of 1028 (busy message) |
+
+150 students for 150 times after the change: all booked, slowest 26 s from opening, page load p95 2.1 s,
+nothing refused as busy. Before and after, no session was overfilled, no student held two interviews and
+no interviewer had two at once, including double taps, moves and cancellations at the same moment.
+
+Causes, all growing with the number of times in the round:
+
+- `interviewBookingCoverage` loaded the whole published schedule with every slot. It is now read once.
+- `isPublishedBookingSlot` re-parsed the whole published list for every slot. `publishedBookingSlots` parses it once.
+- Interviewer availability looked up the day's hours for every minute of every slot; now once per day.
+- A full time was refused only after the staffing check, under the session's lock. It is now refused before
+  any lock when already full, and before the staffing check otherwise.
+- A full connection pool (P2024) reached students as a server error; it now reads as busy, like a lock timeout.
+- `cancelRoomBooking` ran Serializable, so simultaneous cancellations failed as conflicts. It now re-reads
+  under its locks (ReadCommitted), like a reservation.
+
+The student page returned identical data before and after for 73 applications over 8,788 offered times.
+Not measured: staging, production, Supavisor, real browsers.

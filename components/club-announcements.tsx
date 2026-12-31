@@ -105,12 +105,12 @@ export function ClubAnnouncements({ clubId, initialItems }: { clubId: string; in
   } catch (e) { setError(userMessage(e, "Publishing failed.")); }
   finally { publishing.current = false; setBusy(false); }
  }
- if (demo.isDemoEnabled) return <p className="rounded-lg border p-6 text-sm text-muted-foreground">Announcement publishing is available when signed into your live OutClass account.</p>;
+ if (demo.isDemoEnabled) return <p className="rounded-lg border p-6 text-sm text-muted-foreground">Sign in to your live account to publish.</p>;
  return <div className="oc-workspace-stack oc-dt-scope" data-saving={busy} data-unsaved={draftSave.dirty}>
-  <div className="flex flex-wrap items-center justify-between gap-4"><p className="text-sm text-muted-foreground">Publish to your club’s current members or submitted applicants.</p><Button onClick={openComposer}><Plus className="size-4" aria-hidden="true" />{TERMS.newAnnouncement}</Button></div>
+  <div className="flex flex-wrap items-center justify-between gap-4"><p className="text-sm text-muted-foreground">Message members or applicants.</p><Button onClick={openComposer}><Plus className="size-4" aria-hidden="true" />{TERMS.newAnnouncement}</Button></div>
   <div className="flex flex-wrap gap-2">
-    <ActionWorkflow title="Scheduled announcements" description="Review, edit or cancel announcements scheduled for later." trigger="Scheduled announcements" presentation="sheet">  <ScheduledCommunications clubId={clubId} refresh={scheduleRefresh} onEdit={row=>{setEditing(row);setTitle(row.title);setBody(row.body);setAudience("CUSTOM");setAudienceSpec(recipientAudienceSchema.parse(row.audience));setTiming({localTime:row.localTime,timeZone:row.timeZone,occurrence:row.occurrence as "EARLIER"|"LATER",recipientMode:row.recipientMode as "FIXED"|"SEND_TIME"});setSendMode("SCHEDULE");setPreview(null);setError("");setCompose(true);void getRecipientGroups(clubId).then(setCatalog).catch(()=>setError("Audience catalog unavailable."));}}/></ActionWorkflow>
-    <ActionWorkflow title="Audience groups" description="Manage reusable recipient groups for announcements." trigger="Manage audiences" presentation="sheet"><RecipientGroups clubId={clubId} /></ActionWorkflow>
+    <ActionWorkflow title="Scheduled announcements" description="Edit or cancel upcoming sends." trigger="Scheduled announcements" presentation="sheet">  <ScheduledCommunications clubId={clubId} refresh={scheduleRefresh} onEdit={row=>{setEditing(row);setTitle(row.title);setBody(row.body);setAudience("CUSTOM");setAudienceSpec(recipientAudienceSchema.parse(row.audience));setTiming({localTime:row.localTime,timeZone:row.timeZone,occurrence:row.occurrence as "EARLIER"|"LATER",recipientMode:row.recipientMode as "FIXED"|"SEND_TIME"});setSendMode("SCHEDULE");setPreview(null);setError("");setCompose(true);void getRecipientGroups(clubId).then(setCatalog).catch(()=>setError("Audience catalog unavailable."));}}/></ActionWorkflow>
+    <ActionWorkflow title="Audience groups" description="Save groups you message often." trigger="Manage audiences" presentation="sheet"><RecipientGroups clubId={clubId} /></ActionWorkflow>
   </div>
   {error && <p role="alert" className="oc-feedback">{error}</p>}
   {success && <p role="status" className="text-sm">{success}</p>}
@@ -125,7 +125,7 @@ export function ClubAnnouncements({ clubId, initialItems }: { clubId: string; in
     { id: "notified", header: "Notified", sortKey: "notified", align: "end", cell: item => item._count.notifications },
     { id: "published", header: "Published", sortKey: "published", cell: item => <time dateTime={new Date(item.publishedAt).toISOString()} title={formatDateTime(item.publishedAt, timeZone, { zone: "short" })}>{formatShortDate(item.publishedAt, timeZone)}</time> },
    ]}
-   card={{ title: item => item.title, preview: item => item.body, meta: item => joinFacts(formatShortDate(item.publishedAt, timeZone), audienceLabel(item), `${item._count.notifications} notified`) }} /> : <EmptyState density="compact" tone="outlined" title="No announcements yet" description="Announcements you publish land in each recipient’s inbox and stay listed here." />}
+   card={{ title: item => item.title, preview: item => item.body, meta: item => joinFacts(formatShortDate(item.publishedAt, timeZone), audienceLabel(item), `${item._count.notifications} notified`) }} /> : <EmptyState density="compact" tone="outlined" title="No announcements yet" description="Announcements you send are listed here." />}
   <Sheet open={!!reading} onOpenChange={open => { if (!open) setReading(null); }}>
    <SheetContent className="oc-workspace-drawer w-full overflow-y-auto sm:max-w-xl" onCloseAutoFocus={e => { if (readingOrigin.current?.isConnected) { e.preventDefault(); readingOrigin.current.focus(); } }}>
     <SheetTitle>{reading?.title}</SheetTitle>
@@ -134,7 +134,7 @@ export function ClubAnnouncements({ clubId, initialItems }: { clubId: string; in
    </SheetContent>
   </Sheet>
   <Sheet open={compose} onOpenChange={open=>{if(busy) return;if(!open){void draftSave.flush().then(()=>setCompose(false)).catch(()=>{});return;}setCompose(open);}}>
-   <SheetContent className="oc-workspace-drawer w-full overflow-y-auto sm:max-w-xl"><SheetTitle>{editing?"Edit scheduled announcement":"New announcement"}</SheetTitle><SheetDescription>Choose the audience and publish a permanent in-app update.</SheetDescription>
+   <SheetContent className="oc-workspace-drawer w-full overflow-y-auto sm:max-w-xl"><SheetTitle>{editing?"Edit scheduled announcement":"New announcement"}</SheetTitle><SheetDescription>You can’t edit or delete it after it’s sent.</SheetDescription>
    <AutosaveStatus save={draftSave} />
    <form data-autosave-editor="true" onBlur={draftSave.onBlur} className="mt-7 space-y-6" data-unsaved={draftSave.dirty} onSubmit={async e=>{e.preventDefault();if(busy)return;setBusy(true);setError("");try{setPreview(await previewRecipientAudience(clubId,audience==="CUSTOM"?audienceSpec:{include:[{source:audience}]}));setConfirmPublish(true)}catch(e){setError(userMessage(e, "Could not preview recipients."))}finally{setBusy(false)}}}>
     <label className="block space-y-2 text-sm font-medium">Title<Input required disabled={busy || !draftSave.ready || draftSave.recovery != null} maxLength={200} value={title} onChange={e=>{setTitle(e.target.value);requestKey.current=null;}} /></label>
@@ -151,7 +151,7 @@ export function ClubAnnouncements({ clubId, initialItems }: { clubId: string; in
    </form></SheetContent>
   </Sheet>
   <AlertDialog open={confirmPublish} onOpenChange={open=>{if(!busy)setConfirmPublish(open);}}>
-   <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{sendMode==="SCHEDULE"?"Save this scheduled send?":"Publish this announcement?"}</AlertDialogTitle><AlertDialogDescription>{sendMode==="SCHEDULE"?"Nothing sent to the inbox yet. Permissions and recipients are checked again when it sends.":"The currently resolved audience will receive an in-app update and optional email according to their preferences."}</AlertDialogDescription></AlertDialogHeader>
+   <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{sendMode==="SCHEDULE"?"Save this scheduled send?":"Publish this announcement?"}</AlertDialogTitle><AlertDialogDescription>{sendMode==="SCHEDULE"?"Nothing is sent until the scheduled time.":"Everyone in this audience gets it in OutClass, and by email if they’ve turned that on."}</AlertDialogDescription></AlertDialogHeader>
     <section className="max-h-60 space-y-3 overflow-y-auto rounded-lg bg-muted/40 p-4"><h3 className="font-medium">{title}</h3><p className="whitespace-pre-wrap break-words text-sm">{body}</p><AudiencePreview preview={preview} /></section>
     {sendMode==="SCHEDULE"&&<p className="break-words text-sm">{timing.localTime.replace("T"," ")} · {timing.timeZone} · {timing.occurrence.toLowerCase()} occurrence · {timing.recipientMode==="FIXED"?"Freeze current selection":"Choose the audience when it sends"}</p>}
     {error && <p role="alert" className="oc-feedback">{error}</p>}

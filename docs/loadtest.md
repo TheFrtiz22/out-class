@@ -211,6 +211,29 @@ attempts, successes, failures by class, latency p50/p90/p95/p99/max (send to ful
 attempts and successes), sent/succeeded per 10-second bucket and time from start to the last
 success; then minting counts and 429s, and browsing latency before, during and after the ramp.
 
+## One pool per instance (Dec 30, 2026)
+
+Run on one 4-core machine with local copies of Supabase's own Postgres 17, Auth and pooler images
+(60 connections, 200 pooler clients, pool size 15) and three copies of the production build, not on
+Vercel or hosted Supabase. The machine's processor was at its limit in every run, so times are only
+comparable with each other.
+
+- 500 and 1,000 students within 60 s, 40 people browsing: everyone submitted on the first try, no
+  duplicates, every application complete, no email.
+- With 5 of the pooler's 200 clients free: 0 of 250 students submitted, after about 18 tries each. Next.js bundles
+  `utils/prisma.ts` separately for pages and Server Actions, so each instance had two pools of 2 and
+  the pages' pool kept the connections. With one shared client (limit 4), 250 of 250 submitted, 85 of
+  them after a retry, the slowest after 26 s.
+- Shared limit of 4, submit p50 / p95: 329 / 592 ms at 500 students (367 / 586 before) and
+  1,053 / 3,711 ms at 1,000 (566 / 867 before; pages got faster, club page p50 1,631 to 612 ms).
+  A shared limit of 2 took 4,670 / 7,486 ms at 1,000.
+- Not fixed: with the pooler that full, page loads still fail, because a query that is refused a new
+  connection fails at once instead of waiting for one the instance already has, and an instance with no
+  connection cannot get one. In the 5-free case 57 of 250 club pages failed before and 138 of 250 after:
+  one instance can now take 4 of the 5. (With a shared limit of 2 it was 50 of 250.)
+- A club deadline is exact: 138 of 139 submits sent before it were accepted, the one refused was sent
+  81 ms before it, and none sent after it was stored. A busy retry that runs past the deadline is refused too.
+
 ## Teardown
 
 1. Delete the Supabase branch `rwotkyakwecibdpzvcms` (Supabase → Branches). That removes all

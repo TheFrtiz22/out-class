@@ -65,10 +65,10 @@ export function ApplicantImporter({ clubId, onImported, onOpenList }: { clubId: 
   }
   const changed = !!preview && uses.some((use, i) => use !== preview.columns[i]?.use)
   const closed = preview && closedApplicationsWarning(preview.applications, timeZone)
-  const rows = preview?.rows ?? [], pages = Math.ceil(rows.length / PAGE)
+  const rows = preview?.rows ?? [], rejected = rows.filter(r => r.status === "ALREADY_REJECTED"), pages = Math.ceil(rows.length / PAGE)
   return <section className="space-y-4" aria-label="Import applicants" aria-busy={busy} data-saving={busy} data-unsaved="false">
     {imported === null && <>
-      <p className="text-sm text-muted-foreground">Upload the responses from your other form as a CSV. It needs the applicant’s school email (or computing ID); columns whose heading matches one of your questions fill that answer, and you can change what each column is used for before importing. Nobody is emailed until you press Send.</p>
+      <p className="text-sm text-muted-foreground">Upload a CSV with each applicant’s school email or computing ID. You match columns to questions next. Nobody is emailed until you press Send.</p>
       <label className="block space-y-2"><span className="text-sm">Choose the responses sheet (CSV)</span>
         <Input type="file" accept=".csv,text/csv" disabled={busy} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void load(file) }} /></label>
     </>}
@@ -78,8 +78,9 @@ export function ApplicantImporter({ clubId, onImported, onOpenList }: { clubId: 
       {preview.needsEmail
         ? <p role="alert" className="rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm">{preview.emailHint ? "No column headed Email has a school email." : NEEDS_EMAIL_COLUMN} If a column has the applicant’s own under another heading, choose it below as “{applicantDetailLabels.email}” or “{applicantDetailLabels.computingId}”.</p>
         : <p role="status" className="text-sm">{preview.summary.ready} to import into {preview.round} · {preview.summary.skipped} skipped · {preview.summary.problems} need attention</p>}
+      {rejected.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm">{rejected.length === 1 ? "1 person on this sheet was" : `${rejected.length} people on this sheet were`} already rejected by your club and can’t apply again until its next recruitment cycle. They’re left out: {rejected.length === 1 ? "row" : "rows"} {rejected.slice(0, 10).map(r => r.rowNumber).join(", ")}{rejected.length > 10 ? ` and ${rejected.length - 10} more` : ""}.</p>}
       {closed && <p role="note" className="rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm">{closed}</p>}
-      {!preview.needsEmail && preview.questions.length > 0 && !preview.matched.length && <p role="note" className="rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm">No column matches one of your questions, so students would answer your whole form again. Choose a question for each column below.</p>}
+      {!preview.needsEmail && preview.questions.length > 0 && !preview.matched.length && <p role="note" className="rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm">No column matches your questions. Choose a question for each column, or students will answer again.</p>}
       <details className="rounded-xl border p-3 text-sm" open={matching} onToggle={e => setMatching(e.currentTarget.open)}>
         <summary className="cursor-pointer font-medium">How columns were matched</summary>
         <div className="mt-3 space-y-4">
@@ -114,7 +115,7 @@ export function ApplicantImporter({ clubId, onImported, onOpenList }: { clubId: 
     </>}
     {imported !== null && <div role="status" className="space-y-2 rounded-xl border bg-muted/30 p-4">
       <p className="font-medium">{plural(imported, "applicant")} imported</p>
-      <p className="text-sm text-muted-foreground">They’re waiting in Imported applicants. You can review and score them there; send them their claim emails when you’re ready.</p>
+      <p className="text-sm text-muted-foreground">Review and score them in Imported applicants, then send their claim emails.</p>
       {onOpenList && <Button variant="outline" onClick={onOpenList}>Open imported applicants</Button>}
     </div>}
   </section>

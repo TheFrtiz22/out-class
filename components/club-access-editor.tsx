@@ -68,7 +68,7 @@ export function ClubAccessEditor({
   return (
     <div className="space-y-5" data-saving={busy} data-unsaved={target ? JSON.stringify([...selected].sort()) !== JSON.stringify([...target.permissions].sort()) || owner !== target.isOwner : !!email.trim()}>
       <p className="text-sm leading-6 text-muted-foreground">
-        These apply only to this club. Owners have every capability, and only owners can make or change owners.
+        Owners can do everything. Only owners can add or change owners.
       </p>
       <fieldset disabled={busy || higherAuthority || !hasPermission(actor, "leaders.manage")} className="space-y-4">
         {!selectedMemberId && !inviteOnly && <label className="block">
@@ -116,7 +116,7 @@ export function ClubAccessEditor({
             ))}
           </NativeSelect>
         </label>
-        <p className="text-xs leading-5 text-muted-foreground">Anonymous reviewers need only “Review applications”. Seeing names, revealing identities, moving applicants and recording decisions also need “View identified applicants”. “Export club data to CSV” only downloads what the member can already see. “Upload and approve interview schedules” books interviews from a sheet; panels still need an owner’s approval. Imports and exports are owners only: only an owner can give or take them away.</p>
+        <p className="text-xs leading-5 text-muted-foreground">To see names, move applicants or record decisions, a member also needs “View identified applicants”. Only owners can grant imports and exports.</p>
         <div className="grid gap-x-3 sm:grid-cols-2">
           {clubPermissions.map((p) => (
             <label key={p} className="flex min-h-11 items-center gap-3">
@@ -159,11 +159,11 @@ export function ClubAccessEditor({
         {memberId && <Button variant="outline" onClick={() => void run(() => updateClubAccess({ clubId, memberId, permissions: [], isOwner: false }))}>Revoke management access</Button>}
         </div>
       </fieldset>
-      {higherAuthority && <p className="text-sm text-muted-foreground">Only an owner can change this member’s higher-authority access.</p>}
+      {higherAuthority && <p className="text-sm text-muted-foreground">Only an owner can change this member’s access.</p>}
       <p role="status" className="text-sm empty:hidden">{message}</p>
       {!selectedMemberId && <><h2 className="oc-section-heading">Pending invitations</h2>
       {data.invitations.length ? <p className="text-sm text-muted-foreground">
-        OutClass doesn’t email these invitations. Send each person their invitation link yourself.
+        These aren’t emailed. Send each person their link.
       </p> : <p className="text-sm text-muted-foreground">No pending invitations.</p>}
       {data.invitations.map((i) => (
         <div key={i.id} className="flex flex-wrap items-center gap-3 border-b py-3">
