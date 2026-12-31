@@ -178,10 +178,13 @@
   }
 }
 
-/* Shell changes animate only the incoming view, never its data providers. */
+/* Shell changes animate only the incoming view, never its data providers. The animation must not fill forwards:
+   a transform that outlives it makes this section the containing block of `position: fixed` children, so bars meant
+   for the bottom of the screen sit at the bottom of the page. isolation keeps the section's own stacking order. */
 @layer components {
   .shell-content-enter {
-    animation: oc-shell-enter var(--oc-duration-ui) var(--oc-ease-out) both;
+    isolation: isolate;
+    animation: oc-shell-enter var(--oc-duration-ui) var(--oc-ease-out) backwards;
   }
 }
 @keyframes oc-shell-enter {
