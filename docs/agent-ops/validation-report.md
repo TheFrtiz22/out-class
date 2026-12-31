@@ -948,3 +948,10 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - Mobile suite 922/922, both mobile typechecks and an iOS bundle export pass. The complete root suite runs in CI.
 - iPhone 18 Pro simulator (iOS 27.2), Release builds, signed out, 10 cold launches each, alternating: sign-in fully visible at a median 2.01 s before (1.91 to 2.08) and 2.02 s after (1.58 to 2.11), so no measurable difference.
 - Not verified: opening while signed in, and any real iPhone.
+
+## 2026-12-30 — ws and js-yaml advisories (`deps/ws-js-yaml-advisories`)
+
+- `scripts/check-dependency-audit.cjs`: 3 blocking findings on main 921b9d7, none after. Frozen install, lint (0 errors), typecheck, test:migrations and build pass. Mobile typechecks pass; mobile Jest 886/886.
+- The Expo dev server starts and accepts connections on `/hot` and `/message` with the new ws.
+- Local web suite is partial: this machine lacks the Chromium build the browser tests need, and the run hit its time limit. 2,510 tests had passed; `club-exports.test.cjs` hit a 120 s cap in that run and passed 35/35 alone. The complete suite runs in CI.
+- Not verified: production or a native device build.
