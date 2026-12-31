@@ -68,7 +68,7 @@ async function assertAligned(page, id, rect, label) {
 
 test('browser: draw an area with the mouse, note it, and it stays aligned after zoom and a viewport resize', { timeout: 120000 }, async () => {
   await withPage({ viewport: { width: 1280, height: 900 } }, async page => {
-    assert.match(await page.getByRole('status').filter({ hasText: 'scanned page' }).innerText(), /no selectable text/)
+    assert.match(await page.getByRole('status').filter({ hasText: 'This page is a scan' }).innerText(), /Highlight an area or add a general note/)
     await page.getByRole('button', { name: 'Add area highlight' }).click()
     const region = page.getByRole('button', { name: 'Area highlight on page 1' })
     await region.waitFor()

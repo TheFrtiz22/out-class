@@ -41,7 +41,7 @@ input[type="checkbox"].oc-checkbox:not(:disabled):not(:focus-visible):active { b
 [data-product-shell] .oc-calendar-workspace section > ul > li > button:not(:disabled):not(:focus-visible):active { box-shadow: var(--oc-glass-press-shade); }
 :is(a, button):is([data-slot="card"], [data-slot="panel"]):not(:disabled):not(:focus-visible):active,
 [data-product-shell] .oc-applicant-board button[data-applicant-id]:not(:disabled):not(:focus-visible):active,
-.oc-explore-card article:has(:is(h3 button, .oc-explore-open):active),
+.oc-explore-card article:has(h3 button:active),
 :is(.oc-explore-available, .oc-explore-suggested-list) button:not(:disabled):not(:focus-visible):active { box-shadow: var(--oc-glass-press-shade), var(--oc-content-shadow); }
 .oc-home-furthest-card:not(:disabled):not(:focus-visible):active { box-shadow: var(--oc-glass-navy-press-shade), var(--oc-glass-navy-depth); }
 .oc-directory-recruitment button:not(:disabled):not(:focus-visible):active { box-shadow: var(--oc-glass-press-shade); }
@@ -65,7 +65,7 @@ input[type="checkbox"].oc-checkbox:not(:disabled):not(:focus-visible):active { b
 @media (prefers-reduced-motion: no-preference) {
   :is(a, button):is([data-slot="card"], [data-slot="panel"]):not(:disabled):active,
   [data-product-shell] .oc-applicant-board button[data-applicant-id]:not(:disabled):active,
-  .oc-explore-card article:has(:is(h3 button, .oc-explore-open):active),
+  .oc-explore-card article:has(h3 button:active),
   .oc-home-furthest-card:not(:disabled):active { transform: scale(var(--oc-press-scale-large)); }
   :is(.oc-explore-available, .oc-explore-suggested-list) button:not(:disabled):active,
   .oc-directory-recruitment button:not(:disabled):active,
@@ -77,7 +77,7 @@ input[type="checkbox"].oc-checkbox:not(:disabled):not(:focus-visible):active { b
    transition (--oc-spring-quick). The lists below mirror each element's transition-property order position for position. */
 @media (prefers-reduced-motion: no-preference) {
   [data-button]:not([data-variant="link"]):not(:disabled):not([aria-disabled="true"]):not([data-loading="true"]):active { transition-duration: var(--oc-glass-quick), var(--oc-glass-quick), var(--oc-press-in), var(--oc-press-in), var(--oc-glass-quick); transition-timing-function: var(--oc-glass-ease), var(--oc-glass-ease), ease-out, ease-out, ease; }
-  .oc-explore-card article:has(:is(h3 button, .oc-explore-open):active) { transition-duration: var(--oc-press-in), var(--oc-content-motion), var(--oc-press-in); transition-timing-function: ease-out, ease, ease-out; }
+  .oc-explore-card article:has(h3 button:active) { transition-duration: var(--oc-press-in), var(--oc-content-motion), var(--oc-press-in); transition-timing-function: ease-out, ease, ease-out; }
   .oc-explore-suggested-list button:not(:disabled):active { transition-duration: var(--oc-content-motion), var(--oc-content-motion), var(--oc-press-in); transition-timing-function: ease, ease, ease-out; }
   .oc-product-header .oc-floating-circle:not(:disabled):active { transition-duration: 180ms, 180ms, var(--oc-press-in), var(--oc-press-in); transition-timing-function: ease, ease, ease-out, ease-out; }
 }
@@ -85,7 +85,7 @@ input[type="checkbox"].oc-checkbox:not(:disabled):not(:focus-visible):active { b
   [data-button]:active,
   :is(a, button):is([data-slot="card"], [data-slot="panel"]):active,
   [data-product-shell] .oc-applicant-board button[data-applicant-id]:active,
-  .oc-explore-card article:has(:is(h3 button, .oc-explore-open):active),
+  .oc-explore-card article:has(h3 button:active),
   .oc-home-furthest-card:active,
   :is(.oc-explore-available, .oc-explore-suggested-list) button:active,
   .oc-directory-recruitment button:active,

@@ -237,14 +237,14 @@ test('admin live helper: polls every 20 s only while visible and without a joine
 
 test('entry point and admin UI: account menu item for live accounts only, dialog on demand, Kind filter and badge', () => {
   const shell = fs.readFileSync('components/shell/product-shell.tsx', 'utf8')
-  assert.match(shell, /\{user && !demo\.isDemoEnabled && !isImpersonating && <DropdownMenuItem onSelect=\{\(\) => setFeedback\(true\)\}><MessageSquare \/>Report an issue or send feedback<\/DropdownMenuItem>\}/)
+  assert.match(shell, /\{user && !demo\.isDemoEnabled && !isImpersonating && <DropdownMenuItem onSelect=\{\(\) => setFeedback\(true\)\}><MessageSquare \/>Send feedback<\/DropdownMenuItem>\}/)
   assert.match(shell, /dynamic\(\(\) => import\("@\/components\/feedback\/feedback-dialog"\)/)
   assert.match(shell, /useAdminReportsBadge\(platform && allowed && !!user && !demo\.isDemoEnabled && !isImpersonating\)/)
   assert.match(shell, /open issue and feedback/)
   const dialog = fs.readFileSync('components/feedback/feedback-dialog.tsx', 'utf8')
   assert.match(dialog, /from "@\/components\/icons"/); assert.match(dialog, /from "@\/components\/ui\/dialog"/)
   assert.match(dialog, /window\.location\.pathname\}\$\{window\.location\.search\}/); assert.doesNotMatch(dialog, /location\.hash|location\.href/)
-  assert.match(dialog, /We include this page, your browser and device, and the app version/)
+  assert.match(dialog, /Includes this page, your browser and device/)
   const admin = fs.readFileSync('components/admin/admin-reports.tsx', 'utf8')
   assert.match(admin, /label="Kind"/); assert.match(admin, /ADMIN_REPORTS_CHANGED_EVENT/); assert.match(admin, /import \{ getFeedbackScreenshot \} from "@\/lib\/workspace-api"/)
 })

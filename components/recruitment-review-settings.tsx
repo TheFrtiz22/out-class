@@ -41,12 +41,9 @@ export function RecruitmentReviewSettings({
   const content = (
       <div className="space-y-4 pt-4" data-saving={busy}>
         <p className="text-sm text-muted-foreground">
-          Reviewers in an anonymous round see scores and metrics, not names,
-          free text, files or notes. Set it before review begins: what a
-          reviewer has seen can’t be hidden again. Turning it off shows names
-          to members who can identify applicants, and is audited.
+          Reviewers see scores, not names, files or written answers. Turn this on before review begins.
         </p>
-        {!canIdentify && <p className="text-sm text-muted-foreground">Changing anonymity also requires permission to identify applicants.</p>}
+        {!canIdentify && <p className="text-sm text-muted-foreground">You need access to applicant names to change this.</p>}
         {rounds.map((r) => (
           <label className="flex min-h-11 items-center gap-3" key={r.id}>
             <input
@@ -98,8 +95,8 @@ export function RecruitmentReviewSettings({
           </Button>
         </form>
         <p role="status">{message}</p>
-        <p className="text-sm text-muted-foreground">Decision letters are edited in <Link className="underline underline-offset-4" href={`/club/${encodeURIComponent(clubId)}/workspace?section=settings&setting=notifications`}>Settings › Communications</Link>.</p>
+        <p className="text-sm text-muted-foreground">Edit decision letters in <Link className="underline underline-offset-4" href={`/club/${encodeURIComponent(clubId)}/workspace?section=settings&setting=notifications`}>Settings › Communications</Link>.</p>
       </div>
   );
-  return embedded ? content : <ActionWorkflow title="Review privacy & test requirements" description="Configure round privacy and required applicant test information." trigger="Review privacy & test requirements" presentation="sheet">{content}</ActionWorkflow>;
+  return embedded ? content : <ActionWorkflow title="Review privacy & test requirements" description="Choose what reviewers see and which scores you require." trigger="Review privacy & test requirements" presentation="sheet">{content}</ActionWorkflow>;
 }

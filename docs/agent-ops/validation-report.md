@@ -941,6 +941,14 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - Later rounds on the iPhone Duo, iPad and iPhone simulators (iOS 27.2, last at 0c326715): Duo freeze 0 of 20, opening animation plays, keyboard gap right in 30 of 30. Mobile suite 902/902.
 - Not verified: a real phone; the reset-password and two-step forms with the keyboard up.
 
+## 2026-12-30 — Website simplified (`ui/simplify-web`)
+
+- 549 support texts rewritten: 8,010 to 4,728 words in them, 16,360 to 12,737 across the signed-in website. Same actions, permissions and data; no schema change.
+- 40 screens photographed before and after on a disposable stack at 1440 px, and the main ones at 390 px, and looked at.
+- The non-browser and 138 browser test files ran locally in parts, not as one run; the first complete run was in CI, which found 9 more tests in 7 files (4,044 passed, 127 skipped) that expected old text. All 9 now pass. Failures were expectations of old text, sizes or structure, updated and rerun, except two real ones that were fixed: a light button on the dark voting projector (text could not be read) and the Review settings menu missing in Demo Mode. Tests that need a database are skipped here (46 in the browser part) and run in CI.
+- Typecheck, lint, ui-controls, token check and production build pass.
+- Not verified: production, staging, Safari or a real phone.
+
 ## 2026-12-30 — ws and js-yaml advisories (`deps/ws-js-yaml-advisories`)
 
 - `scripts/check-dependency-audit.cjs`: 3 blocking findings on main 921b9d7, none after. Frozen install, lint (0 errors), typecheck, test:migrations and build pass. Mobile typechecks pass; mobile Jest 886/886.

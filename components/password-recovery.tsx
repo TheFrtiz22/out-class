@@ -128,7 +128,7 @@ export function PasswordRecovery({ mode }: { mode: "request" | "reset" }) {
                 ? recoveryConfirmation
                 : "Sign in with your new password to continue to OutClass."
               : mode === "request"
-                ? "Enter your UVA email and we’ll help you get back to OutClass."
+                ? "Enter your UVA email and we’ll send a reset link."
                 : "Choose a new password you don’t use anywhere else."}
           </p>
           {!ready && (
@@ -138,7 +138,7 @@ export function PasswordRecovery({ mode }: { mode: "request" | "reset" }) {
             <div className="mt-6 space-y-4">
               <p role="alert" className="text-sm text-destructive">
                 {error ||
-                  "This reset link is missing, invalid, or no longer available. Open the link from your email again, or request a new one."}
+                  "This reset link doesn’t work anymore. Request a new one."}
               </p>
               <Button asChild>
                 <Link href="/forgot-password">Request a new link</Link>
@@ -212,7 +212,7 @@ export function PasswordRecovery({ mode }: { mode: "request" | "reset" }) {
                       aria-describedby="recovery-authenticator-help"
                     />
                     <p id="recovery-authenticator-help" className="text-control text-muted-foreground">
-                      If your account uses two-step verification, enter a fresh six-digit code from your authenticator app.
+                      If you use two-step sign-in, enter the 6-digit code from your app.
                     </p>
                   </div>
                 </>

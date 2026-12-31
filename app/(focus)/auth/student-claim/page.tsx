@@ -15,7 +15,7 @@ export default function StudentClaimPage() {
   const [tokenHash, setTokenHash] = useState(""), [acceptTerms, setAcceptTerms] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null), [turnstileReset, setTurnstileReset] = useState(0);
   useEffect(() => { setTokenHash(new URLSearchParams(window.location.hash.slice(1)).get("token_hash") || ""); window.history.replaceState(null, "", "/auth/student-claim"); }, []);
-  return <div className="space-y-5"><PageHeader title="Claim your OutClass account" description="Choose your own password. Use the UVA address that received the invitation." />
+  return <div className="space-y-5"><PageHeader title="Claim your OutClass account" description="Use the UVA email that got the invitation, then choose a password." />
     <form className="oc-form-section" onSubmit={async e => { e.preventDefault(); const issue = passwordIssue(password); if (issue) { setError(issue); return; } if (TERMS_ACCEPTANCE_REQUIRED && !acceptTerms) { setError(TERMS_REQUIRED_MESSAGE); return; } if (turnstileRequired && !turnstileToken) { setError(TURNSTILE_PENDING); return; } setBusy(true); setError(""); try {
       const response = await fetch("/api/auth/student-claim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password, tokenHash, ...(TERMS_ACCEPTANCE_REQUIRED ? clickwrapAnswer(acceptTerms) : {}), ...(turnstileToken ? { turnstileToken } : {}) }) });
       const result = await response.json(); if (!response.ok) throw new UserFacingError(result.error);

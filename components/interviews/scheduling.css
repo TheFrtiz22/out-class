@@ -1,6 +1,6 @@
 .ir-eyebrow { font-size: var(--oc-size-12); font-weight: var(--oc-weight-semibold); letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground); }
-.ir-select { width: 100%; min-width: 0; min-height: var(--oc-control-height); border: 1px solid var(--input); border-radius: var(--oc-radius-md); padding: 8px 10px; background: var(--card); color: var(--foreground); font-size: var(--oc-text-small); }
-.ir-field { display: flex; flex-direction: column; gap: 8px; font-size: var(--oc-text-small); font-weight: var(--oc-weight-medium); }
+.ir-select { width: 100%; min-width: 0; min-height: var(--oc-control-height); border: 1px solid var(--input); border-radius: var(--oc-radius-md); padding: 8px 36px 8px 12px; background-color: var(--card); color: var(--foreground); font-size: var(--oc-text-small); }
+.ir-field { display: flex; flex-direction: column; gap: 6px; font-size: var(--oc-text-small); font-weight: var(--oc-weight-medium); }
 .ir-symbol { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--oc-radius-lg); background: color-mix(in srgb,var(--primary) 8%,var(--card)); color: var(--primary); }
 .ir-symbol svg { width: 22px; height: 22px; }
 .ir-overview { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
@@ -92,3 +92,17 @@ li[data-drop-over] > .ir-schedule-row { background:var(--muted); outline:2px das
 @media (prefers-reduced-motion:reduce) { .ir-panel-day-chevron { transition:none; } }
 /* At least 16px on phones so iOS does not zoom into the focused field. */
 @media (max-width: 767px) { .ir-select { font-size: var(--oc-size-16); } }
+
+/* Rooms: one bordered list, one row per room, read like the applicants table. */
+.ir-room-list { overflow: hidden; border: 1px solid var(--oc-content-edge); border-radius: var(--oc-content-radius); background: var(--oc-content-surface); }
+.ir-room-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) auto auto; align-items: center; gap: .25rem 1.5rem; padding: .625rem 1rem; }
+.ir-room-row + .ir-room-row { border-top: 1px solid var(--border); }
+@media (max-width: 1100px) { .ir-room-row { grid-template-columns: minmax(0, 1fr) auto; } .ir-room-row > :nth-child(2), .ir-room-row > :nth-child(3) { grid-column: 1 / -1; } .ir-room-row > :nth-child(4) { grid-row: 1; grid-column: 2; } }
+/* Confirm interviewers: one line per thing to fix, its action at the end of the line. */
+.ir-status { display: grid; gap: .25rem; }
+.ir-status-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; min-height: 2.25rem; }
+.ir-date-chip { display: inline-flex; align-items: center; gap: .125rem; min-height: 1.75rem; padding-left: .625rem; border: 1px solid var(--border); border-radius: var(--oc-radius-full); background: var(--card); font-size: var(--oc-text-caption); }
+.ir-date-chip > button { position: relative; display: grid; place-items: center; width: 1.625rem; height: 1.625rem; border-radius: var(--oc-radius-full); color: var(--muted-foreground); }
+.ir-date-chip > button::after { content: ""; position: absolute; inset: -.375rem -.25rem; }
+.ir-date-chip > button:hover { background: var(--muted); color: var(--foreground); }
+.ir-date-chip > button:focus-visible { outline: 2px solid var(--ring); }

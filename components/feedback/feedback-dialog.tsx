@@ -98,7 +98,7 @@ export function FeedbackDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <span className="min-w-0 flex-1 text-sm text-muted-foreground">Screenshot attached</span>
             <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setShot(null)}><X aria-hidden="true" />Remove</Button>
           </div> : <Button type="button" variant="outline" size="sm" disabled={busy || preparing} onClick={() => fileInput.current?.click()}><ImagePlus aria-hidden="true" />{preparing ? "Preparing…" : "Attach screenshot"}</Button>}
-          <p id={`${ids}-attached`} className="text-xs text-muted-foreground">We include this page, your browser and device, and the app version{shot ? ", plus your screenshot" : ""}.</p>
+          <p id={`${ids}-attached`} className="text-xs text-muted-foreground">Includes this page, your browser and device{shot ? ", plus your screenshot" : ""}.</p>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => close(false)}>Cancel</Button>

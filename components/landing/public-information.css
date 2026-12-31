@@ -238,7 +238,7 @@
 .oc-request-field { min-width: 0; }
 .oc-request-field label { display: block; font-size: var(--oc-size-13); margin-bottom: 8px; line-height: 1.6; }
 .oc-request-field label > span { font-weight: 400; color: var(--muted-foreground); }
-.oc-request-field :is(input, textarea, select) { width: 100%; min-height: 48px; background: var(--card); font-size: 0.9375rem; border-radius: var(--oc-glass-row-radius); box-shadow: var(--oc-glass-field-depth); }
+.oc-request-field :is(input, textarea, select) { width: 100%; min-height: 48px; background-color: var(--card); font-size: 0.9375rem; border-radius: var(--oc-glass-row-radius); box-shadow: var(--oc-glass-field-depth); }
 .oc-request-field textarea { min-height: 100px; }
 .oc-request-field :is(input, textarea, select)[aria-invalid="true"] { border-color: var(--destructive); }
 .oc-request-field-error { color: var(--destructive); font-size: var(--oc-size-13); margin-top: 6px; }

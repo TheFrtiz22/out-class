@@ -108,7 +108,7 @@ test('access that ends mid-interview because the room now waits for an owner sho
  const h=harness({resolveEntry:async input=>{calls.push(input);return waiting?{unavailable:'Waiting',waitingForApproval:true}:input}});
  h.render();await flush();let t=h.render();t=h.render();nodes(t).find(n=>n.props?.id==='interview-candidate').props.onChange('a');t=h.render();
  waiting=true;kit(t).props.onAccessRevoked(true);t=h.render();await flush();t=h.render();t=h.render();
- assert.equal(kit(t),undefined);assert.match(text(t),/PANEL_WAITING_MESSAGE/);assert.match(text(t),/hadn’t saved stay in this browser/);
+ assert.equal(kit(t),undefined);assert.match(text(t),/PANEL_WAITING_MESSAGE/);assert.match(text(t),/Unsaved notes come back when you reopen this/);
  assert.deepEqual(calls.at(-1),{clubId:'club',applicationId:'a',roundId:'r'});
 });
 test('a waiting answer that arrives after Try again is dropped, so it cannot relabel a later failure',async()=>{
@@ -124,7 +124,7 @@ test('an ACCESS_REVOKED refusal from the room switches to the access-removed sta
  const h=harness();h.render();await flush();let t=h.render();t=h.render();nodes(t).find(n=>n.props?.id==='interview-candidate').props.onChange('a');t=h.render();
  const armed=h.intervals();assert.ok(armed>=1,'entry validation polls while the room is open');
  kit(t).props.onAccessRevoked(true);t=h.render();t=h.render();
- assert.equal(kit(t),undefined,'the room (polling, autosave) unmounts');assert.match(text(t),/no longer have access/);assert.match(text(t),/hadn’t saved stay in this browser/,'unsaved notes are not lost silently');
+ assert.equal(kit(t),undefined,'the room (polling, autosave) unmounts');assert.match(text(t),/no longer have access/);assert.match(text(t),/Unsaved notes come back when you reopen this/,'unsaved notes are not lost silently');
  assert.ok(h.cleared.includes(armed),'the validation interval is cleared');t=h.render();assert.equal(h.intervals(),armed,'and not re-armed while access is removed');
  nodes(t).find(n=>n.type==='Button'&&text(n)==='Try again').props.onClick();h.render();await flush();h.render();assert.equal(h.intervals(),armed+1,'Try again re-checks access');
 });
@@ -143,7 +143,7 @@ test('the applicant panel and resumé viewer report ACCESS_REVOKED through the r
  kit(t).props.context.props.onAccessRevoked('Strong leadership example on page 1');t=h.render();t=h.render();
  assert.equal(kit(t),undefined);assert.match(text(t),/no longer have access/);
  assert.match(text(t),/resumé comment wasn’t saved/);assert.match(text(t),/Strong leadership example on page 1/,'the refused comment is shown, not silently dropped');
- assert.match(text(t),/hadn’t saved stay in this browser/,'unsaved interview notes are reported too');
+ assert.match(text(t),/Unsaved notes come back when you reopen this/,'unsaved interview notes are reported too');
  nodes(t).find(n=>n.type==='Button'&&text(n)==='Try again').props.onClick();t=h.render();assert.doesNotMatch(text(t),/resumé comment wasn’t saved/);
  const empty=harness();empty.render();await flush();t=empty.render();t=empty.render();nodes(t).find(n=>n.props?.id==='interview-candidate').props.onChange('a');t=empty.render();
  kit(t).props.context.props.onAccessRevoked('');t=empty.render();t=empty.render();assert.match(text(t),/resumé highlight wasn’t saved/,'a highlight with no comment yet is still reported');

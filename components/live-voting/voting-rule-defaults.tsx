@@ -14,7 +14,7 @@ export function VotingRuleDefaults({clubId,roundId,roundName}:{clubId:string;rou
   if(error)return <p role="alert" className="text-sm">{error}</p>;
   if(!data)return null;
   return <details className="vr-rule-defaults"><summary className="cursor-pointer font-medium">Default voting rules</summary>
-    <p className="text-sm text-muted-foreground">New sessions start from these. Changing a default never changes a session that already exists.</p>
+    <p className="text-sm text-muted-foreground">Used for new sessions. Existing sessions don’t change.</p>
     <DefaultEditor key={`club:${data.club.revision}`} title="Club default" clubId={clubId} roundId={null} current={data.club} onSaved={()=>setReload(v=>v+1)}/>
     {roundId&&data.round&&<DefaultEditor key={`round:${data.round.revision}`} title={`Override for ${roundName??"this round"}`} clubId={clubId} roundId={roundId} current={data.round} onSaved={()=>setReload(v=>v+1)}/>}
   </details>;

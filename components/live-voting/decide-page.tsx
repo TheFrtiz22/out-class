@@ -99,7 +99,7 @@ export function DecidePage({ clubId, member }: { clubId: string; member: DecideM
     const href = `/club/${encodeURIComponent(clubId)}/workspace?${next}`;
     if (!navigateWithinClub(href, true)) router.replace(href, { scroll: false });
   }, [defaultRound, search, clubId, router]);
-  if (!tab) return <p role="alert">Decide is unavailable with your current access.</p>;
+  if (!tab) return <p role="alert">You don’t have access to Decide.</p>;
   const label = (step: DecideStep) => {
     const count = counts?.[step];
     return count == null ? undefined : step === "voting" ? `${pluralize(count, "session")} to run` : `${pluralize(count, "applicant")} ready to send`;
@@ -136,7 +136,7 @@ function ReviewStep({ clubId, roundId, rounds }: { clubId: string; roundId: stri
   return <Panel as="section" aria-labelledby="decide-review-heading" className="oc-workspace-stack">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="decide-review-heading" className="oc-section-heading">Review</h2>
       <Button asChild variant="outline" size="sm"><Link scroll={false} href={pendingApplicantsHref(clubId, roundId, true)}>Review in Applicants</Link></Button></div>
-    <p className="text-sm text-muted-foreground">{active != null ? `${pluralize(active, "applicant in progress", "applicants in progress")}${round ? ` in ${round.name}` : ""}. ` : ""}Decisions you save there wait here for Send.</p>
+    <p className="text-sm text-muted-foreground">{active != null ? `${pluralize(active, "applicant in progress", "applicants in progress")}${round ? ` in ${round.name}` : ""}. ` : ""}Saved decisions wait here until you send.</p>
   </Panel>;
 }
 
@@ -159,7 +159,7 @@ function DecisionSheetPanel({ clubId, member, roundId, roundName, sendHref, onIm
       <ClubExportLink clubId={clubId} kind="decision-sheet" membership={member} label="Download decision sheet" filter={roundId} variant="outline" />
       {sheetUpload && <Button variant="outline" size="sm" onClick={() => setUploading(true)}><Upload aria-hidden="true" className="size-4" />Upload decision sheet</Button>}
     </div>
-    {sheetUpload && <ActionWorkflow title="Upload decision sheet" description="Stage decisions made outside OutClass. Nothing is sent until you send from Decide." open={uploading} onOpenChange={setUploading} presentation="sheet">
+    {sheetUpload && <ActionWorkflow title="Upload decision sheet" description="Add decisions made elsewhere. Nothing is sent until you send from Decide." open={uploading} onOpenChange={setUploading} presentation="sheet">
       <DecisionSheetImporter clubId={clubId} decideHref={sendHref} decideLabel="Go to Send" onImported={onImported} />
     </ActionWorkflow>}
   </Panel>;
@@ -179,7 +179,7 @@ function SendStep({ clubId, member, rows, failed, onRetry, canVote, canScheduled
     <div className="flex flex-wrap justify-end gap-3"><ClubExportLink clubId={clubId} kind="decisions" membership={member} label="Export decisions" filter={roundId} variant="outline" /><Button asChild variant="outline" size="sm"><Link scroll={false} href={pendingApplicantsHref(clubId, roundId)}>Open applicants</Link></Button></div>
     {canVote && <Panel as="section" aria-labelledby="decide-ready-heading" className="oc-workspace-stack">
       <h2 id="decide-ready-heading" className="oc-section-heading">Ready to send</h2>
-      <p className="text-sm text-muted-foreground">Closed voting sessions whose outcomes haven’t been sent. Each one shows Accepted, Waitlisted and Not accepted counts before you send or schedule it.</p>
+      <p className="text-sm text-muted-foreground">Closed votes you haven’t sent yet.</p>
       {failed ? <div role="alert"><p>Voting sessions could not be loaded.</p><Button variant="outline" onClick={onRetry}>Retry</Button></div>
         : !rows ? <LoadingState label="Loading sessions ready to send…" layout="rows" rows={2} />
         : !ready.length ? <p className="text-sm text-muted-foreground">Nothing is waiting to send in this round.</p>
@@ -190,7 +190,7 @@ function SendStep({ clubId, member, rows, failed, onRetry, canVote, canScheduled
     </Panel>}
     <Panel as="section" aria-labelledby="decide-letters-heading" className="oc-workspace-stack">
       <h2 id="decide-letters-heading" className="oc-section-heading">Decision letters</h2>
-      {canLetters ? <DecisionTemplateEditor clubId={clubId} inline /> : <p role="status" className="text-sm text-muted-foreground">Letter template editing requires recruitment management access.</p>}
+      {canLetters ? <DecisionTemplateEditor clubId={clubId} inline /> : <p role="status" className="text-sm text-muted-foreground">You don’t have access to edit letters.</p>}
     </Panel>
     {canScheduled && <DecisionSchedules clubId={clubId} />}
   </>;

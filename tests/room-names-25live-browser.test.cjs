@@ -15,8 +15,8 @@ test('browser: 25Live notice, post-save reminder, inline rename (Enter/Escape/bl
 
   await page.getByRole('button',{name:'Add interview times',exact:true}).click()
   const dialog=page.getByRole('dialog');await dialog.getByRole('textbox',{name:'Where',exact:true}).fill('Synthetic Hall A')
-  await dialog.getByRole('button',{name:'Save times & continue',exact:true}).click()
-  const reminder=page.getByRole('status').filter({hasText:'Saved in OutClass. Don’t forget to book this room on 25Live.'});await reminder.waitFor()
+  await dialog.getByRole('button',{name:'Add room',exact:true}).click()
+  const reminder=page.getByRole('status').filter({hasText:'Saved. Now book the room on 25Live.'});await reminder.waitFor()
   assert.equal(await reminder.getByRole('link',{name:/Book on 25Live/}).getAttribute('href'),'https://25live.collegenet.com/pro/virginia#!/home/dash')
 
   const roomId=f.state().interviewRooms.find(r=>r.name==='Synthetic Hall A').id,room=()=>f.state().interviewRooms.find(r=>r.id===roomId)
@@ -55,23 +55,22 @@ test('browser: 25Live notice, post-save reminder, inline rename (Enter/Escape/bl
   // The pencil is a pointer shortcut; keyboard users get one tab stop per name.
   assert.equal(await page.getByRole('button',{name:'Edit name of clark library study room b',exact:true}).getAttribute('tabindex'),'-1')
   // Rename from the Manage room sheet heading.
-  await page.locator('article',{has:page.getByRole('button',{name:'clark library study room b (rename)',exact:true})}).getByRole('button',{name:'Manage room',exact:true}).click()
+  await page.locator('article',{has:page.getByRole('button',{name:'clark library study room b (rename)',exact:true})}).getByRole('button',{name:/^Manage room/}).click()
   const sheet=page.getByRole('dialog');await sheet.getByRole('button',{name:'clark library study room b (rename)',exact:true}).click()
   await sheet.getByRole('textbox',{name:'Room name',exact:true}).fill('Zoom backup');await sheet.getByRole('textbox',{name:'Room name',exact:true}).press('Enter')
   await sheet.getByRole('button',{name:'Zoom backup (rename)',exact:true}).waitFor();assert.equal(f.state().interviewRooms.find(r=>r.id===overflowId).name,'Zoom backup')
   await page.keyboard.press('Escape');await sheet.waitFor({state:'hidden'})
   await page.getByRole('button',{name:'Zoom backup (rename)',exact:true}).waitFor()
-  // Optimistic: while the save is held, the box and check mark already show the new state and the 25Live link is gone.
+  // Optimistic: while the save is held, the box already shows the new state and the 25Live link is gone.
   const box=page.locator('#room-25live-'+roomId),tag=page.locator('article',{has:box}).getByRole('link',{name:/Book on 25Live/}),isToggle=route=>route.request().postDataJSON()?.name==='setInterviewRoomExternallyBooked'
   let release;const held=new Promise(r=>release=r)
   await page.route('**/action',async route=>{if(isToggle(route))await held;await route.continue()})
   await box.click()
   assert.equal(await box.isChecked(),true,'ticks before the save returns');assert.equal(await tag.count(),0,'the 25Live link clears immediately')
-  assert.equal(await page.locator('label[for="room-25live-'+roomId+'"] svg').count(),1,'check mark shows immediately')
   assert.ok(await box.isDisabled(),'locked while saving, so a second click cannot undo it');assert.ok(!room().externallyBookedAt,'save still held')
   release();await page.waitForFunction(id=>!document.getElementById(id)?.disabled,'room-25live-'+roomId);await page.unroute('**/action')
   assert.ok(room().externallyBookedAt)
-  assert.equal(await page.locator('label[for="room-25live-'+roomId+'"] svg').count(),1,'checked rooms show the check mark')
+  assert.equal(await box.isChecked(),true,'a booked room stays ticked')
   // A failed save restores the previous state and says so.
   await page.route('**/action',route=>isToggle(route)?route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'Could not update 25Live status.'})}):route.continue())
   await box.click()

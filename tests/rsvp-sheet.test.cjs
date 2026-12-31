@@ -125,5 +125,5 @@ test('the Events screen offers the upload only with both permissions, the switch
   assert.match(ui, /\{a\.imported && a\.importKey && data\.canRemoveImported && <Button/)
   const importer = read('components/rsvp-sheet-importer.tsx')
   assert.match(importer, /Approve and add \{plural\(preview\.summary\.ready, "RSVP"\)\}/, 'approving is part of the upload')
-  assert.match(importer, /don’t go on students’ calendars or into RSVP emails/)
+  assert.match(importer, /students don’t get a calendar event or email/)
 })

@@ -8,7 +8,7 @@ const src = fs.readFileSync(path.join(__dirname, "..", "components/recruitment-c
 test("cycles settings explain cycles in plain words", () => {
   assert.doesNotMatch(src, /Unknown historical cycles remain unassigned/)
   assert.doesNotMatch(src, /membership joining cohorts/)
-  assert.match(src, /A cycle groups one recruiting season’s applications/)
+  assert.match(src, /One recruiting season, like “Spring 2027”/)
 })
 
 test("existing cycles sit under their own heading", () => {

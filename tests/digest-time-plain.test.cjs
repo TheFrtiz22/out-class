@@ -9,7 +9,7 @@ const files = ["components/communications-preferences.tsx", "mobile/src/componen
 test("email preferences say when daily summaries arrive in plain words, on web and in the app", () => {
   for (const file of files) {
     assert.doesNotMatch(read(file), /midnight UTC/, file)
-    assert.match(read(file), /Daily summaries go out once a day, in the evening, US Eastern time\./, file)
+    assert.match(read(file), /Daily summaries (go out once a day, in the evening, US Eastern time|arrive in the evening, Eastern Time)\./, file)
   }
 })
 

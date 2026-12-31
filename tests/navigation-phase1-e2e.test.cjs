@@ -25,7 +25,7 @@ test('Phase 1 GET reads preserve live authority, no-store, Demo isolation and co
    const context=await browser.newContext({viewport:{width:1440,height:1000}});await context.addCookies([...actor.cookies].map(([name,value])=>({name,value,url:config.appUrl})));
    // The fixture account owns the club, so with no interviews assigned My interviews sends it to Schedule (the
    // organizer copy from #419; components/interviews/interview-rooms-list.tsx). The Schedule tab is not opened.
-   const emptyRooms=async()=>{await page.getByText('You aren’t assigned to any interviews yet. Set interview times and interviewers on Schedule.',{exact:true}).waitFor();await page.getByRole('button',{name:'Open schedule',exact:true}).filter({visible:true}).first().waitFor()};
+   const emptyRooms=async()=>{await page.getByText('You’re not assigned to an interview yet. Assign interviewers on Schedule.',{exact:true}).waitFor();await page.getByRole('button',{name:'Open schedule',exact:true}).filter({visible:true}).first().waitFor()};
    const page=await context.newPage(),errors=[],reads=[];let active=0,max=0,record=false;
    page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(record&&r.url().includes('/api/workspace?')){const kind=new URL(r.url()).searchParams.get('kind');if(['assignedRooms','interviewWorkspace','interviewRounds'].includes(kind)){reads.push({r,kind,start:Date.now(),end:null});active++;max=Math.max(max,active)}}});
    const finish=r=>{const item=reads.find(x=>x.r===r);if(item&&!item.end){item.end=Date.now();active--}};page.on('requestfinished',finish);page.on('requestfailed',finish);

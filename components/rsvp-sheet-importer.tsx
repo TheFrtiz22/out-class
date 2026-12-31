@@ -53,7 +53,7 @@ export function RsvpSheetImporter({ clubId, eventId, onAdded }: { clubId: string
   const rows = preview?.rows ?? [], pages = Math.ceil(rows.length / PAGE)
   return <section className="space-y-4" aria-label="Upload RSVP list" aria-busy={busy} data-saving={busy} data-unsaved="false">
     {added === null && <>
-      <p className="text-sm text-muted-foreground">Download the RSVPs from your form or sign-up page as a CSV with a Computing ID or Email column. Names are optional: they aren’t used to match, but they help catch a mistyped ID. Imported RSVPs count toward this event’s headcount and capacity. They don’t go on students’ calendars or into RSVP emails.</p>
+      <p className="text-sm text-muted-foreground">Upload a CSV with a Computing ID or Email column. RSVPs count toward capacity, but students don’t get a calendar event or email.</p>
       <label className="block space-y-2"><span className="text-sm">Choose the RSVP list (CSV)</span>
         <Input type="file" accept=".csv,text/csv" disabled={busy} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void load(file) }} /></label>
     </>}
@@ -77,7 +77,7 @@ export function RsvpSheetImporter({ clubId, eventId, onAdded }: { clubId: string
     </>}
     {added !== null && <div role="status" className="space-y-1 rounded-xl border bg-muted/30 p-4">
       <p className="font-medium">{plural(added, "RSVP")} added</p>
-      <p className="text-sm text-muted-foreground">They’re on this event’s RSVP list, marked Imported, and count toward its capacity.</p>
+      <p className="text-sm text-muted-foreground">They’re on the RSVP list, marked Imported.</p>
     </div>}
   </section>
 }

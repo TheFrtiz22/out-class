@@ -30,7 +30,7 @@ export function InterviewKitEditor({
   initialRoundId?: string;
 }) {
   return <section className="oc-kit-editor" aria-label="Interview questions">
-    <header className="oc-kit-heading"><h2>Questions</h2><p className="text-sm text-muted-foreground">Changes apply to new interviews only.</p></header>
+    <header className="oc-kit-heading"><h2>Questions</h2><p className="text-sm text-muted-foreground">Applies to new interviews only.</p></header>
     <div className="oc-kit-sections">{rounds.map(round => <RoundKitEditor key={clubId + ':' + round.id} clubId={clubId} roundInfo={round} initiallyOpen={round.id === initialRoundId} />)}</div>
   </section>;
 }
@@ -102,8 +102,8 @@ export function RoundKitEditor({ clubId, roundInfo, initiallyOpen = false }: {
     <section className="oc-kit-round" data-autosave-editor="true" data-unsaved={dirty} data-saving={busy} aria-label={roundInfo.name}>
       <h3><button type="button" id={'kit-heading-' + round} aria-expanded={open} aria-controls={'kit-panel-' + round} onClick={() => setOpen(value => !value)} className="flex min-h-11 w-full items-center gap-3 p-4 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring"><ChevronDown aria-hidden="true" className={`size-4 shrink-0 transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} /><span className="flex-1 font-medium">{roundInfo.name}</span><span className="text-xs text-muted-foreground">{!canReadKit ? "Restricted" : loaded ? pluralize(questions.length, "question") : message ? "Could not load" : "Loading…"}</span>{(busy || autosave.error || dirty) && <span className="text-xs" role="status">{busy ? "Saving…" : autosave.error ? "Couldn't save" : "Unsaved changes"}</span>}</button></h3>
       <div id={'kit-panel-' + round} hidden={!open} aria-labelledby={'kit-heading-' + round} className="oc-kit-builder" onBlur={autosave.onBlur} data-autosave-editor="true" data-unsaved={dirty} data-saving={busy}>
-          {!canReadKit ? <div role="alert" className="space-y-3"><p>Only a President, Vice-president or Board member can edit these questions. Assigned interviewers see them in the interview room.</p>{canManageGrants && <Link className="underline" href={interviewSetupHref(clubId, round, "access")}>Choose who can edit questions</Link>}</div> : <>
-          {!canEdit && <p className="mb-4 text-sm text-muted-foreground">You can read these questions. Only a President, Vice-president or Board member can edit them; the club owner sets those offices in Schedule, under Confirm interviewers.</p>}
+          {!canReadKit ? <div role="alert" className="space-y-3"><p>Interviewers see these in the interview room. Presidents, vice-presidents and board members can edit them.</p>{canManageGrants && <Link className="underline" href={interviewSetupHref(clubId, round, "access")}>Choose who can edit questions</Link>}</div> : <>
+          {!canEdit && <p className="mb-4 text-sm text-muted-foreground">Only a president, vice-president or board member can edit these. The club owner sets offices in Schedule › Confirm interviewers.</p>}
           <h4 className="oc-kit-builder-label"><ListChecks size={20} aria-hidden="true" />Questions</h4>
         <fieldset disabled={!loaded || !canEdit || autosave.recovery != null} data-readonly={loaded && !canEdit ? "true" : undefined} className="space-y-5">
           {questions.map((q, i) => (
@@ -192,7 +192,7 @@ export function RoundKitEditor({ clubId, roundInfo, initiallyOpen = false }: {
           variant="ghost"
           disabled={busy}
           onClick={async () => {
-            if (!dirty || await confirm({ title: "Discard changes and reload?", description: "Your unsaved interview kit changes will be lost.", confirmLabel: "Discard and reload", tone: "danger" })) {
+            if (!dirty || await confirm({ title: "Discard changes and reload?", description: "Your unsaved changes will be lost.", confirmLabel: "Discard and reload", tone: "danger" })) {
               await autosave.discardRecovery?.();
               setRetry((v) => v + 1);
             }
@@ -240,12 +240,12 @@ export function ClubInterviewKitSettings({ clubId, initialRoundId }: { clubId: s
       </div>
     );
   if (!result) return <LoadingState label="Loading interview rounds…" layout="rows" rows={3} />;
-  if (result.status === "denied") return <p role="alert">Interview setup access denied. Ask your club owner to check your current membership and permissions.</p>;
+  if (result.status === "denied") return <p role="alert">You don’t have access. Ask your club owner.</p>;
   const { rounds } = result;
   if (!rounds.length)
     return (
-      <p>{member && canDiscoverInterviewSetup(member) ? "No active interview rounds. Configure an Interview or Group Interview round in Recruiting Pipeline." : "No assigned interview rounds. Ask your club owner to confirm your panel assignment."}</p>
+      <p>{member && canDiscoverInterviewSetup(member) ? "No interview rounds yet. Add one in Recruiting settings." : "You’re not assigned to a round. Ask your club owner."}</p>
     );
-  if (initialRoundId && !rounds.some(r => r.id === initialRoundId)) return <p role="alert">That round isn’t available to you or is no longer active. Go back to Interview setup and choose another.</p>;
+  if (initialRoundId && !rounds.some(r => r.id === initialRoundId)) return <p role="alert">You can’t open that round. Choose another.</p>;
   return <InterviewKitEditor key={`${clubId}:${initialRoundId || ""}`} clubId={clubId} rounds={rounds} initialRoundId={initialRoundId} />;
 }

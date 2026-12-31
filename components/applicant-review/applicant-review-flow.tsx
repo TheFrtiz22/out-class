@@ -168,7 +168,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
         <p className="text-sm text-muted-foreground">{staged ? "Decisions are saved for Decide › Send. Nothing has been sent to applicants." : "Your grades are saved."}</p>
         <div className="flex gap-2"><Button variant="outline" onClick={() => setFinished(false)}>Back to last applicant</Button><Button onClick={close}>Close review</Button></div>
       </div> : !app ? <div className="oc-review-flow-done" role={detail.error ? "alert" : "status"}>
-        <p className="text-sm text-muted-foreground">{detail.error ? "This applicant couldn’t be loaded. Your access may have changed, or they’re no longer in this set." : "Loading applicant…"}</p>
+        <p className="text-sm text-muted-foreground">{detail.error ? "Couldn’t load this applicant. They may have moved, or your access changed." : "Loading applicant…"}</p>
         {detail.error && <div className="flex gap-2"><Button variant="outline" onClick={detail.retry}>Retry</Button>{index < ids.length - 1 && <Button onClick={() => go(1)}>Skip to next</Button>}</div>}
       </div> : <div className="oc-review-flow-body">
         <main className="oc-review-flow-main" aria-labelledby="review-applicant-name">
@@ -202,7 +202,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
                 ? <a className="text-sm underline" href={applicationAttachmentUrl(answer.response, app.id, answer.questionId)} target="_blank" rel="noopener noreferrer">Open attachment (new tab)</a>
                 : <p className="whitespace-pre-wrap break-words">{answerText(answer.question, answer.response) || "No response"}</p>}
             </div>)}
-            {!app.answers.length && <p className="text-sm text-muted-foreground">{anonymous ? "Responses and files are withheld during anonymous review." : "No club-specific responses."}</p>}
+            {!app.answers.length && <p className="text-sm text-muted-foreground">{anonymous ? "Responses and files are hidden during anonymous review." : "No club-specific responses."}</p>}
           </section>
 
           {profile && !anonymous && <section aria-labelledby="review-profile" className="oc-review-block">
@@ -274,7 +274,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
 
       {app && <Dialog open={panel !== null} onOpenChange={value => { if (!value && !busy) setPanel(null) }}>
         <DialogContent>
-          {panel === "round" && <><DialogHeader><DialogTitle>Move round now</DialogTitle><DialogDescription>{displayName(app)} · currently in {activeRound?.name ?? "an unavailable round"}. This moves them immediately; use Advance to stage it for Send instead.</DialogDescription></DialogHeader>
+          {panel === "round" && <><DialogHeader><DialogTitle>Move round now</DialogTitle><DialogDescription>{displayName(app)} · currently in {activeRound?.name ?? "an unavailable round"}. Moves them now. To send it with your other decisions, use Advance.</DialogDescription></DialogHeader>
             <Label htmlFor="flow-move-round">Round</Label>
             <NativeSelect id="flow-move-round" disabled={busy} value={targetRound} onChange={event => setTargetRound(event.target.value)}>{rounds.map(round => <option key={round.id} value={round.id}>{round.name}</option>)}</NativeSelect>
             <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={() => setPanel(null)}>Cancel</Button><Button disabled={busy || targetRound === app.roundId} onClick={() => void run(() => moveApplicantRound({ clubId, applicationId: app.id, newRoundId: targetRound, expectedRoundId: app.roundId }), "Round updated.", "This move couldn’t be saved. Reload and try again.")}>{busy ? "Moving…" : "Move round"}</Button></div></>}

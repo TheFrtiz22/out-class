@@ -50,7 +50,7 @@ export function VotingSlidePreparation({clubId,sessionId}:{clubId:string;session
     <header className="vr-prep-header">
       <VotingBackLink clubId={clubId} cycleId={overview.cycleId??undefined} roundId={overview.roundId}/>
       <PageHeader title={<>Prepare slides · {overview.name}</>} />
-      <p className="text-sm text-muted-foreground">{overview.finalized?"Decisions are finalized. Preparation is read only.":overview.cancelled?"This session was cancelled. Preparation is read only.":`Choose up to ${maxSlideHighlights} highlights per applicant; two or three works well when there’s material. ${overview.appliesTo} Missing highlights never block voting.`}</p>
+      <p className="text-sm text-muted-foreground">{overview.finalized?"Decisions are final. Read only.":overview.cancelled?"This session was cancelled. Read only.":`Choose up to ${maxSlideHighlights} highlights per applicant; two or three works well when there’s material. ${overview.appliesTo} Missing highlights never block voting.`}</p>
       {overview.currentPass>0&&<p className="text-sm"><Link className="vr-link" href={liveRoomPath(clubId,sessionId,"leader")}>Return to the voting room</Link></p>}
     </header>
     <div className="vr-prep-layout">
@@ -94,7 +94,7 @@ function ApplicantPreparation({clubId,sessionId,applicationId,name,onSaved}:{clu
         setSave({state:r.code==="CONFLICT"?"conflict":"error",message:r.message});return;
       }
       request.current=null;writeBackup(key,null);setData(r);setItems(toItems(r));onSaved(applicationId,r.highlights.length);setSave({state:"saved"});
-    }catch{writeBackup(key,next);setSave({state:"error",message:"Couldn’t reach the server. Your highlights are kept in this browser."});}
+    }catch{writeBackup(key,next);setSave({state:"error",message:"Couldn’t save. Your highlights are kept in this browser."});}
   },[clubId,sessionId,applicationId,key,onSaved]);
 
   // Autosave shortly after each change; failed saves stay visible with Retry.
@@ -117,7 +117,7 @@ function ApplicantPreparation({clubId,sessionId,applicationId,name,onSaved}:{clu
       {items.length+hidden>0&&<p className="text-sm" data-slide-timing={data.timing}>{slideTimingLabels[data.timing]}</p>}
       {hidden>0&&<p className="text-sm text-muted-foreground">{hidden} saved highlight{hidden===1?" uses a source":"s use sources"} you can’t view. {hidden===1?"It is":"They are"} kept and count toward the limit.</p>}
       {data.gap&&<p className="vr-prep-missing text-sm"><TriangleAlert aria-hidden="true" size={14}/> {data.gap}. Voting can still go ahead.</p>}
-      {!items.length?<p className="text-sm text-muted-foreground">No highlights selected. Choose excerpts or write a summary from the sources below.</p>:
+      {!items.length?<p className="text-sm text-muted-foreground">No highlights yet. Pick excerpts or write a summary below.</p>:
       <ol className="space-y-2">{items.map((item,i)=>{const status=data.highlights.find(h=>h.id===item.id&&h.source.version===item.source.version);
         return <li key={item.id} className="vr-prep-item">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{item.mode==="QUOTE"?"Original quotation":"Leader summary"} · {slideSourceTypeLabels[item.source.type]}{item.source.author?` · ${item.source.author}`:""}{item.source.roundName?` · ${item.source.roundName}`:""}</p>
@@ -139,8 +139,8 @@ function ApplicantPreparation({clubId,sessionId,applicationId,name,onSaved}:{clu
     </section>
     <section aria-labelledby="prep-sources" className="space-y-3">
       <h3 id="prep-sources" className="font-medium">Sources</h3>
-      <p className="text-sm text-muted-foreground">Only material you’re allowed to see: submitted interview scores and final thoughts, shared observations, saved resumé highlights and application details. Private interview drafts are never included.</p>
-      {!data.sources.length&&<p className="text-sm">No source material is available yet for this applicant.</p>}
+      <p className="text-sm text-muted-foreground">Interview scores, observations, resumé highlights and application details you can see.</p>
+      {!data.sources.length&&<p className="text-sm">Nothing to choose from yet.</p>}
       {full&&editable&&<p className="text-sm font-medium" role="note">Three highlights selected. Remove one to add another.</p>}
       {slideSourceTypes.map(type=>{const group=data.sources.filter(s=>s.type===type);if(!group.length)return null;
         return <section key={type} aria-label={slideSourceTypeLabels[type]} className="space-y-2"><h4 className="text-sm font-medium">{slideSourceTypeLabels[type]}</h4>
@@ -159,7 +159,7 @@ function SourceUpdate({item,current,editable,onUse}:{item:Item;current:SlideSour
   const stillQuoted=item.mode==="SUMMARY"||current.text.includes(item.text);
   return <div className="vr-prep-update text-sm"><p className="font-medium">The source was updated after you selected it.</p>
     <details><summary className="cursor-pointer">Compare versions</summary><p className="mt-1 text-xs text-muted-foreground">Selected version</p><p className="whitespace-pre-wrap break-words">{item.source.text}</p><p className="mt-1 text-xs text-muted-foreground">Current version</p><p className="whitespace-pre-wrap break-words">{current.text}</p></details>
-    {editable&&(stillQuoted?<Button type="button" size="sm" variant="outline" onClick={()=>onUse(current)}>{item.mode==="QUOTE"?"Use updated version":"Mark reviewed against update"}</Button>:<p>This excerpt no longer appears in the updated source. Keep the earlier version, or remove it and select a new excerpt.</p>)}
+    {editable&&(stillQuoted?<Button type="button" size="sm" variant="outline" onClick={()=>onUse(current)}>{item.mode==="QUOTE"?"Use updated version":"Mark reviewed against update"}</Button>:<p>This text changed. Keep the old version, or remove it and pick a new one.</p>)}
   </div>;
 }
 
@@ -175,7 +175,7 @@ function SourceCard({source,disabled,onAdd}:{source:SlideSource;disabled:boolean
     short?<p className="whitespace-pre-wrap break-words">{source.text}</p>:
       <><label className="sr-only" htmlFor={`source-${source.id}`}>{meta}. Select text to use as an excerpt.</label>
       <textarea id={`source-${source.id}`} ref={area} readOnly className="vr-prep-textarea" rows={4} value={source.text} onSelect={readSelection} onKeyUp={readSelection} onMouseUp={readSelection}/></>}
-    {!quotable&&<p className="text-xs text-muted-foreground">Marks a region of a resumé page, so there is no resumé text to quote. Write a summary instead.</p>}
+    {!quotable&&<p className="text-xs text-muted-foreground">This is an image of the resumé. Write a summary instead.</p>}
     <div className="flex flex-wrap gap-2">
       {!quotable?null:short?<Button type="button" size="sm" variant="outline" disabled={disabled} onClick={()=>onAdd(source,"QUOTE",source.text.trim())}>Use as excerpt</Button>
         :<Button type="button" size="sm" variant="outline" disabled={disabled||!selection||selection.length>maxQuoteLength} onClick={()=>{onAdd(source,"QUOTE",selection);setSelection("");}}>{selection.length>maxQuoteLength?`Select under ${maxQuoteLength} characters`:"Use selected text"}</Button>}
@@ -183,7 +183,7 @@ function SourceCard({source,disabled,onAdd}:{source:SlideSource;disabled:boolean
     </div>
     {summary!==null&&<div className="space-y-1"><label className="text-sm" htmlFor={`write-${source.id}`}>Leader summary of this source</label>
       <textarea id={`write-${source.id}`} className="vr-prep-textarea" rows={2} maxLength={maxSummaryLength} ref={writer} value={summary} onChange={e=>setSummary(e.target.value)}/>
-      <p className="text-xs text-muted-foreground">Shown on the slide as a leader summary, not as a quotation. {summary.length}/{maxSummaryLength}</p>
+      <p className="text-xs text-muted-foreground">Shown as a leader summary. {summary.length}/{maxSummaryLength}</p>
       <div className="flex gap-2"><Button type="button" size="sm" disabled={disabled||!summary.trim()} onClick={()=>{onAdd(source,"SUMMARY",summary.trim());setSummary(null);}}>Add summary</Button><Button type="button" size="sm" variant="ghost" onClick={()=>setSummary(null)}>Cancel</Button></div></div>}
   </article>;
 }

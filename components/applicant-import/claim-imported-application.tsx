@@ -37,7 +37,7 @@ export function ClaimImportedApplication({ application }: { application: Claim }
       <p className="font-medium">{application.status === "CLAIMED" ? "You’ve already submitted this application." : "You already have an application to this club on OutClass, so that one is used."}</p>
       <Button variant="outline" onClick={() => void start()} disabled={busy}>Open my application</Button>
     </div> : <>
-      <p className="text-sm">Check your answers below. Choose <strong>Review and submit</strong> to open them in the club’s application form, where you can change anything and submit. The club receives your application once you submit it.</p>
+      <p className="text-sm">Check your answers, then review and submit. The club gets your application once you submit.</p>
       <Button onClick={() => void start()} disabled={busy}>{busy ? "Opening…" : "Review and submit"}</Button>
     </>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -47,12 +47,12 @@ export function ClaimImportedApplication({ application }: { application: Claim }
         {application.answers.map((a, i) => <div key={i} className="border-t pt-3"><dt className="font-medium whitespace-pre-wrap">{a.prompt}</dt><dd className="mt-1 whitespace-pre-wrap text-muted-foreground">{a.response}</dd></div>)}
       </dl>
       {application.reenter.length > 0 && <div className="space-y-3 rounded-xl border p-4 text-sm"><p className="font-medium">Re-enter these in the form</p>
-        <p className="text-muted-foreground">The club’s form has changed since you applied, so these answers don’t fit it as written. Your original answers are below to copy from.</p>
+        <p className="text-muted-foreground">The form changed after you applied. Copy your original answers from below.</p>
         <dl className="space-y-3">{application.reenter.map((a, i) => <div key={i}><dt className="font-medium whitespace-pre-wrap">{a.prompt}</dt><dd className="mt-1 whitespace-pre-wrap text-muted-foreground">{a.response}</dd></div>)}</dl></div>}
       {application.toAnswer.length > 0 && <div className="rounded-xl border p-4 text-sm"><p className="font-medium">You’ll answer these in the form</p>
         <ul className="mt-2 list-disc space-y-1 pl-5">{application.toAnswer.map(p => <li key={p}>{p}</li>)}</ul></div>}
       {application.alsoOnForm.length > 0 && <div className="space-y-3 text-sm"><p className="font-medium">Also on your other form</p>
-        <p className="text-muted-foreground">These answers didn’t fit the club’s current form (an uploaded file or a choice that changed). Copy anything you still need.</p>
+        <p className="text-muted-foreground">These don’t fit the current form. Copy anything you still need.</p>
         <dl className="space-y-3">{application.alsoOnForm.map((a, i) => <div key={i}><dt className="font-medium whitespace-pre-wrap">{a.label}</dt><dd className="mt-1 whitespace-pre-wrap text-muted-foreground">{a.response}</dd></div>)}</dl></div>}
     </section>}
   </div>

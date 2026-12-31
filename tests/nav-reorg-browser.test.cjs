@@ -55,11 +55,11 @@ test('browser: old links, Decide stepper, Recruiting settings drawer, Calendar s
   await page.keyboard.press('Escape'); await drawer.waitFor({ state: 'hidden' }); await expect(gear).toBeFocused()
   // …and from Recruiting › Application (formerly club Settings), in place.
   await open('section=recruitment&tool=application')
-  const recruiting = page.getByRole('region', { name: 'Recruiting', exact: true })
-  await recruiting.getByRole('button', { name: 'Auto-reject rules', exact: true }).click(); await drawer.waitFor()
+  const reviewSettings = page.getByRole('button', { name: 'Review settings', exact: true })
+  await reviewSettings.click(); await page.getByRole('menuitem', { name: 'Auto-reject rules', exact: true }).click(); await drawer.waitFor()
   assert.equal(params().section, 'recruitment')
   await page.keyboard.press('Escape'); await drawer.waitFor({ state: 'hidden' })
-  await expect(recruiting.getByRole('button', { name: 'Auto-reject rules', exact: true })).toBeFocused()
+  await expect(reviewSettings).toBeFocused()
 
   // Decide: Overview (the default), then Review → Voting room → Send, as one stepper with counts as badges; the round
   // dropdown shares the header row; round and step both live in the URL and in history.
@@ -138,17 +138,14 @@ test('browser: old links, Decide stepper, Recruiting settings drawer, Calendar s
   await expect.poll(params).toEqual(expect.objectContaining({ decisionTab: 'voting' }))
   await page.goBack(); await expect.poll(params).toEqual(expect.objectContaining({ decisionTab: 'letters' }))
 
-  // Calendar: no All / Meetings / Events switcher; both sections show with "Jump to" links; old type= links still work.
+  // Calendar: no All / Meetings / Events switcher; both sections show, with no jump links; old type= links still work.
   await open('section=calendar')
   await expect(page.getByRole('group', { name: 'Show', exact: true })).toHaveCount(0)
-  const jump = page.getByRole('navigation', { name: 'Calendar sections', exact: true })
-  await expect(jump.getByRole('link')).toHaveText(['Meetings', 'Events'])
+  await expect(page.getByRole('navigation', { name: 'Calendar sections', exact: true })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Meetings', exact: true })).toBeVisible()
   // Demo lists the club's events too (lib/demo/campus-events.ts).
   await expect(page.locator('#calendar-events')).toBeVisible()
   await expect(page.getByText(/Events aren’t available in Demo/)).toHaveCount(0)
-  await jump.getByRole('link', { name: 'Events', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#calendar-events')
   await expect(page.getByRole('switch', { name: 'Show past', exact: true })).toHaveAttribute('aria-checked', 'false')
   await expect(page.getByRole('combobox', { name: 'Audience', exact: true })).toHaveText(/Audience:?\s*All/)
   await open('section=calendar&type=events')
