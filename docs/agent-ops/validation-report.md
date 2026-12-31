@@ -945,9 +945,16 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - Synthetic: the exported iOS bundle's module start-up run in V8 with native modules stubbed, up to the module code of Home and Explore. Before / after: 2,609 / 435 modules, 5,048 / 1,015 KB of code, 186 / 46 ms. It counts code run before the first render, not what rendering then loads, and Hermes on a phone will differ.
 - Field data, production, 24 hours, few samples: `me` 105 ms median and 1,328 ms at the 95th percentile; `home.view` 227 / 981; `applications.view` 231 / 1,471. The server is not what makes a warm open slow; the app used to show placeholders until these answered, and now shows the saved screens first.
 - From reading the Auth client, then covered by tests with it mocked: a session over an hour old was renewed over the network before the app opened, and offline that read as signed out.
-- Mobile suite 922/922, both mobile typechecks and an iOS bundle export pass. The complete root suite runs in CI.
+- Mobile suite 923/923, both mobile typechecks and an iOS bundle export pass. The complete root suite runs in CI.
 - iPhone 18 Pro simulator (iOS 27.2), Release builds, signed out, 10 cold launches each, alternating: sign-in fully visible at a median 2.01 s before (1.91 to 2.08) and 2.02 s after (1.58 to 2.11), so no measurable difference.
-- Not verified: opening while signed in, and any real iPhone.
+- Same simulator, signed in against a local fake server that answers at production's median times (942211f6 before, fc9eaa76 after; medians from the icon opening):
+  - Valid sign-in, 10 launches each: whole Home done at 1.95 s before, 1.76 s after. The splash clears at 1.31 s in both.
+  - Expired sign-in: before, Home stayed on placeholders in 11 of 11 launches (recorded for 5 to 9 s); after, Home showed in 12 of 12, main card at 1.78 s, or 1.74 s with 1 s added to every answer.
+  - Valid sign-in with 1 s added (2 before, 3 after): main card at 2.71 s before, 1.73 s after.
+  - Expired and the server off, one launch each: placeholders before, the saved Home after.
+- The expired case is a bug also on main (921b9d74's `auth.tsx` fails the new test "an expired session renewed at launch never drops a screen..."): the renewal looked like a change of account and cleared the cache under Home.
+- Of the time before the splash clears, about 1.13 s is iOS loading the app, 0.13 s the engine, 0.15 s our code; the opening animation then adds about 0.5 s.
+- Not verified: any real iPhone or Android phone.
 
 ## 2026-12-30 — ws and js-yaml advisories (`deps/ws-js-yaml-advisories`)
 

@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import { api as mockedApi, ApiError } from "~/lib/api";
 import { AuthProvider, useAuth } from "~/lib/auth";
 import { usePrefetchScreens } from "~/lib/prefetch";
-import { createQueryClient } from "~/lib/query";
+import { createQueryClient, useApiQuery } from "~/lib/query";
 import { clearSavedScreens, keepSavingScreens, restoreScreens, unconfirmed } from "~/lib/saved-screens";
 import { secureStorage } from "~/lib/secure-storage";
 import { SESSION_KEY, storedSession } from "~/lib/stored-session";
@@ -86,6 +86,21 @@ describe("the session at launch", () => {
     await waitFor(() => expect(result.current.session?.access_token).toBe("renewed"));
     expect(client.getQueryData(["me", null])).toEqual(me);
     expect(await savedKeys()).toHaveLength(1);
+  });
+
+  test("an expired session renewed at launch never drops a screen that is already asking for its data", async () => {
+    // Before: the renewal looked like another account, the cache was cleared under Home, and Home stayed on placeholders.
+    await secureStorage.setItem(SESSION_KEY, JSON.stringify(expired));
+    let renew: () => void = () => {};
+    auth.getSession.mockImplementation(() => new Promise(resolve => { renew = () => { emit("TOKEN_REFRESHED", session); resolve({ data: { session }, error: null }); }; }));
+    let answer: (value: unknown) => void = () => {};
+    get.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+    // Only the read, as on Home: nothing re-renders it when the session changes, so a cleared query is never asked again.
+    const { result } = await renderHook(() => useApiQuery("home.view"), { wrapper });
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    await act(async () => { renew(); });
+    await act(async () => { answer({ agenda: [] }); });
+    await waitFor(() => expect(result.current.data).toEqual({ agenda: [] }));
   });
 
   test("offline with an expired session stays signed in", async () => {
