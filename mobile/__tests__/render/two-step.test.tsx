@@ -133,6 +133,13 @@ describe("the sign-in gate", () => {
     expect(routerState.router.replace).not.toHaveBeenCalled();
   });
 
+  test("going offline there keeps it too when this phone has a saved copy of the account", async () => {
+    const view = await renderRoute(RootLayout, { segments: ["two-step"], pathname: "/two-step", overrides: { me: twoStepRequired } });
+    // The saved copy stays in the cache under the failed read.
+    await act(async () => { view.client.getQueryCache().find({ queryKey: ["me", null] })!.setState({ data: { profile: { firstName: "Ada" }, memberships: [] }, error: new ApiError(0, "OFFLINE", "You're offline."), status: "error" }); });
+    expect(routerState.router.replace).not.toHaveBeenCalled();
+  });
+
   test("while the code is still pending the code step stays put", async () => {
     await renderRoute(RootLayout, { segments: ["two-step"], pathname: "/two-step", overrides: { me: twoStepRequired } });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });

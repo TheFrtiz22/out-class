@@ -14,6 +14,7 @@ import { api, ApiError, errorMessage } from "~/lib/api";
 import { haptics } from "~/lib/haptics";
 import { openExternal } from "~/lib/links";
 import { useApiQuery } from "~/lib/query";
+import { unconfirmed } from "~/lib/saved-screens";
 import { MAX_TASK_FILES, TASK_FILE_MIME_TYPES, TaskUploadError, taskFileProblem, uploadTaskFile, type UploadedTaskFile } from "~/lib/task-files";
 import { useTheme } from "~/lib/theme";
 import type { ClubTask, Me, TaskAssignment } from "~/lib/types";
@@ -183,7 +184,7 @@ export default function TaskScreen() {
   const found = index >= 0 ? ownTasks(workspaces[index]!.data).find(({ own }) => own.id === assignmentId) : undefined;
   const workspace = index >= 0 ? workspaces[index]!.data : undefined;
   const clubName = index >= 0 ? memberships[index]!.club.name : "Your club";
-  const loading = me.isPending || (!found && workspaces.some(query => query.isPending));
+  const loading = (found ? me.isPending : unconfirmed(me)) || (!found && workspaces.some(query => query.isPending));
   // A failed background refetch keeps the loaded task (and the form being typed in) on screen; only a first load that failed is an error.
   const failure = (me.isError && !me.data ? me.error : null) ?? (!found ? workspaces.find(query => query.isError && !query.data)?.error : null);
   const outdated = (me.isError && !!me.data) || (!!found && workspaces[index]!.isError);

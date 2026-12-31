@@ -13,6 +13,7 @@ import { ApiError, errorMessage } from "~/lib/api";
 import { easternShortDateTime } from "~/lib/eastern";
 import { openOnWeb } from "~/lib/links";
 import { useApiQuery } from "~/lib/query";
+import { unconfirmed } from "~/lib/saved-screens";
 import { useTheme } from "~/lib/theme";
 import type { Me } from "~/lib/types";
 import { useLayoutClass } from "~/lib/layout";
@@ -122,7 +123,7 @@ export default function LeaderHub() {
     <View style={{ flex: 1 }}>
       <ScreenScroll top={top} testID="leader-hub" onRefresh={() => Promise.all([me.refetch(), meetings.refetch()])}>
         <Text variant="title" accessibilityRole="header" numberOfLines={3}>{membership?.club.name ?? (me.isPending ? " " : "Club")}</Text>
-        {me.isPending ? <SkeletonRows count={3} avatar={false} /> : me.isError && !me.data ? (
+        {(membership ? me.isPending : unconfirmed(me)) ? <SkeletonRows count={3} avatar={false} /> : me.isError && !me.data ? (
           <Card><ErrorState message={errorMessage(me.error)} offline={me.error instanceof ApiError && me.error.offline} onRetry={() => me.refetch()} /></Card>
         ) : !membership || !tools || !Object.values(tools).some(Boolean) ? (
           <Card><EmptyState title="No leader tools here" body="Your role in this club doesn't include leader tools." /></Card>
