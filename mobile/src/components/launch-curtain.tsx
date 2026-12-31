@@ -19,7 +19,8 @@ export const LETTER_C = "M1128 340C1119 353 1106 366 1086 363C1020 341 950 326 8
 
 /** The splash image's width in app.config.ts. The two marks have to land on the same pixels. */
 const MARK = 96;
-const OPEN_MS = 420;
+/** Short, because every launch waits it out: it is the largest part of opening that is ours. */
+const OPEN_MS = 250;
 /** The most one frame may move the animation on: two frames at 60 a second. */
 const MAX_FRAME_MS = 34;
 const EASE = Easing.bezierFn(0.4, 0, 0.3, 1);

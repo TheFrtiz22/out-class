@@ -961,5 +961,5 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
   - Valid sign-in with 1 s added (2 before, 3 after): main card at 2.71 s before, 1.73 s after.
   - Expired and the server off, one launch each: placeholders before, the saved Home after.
 - The expired case is a bug also on main (921b9d74's `auth.tsx` fails the new test "an expired session renewed at launch never drops a screen..."): the renewal looked like a change of account and cleared the cache under Home.
-- Of the time before the splash clears, about 1.13 s is iOS loading the app, 0.13 s the engine, 0.15 s our code; the opening animation then adds about 0.5 s.
+- Of the time before the splash clears, about 1.13 s is iOS loading the app, 0.13 s the engine, 0.15 s our code; the opening animation then added about 0.5 s, and was shortened from 420 to 250 ms afterwards (not timed again).
 - Not verified: any real iPhone or Android phone.
