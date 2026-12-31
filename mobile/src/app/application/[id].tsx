@@ -10,6 +10,7 @@ import { Button, Card, EmptyState, ErrorState, ScreenScroll, Skeleton, StatusChi
 import { ApiError, errorMessage } from "~/lib/api";
 import type { AutosaveState } from "~/lib/autosave";
 import { useApiQuery } from "~/lib/query";
+import { unconfirmed } from "~/lib/saved-screens";
 import type { ApplicationsView } from "~/lib/types";
 
 /** One application: the draft form while it is a draft, its status once submitted. */
@@ -24,7 +25,7 @@ export default function ApplicationScreen() {
   const view = useApiQuery<ApplicationsView>("applications.view", undefined, { refetchOnMount: "always" });
   const app = view.data?.applications.find(item => item.id === id);
   const draft = app?.status === "DRAFTING";
-  const loading = view.isPending || (draft && !view.isFetchedAfterMount && !view.isError);
+  const loading = (app ? view.isPending : unconfirmed(view)) || (draft && !view.isFetchedAfterMount && !view.isError);
   const failed = view.isError && (!app || (draft && !view.isFetchedAfterMount));
   // Coming back (from the profile, a booking or a letter) re-reads the record: profile notes, closing dates and status move on.
   const returned = useRef(false);

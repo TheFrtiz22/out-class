@@ -12,6 +12,7 @@ import { Button, Card, Chip, ClubMark, Divider, EmptyState, ErrorState, Press, S
 import { ApiError, errorMessage } from "~/lib/api";
 import { easternDateTime, easternRange } from "~/lib/eastern";
 import { useApiQuery } from "~/lib/query";
+import { unconfirmed } from "~/lib/saved-screens";
 import { useTheme } from "~/lib/theme";
 import type { Me, Meeting, Membership, TaskWorkspace } from "~/lib/types";
 
@@ -45,7 +46,7 @@ export default function MyClub() {
   return (
     <View style={{ flex: 1 }}>
       <ScreenScroll top={top} onRefresh={refresh} testID="my-club-screen">
-        {me.isPending ? (
+        {(member ? me.isPending : unconfirmed(me)) ? (
           <View style={{ flexDirection: "row", gap: 14, alignItems: "center" }}><Skeleton width={56} height={56} radius={14} /><View style={{ flex: 1, gap: 8 }}><Skeleton width="70%" height={24} /><Skeleton width="40%" /></View></View>
         ) : me.isError && !me.data ? (
           <ErrorState message={errorMessage(me.error)} offline={me.error instanceof ApiError && me.error.offline} onRetry={() => { void refresh(); }} />

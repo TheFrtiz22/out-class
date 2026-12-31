@@ -14,6 +14,7 @@ import { ApiError, api, errorMessage } from "~/lib/api";
 import { easternShortDateTime } from "~/lib/eastern";
 import { haptics } from "~/lib/haptics";
 import { useApiQuery } from "~/lib/query";
+import { unconfirmed } from "~/lib/saved-screens";
 import { useTheme } from "~/lib/theme";
 import type { Me } from "~/lib/types";
 
@@ -79,7 +80,7 @@ export default function Announce() {
     return (
       <View style={{ flex: 1 }}>
         <ScreenScroll top={top} testID="announce-unavailable" onRefresh={() => me.refetch()}>
-          {me.isPending ? <SkeletonRows count={3} avatar={false} /> : me.isError && !me.data ? (
+          {unconfirmed(me) ? <SkeletonRows count={3} avatar={false} /> : me.isError && !me.data ? (
             <Card><ErrorState message={errorMessage(me.error)} offline={me.error instanceof ApiError && me.error.offline} onRetry={() => me.refetch()} /></Card>
           ) : (
             <Card><EmptyState title="No leader tools here" body="Your role in this club doesn't include announcements." /></Card>
