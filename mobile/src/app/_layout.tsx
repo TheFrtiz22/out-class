@@ -124,13 +124,16 @@ export function Navigation() {
   }, [ready, session, needsTwoStep, needsProfile, me.data, me.isError, segments, pathname, router]);
   // The splash stays until the session and the saved Light/Dark choice are both read, so the first frame is in the right theme.
   // LaunchCurtain is already drawn under the splash by then, on the same pixels, and opens as the splash goes.
-  const [launchWaitOver, setLaunchWaitOver] = useState(false);
-  const launched = (ready && themeLoaded) || launchWaitOver;
+  // Signed out, it also waits for sign-in to have replaced Home, which otherwise showed faintly through it. Once is
+  // enough: signing out later must not count as launching again.
+  const [launched, setLaunched] = useState(false);
+  const inPlace = !!session || segments[0] === "sign-in" || segments[0] === "sign-up" || segments[0] === "reset-password";
+  useEffect(() => { if (ready && themeLoaded && inPlace) setLaunched(true); }, [ready, themeLoaded, inPlace]);
   const [splashGone, setSplashGone] = useState(false);
   useEffect(() => { if (launched) SplashScreen.hideAsync().catch(() => {}).finally(() => setSplashGone(true)); }, [launched]);
   // Should reading the stored session ever stall, the splash still goes away.
   useEffect(() => {
-    const timer = setTimeout(() => setLaunchWaitOver(true), LAUNCH_WAIT_MS);
+    const timer = setTimeout(() => setLaunched(true), LAUNCH_WAIT_MS);
     return () => clearTimeout(timer);
   }, []);
   // The window behind every screen follows the theme, so transitions and the keyboard never flash white in dark mode.
@@ -182,7 +185,7 @@ export function Navigation() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, animation: "default", gestureEnabled: true, fullScreenGestureEnabled: false }}>
         <Stack.Screen name="(tabs)" />
         {/* On iOS the clock takes its colour from the screen, not from <StatusBar>: light over the navy sign-in panel and the camera. */}
-        <Stack.Screen name="sign-in" options={{ animation: "fade", statusBarStyle: "light" }} />
+        <Stack.Screen name="sign-in" options={{ animation: launched ? "fade" : "none", statusBarStyle: "light" }} />
         <Stack.Screen name="sign-up" options={{ animation: "slide_from_right" }} />
         <Stack.Screen name="complete-profile" options={{ animation: "fade", gestureEnabled: false }} />
         <Stack.Screen name="reset-password" options={{ animation: "fade" }} />
