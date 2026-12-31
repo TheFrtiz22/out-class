@@ -24,6 +24,7 @@ import { getClubDirectory, getPublicClub } from "@/lib/workspace-api"
 import { filterDirectory, emptyDirectoryFilters, directoryFiltersFromParams, directoryFilterParams, type DirectoryClub } from "@/lib/club-directory"
 import { ClubProfileView } from "@/components/views/club-profile-view"
 import type { ViewId } from "@/lib/views"
+import type { PersonalSection } from "@/lib/product-navigation"
 import { isDemoActive, loadedDemoStore } from "@/lib/demo/loader"
 import { useDemoMode } from "@/contexts/demo-context"
 import { clubRecruitment } from "@/lib/recruitment-presentation"
@@ -56,7 +57,7 @@ function categoryIcon(category: string) {
 export type ExploreDirectory = { clubs: DirectoryClub[]; error?: string }
 
 export function ExploreView({ onNavigate, section = "explore", initialDirectory, serverNow, onInitialDirectoryUsed, searchAccelerated = true }: {
-  onNavigate: (view: ViewId) => void
+  onNavigate: (view: ViewId, section?: PersonalSection, carry?: Record<string, string>) => void
   section?: "explore" | "categories"
   /** The public directory read on the server for a direct /explore load; later mounts read it here. */
   initialDirectory?: ExploreDirectory

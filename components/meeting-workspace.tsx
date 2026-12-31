@@ -171,7 +171,7 @@ function MeetingEditor({
   const [resources, setResources] = useState(
     initial.success ? initial.data : [],
   );
-  const [fields,setFields] = useState(() => ({ title: meeting?.title ?? "", description: meeting?.description ?? "", date: instantToWallTime(meeting ? new Date(meeting.date) : new Date(), zone), endDate: instantToWallTime(meeting?.endDate, zone), location: meeting?.location ?? "", audience: meeting?.audience ?? "RECRUITMENT", agenda: meeting?.agenda ?? "", recap: meeting?.recap ?? "" }));
+  const [fields,setFields] = useState(() => ({ title: meeting?.title ?? "", description: meeting?.description ?? "", date: instantToWallTime(meeting ? new Date(meeting.date) : new Date(), zone), endDate: instantToWallTime(meeting?.endDate, zone), location: meeting?.location ?? "", audience: meeting?.audience ?? "MEMBERS", agenda: meeting?.agenda ?? "", recap: meeting?.recap ?? "" }));
   const draftSave = useEditorDraft({ scope: { kind: "meeting", clubId, resourceId: meeting?.id ?? "new" }, value: { fields,resources }, restore: d=>{setFields(d.fields);setResources(d.resources)}, base: meeting ? String(meeting.revision) : "new" });
   const [tab, setTab] = useState("details");
   // An edit answers the last refusal ("End time must follow the start."), so the stale message goes with it.
@@ -245,6 +245,7 @@ function MeetingEditor({
             <option value="RECRUITMENT">Recruitment / Interest</option>
             <option value="MEMBERS">Members</option>
           </NativeSelect>
+          <span className="mt-1 block text-xs text-muted-foreground">{fields.audience === "MEMBERS" ? "Only club members can see this meeting." : "Any student can see this meeting."}</span>
         </label>
         <div className="grid gap-4 sm:grid-cols-2">
           <label>

@@ -11,13 +11,14 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { DirectoryClub } from "@/lib/club-directory";
 import type { ViewId } from "@/lib/views";
+import type { PersonalSection } from "@/lib/product-navigation";
 import "@/components/clubs/club-discovery.css";
 import "@/components/clubs/explore-directory.css";
 export function SavedClubsView({
   onNavigate,
   headerAction,
 }: {
-  onNavigate: (view: ViewId) => void;
+  onNavigate: (view: ViewId, section?: PersonalSection, carry?: Record<string, string>) => void;
   /** The page's own link (Explore clubs) sits in the title row, never above it. */
   headerAction?: ReactNode;
 }) {

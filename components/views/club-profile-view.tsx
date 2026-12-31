@@ -30,6 +30,8 @@ import { eventStart } from "@/lib/calendar"
 import { testRequirementLabels } from "@/lib/test-scores"
 import type { DirectoryClub } from "@/lib/club-directory"
 import type { ViewId } from "@/lib/views"
+import type { PersonalSection } from "@/lib/product-navigation"
+import { applicationStage } from "@/lib/application-stages"
 import "@/components/clubs/club-discovery.css"
 
 export function ClubProfileView({
@@ -43,7 +45,8 @@ export function ClubProfileView({
 }: {
   club: DirectoryClub
   onBack: () => void
-  onNavigate: (view: ViewId) => void
+  /** `carry` holds URL parameters for the next page, such as the application it should open. */
+  onNavigate: (view: ViewId, section?: PersonalSection, carry?: Record<string, string>) => void
   preview?: boolean
   backLabel?: string
   /** On the club's own page, breadcrumbs take the place of the back button. */
@@ -132,6 +135,7 @@ export function ClubProfileView({
     }
     setError("")
     setBusy(true)
+    let applicationId = real ? actualApplication?.id : undefined
     try {
       if (!application || reapply) {
         const result = real ? await startClubApplication(club.id) : null
@@ -139,6 +143,7 @@ export function ClubProfileView({
           setError(result.unavailable)
           return
         }
+        if (result) applicationId = result.applicationId
         applyToClub({
           id: club.id,
           name,
@@ -169,7 +174,11 @@ export function ClubProfileView({
                   : "Submitted",
         })
       focusApplication(club.id)
-      onNavigate(application && !draft && !reapply ? "status" : "tracker")
+      // The id rides in the URL too: leaving the club page can be a full page load, which drops the in-memory focus and
+      // would land on the Applications list instead of the form.
+      const submitted = !!application && !draft && !reapply
+      const stage = submitted ? applicationStage(application.status) : null
+      onNavigate(submitted ? "status" : "tracker", undefined, applicationId ? { applicationId, ...(stage ? { tab: stage } : {}) } : undefined)
     } catch {
       setError("We couldn’t open your application. Please try again.")
     } finally {

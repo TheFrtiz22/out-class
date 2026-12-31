@@ -90,7 +90,7 @@ test('public club entry retains unified Status, submitted responses, Calendar, a
   dependencies['@/lib/seo'] = { clubBreadcrumbs: (name, { signedIn } = {}) => signedIn ? [{ label: 'Explore' }, { label: name }] : [{ label: 'OutClass' }, { label: 'UVA' }, { label: name }] }
   new Function('require', 'module', 'exports', 'window', code)(name => dependencies[name] || require(name), mod, mod.exports, window)
   function nodes(node) { return !node || typeof node !== 'object' ? [] : [node, ...[node.props?.children].flat(Infinity).flatMap(nodes)] }
-  const render = () => { cursor = 0; return nodes(mod.exports.PublicClubPage({ club: { id: 'club' } })) }
+  const render = (props = {}) => { cursor = 0; return nodes(mod.exports.PublicClubPage({ club: { id: 'club' }, ...props })) }
   const profile = render().find(node => node.type === 'ClubProfile')
   assert.equal(profile.props.backLabel, 'Back to OutClass')
   assert.equal(profile.props.breadcrumbs.type, 'Breadcrumbs')
@@ -109,4 +109,9 @@ test('public club entry retains unified Status, submitted responses, Calendar, a
   assert.ok(render().find(node => node.type === 'Calendar'))
   tracker.props.onNavigate('student-profile')
   assert.equal(window.location.href, '/profile')
+  // Signed in, the club page leaves by a full page load, so the application to open has to be in the address.
+  slots.length = 0
+  const signedIn = render({ embedded: true, authenticated: true }).find(node => node.type === 'ClubProfile')
+  signedIn.props.onNavigate('tracker', undefined, { applicationId: 'app-1' })
+  assert.equal(window.location.href, '/applications?applicationId=app-1')
 })

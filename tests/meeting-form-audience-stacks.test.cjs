@@ -25,3 +25,9 @@ test("meeting editor's resource Type select stacks like the other resource field
   assert.match(type, /<label className="block text-sm">\s*Type\s*<NativeSelect\s*className="mt-1 w-full"/)
   assert.doesNotMatch(editor, /rounded border p-2/)
 })
+
+// Live, a new meeting started on "Recruitment / Interest", which every student can see. Most meetings are for the club.
+test("a new meeting starts on Members, an existing one keeps its audience, and the form says who can see it", () => {
+  assert.match(editor, /audience: meeting\?\.audience \?\? "MEMBERS"/)
+  assert.match(editor, /fields\.audience === "MEMBERS" \? "Only club members can see this meeting\." : "Any student can see this meeting\."/)
+})

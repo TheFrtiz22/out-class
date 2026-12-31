@@ -9,6 +9,7 @@ import { CalendarView } from "@/components/views/calendar-view"
 import { Button } from "@/components/ui/button"
 import type { DirectoryClub } from "@/lib/club-directory"
 import type { ViewId } from "@/lib/views"
+import type { PersonalSection } from "@/lib/product-navigation"
 import { getStudentDashboardData } from "@/lib/workspace-api"
 import { studentPath } from "@/lib/navigation"
 import { Breadcrumbs } from "@/components/ui/breadcrumbs"
@@ -44,13 +45,13 @@ export function PublicClubPage({
     return () => { current = false }
   }, [authenticated, embedded, identity, initialData])
   const dashboard = privateData.owner === identity ? privateData.data : null
-  function navigate(next: ViewId) {
+  function navigate(next: ViewId, section?: PersonalSection, carry?: Record<string, string>) {
     if (next === "auth" || next === "student-onboarding") {
       const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`
       window.location.href = `${next === "auth" ? "/login" : "/signup"}?next=${encodeURIComponent(returnTo)}`
       return
     }
-    if (embedded || ["explore", "corkboard", "student-profile"].includes(next)) { window.location.href = studentPath(next); return }
+    if (embedded || ["explore", "corkboard", "student-profile"].includes(next)) { window.location.href = studentPath(next, section, carry); return }
     setView(next)
   }
   return (
