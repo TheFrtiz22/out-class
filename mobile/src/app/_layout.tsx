@@ -36,6 +36,8 @@ const QuickActions: QuickActionsModule | null = (() => { try { return require("e
 
 /** How long launch waits for fonts and the stored session before showing the app regardless. */
 const LAUNCH_WAIT_MS = 6000;
+/** How long launch waits for the first signed-out screen to say it is up. It normally does within a frame or two. */
+const APPEAR_WAIT_MS = 500;
 
 // The fallback's own colours (the light and dark canvas, ink and primary of lib/theme), so it draws even
 // when the theme, fonts or any provider is what failed.
@@ -127,7 +129,16 @@ export function Navigation() {
   // Signed out, it also waits for sign-in to have replaced Home, which otherwise showed faintly through it. Once is
   // enough: signing out later must not count as launching again.
   const [launched, setLaunched] = useState(false);
-  const inPlace = !!session || segments[0] === "sign-in" || segments[0] === "sign-up" || segments[0] === "reset-password";
+  // The route changes before the phone has put the new screen up, so what counts is the screen saying it has appeared.
+  const [appeared, setAppeared] = useState<string | null>(null);
+  const onAuthScreen = segments[0] === "sign-in" || segments[0] === "sign-up";
+  const inPlace = !!session || segments[0] === "reset-password" || (onAuthScreen && appeared === segments[0]);
+  // Should that word never come, a moment later is late enough.
+  useEffect(() => {
+    if (launched || session !== null || !onAuthScreen) return;
+    const timer = setTimeout(() => setAppeared(segments[0]), APPEAR_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [launched, session, onAuthScreen, segments]);
   useEffect(() => { if (ready && themeLoaded && inPlace) setLaunched(true); }, [ready, themeLoaded, inPlace]);
   const [splashGone, setSplashGone] = useState(false);
   useEffect(() => { if (launched) SplashScreen.hideAsync().catch(() => {}).finally(() => setSplashGone(true)); }, [launched]);
@@ -182,7 +193,9 @@ export function Navigation() {
   return (
     <NavigationTheme value={navigationTheme}>
       <StatusBar style={dark ? "light" : "dark"} />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, animation: "default", gestureEnabled: true, fullScreenGestureEnabled: false }}>
+      <Stack
+        screenListeners={launched ? undefined : ({ route }) => ({ transitionEnd: (event: { data?: { closing?: boolean } }) => { if (!event.data?.closing) setAppeared(route.name); } })}
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, animation: "default", gestureEnabled: true, fullScreenGestureEnabled: false }}>
         <Stack.Screen name="(tabs)" />
         {/* On iOS the clock takes its colour from the screen, not from <StatusBar>: light over the navy sign-in panel and the camera. */}
         <Stack.Screen name="sign-in" options={{ animation: launched ? "fade" : "none", statusBarStyle: "light" }} />

@@ -64,7 +64,7 @@ jest.mock("expo-router", () => {
     const pieces = ["headerLeft", "headerRight", "headerTitle"].map(key => options?.[key]).filter((piece): piece is () => unknown => typeof piece === "function");
     return pieces.length ? React.createElement(React.Fragment, null, ...pieces.map((piece, index) => React.createElement(React.Fragment, { key: index }, piece()))) : null;
   };
-  const Stack = ({ children }: { children?: unknown }) => React.createElement(React.Fragment, null, children);
+  const Stack = ({ children, ...props }: { children?: unknown }) => { routerState.stackProps = props; return React.createElement(React.Fragment, null, children); };
   Stack.Screen = Screen;
   Stack.Protected = Stack;
   const Tabs = ({ children, tabBar }: { children?: unknown; tabBar?: (props: unknown) => unknown }) => {
