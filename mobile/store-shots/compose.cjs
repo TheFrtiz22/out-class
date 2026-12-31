@@ -1,5 +1,5 @@
 // Puts each raw picture under its caption at the size its store asks for, and makes the Google Play banner.
-// node store-shots/compose.cjs <folder with iphone/, ipad/ and android/> <output folder>   (needs Playwright)
+// node store-shots/compose.cjs <folder with iphone/, ipad/, duo-closed/, duo-open/ and android/> <output folder>   (needs Playwright)
 const { chromium } = require("playwright");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -22,17 +22,21 @@ const captions = {
 // caption within a fifth of the picture, so the tall Android screen runs off the bottom edge there.
 const stores = {
   iphone: [1320, 2868, 1080, 440, 104, 120, false],
+  // The one iPhone size Apple requires, from the same pictures.
+  "iphone-6.3": [1206, 2622, 987, 402, 95, 110, false, "iphone"],
   ipad: [2064, 2752, 1660, 440, 120, 48, true],
+  "duo-closed": [1398, 2034, 1050, 380, 96, 90, false],
+  "duo-open": [2853, 2007, 2160, 340, 104, 90, false],
   android: [1080, 1920, 800, 340, 80, 64, false],
 };
 const fonts = `@font-face{font-family:Caslon;src:url(file://${mobile}/assets/fonts/LibreCaslonText-Regular.ttf)}
 @font-face{font-family:Sans;src:url(file://${mobile}/node_modules/@expo-google-fonts/source-sans-3/400Regular/SourceSans3_400Regular.ttf)}
-*{margin:0;box-sizing:border-box}html,body{height:100%}body{overflow:hidden;position:relative;background:linear-gradient(#183c67,#0f2e56 45%,#0b2644);color:#fff9f1}`;
+*{margin:0;box-sizing:border-box}html,body{height:100%}body{overflow:hidden;position:relative;background:linear-gradient(#303d62,#232d4b 50%,#1a2239);color:#fff9f1}`;
 
 const shot = (file, caption, [, , width, top, size, radius, mark]) => `<style>${fonts}
 h1{position:absolute;inset:0 6% auto;height:${top}px;display:flex;align-items:center;justify-content:center;text-align:center;text-wrap:balance;font:400 ${size}px/1.16 Caslon;letter-spacing:-.02em}
-div{position:absolute;top:${top}px;left:50%;width:${width}px;transform:translateX(-50%);overflow:hidden;border-radius:${radius}px;box-shadow:0 0 0 ${Math.round(width / 90)}px #071a30,0 40px 120px #0006}img{display:block;width:100%}
-i{position:absolute;right:0;bottom:0;width:${width * 0.031}px;height:${width * 0.031}px;background:linear-gradient(90deg,${file.endsWith("02-explore.png") ? "#fffefa" : "#f6f5f1"} 48%,#f6f5f1 48%);mask:radial-gradient(circle at 10% 10%,transparent ${width * 0.0184}px,#000 ${width * 0.0184}px)}</style>
+div{position:absolute;top:${top}px;left:50%;width:${width}px;transform:translateX(-50%);overflow:hidden;border-radius:${radius}px;box-shadow:0 0 0 ${Math.round(width / 90)}px #10162a,0 40px 120px #0006}img{display:block;width:100%}
+i{position:absolute;right:0;bottom:0;width:${width * 0.031}px;height:${width * 0.031}px;background:linear-gradient(90deg,${file.endsWith("02-explore.png") ? "#faf8f2" : "#e8e5dc"} 48%,#e8e5dc 48%);mask:radial-gradient(circle at 10% 10%,transparent ${width * 0.0184}px,#000 ${width * 0.0184}px)}</style>
 <h1>${caption}</h1><div><img src="file://${file}">${mark ? "<i></i>" : ""}</div>`;
 
 const banner = file => `<style>${fonts}
@@ -55,7 +59,7 @@ img{position:absolute;left:640px;top:64px;width:320px;border-radius:28px;box-sha
   };
   for (const [store, layout] of Object.entries(stores)) {
     for (const [name, caption] of Object.entries(captions)) {
-      const file = path.join(raw, store, `${name}.png`);
+      const file = path.join(raw, layout[7] ?? store, `${name}.png`);
       if (fs.existsSync(file)) await save(shot(file, caption, layout), layout[0], layout[1], `${store}/${name}.png`);
       else console.log(`missing ${store}/${name}.png`);
     }
