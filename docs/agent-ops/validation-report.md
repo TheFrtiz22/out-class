@@ -971,3 +971,10 @@ deploy dpl_91R6X4SwQDGRbac1x74ifSvNWr95 READY yes | new runtime error classes 0 
 - The expired case is a bug also on main (921b9d74's `auth.tsx` fails the new test "an expired session renewed at launch never drops a screen..."): the renewal looked like a change of account and cleared the cache under Home.
 - Of the time before the splash clears, about 1.13 s is iOS loading the app, 0.13 s the engine, 0.15 s our code; the opening animation then added about 0.5 s, and was shortened from 420 to 250 ms afterwards. On the simulator the O and C read as parting at 250 ms once they start sooner and fade later: apart and visible for 134 ms, 70 ms before that change (5 launches each).
 - Not verified: any real iPhone or Android phone.
+
+## 2026-12-31 — Second ws advisories (`deps/ws-advisories-2`)
+
+- PR #879 (first ws and js-yaml fix) merged as 9e312ba. Production deploy dpl_CkCLZbTXfS6jBDXhTJqeRiocymyo READY, no error or warning logs in its first 20 minutes, with little traffic. Rollback target dpl_ApyQCsSsGYYFofKjpqRqWWdPnnr9. Supabase advisors not re-read (no database change).
+- This change: `scripts/check-dependency-audit.cjs` has 4 blocking findings on main 18903a81, none after. Frozen install, lint (0 errors), typecheck, test:migrations and build pass. Mobile typechecks pass; mobile Jest 926/926.
+- The Expo dev server starts and accepts connections on `/hot` and `/message` with the new ws.
+- The web suite was not run locally; it runs in CI. Not verified: production or a native device build.
