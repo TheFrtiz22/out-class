@@ -21,8 +21,8 @@ test("one address for notification settings: the Inbox, with the preferences she
   assert.equal(open("tab=preferences"), true)
   assert.equal(open(""), false)
   assert.equal(open("tab=notifications"), false)
-  // Emails already link to this address; the notification/digest code is unchanged.
-  assert.match(read("lib/notification-email.ts"), /"\/inbox\?tab=preferences"/)
+  // Every email links to this address from the shared footer.
+  assert.match(read("lib/transactional-email.ts"), /emailPreferencesPath = '\/inbox\?tab=preferences'/)
 })
 
 test("the Inbox header shows the Notification settings entry point", () => {
