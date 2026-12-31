@@ -111,3 +111,35 @@ test('leader screen: tablet and phone widths, 44px targets, Close vote primary, 
   assert.deepEqual(errors,[]);
  }finally{await browser.close();await f.close();}
 });
+
+// Interviewers' final thoughts may run to 200 words each. Two fit whole at a readable size; with more, the slide shortens
+// them and says where the rest is, instead of shrinking the text until nobody can read it.
+test('audience slide: long final thoughts stay readable; past what fits they are shortened with a pointer to the phone',{timeout:120000},async()=>{
+ const f=await fixture(),browser=await chromium.launch({headless:true}),errors=[];
+ const long=n=>Array.from({length:199},(_,i)=>['She','answered','clearly','and','gave','evidence'][i%6]).join(' ')+` End${n}.`;
+ const people=[leaderId,voterId,uuid(701),uuid(702)];let count=2,texts=long;
+ const at=new Date(),of=(where,make)=>where.applicationId===apps[0]?people.slice(0,count).map(make):[];
+ f.h.tx.evaluation.findMany=async({where})=>of(where,(id,i)=>({id:uuid(880+i),interviewerId:id,roundId,score:8,submittedAt:at,interviewer:person('Avery',`Panel ${i}`)}));
+ f.h.tx.interviewRecord.findMany=async({where})=>of(where,(id,i)=>({id:uuid(890+i),applicationId:apps[0],roundId,interviewerId:id,draft:{finalInterviewThoughts:texts(i+1)},evaluation:{applicationId:apps[0],roundId,interviewerId:id,submittedAt:at},interviewer:{clubId:f.clubId,...person('Avery',`Panel ${i}`)}}));
+ try{
+  await f.h.create({targetSize:2,presentationOptions:{fields:['name','interviewScore','finalInterviewThoughts']}});await f.h.command('START');
+  const url=view=>`${f.url}/voting/rooms/${sessionId}?clubId=${f.clubId}&view=${view}&actor=leader`,shortened=/Shortened to fit the screen\. Read them in full on your phone\./;
+  const open=async(view,width,height)=>{const page=await (await browser.newContext({viewport:{width,height}})).newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(url(view));await page.getByRole('heading',{name:'QA Applicant One',exact:true}).waitFor();await page.locator('.vr-slide-ready').waitFor();await page.waitForTimeout(300);return page;};
+  const step=page=>page.locator('.vr-aud-applicant').evaluate(e=>Number(getComputedStyle(e).getPropertyValue('--vr-fit')));
+  const seen=async(page,size,smallest=.55)=>{const fit=await fitsInBoxes(page);assert.ok(fit.page&&fit.slide,`no page scroll at ${size}`);assert.deepEqual(fit.clipped,[],`nothing clipped at ${size}`);assert.ok(await step(page)>=smallest,`readable at ${size}`);return page.locator('.vr-aud-applicant').innerText();};
+  for(const [w,h] of [[1920,1080],[1280,720]]){
+   count=2;texts=long;const page=await open('present',w,h),two=await seen(page,`${w}×${h}`);
+   assert.ok(two.includes('End1.')&&two.includes('End2.'),'two full-length thoughts are whole');assert.doesNotMatch(two,shortened);
+   // Two more reviews arrive while the slide is up: it refits by itself.
+   count=4;await page.getByText(shortened).waitFor({timeout:20000});
+   const four=await seen(page,`${w}×${h}`,.72);assert.equal((four.match(/…/g)??[]).length,4,'every long thought ends with an ellipsis');assert.doesNotMatch(four,/End\d\./);
+   // Short thoughts are never cut, however long the others are.
+   texts=n=>n===1?'Short and whole. End1.':long(n);await page.getByText('Short and whole. End1.').waitFor({timeout:20000});await seen(page,`${w}×${h}`);
+   await page.context().close();
+  }
+  // The leader screen scrolls, so it always has every word.
+  texts=long;const leader=await open('leader',1280,720);const all=await leader.locator('.vr-lead-applicant').innerText();
+  for(const n of [1,2,3,4])assert.ok(all.includes(`End${n}.`),`thought ${n} is whole for the leader`);assert.doesNotMatch(all,shortened);
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close();await f.close()}
+});

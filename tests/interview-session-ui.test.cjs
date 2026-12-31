@@ -68,14 +68,14 @@ test('final thoughts counter preserves over-limit pasted drafts through save and
  const h=harness();h.record.draft.applicantQuestions='Historical applicant question';h.render();await flush();let t=h.render();
  assert.equal(nodes(t).find(n=>n.props?.id==='final-interview-thoughts'),undefined);
  button(t,'End current interview').props.onClick();await flush();t=h.render();scoreInput(t).props.onChange({currentTarget:{value:'8.5'}});t=h.render();
- for(const count of [0,49,50,51]){
+ for(const count of [0,199,200,201]){
   const value=Array.from({length:count},(_,i)=>`word${i}`).join('\n');
   nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.onChange({target:{value}});t=h.render();
-  assert.match(text(t),new RegExp(`${count} / 50 words`));assert.equal(button(t,'Submit review').props.disabled,count>50);
+  assert.match(text(t),new RegExp(`${count} / 200 words`));assert.equal(button(t,'Submit review').props.disabled,count>200);
   assert.equal(nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.maxLength,undefined);
  }
- h.tick();await flush();t=h.render();assert.equal(h.record.draft.finalInterviewThoughts.split('\n').length,51);assert.equal(h.record.draft.applicantQuestions,'Historical applicant question');assert.equal(h.record.completedAt,null);
- const reload=harness(structuredClone(h.record));reload.render();await flush();t=reload.render();assert.match(text(t),/51 \/ 50 words/);assert.equal(button(t,'Submit review').props.disabled,true);
+ h.tick();await flush();t=h.render();assert.equal(h.record.draft.finalInterviewThoughts.split('\n').length,201);assert.equal(h.record.draft.applicantQuestions,'Historical applicant question');assert.equal(h.record.completedAt,null);
+ const reload=harness(structuredClone(h.record));reload.render();await flush();t=reload.render();assert.match(text(t),/201 \/ 200 words/);assert.equal(button(t,'Submit review').props.disabled,true);
  nodes(t).find(n=>n.props?.id==='final-interview-thoughts').props.onChange({target:{value:'Latest assessment.'}});t=reload.render();reviewAndConfirm(reload,t).props.onClick();await flush();t=reload.render();assert.equal(reload.record.draft.finalInterviewThoughts,'Latest assessment.');assert.equal(reload.record.draft.applicantQuestions,'Historical applicant question');assert.ok(reload.record.completedAt);assert.equal(nodes(t).find(n=>n.props?.id==='final-interview-thoughts'),undefined);assert.match(text(t),/Latest assessment/);
 });
 test('completion requires acknowledged Save and close; failed text stays open with retry',async()=>{
