@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
+import { BlockClubSheet, type BlockTarget, useBlockedClubs, useSetClubBlock } from "~/components/block-club";
 import { ALUMNI_REFUSALS, isAlumniProfile } from "~/components/alumni-banner";
 import { AboutSection, ClubEventsSection, ClubIdentity, FaqSection, LifeSection, MembersSection, RecruitmentSection, UnclaimedNotice } from "~/components/explore/club-sections";
 import { applicationStatusCode, applicationStatusLabel, clubRecruitment, recruitmentDate } from "~/components/explore/directory";
@@ -44,6 +45,9 @@ export function ClubPageView({ id, pane = false }: { id: string; pane?: boolean 
   const club = profile.data?.club ?? null;
   // Anyone but the club's own members can flag its profile (App Store 1.2); the server re-checks.
   const reportable = !!club && !me.data?.memberships?.some(item => item.clubId === club.id && !item.alumniSince);
+  const blocks = useBlockedClubs();
+  const unblock = useSetClubBlock();
+  const [blocking, setBlocking] = useState<BlockTarget | null>(null);
   const [now] = useState(() => Date.now());
   const [sharing, setSharing] = useState(false);
   const [error, setError] = useState("");
@@ -67,6 +71,10 @@ export function ClubPageView({ id, pane = false }: { id: string; pane?: boolean 
   else if (!club && profile.isPending) body = <ClubSkeleton />;
   else if (!club && profile.isError) body = <ErrorState message={errorMessage(profile.error, "We couldn’t load this club. Please try again.")} offline={profile.error instanceof ApiError && profile.error.offline} onRetry={refresh} />;
   else if (!club) body = profile.data?.error ? <ErrorState message={profile.data.error} onRetry={refresh} /> : <EmptyState title="This club is no longer available." action={<Button variant="secondary" label="Browse clubs" onPress={() => router.dismissTo("/explore")} />} />;
+  // A direct link still opens a blocked club, but nothing of it shows until it is unblocked.
+  else if (blocks.isBlocked(club.id)) body = (
+    <EmptyState title="You blocked this club" body={`Unblock ${club.name} to see its page and events.`} action={<Button variant="secondary" label="Unblock" testID="club-unblock" loading={unblock.isPending} disabled={unblock.isPending} onPress={() => unblock.mutate({ club: { id: club.id, name: club.name }, blocked: false }, { onError: cause => notice.show(errorMessage(cause, "Couldn’t unblock this club. Try again.")) })} />} />
+  );
   else body = renderClub(club);
 
   // A plain render function (not a component): the sections keep their state across re-renders.
@@ -126,6 +134,7 @@ export function ClubPageView({ id, pane = false }: { id: string; pane?: boolean 
         <LifeSection club={club} />
         <FaqSection club={club} />
         <ClubEventsSection events={events} onOpen={event => router.push({ pathname: "/events/[id]", params: { id: event.id } })} />
+        {reportable ? <Button full variant="ghost" label="Block this club" testID="club-block" onPress={() => setBlocking({ id: club.id, name: club.name })} /> : null}
         <ShareSheet open={sharing} onClose={() => setSharing(false)} target={clubShareTarget(club)} />
       </>
     );
@@ -134,7 +143,8 @@ export function ClubPageView({ id, pane = false }: { id: string; pane?: boolean 
   return (
     <View style={{ flex: 1 }}>
       <ScreenScroll top={top} dock={pane} onRefresh={refresh} testID={pane ? "club-pane" : "club-screen"}>{body}</ScreenScroll>
-      <Header title={club?.name ?? "Club"} back={!pane} scanner={pane ? false : undefined} fitTitle actions={reportable ? <ReportButton target={{ type: "club", id: club.id }} subject="this club" /> : undefined} />
+      <Header title={club?.name ?? "Club"} back={!pane} scanner={pane ? false : undefined} fitTitle actions={reportable ? <ReportButton target={{ type: "club", id: club.id }} subject="this club" club={{ id: club.id, name: club.name }} /> : undefined} />
+      <BlockClubSheet club={blocking} onClose={() => setBlocking(null)} />
       {notice.element}
     </View>
   );

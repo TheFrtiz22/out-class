@@ -21,7 +21,7 @@ import {
 } from "@/lib/campus-events";
 import { revalidatePath } from "next/cache";
 import { clubPageCache, revalidatePublicClub } from "@/lib/public-club-cache";
-import { resolveViewerSchool } from "@/utils/school-scope";
+import { resolveViewerSchool, viewerBlockedClubIds } from "@/utils/school-scope";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { ActionError, actionResult } from "@/lib/action-result";
@@ -121,8 +121,9 @@ async function locked(
     throw new ActionError("Event changed. Reload before continuing.");
   return e;
 }
-/** One school's board (utils/school-scope.ts resolves which); other schools' events never match. */
-async function readPublicCorkboard(schoolId: string, f: z.infer<typeof eventFiltersSchema>, savedUserId: string | null) {
+/** One school's board (utils/school-scope.ts resolves which); other schools' events never match.
+ * `blocked` leaves out clubs the viewer blocked, except when the board is asked for one club by id. */
+async function readPublicCorkboard(schoolId: string, f: z.infer<typeof eventFiltersSchema>, savedUserId: string | null, blocked: string[] = []) {
   const range = eventDateWindow(f.period, f.date);
   const where: Prisma.MeetingWhereInput = {
     ...(savedUserId ? { saves: { some: { userId: savedUserId } } } : {}),
@@ -136,7 +137,7 @@ async function readPublicCorkboard(schoolId: string, f: z.infer<typeof eventFilt
         ...(f.required ? { rsvpRequired: true } : {}),
       },
     },
-    ...(f.clubId ? { clubId: f.clubId } : {}),
+    ...(f.clubId ? { clubId: f.clubId } : blocked.length ? { clubId: { notIn: blocked } } : {}),
     ...(f.location
       ? { location: { contains: f.location, mode: "insensitive" } }
       : {}),
@@ -185,6 +186,7 @@ async function readPublicCorkboard(schoolId: string, f: z.infer<typeof eventFilt
       where: {
         schoolId,
         suspendedAt: null,
+        ...(blocked.length ? { id: { notIn: blocked } } : {}),
         events: {
           some: {
             isPublic: true,
@@ -207,13 +209,15 @@ async function readPublicCorkboard(schoolId: string, f: z.infer<typeof eventFilt
 export async function getPublicCorkboard(input: EventFilters = {}) {
   const f = eventFiltersSchema.parse(input);
   const savedUser = f.savedOnly ? (await requireAuth()).user : null;
-  const school = await resolveViewerSchool();
-  return readPublicCorkboard(school.id, f, savedUser?.id ?? null);
+  const [school, blocked] = await Promise.all([resolveViewerSchool(), viewerBlockedClubIds()]);
+  return readPublicCorkboard(school.id, f, savedUser?.id ?? null, blocked);
 }
 /** The unfiltered board for the server-rendered /corkboard page, cached per school (the school id is in the key). */
 let defaultBoard: ((schoolId: string) => ReturnType<typeof readPublicCorkboard>) | undefined;
 export async function getDefaultPublicCorkboard() {
-  const school = await resolveViewerSchool();
+  const [school, blocked] = await Promise.all([resolveViewerSchool(), viewerBlockedClubIds()]);
+  // The cached board is the whole school's; someone who blocked a club reads their own.
+  if (blocked.length) return readPublicCorkboard(school.id, eventFiltersSchema.parse({}), null, blocked);
   if (!defaultBoard) {
     const { unstable_cache } = await import("next/cache");
     defaultBoard = unstable_cache((schoolId: string) => readPublicCorkboard(schoolId, eventFiltersSchema.parse({}), null), ["public-corkboard-default"], { revalidate: 60, tags: ["club-directory"] });

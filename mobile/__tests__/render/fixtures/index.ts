@@ -299,6 +299,8 @@ const rich: FixtureSet = {
   "club": (input: unknown) => ({ club: (input as { club?: string })?.club === "missing" ? null : fullClub }),
   "clubs.saved": { items: [{ club: fullClub, savedAt: at(-1) }, { club: publicClub(1), savedAt: at(-2) }, { club: publicClub(2), savedAt: at(-3) }] },
   "clubs.save": { saved: true, savedAt: at(0) },
+  "clubs.blocked": [],
+  "clubs.block": (input: unknown) => ({ ok: true, blocked: (input as { blocked: boolean }).blocked }),
   "events.board": eventBoard,
   "events.event": (input: unknown) => ({ ...campusEvent(1), id: (input as { eventId?: string })?.eventId ?? ids.event }),
   "events.savedIds": [ids.event],

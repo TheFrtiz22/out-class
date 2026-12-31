@@ -24,7 +24,7 @@ function loader(prisma, userId) {
         return { user: { id: userId }, membership };
       },
     },
-    '@/utils/school-scope': { resolveAccountSchool: school, resolveViewerSchool: async () => school(userId) },
+    '@/utils/school-scope': { viewerBlockedClubIds: async () => [], resolveAccountSchool: school, resolveViewerSchool: async () => school(userId) },
     '@/utils/support-audit': { auditSupportAction: async () => {}, supportContext: async () => null, supportRequested: async () => false, supportTransactionScope: new AsyncLocalStorage() },
     '@/utils/platform-admin': { requirePlatformAdmin: async () => { throw Error('not used') } },
     'next/cache': { revalidatePath() {}, revalidateTag() {}, unstable_cache: fn => fn },

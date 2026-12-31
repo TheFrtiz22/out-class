@@ -115,7 +115,7 @@ function dataCache() {
 
 function modules(w, cache, school, extra = {}) {
   let viewer = school
-  const scope = { resolveViewerSchool: async () => viewer, resolveHostSchool: async () => viewer, resolveAccountSchool: async () => viewer }
+  const scope = { viewerBlockedClubIds: async () => [], resolveViewerSchool: async () => viewer, resolveHostSchool: async () => viewer, resolveAccountSchool: async () => viewer }
   const mocks = {
     react: { cache: fn => fn },
     'server-only': {},

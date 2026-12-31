@@ -24,6 +24,11 @@ export async function publishAnnouncementTransaction(tx: AppTransactionClient, d
  const eligible=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=ANY(${userIds}::text[]) AND "disabledAt" IS NULL ORDER BY id FOR SHARE`;
  if(!eligible.length) throw new ActionError("No one in this audience can receive this.");
  const announcement=await tx.clubAnnouncement.create({data:{id:randomUUID(),clubId:data.clubId,authorId:data.senderId,title:data.title,body:data.body,audience:data.audience,requestKey:data.requestKey,...(data.audienceSpec?{audienceSpec:data.audienceSpec}:{})}});
- await tx.userNotification.createMany({data:eligible.map(({id:userId})=>({id:randomUUID(),userId,clubId:data.clubId,announcementId:announcement.id,eventKey:"announcement:"+announcement.id,type:"ANNOUNCEMENT",title:data.title,body:data.body,href:"/inbox"}))});
+ // Someone who blocked the club (actions/club-blocks.ts) gets an already archived row: never in their inbox, email
+ // or push (both skip archived rows), while the sender's counts stay the same, so a block is never revealed.
+ // The Club lock above makes this read and a concurrent block run one after the other.
+ const blockers=new Set((await tx.clubBlock.findMany({where:{clubId:data.clubId,userId:{in:eligible.map(u=>u.id)}},select:{userId:true}})).map(b=>b.userId));
+ const archivedAt=new Date();
+ await tx.userNotification.createMany({data:eligible.map(({id:userId})=>({id:randomUUID(),userId,clubId:data.clubId,announcementId:announcement.id,eventKey:"announcement:"+announcement.id,type:"ANNOUNCEMENT",title:data.title,body:data.body,href:"/inbox",...(blockers.has(userId)?{archivedAt}:{})}))});
  return {id:announcement.id,recipientCount:eligible.length};
 }

@@ -294,7 +294,7 @@ test('P6: an alumni account saving a club gets ALUMNI_ACCOUNT with the read-only
   const { api, load } = boundary({
     extra: {
       '@/utils/prisma': { prisma: { studentProfile: { findUnique: async () => ({ graduatedAt: new Date('2020-01-01') }) } } },
-      '@/utils/school-scope': { resolveViewerSchool: async () => ({ id: 'school-uva' }) },
+      '@/utils/school-scope': { viewerBlockedClubIds: async () => [], resolveViewerSchool: async () => ({ id: 'school-uva' }) },
     },
   })
   const { mobileOperations } = load('@/lib/mobile-api/operations')
@@ -318,7 +318,7 @@ test('P7: applications.start opens nothing in another school’s club by id', as
   const load = loader({
     '@/utils/prisma': { prisma: { $transaction: fn => fn(tx) } },
     '@/utils/auth': { requireAuth: async () => ({ user: { id: USER_A } }) },
-    '@/utils/school-scope': { resolveViewerSchool: async () => ({ id: 'school-uva' }) },
+    '@/utils/school-scope': { viewerBlockedClubIds: async () => [], resolveViewerSchool: async () => ({ id: 'school-uva' }) },
     '@/lib/recruitment-cycle': { currentApplication: async () => null, reapplicationUnavailable: async () => null },
     '@/utils/graduation': { alumniRefusal: async () => null },
     '@/lib/club-suspension': { assertClubOperational: async () => {} },

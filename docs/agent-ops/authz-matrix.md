@@ -433,3 +433,20 @@ Resource: every signed-in operation, through `requireAuth` (`utils/auth.ts`). On
 | Student listing the demo clubs | deny | deny | n/a | **inherited**, same |
 
 Untested cells: 0 new; 2 rows inherited.
+
+## Club blocks (`getBlockedClubs`, `setClubBlock`), Dec 31
+
+All cells: `tests/club-blocks-native.test.cjs`.
+
+| Actor | Read own blocks | Block | Unblock | Learn that someone blocked the club |
+| --- | --- | --- | --- | --- |
+| Student, club at their school | allow | allow | allow, own only | n/a |
+| Student, club at another school | n/a | deny, same answer as a missing club | n/a | n/a |
+| Another student | own list only | own only | deny for others' blocks | deny |
+| Club member without a workspace | allow | allow; membership stays | allow | deny |
+| Club leader | own list only | deny for a club they help run | own only | deny: announcement counts do not change |
+| Support session | n/a | deny | deny | n/a |
+| Signed out | deny | deny | deny | deny |
+| Browser database roles | deny | deny | deny | deny |
+
+Untested cells: 0.

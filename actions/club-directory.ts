@@ -9,7 +9,7 @@ import { unstable_cache } from "next/cache";
 import { applicationAvailability } from "@/lib/club-settings";
 import { prisma } from "@/utils/prisma";
 import type { DirectoryClub } from "@/lib/club-directory";
-import { resolveViewerSchool } from "@/utils/school-scope";
+import { resolveViewerSchool, viewerBlockedClubIds } from "@/utils/school-scope";
 import { clubMonogram } from "@/lib/club-assets";
 import { clubPageCache, publicClubRef, resolvePublicClubId } from "@/lib/public-club-cache";
 
@@ -135,7 +135,9 @@ export async function getClubDirectory(): Promise<{
 }> {
   try {
     const school = await resolveViewerSchool();
-    const clubs = await readClubs(school.id);
+    const [listed, blocked] = await Promise.all([readClubs(school.id), viewerBlockedClubIds()]);
+    // The list is cached for the whole school, so the viewer's own blocks apply after it.
+    const clubs = blocked.length ? listed.filter((club) => !blocked.includes(club.id)) : listed;
     // Publication withdrawal must not wait for the directory's metadata cache.
     const events = await prisma.meeting.findMany({
       where: {
@@ -244,9 +246,9 @@ export async function startClubApplication(clubId: string): Promise<{ applicatio
 export async function getCorkboard() {
   const { requireAuth } = await import("@/utils/auth");
   const { user } = await requireAuth();
-  const school = await resolveViewerSchool();
+  const [school, blocked] = await Promise.all([resolveViewerSchool(), viewerBlockedClubIds()]);
   const records = await prisma.corkboardClub.findMany({
-    where: { userId: user.id, club: { schoolId: school.id } },
+    where: { userId: user.id, club: { schoolId: school.id }, ...(blocked.length ? { clubId: { notIn: blocked } } : {}) },
     include: { club: { select: publicClubSelection() } },
     orderBy: [{ savedAt: "desc" }, { clubId: "asc" }],
   });

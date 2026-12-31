@@ -59,6 +59,8 @@ export type PublicClubEvent = { id: string; title: string; date: string; endDate
 export type PublicClub = { id: string; name: string; logoText: string; logoUrl: string | null; bannerUrl: string | null; color: string; category: string; pitch: string; description: string; tags: string[]; acceptanceRate: number | null; aumValue: number | null; timeCommitment: string | null; source: "database" | "preview"; marketing: PublicMarketing; testRequirement?: string; claimed: boolean; directorySource: string | null; applicationAvailable: boolean; applicationDeadline: string | null; rounds: { id: string; name: string; order: number }[]; requirements: string[]; publicEvents: PublicClubEvent[] };
 export type ClubDirectory = { clubs: PublicClub[]; error?: string };
 export type SavedClubs = { items: { club: PublicClub; savedAt: string }[] };
+/** A club the person blocked (actions/club-blocks.ts). */
+export type BlockedClub = { clubId: string; name: string; color: string | null; logoUrl: string | null };
 export type CampusEvent = { id: string; clubId: string; clubName: string; title: string; description: string; allDay?: boolean; date: string; endDate: string; location: string; category: string; contact: string; rsvpEnabled: boolean; rsvpRequired: boolean; capacity: number | null; rsvpDeadline: string | null; template: string; flyerUrl: string | null; rsvpCount: number; revision: number };
 export type EventBoard = { events: CampusEvent[]; clubs: { id: string; name: string }[]; total: number; hasMore: boolean };
 export type EventRsvpResult = { ok: true; going: boolean; count: number } | { ok: false; error: string };

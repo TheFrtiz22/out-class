@@ -112,6 +112,7 @@ export async function performAccountDeletion(
     await tx.importedEventRsvp.deleteMany({ where: { userId } })
     await tx.savedCampusEvent.deleteMany({ where: { userId } })
     await tx.corkboardClub.deleteMany({ where: { userId } })
+    await tx.clubBlock.deleteMany({ where: { userId } })
     await tx.userTutorial.deleteMany({ where: { userId } })
     await tx.userAvailability.deleteMany({ where: { userId } })
     await tx.studentInterestProfile.deleteMany({ where: { userId } })

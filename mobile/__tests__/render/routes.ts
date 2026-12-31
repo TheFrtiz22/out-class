@@ -54,6 +54,7 @@ export const routes: RouteCase[] = [
   { file: "settings/two-step", rich: ["Two-step sign-in", "On. Signing in asks for a code", "Turn off"], empty: ["Off. Add a code", "Turn on"], error: ["Two-step sign-in"] },
   { file: "settings/account", rich: ["Account & Security", "Delete account"], empty: ["Account & Security"], error: ["Delete account"] },
   { file: "settings/availability", rich: ["Availability", "Saved", "My global availability · all clubs"], empty: ["No schedule saved"], error },
+  { file: "settings/blocked-clubs", rich: ["Blocked clubs", "No blocked clubs"], empty: ["No blocked clubs"], error },
   { file: "settings/index", rich: ["Settings"], empty: ["Settings"], error: ["Settings"] },
   { file: "settings/interests", rich: ["Interests", "What are you into?", "2 of 6"], empty: ["0 of 6"], error },
   { file: "settings/interviews", rich: ["Interview schedule", "Include past interviews", "Virginia Motorsports", "First round interviews"], empty: ["No upcoming panels"], error },

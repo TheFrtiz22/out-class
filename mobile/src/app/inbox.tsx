@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlumniBanner } from "~/components/alumni-banner";
+import { BlockClubSheet, type BlockTarget } from "~/components/block-club";
 import { Header, useHeaderInset } from "~/components/header";
 import { Archive, Bell, CheckCheck, ExternalLink, Flag, Mail, MailOpen, Settings } from "~/components/icons";
 import { useInbox, useInboxActions } from "~/components/inbox/data";
@@ -39,14 +40,17 @@ export default function Inbox() {
   const [actionFailed, setActionFailed] = useState(false);
   // A club announcement the student received can be flagged to the OutClass team (App Store 1.2).
   const [reporting, setReporting] = useState<string | null>(null);
+  const [reportedClub, setReportedClub] = useState<BlockTarget | undefined>();
+  const [blocking, setBlocking] = useState<BlockTarget | null>(null);
   const reportTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (reportTimer.current) clearTimeout(reportTimer.current); }, []);
-  function reportAnnouncement(announcementId: string) {
-    // One sheet at a time: let the detail sheet finish closing before the report sheet opens.
+  /** One sheet at a time: the detail sheet finishes closing before the next one opens. */
+  function afterDetailCloses(open: () => void) {
     setSelectedId(null);
     if (reportTimer.current) clearTimeout(reportTimer.current);
-    reportTimer.current = setTimeout(() => { reportTimer.current = null; setReporting(announcementId); }, SHEET_CLOSE_MS + 60);
+    reportTimer.current = setTimeout(() => { reportTimer.current = null; open(); }, SHEET_CLOSE_MS + 60);
   }
+  const clubOf = (item: InboxRow): BlockTarget | undefined => item.clubId ? { id: item.clubId, name: clubName(item) } : undefined;
   const opening = useRef(false);
   const list = useRef<SectionList<InboxRow>>(null);
 
@@ -170,13 +174,17 @@ export default function Inbox() {
                 <View style={{ flex: 1 }}><Button full variant="ghost" testID="inbox-detail-archive" icon={Archive} label="Dismiss" onPress={() => { haptics.save(); dismiss([selected.id]); }} /></View>
               </View>
               {selected.announcementId && !selected.ownAnnouncement ? (
-                <Button full variant="ghost" testID="inbox-detail-report" icon={Flag} label="Report this announcement" onPress={() => reportAnnouncement(selected.announcementId!)} />
+                <>
+                  <Button full variant="ghost" testID="inbox-detail-report" icon={Flag} label="Report this announcement" onPress={() => { const id = selected.announcementId!, club = clubOf(selected); afterDetailCloses(() => { setReportedClub(club); setReporting(id); }); }} />
+                  {selected.clubId ? <Button full variant="ghost" testID="inbox-detail-block" label={`Block ${clubName(selected)}`} onPress={() => { const club = clubOf(selected)!; afterDetailCloses(() => setBlocking(club)); }} /> : null}
+                </>
               ) : null}
             </View>
           </ScrollView>
         ) : null}
       </Sheet>
-      <ReportSheet open={!!reporting} onClose={() => setReporting(null)} target={{ type: "announcement", id: reporting ?? "" }} subject="this announcement" />
+      <ReportSheet open={!!reporting} onClose={() => setReporting(null)} target={{ type: "announcement", id: reporting ?? "" }} subject="this announcement" club={reportedClub} />
+      <BlockClubSheet club={blocking} onClose={() => setBlocking(null)} />
       <NotificationPreferencesSheet open={preferences} onClose={() => { setPreferences(false); if (params.tab) router.setParams({ tab: undefined }); }} />
     </View>
   );

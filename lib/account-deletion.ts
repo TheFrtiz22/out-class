@@ -89,6 +89,7 @@ export const userRelationDeletionPlan: Record<string, { model: string; onDelete:
   importedEventRsvpsMade: { model: "ImportedEventRsvp", onDelete: "SetNull", treatment: "retain", note: "RSVPs this person imported for a club; the club's list keeps them." },
   savedEvents: { model: "SavedCampusEvent", onDelete: "Cascade", treatment: "delete", note: "Personal bookmarks." },
   corkboardClubs: { model: "CorkboardClub", onDelete: "Cascade", treatment: "delete", note: "Saved clubs." },
+  blockedClubs: { model: "ClubBlock", onDelete: "Cascade", treatment: "delete", note: "Clubs this person blocked." },
   tutorials: { model: "UserTutorial", onDelete: "Cascade", treatment: "delete", note: "Tutorial dismissals." },
   interestProfile: { model: "StudentInterestProfile", onDelete: "Cascade", treatment: "delete", note: "Private club-interest survey answers." },
   availability: { model: "UserAvailability", onDelete: "Cascade", treatment: "delete", note: "Personal availability." },
