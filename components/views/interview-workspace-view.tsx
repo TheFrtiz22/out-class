@@ -46,7 +46,7 @@ export function InterviewWorkspaceView({ onExit, scoped = false, badge, demo = f
   }, [])
   async function exit() {
     if (saving) return
-    if (!locked || await confirm({ title: "Leave interview mode?", description: "Unsaved evaluation changes will be lost.", confirmLabel: "Leave interview mode", cancelLabel: "Stay", tone: "danger" }))
+    if (!locked || await confirm({ title: "Leave interview mode?", description: "Your unsaved changes will be lost.", confirmLabel: "Leave interview mode", cancelLabel: "Stay", tone: "danger" }))
       onExit?.()
   }
   // The focus frame's Exit goes through the same unsaved-work check.
@@ -62,8 +62,8 @@ export function InterviewWorkspaceView({ onExit, scoped = false, badge, demo = f
             <PageHeader title="A focused space for a better conversation." />
             <p className="text-sm leading-7 text-muted-foreground">
               {user
-                ? "You need club membership to access interview applicants."
-                : "Sign in with your club account to load candidates, application context, and saved evaluations. No sample interview is running."}
+                ? "Join this club to see its applicants."
+                : "Sign in with your club account to open interviews."}
             </p>
             <Button variant="outline" disabled={saving} onClick={exit}>
               Return to workspace
@@ -342,8 +342,8 @@ function InterviewSession({
       <div role="alert" className="space-y-4 py-12">
         {waitingForApproval
           ? <p>{PANEL_WAITING_MESSAGE} You can open this interview once they do. Use Exit to return to your interviews.</p>
-          : <p>We couldn’t open this interview. It may have changed, or you may no longer have access. Use Exit to return to your interviews.</p>}
-        {revokedNotes && <p className="text-sm text-muted-foreground">Notes you hadn’t saved stay in this browser and return if you reopen this interview. Re-enter any unsaved score.</p>}
+          : <p>We couldn’t open this interview. You may no longer have access. Choose Exit to go back.</p>}
+        {revokedNotes && <p className="text-sm text-muted-foreground">Unsaved notes come back when you reopen this. Enter your score again.</p>}
         {revokedComment !== null && <div className="space-y-2"><p className="text-sm text-muted-foreground">{revokedComment.trim() ? "Your resumé comment wasn’t saved. Copy it if you need it:" : "Your resumé highlight wasn’t saved."}</p>{revokedComment.trim() && <blockquote className="whitespace-pre-wrap break-words rounded-md border p-3 text-sm">{revokedComment}</blockquote>}</div>}
         <Button variant="outline" onClick={() => { setRevokedNotes(false); setRevokedComment(null); setRevokedChecks(0); setRetry((value) => value + 1) }}>
           {waitingForApproval ? "Check again" : "Try again"}
@@ -388,10 +388,10 @@ function InterviewSession({
           <PageHeader title="Choose an interview" titleRef={heading} focusable />
           <p className="text-sm leading-7 text-muted-foreground">
             {queue.length
-              ? "Choose an assigned candidate to open their interview and your private question notes."
+              ? "Choose an applicant to open their interview."
               : interviewCapabilities(membership).manageGrants
-                ? "You aren’t on a panel in this round. Assign interviewers, yourself included, on Schedule."
-                : "No current panel assignments are available in this round. Ask your club owner to confirm your assignment."}
+                ? "You’re not interviewing in this round. Assign yourself on Schedule."
+                : "You’re not interviewing in this round. Ask your club owner to assign you."}
           </p>
           {queue.length > 0 && (
             <Button onClick={() => void choose(queue[0].id)}>

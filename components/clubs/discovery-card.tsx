@@ -7,8 +7,6 @@ import { readMarketing } from "@/lib/club-marketing"
 import { MemberOutcomes, ProfileStatistics } from "@/components/clubs/marketing-profile"
 import { useState, type ReactNode, type CSSProperties } from "react"
 import Image from "next/image"
-import { ArrowRight } from "@/components/icons"
-import { IconButton } from "@/components/ui/icon-button"
 import { DirectoryLogo } from "@/components/clubs/directory-logo"
 import { clubRecruitment } from "@/lib/recruitment-presentation"
 import type { DirectoryClub } from "@/lib/club-directory"
@@ -41,9 +39,8 @@ export function DiscoveryCard({ club, entry, onOpen, action, now = Date.now() }:
         <MemberOutcomes profile={club} compact />
         <div className="oc-explore-card-footer">
           <div className="oc-explore-recruitment"><span data-available={recruitment.available}>{recruitment.label}</span>{recruitment.showDeadline && (recruitment.deadline ? <time dateTime={recruitment.deadline.toISOString()}>{recruitment.expired ? "Closed" : "Deadline"} · {formatDateTime(recruitment.deadline, timeZone, { zone: "short" })}</time> : <small>Deadline not published</small>)}{club.timeCommitment && <small>{club.timeCommitment} hours / week</small>}</div>
-          <IconButton size="icon-lg" className="oc-explore-open" aria-label={`View ${club.name} club page`} onClick={onOpen}><ArrowRight size={20} className="size-5" aria-hidden="true" /></IconButton>
+          {action && <div className="oc-explore-save">{action}</div>}
         </div>
-        {action && <div className="relative z-10 mt-3">{action}</div>}
       </div>
     </article>
   </li>

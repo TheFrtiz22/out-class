@@ -27,10 +27,10 @@ export function ClubAlumni({ clubId }: { clubId: string }) {
   }, [clubId, page, retry])
   if (error) return <div role="alert" className="space-y-3 text-sm"><p>{error}</p><Button variant="outline" onClick={() => setRetry(n => n + 1)}>Try again</Button></div>
   if (!data || data.clubId !== clubId) return <LoadingState label="Loading alumni…" layout="table" rows={4} />
-  if (!data.total) return <EmptyState align="start" density="compact" icon={<GraduationCap />} title="No alumni yet" description="Members who graduate appear here with where they went next." />
+  if (!data.total) return <EmptyState align="start" density="compact" icon={<GraduationCap />} title="No alumni yet" description="See where graduated members went next." />
   const last = Math.max(0, Math.ceil(data.total / data.pageSize) - 1)
   return <div className="oc-workspace-stack oc-dt-scope">
-    <p className="text-sm text-muted-foreground">Visible to current members. Alumni can hide themselves in their settings.</p>
+    <p className="text-sm text-muted-foreground">Only current members see this.</p>
     <DataTable caption="Club alumni, most recent first" rows={data.alumni} rowKey={a => a.id}
       columns={[
         { id: "name", header: "Name", primary: true, cell: a => <span className="oc-dt-name">{a.name}</span>, secondary: a => <DataTableSecondary from="lg">{a.email}</DataTableSecondary> },

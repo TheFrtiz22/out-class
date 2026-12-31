@@ -66,7 +66,7 @@ test('browser: filter primitives keep keyboard, names and values; the popover st
     await page.keyboard.press('Escape'); assert.equal((await state(page)).q, '')
     await search.fill('lin'); await page.getByRole('button', { name: 'Clear search' }).click(); assert.equal((await state(page)).q, '')
     const height = (await page.locator('.oc-search-field').boundingBox()).height
-    assert.ok(height >= 44 && height <= 48, `search pill height ${height}`)
+    assert.ok(height >= 40 && height <= 44, `search pill height ${height}`) // 40px with a mouse; phones get 44 below
 
     // Pill group: counts are part of the name; arrows move focus, Enter chooses.
     await page.getByRole('button', { name: 'Pending 1' }).focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter')

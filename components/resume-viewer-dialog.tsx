@@ -70,7 +70,7 @@ export function ResumeViewerDialog({ href, name, clubId, applicationId, trigger 
             : kind !== "pdf" && <div className="oc-resume-viewer-empty" role="status">
                 <FileText aria-hidden="true" size={24} />
                 <p className="font-medium">{external ? "Preview isn’t available for linked resumés." : "Preview isn’t available for this file type."}</p>
-                <p className="text-sm text-muted-foreground">{external ? "Use Open link to view it on the site where it’s hosted." : "Use Download to open it."}</p>
+                <p className="text-sm text-muted-foreground">{external ? "Open the link to view it." : "Download it to view."}</p>
               </div>}
         </div>
       </DialogContent>

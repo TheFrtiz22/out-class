@@ -16,7 +16,7 @@ test('owner removes a former panelist and then approves the remaining interviewe
   const card=page.locator('div.rounded-lg',{has:page.getByRole('heading',{name:room.name,exact:true,level:4})});
   const former=card.getByRole('checkbox',{name:/\(no longer active\)$/}),approve=card.getByRole('button',{name:'Approve access'});
   await former.waitFor();assert.equal(await former.count(),1);assert.equal(await former.isChecked(),true);assert.equal(await approve.isDisabled(),true);
-  await card.getByText('Remove anyone who is no longer active and save, then approve access.').waitFor();
+  await card.getByText('Remove inactive members and save, then approve.').waitFor();
   await former.uncheck();await page.getByRole('button',{name:'Save changes'}).click();
   await page.getByText('Changes saved. Approve access again for each room you changed.').waitFor();await approve.waitFor();
   assert.deepEqual(saved().panelMemberIds,[stays.id]);assert.deepEqual(saved().approvedPanelMemberIds,[]);assert.equal(await former.count(),0);

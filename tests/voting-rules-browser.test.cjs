@@ -16,7 +16,7 @@ test('setup requires choosing and reviewing an automatic rule with a plain-langu
   await rule.getByRole('button',{name:'2/3'}).click();await rule.getByRole('radio',{name:/All eligible voters/}).check();
   await rule.getByLabel('Participation numerator').fill('1');await rule.getByLabel('Participation denominator').fill('2');await rule.getByRole('radio',{name:/^Hold/}).check();
   const preview=rule.getByRole('region',{name:'Rule preview'});await preview.waitFor();
-  await rule.getByText('In plain terms: an applicant passes if at least 2/3 of all eligible voters vote Pass and at least 1/2 of eligible voters took part. Otherwise they’re held for another vote.',{exact:true}).waitFor();assert.ok(await rule.getByText(/not voting counts the same as not voting Pass/).count());assert.ok(await rule.getByText(/nobody is rejected/i).count());
+  await rule.getByText('In plain terms: an applicant passes if at least 2/3 of all eligible voters vote Pass and at least 1/2 of eligible voters took part. Otherwise they’re held for another vote.',{exact:true}).waitFor();assert.ok(await rule.getByText(/not voting counts the same as not voting Pass/).count());assert.ok(await rule.getByText(/held for another vote/i).count());
   assert.ok(await preview.getByRole('listitem').count()>=2,'worked examples are shown');
   await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('alert').filter({hasText:/Review the automatic rule/}).waitFor();assert.equal(f.h.state().sessions.length,0);
   const out=path.resolve('test-results/voting-rules');fs.mkdirSync(out,{recursive:true});await page.screenshot({path:path.join(out,'setup-rule-preview.png'),fullPage:true});

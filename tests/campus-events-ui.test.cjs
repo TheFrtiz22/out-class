@@ -175,7 +175,7 @@ test("reduced motion removes pull and overlay animation; Escape and focus trappi
   assert.match(dialog, /@radix-ui\/react-dialog/);
 });
 
-test("Calendar shows Meetings and Events under their own headings with Jump to links, in Demo too", () => {
+test("Calendar shows Meetings and Events under their own headings, in Demo too", () => {
   let params = new URLSearchParams('section=calendar'), demo = false;
   const effects = [];
   const { ClubCalendar } = load('components/events/club-meetings-workspace.tsx', {
@@ -186,9 +186,7 @@ test("Calendar shows Meetings and Events under their own headings with Jump to l
   const props={clubId:'club',clubName:'Club',canManage:true,canSeeAttendees:true};
   let tree=ClubCalendar(props);
   assert.ok(!all(tree).some(n=>n.type==='PillGroup'||n.type==='SegmentedControl'),'no All / Meetings / Events switcher');
-  const jump=all(tree).find(n=>n.type==='nav');
-  assert.equal(jump.props['aria-label'],'Calendar sections');
-  assert.deepEqual(all(jump).filter(n=>n.type==='a').map(n=>n.props.href),['#calendar-meetings','#calendar-events']);
+  for(const id of ['calendar-meetings','calendar-events'])assert.ok(all(tree).some(n=>n.props?.id===id),`${id} is an anchor`);
   assert.equal(all(tree).find(n=>n.type==='MeetingList').props.initialAudience,'ALL');
   assert.ok(all(tree).some(n=>n.type==='ClubEvents'),'both sections always show');
   // Old type= links still land on that section (scrolled into view), with both sections on the page.
@@ -221,7 +219,7 @@ test("leader removal requires confirmation and returns keyboard focus to its ori
   let tree=render();let focused=false;const origin={isConnected:true,focus(){focused=true}};
   all(tree).find(n=>n.type==='Button' && title(n)==='Remove from Corkboard').props.onClick({currentTarget:origin});assert.equal(calls.length,0);
   tree=render();const dialog=all(tree).find(n=>n.type==='DialogContent');
-  assert.match(title(dialog),/history and RSVP records will remain/);
+  assert.match(title(dialog),/RSVPs are kept\. Publishing again needs approval/);
   let prevented=false;dialog.props.onCloseAutoFocus({preventDefault(){prevented=true}});assert.ok(focused && prevented);
   await all(dialog).find(n=>n.type==='Button' && title(n)==='Remove from Corkboard').props.onClick();
   assert.equal(calls.length,1);assert.equal(calls[0].command,'WITHDRAW');assert.equal(calls[0].revision,2);

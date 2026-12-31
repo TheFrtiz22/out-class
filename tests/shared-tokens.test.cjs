@@ -75,7 +75,7 @@ test("a token change reaches both outputs", () => {
 })
 
 test("the light theme resolves to the stylesheet's root values", () => {
-  assert.equal(light.colors.background, "#f6f5f1")
+  assert.equal(light.colors.background, "#efede6")
   assert.equal(light.colors.foreground, "#232d4b")
   assert.equal(light.colors.brandInk, "#a04d00")
   assert.equal(light.colors.ring, "#c86400")

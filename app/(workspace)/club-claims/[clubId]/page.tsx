@@ -26,7 +26,7 @@ export default async function Page({
     const club = await clubLinkPreview(clubId);
     return club ? (
       <SignInCard eyebrow="Club leaders" title={<>Claim {club.name} on OutClass</>} next={next}>
-        <p>Sign in with your UVA account to request management of this club. An OutClass administrator reviews every request before any access is granted.</p>
+        <p>Sign in with your UVA account to request this club. OutClass reviews every request.</p>
       </SignInCard>
     ) : (
       <SignInCard invalid title="This club link isn’t valid" next={next}><p>The club may have moved or is no longer listed.</p></SignInCard>
@@ -57,7 +57,7 @@ export default async function Page({
     <div className="max-w-[var(--oc-reading-width)] space-y-6">
       <PageHeader
         title={<>Claim {club.name}</>}
-        description="Keep your student account. Once an OutClass administrator approves your request, this club’s workspace opens to you."
+        description="OutClass reviews your request, then opens the club’s workspace to you."
         action={<Link className="underline underline-offset-4" href="/clubs">My Clubs</Link>}
       />
       {status && <p role="status" className="text-sm">{status}</p>}

@@ -21,7 +21,7 @@ test('free-time step: an empty week is pointed to the no-free-time choice, and t
   await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort())
   await page.goto(base);await page.getByRole('heading',{name:'When are you usually free?'}).waitFor()
   // Said up front, next to the heading, not only after a refused Continue.
-  assert.match(await page.locator('#availability-requirement').innerText(),/or tick “I don’t have regular free time right now” below/)
+  assert.match(await page.locator('#availability-requirement').innerText(),/or tick the box below if you have no regular free time/)
   await page.getByRole('button',{name:'Continue'}).click()
   await page.getByRole('alert').waitFor();assert.match(await page.getByRole('alert').innerText(),/confirm that you have no regular free time/)
   const box=page.getByRole('checkbox',{name:'I don’t have regular free time right now'})

@@ -80,7 +80,7 @@ export function ImportedApplicants({ clubId }: { clubId: string }) {
       r.limited ? `${r.limited} held back by the hourly limit; send them later.` : ""].filter(Boolean).join(" ")
   })
   async function withdraw(row: Row) {
-    if (!(await confirm({ title: `Withdraw ${row.name || row.email}?`, description: "They won't be able to claim this application. Their answers stay in the club's records.", confirmLabel: "Withdraw application", tone: "danger" }))) return
+    if (!(await confirm({ title: `Withdraw ${row.name || row.email}?`, description: "They can’t claim this application. Your club keeps their answers.", confirmLabel: "Withdraw application", tone: "danger" }))) return
     await run(async () => { await withdrawImported({ clubId, importId: row.id, revision: row.revision }); setOpen(null); return "Application withdrawn." })
   }
 

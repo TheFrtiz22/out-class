@@ -11,7 +11,7 @@
 .oc-task-filters { flex: 1; min-width: min(100%, 24rem); gap: .5rem; }
 /* Sized to its label ("Status: Submitted (12)") so the value is never cut to "Activ"; it still shrinks on a tiny screen. */
 .oc-task-filter { min-width: 0; max-width: 100%; flex: 0 1 auto; }
-.oc-task-filter select { min-height: 2.75rem; background: var(--card); }
+.oc-task-filter select { background-color: var(--card); }
 .oc-task-search-control { min-width: 0; flex: 1; }
 .oc-task-search-line .oc-task-search-control { flex-basis: 15rem; }
 .oc-task-empty { display: grid; justify-items: start; gap: .5rem; padding: 1.5rem 0; border-top: 1px solid var(--border); }
@@ -79,7 +79,7 @@
 .oc-review-filters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.75rem; }
 .oc-review-filters label, .oc-task-field-label { display:block; font-size:var(--oc-text-small); font-weight:500; }
 .oc-task-field-label > :is(input,textarea,select) { margin-top:.4rem; }
-.oc-task-select { display:block; width:100%; min-height:2.75rem; padding:.6rem .75rem; border:1px solid var(--input); border-radius:var(--oc-radius-md); background:var(--card); color:var(--foreground); font-size:var(--oc-text-small); }
+.oc-task-select { display:block; width:100%; min-height:var(--oc-control-height); padding:.5rem 2.25rem .5rem .75rem; border:1px solid var(--input); border-radius:var(--oc-radius-md); background-color:var(--card); color:var(--foreground); font-size:var(--oc-text-small); }
 .oc-review-queue-card, .oc-task-project { border: 1px solid var(--oc-content-edge); border-radius:var(--oc-radius-lg); padding:1rem 1.25rem; background:var(--oc-content-surface); box-shadow: var(--oc-content-shadow) }
 .oc-review-queue-card header { display:flex; align-items:start; justify-content:space-between; gap:1rem; margin-bottom:.75rem; }
 .oc-review-queue-card h3, .oc-task-project summary strong { font-size:var(--oc-text-card); font-weight:600; overflow-wrap:anywhere; }

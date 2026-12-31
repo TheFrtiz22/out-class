@@ -235,8 +235,7 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
       <div className="max-w-xl space-y-4 py-10">
         <h2 className="oc-section-heading ">Sign in to manage your applications</h2>
         <p className="text-sm leading-relaxed text-muted-foreground">
-          Sign in to view your applications and save responses to your account. Preview activity
-          does not submit an application to a club.
+          Sign in to see your applications.
         </p>
         <Button onClick={() => onNavigate?.("auth")}>Go to sign in</Button>
       </div>
@@ -246,7 +245,7 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
       <div className="space-y-4 py-8" role="alert">
         <h2 className="oc-section-heading ">Your applications couldn’t load</h2>
         <p className="text-sm text-muted-foreground">
-          Your saved responses haven’t changed. Please try again.
+          Your answers are safe. Try again.
         </p>
         <Button variant="outline" onClick={() => setRetry((value) => value + 1)}>
           Try again
@@ -317,7 +316,7 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
           />
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-y py-4"><p className="text-sm text-muted-foreground">Your responses are saved and read-only after submission.</p><Button variant="outline" onClick={() => openRelated("status")}>View status<ArrowRight size={16} /></Button></div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-y py-4"><p className="text-sm text-muted-foreground">You can’t edit answers after you submit.</p><Button variant="outline" onClick={() => openRelated("status")}>View status<ArrowRight size={16} /></Button></div>
             <section className="space-y-6" aria-label="Submitted responses">
               <h2 className="oc-section-heading ">Your submitted responses</h2>
               {app.club.questions.map((question, index) => {
@@ -376,19 +375,19 @@ export function ApplicationTrackerView({ onNavigate, scope = "all", serverNow }:
   }
   return (
     <div ref={content} className="oc-applications max-w-[var(--oc-content-width)] space-y-5" data-application-scope={scope}>
-      <PageHeader density="expressive" title="Applications" description="Your drafts, applications in review, interviews and decisions." />
+      <PageHeader density="expressive" title="Applications" />
       {!applications.length ? (
-        <EmptyState icon={<FilePenLine />} title="No applications yet." description="Explore clubs and start an application. Your drafts and submissions appear here." action={<Button onClick={() => onNavigate?.("explore")}>Explore clubs</Button>} />
+        <EmptyState icon={<FilePenLine />} title="No applications yet." description="Find a club in Explore and start one." action={<Button onClick={() => onNavigate?.("explore")}>Explore clubs</Button>} />
       ) : (
         <>
           <UnderlineTabs label="Application stage" value={stage} onChange={choose} items={applicationStages.map(item => ({ id: item.id, label: item.label, count: counts[item.id] }))} />
-          {stage !== "drafts" && <p className="text-xs text-muted-foreground">Each club moves you between rounds. Later rounds show what comes next, not an invitation.</p>}
+          {stage !== "drafts" && <p className="text-xs text-muted-foreground">Later rounds show what comes next, not an invitation.</p>}
           <p role="status" className="sr-only">{pluralize(visible.length, "application")} shown</p>
           {syncNote && <p role="status" className="text-xs text-muted-foreground">{syncNote}</p>}
           <ul className={stage === "drafts" ? "oc-application-management-list" : "oc-status-list"}>
             {visible.map(item => <li key={item.id}>{stage === "drafts" ? <ApplicationManagementCard application={item} deadline={demoDeadline(item.clubId)} sample={demo.isDemoEnabled} now={now} onOpen={() => open(item)} /> : <ApplicationStatusCard application={item} now={now} onOpen={() => { open(item); setStatusId(item.id) }} />}</li>)}
           </ul>
-          {!visible.length && <EmptyState role="status" density="compact" tone="outlined" title={`No applications in ${applicationStages.find(item => item.id === stage)!.label}.`} description={stage === "drafts" ? "You have no drafts in progress." : "None of your applications are at this stage right now."} />}
+          {!visible.length && <EmptyState role="status" density="compact" tone="outlined" title={`No applications in ${applicationStages.find(item => item.id === stage)!.label}.`} description={stage === "drafts" ? "You have no drafts in progress." : "None at this stage."} />}
         </>
       )}
     </div>

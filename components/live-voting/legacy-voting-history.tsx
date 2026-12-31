@@ -33,7 +33,7 @@ export function LegacyVotingHistory({ clubId, sessionId, demoScoped }: { clubId:
   useEffect(() => { if (!auth.loading) void load() }, [auth.loading, auth.user?.id, load])
   const back = decisionsHref(clubId, "voting", demoScoped ? "demo=1" : "")
   if (!auth.loading && !auth.user && !demoScoped) return <div className="vr-page vr-member space-y-4"><PageHeader title="Voting history" /><p>Sign in to see this voting session.</p><Link className="vr-link" href={`/login?next=${encodeURIComponent(`/voting/rooms/${sessionId}/history?clubId=${clubId}`)}`}>Sign in</Link></div>
-  if (error) return <div className="vr-page vr-member space-y-4"><PageHeader title="Voting history" /><p role="alert">You don’t have access to this voting session, or it is unavailable.</p><Link className="vr-link" href={back}>Back to the Voting room</Link></div>
+  if (error) return <div className="vr-page vr-member space-y-4"><PageHeader title="Voting history" /><p role="alert">You don’t have access to this vote.</p><Link className="vr-link" href={back}>Back to the Voting room</Link></div>
   const s = data?.session, summary = data?.summary
   if (!data || !s || !summary) return data ? <div className="vr-page vr-member space-y-4"><PageHeader title="Voting history" /><p role="status">This voting session is unavailable.</p><Link className="vr-link" href={back}>Back to the Voting room</Link></div> : <LoadingState label="Loading voting history…" layout="rows" rows={4} />
   const current = s.passes.find(p => p.number === s.currentPass)
@@ -61,9 +61,9 @@ export function LegacyVotingHistory({ clubId, sessionId, demoScoped }: { clubId:
     finally { setBusy(false) }
   }
   return <div className="vr-page space-y-5">
-    <PageHeader eyebrow={round} title="Voting history" description="This session used the earlier board voting tool. It is read-only; new sessions run in voting rooms." />
+    <PageHeader eyebrow={round} title="Voting history" description="Made with the old voting tool. Read only." />
     <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">{votingSessionStage(s)}</span> · Created <ViewerTime value={s.createdAt} />{s.endedAt ? <> · Closed <ViewerTime value={s.endedAt} /></> : ""}</p>
-    {s.state === "DRAFT" && <p role="status">This session was set up but never started. No ballots were cast.</p>}
+    {s.state === "DRAFT" && <p role="status">Never started. No votes were cast.</p>}
     {unfinished && <section aria-label="Unfinished session" className="space-y-3 border-y py-3">
       <p>This session was not closed. Voting can no longer continue here{current?.state === "OPEN" ? "; closing it completes the open pass and keeps every ballot already cast" : ""}.</p>
       {canClose ? <Button variant="outline" disabled={busy} onClick={() => { setCloseError(""); setConfirm(true) }}>Close session</Button> : <p className="text-sm text-muted-foreground">{roundArchived ? "Its recruitment round is archived, so it stays as it is." : "A club leader who can start and finish voting can close it."}</p>}
@@ -79,6 +79,6 @@ export function LegacyVotingHistory({ clubId, sessionId, demoScoped }: { clubId:
       })}</ul> : <p className="text-sm text-muted-foreground">No candidates.</p>}
     </section>
     <Link className="vr-link inline-flex min-h-11 items-center" href={back}>Back to the Voting room</Link>
-    {canClose && <AlertDialog open={confirm} onOpenChange={open => { if (!open && !busy) setConfirm(false) }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Close this voting session?</AlertDialogTitle><AlertDialogDescription>{current?.state === "OPEN" ? "The open pass is completed and ballots already cast are kept. " : ""}The session is then closed and stays read-only. Application statuses do not change.</AlertDialogDescription></AlertDialogHeader>{closeError && <p role="alert" className="text-sm">{closeError}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel><Button disabled={busy} onClick={() => void close()}>{busy ? "Closing…" : "Close session"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>}
+    {canClose && <AlertDialog open={confirm} onOpenChange={open => { if (!open && !busy) setConfirm(false) }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Close this voting session?</AlertDialogTitle><AlertDialogDescription>{current?.state === "OPEN" ? "The open pass is completed and ballots already cast are kept. " : ""}The session closes and becomes read only. Applicants don’t change.</AlertDialogDescription></AlertDialogHeader>{closeError && <p role="alert" className="text-sm">{closeError}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel><Button disabled={busy} onClick={() => void close()}>{busy ? "Closing…" : "Close session"}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>}
   </div>
 }

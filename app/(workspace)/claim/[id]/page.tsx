@@ -20,7 +20,7 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
   const next = `/claim/${encodeURIComponent(id)}`;
   const { data: { user } } = await getSessionUser();
   if (!user) return <SignInCard eyebrow="Your application" title="A club moved your application onto OutClass" next={next}>
-    <p>Sign in with the UVA email you applied with, or create your account with it, to review your answers and submit.</p>
+    <p>Sign in or sign up with the UVA email you applied with, then review and submit.</p>
   </SignInCard>;
   const account = await requireAuth({ verifyEmail: true });
   await requireCompletedStudentProfile(account.user.id, next);

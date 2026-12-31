@@ -64,7 +64,7 @@ function ScheduleRows({ preview }: { preview: Preview }) {
   const [page, setPage] = useState(0)
   return <>
     <p role="status" className="text-sm">{preview.summary.ready} to book · {plural(preview.summary.moves, "new time")} · {preview.summary.unchanged} unchanged · {preview.summary.problems} need attention</p>
-    <p className="text-xs text-muted-foreground">Times are shown in {preview.timezone.replace(/_/g, " ")}. Rows that need attention are left out.</p>
+    <p className="text-xs text-muted-foreground">Times in {preview.timezone.replace(/_/g, " ")}. Rows that need attention are skipped.</p>
     <SchedulePreviewList rows={preview.rows} page={page} onPage={setPage} />
   </>
 }
@@ -76,7 +76,7 @@ export function ScheduleSaveBar({ summary, busy, onSave }: { summary: Preview["s
     {copy.leftOut && <p className="text-sm">{copy.leftOut}</p>}
     <div className="flex flex-wrap items-center gap-3">
       <Button disabled={busy || !copy.saves} onClick={onSave}>{copy.label}</Button>
-      <span className="text-sm text-muted-foreground">Replaces any schedule already waiting; whoever uploaded it is told. Applicants aren’t told yet.</span>
+      <span className="text-sm text-muted-foreground">Replaces any schedule already waiting. Applicants aren’t told yet.</span>
     </div>
   </div>
 }
@@ -116,7 +116,7 @@ export function InterviewScheduleImporter({ clubId, onSaved }: { clubId: string;
 
   return <section className="space-y-4" aria-label="Upload interview schedule" aria-busy={busy} data-saving={busy} data-unsaved="false">
     {!saved && <>
-      <p className="text-sm text-muted-foreground">Fill in each applicant’s date, start, end, room and interviewers’ emails on the downloaded sheet, then upload it. Nothing is booked until someone presses Approve new times.</p>
+      <p className="text-sm text-muted-foreground">Fill in the sheet’s times, rooms and interviewer emails, then upload it. Nothing is booked until someone approves it.</p>
       <label className="block space-y-2"><span className="text-sm">Choose the filled-in sheet (CSV)</span>
         <Input type="file" accept=".csv,text/csv" disabled={busy} aria-invalid={!!error} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; void load(file) }} /></label>
     </>}
@@ -128,7 +128,7 @@ export function InterviewScheduleImporter({ clubId, onSaved }: { clubId: string;
     </>}
     {saved && <div role="status" className="space-y-2 rounded-xl border bg-muted/30 p-4">
       <p className="font-medium">Saved for approval</p>
-      <p className="text-sm text-muted-foreground">It’s waiting on the Interview schedule page. Nothing is booked and no one is told until someone presses Approve new times.</p>
+      <p className="text-sm text-muted-foreground">Nothing is booked until someone approves it on the Interview schedule page.</p>
     </div>}
   </section>
 }
@@ -176,7 +176,7 @@ export function PendingInterviewSchedule({ clubId, refresh, visible = true, onCh
         <p className="text-sm text-muted-foreground">{plural(count, "interview")} from {pending.filename} · uploaded by {pending.uploadedBy}, {formatDateTime(pending.uploadedAt, zone)}</p></div>
       <Button onClick={() => { setDone(null); setError(""); setOpen(true) }}>Review</Button>
     </div>}
-    <ActionWorkflow title="Approve new times" description="Check the interviews from the uploaded sheet before booking them." open={open} onOpenChange={setOpen} presentation="sheet">
+    <ActionWorkflow title="Approve new times" description="Check these before booking them." open={open} onOpenChange={setOpen} presentation="sheet">
       <section className="space-y-4" aria-busy={busy} data-saving={busy} data-unsaved="false">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {done ? <div role="status" className="space-y-2 rounded-xl border bg-muted/30 p-4">

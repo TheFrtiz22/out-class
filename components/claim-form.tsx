@@ -34,10 +34,7 @@ export function ClaimForm({ clubId }: { clubId: string }) {
         Your role and supporting evidence
       </label>
       <p id="evidence-help" className="text-sm text-muted-foreground">
-        Explain your relationship to the club and provide an official leadership
-        page, club contact, or other verifiable context. Do not include
-        passwords or sensitive identity documents. Only platform administrators
-        review this evidence.
+        Tell us your role and link something that proves it, like a leadership page. Only OutClass sees this. Don’t include passwords or ID documents.
       </p>
       <Textarea
         id="evidence"

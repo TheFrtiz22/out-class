@@ -60,7 +60,7 @@ createRoot(document.getElementById('root')).render(<main><Replacement/><h1>Club 
     for(const id of ['directory','profile'])await expect(background(id)).toHaveCSS('background-color','rgb(49, 91, 81)')
     await picker.getByRole('button',{name:'No background',exact:true}).click();await expect(picker.locator('img')).toHaveCSS('background-color','rgba(0, 0, 0, 0)')
     await page.getByRole('textbox',{name:'Club logo image URL'}).fill(url+'/logos/opaque.jpg')
-    await picker.getByText(/This image has its own background/).waitFor();await picker.getByText(/little internal contrast/).waitFor()
+    await picker.getByText(/This image has its own background/).waitFor();await picker.getByText(/This logo is hard to see/).waitFor()
     const scan=await new AxeBuilder({page}).include('main').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()
     fs.mkdirSync('test-results/application-writing',{recursive:true});fs.writeFileSync('test-results/application-writing/axe-logo-settings.json',JSON.stringify(scan.violations,null,2))
     assert.deepEqual(scan.violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)})),[])

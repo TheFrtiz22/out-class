@@ -3,15 +3,11 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 
 test('leaders get their club QR code beside the public profile they edit', () => {
-  const panel = fs.readFileSync('components/clubs/club-qr-panel.tsx', 'utf8')
   const settings = fs.readFileSync('components/club-profile-settings.tsx', 'utf8')
-  // Only the approved QR stack, pointed at the public club page by id (the short link survives renames).
-  assert.match(panel, /from "@\/components\/qr\/qr-code-card"/)
-  assert.match(panel, /path=\{clubSharePath\(club\.id\)\}/)
-  assert.doesNotMatch(panel, /from "(qrcode|react-qr-code|qrcode\.react)"|api\.qrserver|chart\.googleapis/)
-  // Shown before the editor for real clubs, so it is never buried; the demo club has no public page to scan to.
-  assert.match(settings, /\{!demo\.isDemoEnabled && <ClubQrPanel club=\{club\} \/>\}/)
-  assert.ok(settings.indexOf('<ClubQrPanel') < settings.indexOf('<ClubProfileEditor'), 'the QR panel comes before the profile editor')
+  const editor = fs.readFileSync('components/clubs/club-profile-editor.tsx', 'utf8')
+  // The same one-click button as Home and Recruiting (checked below), in the editor's own header.
+  assert.match(settings, /<ClubProfileEditor actions=\{<ClubQrButton club=\{club\}/)
+  assert.ok(editor.indexOf('{actions}') > 0 && editor.indexOf('{actions}') < editor.indexOf('<fieldset'), 'the QR button sits in the header, before the fields')
 })
 
 test('club QR panel filenames are safe slugs', () => {

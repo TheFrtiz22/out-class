@@ -110,7 +110,7 @@ function PdfPage({ pdf, resource, pageNumber, zoom, annotations, active, onAncho
   }} onCompositionEndCapture={event => {
     if (layer.current?.contains(event.target as Node) && event.data) onComposedText(event.data);
   }}>
-    <p className="text-xs text-muted-foreground" role="status">{!ready ? "Rendering page…" : area ? "Drag on the page to draw an area, or drag the box and its corners. With the keyboard, use arrow keys to move and Shift with arrow keys to resize, then press Enter." : text.trim() ? "Select resumé text and type a comment, or choose Comment on selection." : "This scanned page has no selectable text. Add an area highlight to mark a region, or a general note."}</p>
+    <p className="text-xs text-muted-foreground" role="status">{!ready ? "Rendering page…" : area ? "Drag on the page to draw an area. With a keyboard, use arrows to move, Shift + arrows to resize, then Enter." : text.trim() ? "Select text to comment on it." : "This page is a scan. Highlight an area or add a general note."}</p>
     {ready && area ? <div className="flex flex-wrap gap-2">
       <Button type="button" size="sm" onClick={() => onAreaConfirm(area.rect)}>{area.draftId ? "Use this area" : "Add note to area"}</Button>
       <Button type="button" variant="outline" size="sm" onClick={onAreaCancel}>Cancel area</Button>
@@ -332,7 +332,7 @@ function AuthorizedResumeViewer({ scope, documentId, isDemo, onAccessLost, onAcc
       </div>
       <aside id="resume-comments" tabIndex={-1} className={`space-y-4 overflow-auto rounded-lg border p-3 ${mobileTab === "comments" ? "" : "hidden lg:block"} ${notesOpen ? "" : "lg:hidden"}`} aria-label="Shared resumé comments">
         <h3 className="font-medium">Panel resumé comments</h3>
-        <p className="text-xs text-muted-foreground">Shared with the authorized panel and president/vice-president moderators. Question notes remain private.</p>
+        <p className="text-xs text-muted-foreground">Your panel can see these. Your question notes stay private.</p>
         <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => begin(null)}>Add general resumé note</Button>
         {draft && <div data-resume-comment-draft className="space-y-2 rounded border bg-muted/30 p-3">
           {isTextAnchor(draft.anchor) && <blockquote className="break-words text-xs">Page {draft.anchor.page}: “{draft.anchor.quote}”</blockquote>}

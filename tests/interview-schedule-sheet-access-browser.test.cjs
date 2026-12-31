@@ -128,7 +128,7 @@ test('interview schedule sheet without "Manage interview slots": the page, its s
     page = await open(browser, server, sheetOnly, { query: '?legacy' })
     await page.getByRole('heading', { name: 'Interview schedule', exact: true }).waitFor(); await page.close()
     page = await open(browser, server, { permissions: ['interviews.import'], club }, { query: '?legacy' })
-    await page.getByText('Choose a club where you manage interview scheduling.').waitFor(); await page.close()
+    await page.getByText('Choose a club you schedule interviews for.').waitFor(); await page.close()
     page = await open(browser, server, sheetOnly, { query: '?demo' })
     await page.getByText('Question kits').waitFor()
     assert.equal(await page.getByRole('button', { name: 'More scheduling actions' }).count(), 0); await page.close()

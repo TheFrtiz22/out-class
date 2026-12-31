@@ -11,7 +11,7 @@ export function AccountUnavailable() {
     <Link prefetch={false} href="/" aria-label="OutClass home" className="mb-10 inline-flex min-h-11 w-fit items-center"><OutClassLogo /></Link>
     <section className="oc-sign-in-card w-full" aria-labelledby="account-unavailable-title">
       <h1 id="account-unavailable-title">Your account is unavailable</h1>
-      <div className="oc-sign-in-card-body"><p>This account can’t be used right now. If you think this is a mistake, contact OutClass support at <a className="font-medium text-foreground underline underline-offset-4" href={CONTACT_HREF}>{CONTACT_EMAIL}</a>.</p></div>
+      <div className="oc-sign-in-card-body"><p>This account can’t be used right now. For help, email <a className="font-medium text-foreground underline underline-offset-4" href={CONTACT_HREF}>{CONTACT_EMAIL}</a>.</p></div>
       <div className="oc-sign-in-card-actions">
         <AccountUnavailableSignOut />
         <Button asChild variant="outline"><a href={CONTACT_HREF}>Contact support</a></Button>

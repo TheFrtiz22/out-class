@@ -16,7 +16,7 @@ export function VotingLinkMoved({ next, signedIn = false, clubs = [] }: { next: 
     {signedIn
       ? clubs.length
         ? <nav aria-label="Your Voting rooms"><ul className="space-y-1">{clubs.map(club => <li key={club.id}><Link className={linkClass} href={`/club/${encodeURIComponent(club.id)}/workspace?section=recruitment&tool=decisions&decisionTab=voting`}>{club.name} Voting room</Link></li>)}</ul></nav>
-        : <p>To vote, open the join link or QR code your club leader shares in the room.</p>
+        : <p>To vote, scan the QR code your leader shows.</p>
       : <p>Sign in with your club account to open this session, or go to your club&apos;s Voting room from your club workspace.</p>}
     <div className="flex flex-wrap gap-4">
       {!signedIn && <Link className={linkClass} href={signInHref(next)}>Sign in</Link>}

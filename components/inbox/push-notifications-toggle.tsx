@@ -73,12 +73,12 @@ export function PushNotificationsToggle() {
   if (state === "loading" || state === "hidden") return null
   return <section className="space-y-2" aria-label="Push notifications" data-push-notifications={state}>
     {state === "unsupported"
-      ? <p className="text-sm text-muted-foreground">Push notifications need the installed app. On iPhone, add OutClass to your Home Screen first (iOS 16.4 or later).</p>
+      ? <p className="text-sm text-muted-foreground">On iPhone, add OutClass to your Home Screen first (iOS 16.4 or later).</p>
       : <div className="flex min-h-11 items-center gap-3 rounded-md border px-4 py-3 text-sm">
         <label htmlFor={id} className="mr-auto">Push notifications on this device</label>
         <Switch id={id} checked={state === "on"} disabled={busy || state === "blocked"} onCheckedChange={value => void toggle(value)} />
       </div>}
-    {state !== "unsupported" && <p className="text-xs text-muted-foreground">Sent for the updates you get by instant email.</p>}
+    {state !== "unsupported" && <p className="text-xs text-muted-foreground">Matches the updates you get by instant email.</p>}
     {(message || state === "blocked") && <p role={message && message !== BLOCKED ? "alert" : "status"} className="text-sm">{message || BLOCKED}</p>}
   </section>
 }

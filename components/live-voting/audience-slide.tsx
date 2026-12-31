@@ -68,7 +68,6 @@ export function AudienceApplicant({data,outcome,aside}:{data:VotingSlideData;out
    {result??<>
     <Facts model={model}/>
     {columns[0].length>0&&<div className="vr-aud-notes" data-fit-box data-columns={columns.length}>{columns.map((col,i)=><div key={i} className="vr-aud-column">{col.map(n=><Note key={n.key} note={n}/>)}</div>)}</div>}
-    {!model.facts.length&&!model.notes.length&&<p className="vr-aud-meta">No further fields are shown for this session.</p>}
    </>}
   </div>
  </section>;

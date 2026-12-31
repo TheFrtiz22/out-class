@@ -102,7 +102,7 @@ export function NeedsAction({ href, onClick, children, prefetch }: { href?: stri
 
 export type MetricTile = { label: ReactNode; value: ReactNode; of?: ReactNode; urgent?: boolean; key?: string }
 /** Big serif numbers; every value is text. */
-export function MetricTiles({ items, label, size = "default", className }: { items: MetricTile[]; label?: string; size?: "default" | "large"; className?: string }) {
+export function MetricTiles({ items, label, size = "default", className }: { items: MetricTile[]; label?: string; size?: "default" | "large" | "inline"; className?: string }) {
   return <dl className={cn("oc-metric-tiles", className)} data-size={size} aria-label={label}>
     {items.map((item, i) => <div key={item.key ?? (typeof item.label === "string" ? item.label : i)}><dt>{item.label}</dt><dd className="oc-dashboard-number" data-urgent={item.urgent || undefined}>{item.value}{item.of !== undefined && <small> / {item.of}</small>}</dd></div>)}
   </dl>
