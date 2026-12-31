@@ -19,6 +19,11 @@ export async function assertNotRecused(tx: Pick<AppTransactionClient, "applicant
   if (await isRecused(tx, applicationId, memberId)) throw new RecusedError()
 }
 
+/** Which of these applications the member has an active recusal from: isRecused for a whole room in one read. */
+export async function recusedApplicationIds(tx: Pick<AppTransactionClient, "applicantRecusal">, applicationIds: string[], memberId: string) {
+  return new Set((await tx.applicantRecusal.findMany({ where: { applicationId: { in: applicationIds }, memberId, liftedAt: null }, select: { applicationId: true } })).map(r => r.applicationId))
+}
+
 export const OWN_APPLICATION_DECISION_MESSAGE = "You can't decide your own application."
 
 /** The checks every decision on an applicant needs, whichever path makes it (staged, direct,

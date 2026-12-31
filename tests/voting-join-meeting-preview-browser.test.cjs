@@ -29,11 +29,11 @@ test('pre-join screen shows the scheduled Eastern start, name, location and a ne
 
   const {meeting:_omit,...withoutMeeting}=s.presentationOptions;s.presentationOptions=withoutMeeting;
   await page.reload();await page.getByRole('button',{name:'Join session',exact:true}).waitFor({timeout:60000});
-  await page.getByText('You can vote. Join and wait for the leader to start.',{exact:true}).waitFor();
+  await page.getByText('You can vote. Join now.',{exact:true}).waitFor();
   assert.equal(await page.getByRole('region',{name:'Session details'}).count(),0);assert.equal(await page.getByText(/Scheduled start|Starts in about/).count(),0);
 
   s.presentationOptions={...withoutMeeting,meeting:{...meeting(),plannedAt:soon}};
-  await page.goto(memberUrl('outsider'));await page.getByText('You can’t vote in this session. Ask a club leader if you think that’s wrong.',{exact:true}).waitFor({timeout:60000});
+  await page.goto(memberUrl('outsider'));await page.getByText('You can’t vote here. Ask a club leader to add you.',{exact:true}).waitFor({timeout:60000});
   assert.equal(await page.getByText(/Synthetic scheduled vote|QA Hall|Scheduled start|Starts in about/).count(),0,'denied viewers see no meeting details');
   assert.equal(await page.getByRole('button',{name:'Join session'}).count(),0);
   assert.deepEqual(errors,[]);

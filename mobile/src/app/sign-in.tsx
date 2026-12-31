@@ -3,7 +3,7 @@ import { useIsFocused, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as WebBrowser from "expo-web-browser";
 import { useRef, useState } from "react";
-import { KeyboardAvoidingView, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Field, type FieldRef } from "~/components/field";
@@ -15,6 +15,7 @@ import { useAuth } from "~/lib/auth";
 import { config } from "~/lib/config";
 import { INDEPENDENCE_NOTE, openLegalPage } from "~/lib/legal";
 import { haptics } from "~/lib/haptics";
+import { useFieldGap } from "~/lib/keyboard";
 import { useApiQuery } from "~/lib/query";
 import type { SignupOptions } from "~/lib/signup";
 import { useTheme } from "~/lib/theme";
@@ -32,6 +33,7 @@ export default function SignIn() {
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const gutters = useScreenGutters(24);
+  const fieldGap = useFieldGap();
   const { signIn } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -61,10 +63,11 @@ export default function SignIn() {
   const enter = (order: number) => (a11y.reduceMotion ? undefined : FadeInDown.duration(420).delay(80 * order));
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
+    // iOS: the scroll view brings the focused field above the keyboard itself, which only shrinking the page did not.
+    <KeyboardAvoidingView enabled={Platform.OS === "android"} behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
       {/* The navy panel runs under the status bar, so its time and battery are light while this screen shows. */}
       {focused ? <StatusBar style="light" /> : null}
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 24 }}>
+      <ScrollView {...fieldGap} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 24 }}>
         {/* The welcome: OutClass's navy, the ivory hero logo and the web's own promise. */}
         <View testID="sign-in-welcome" style={{ backgroundColor: colors.rail, paddingTop: insets.top + 28, ...gutters.padding, paddingBottom: 30, borderBottomLeftRadius: 32, borderBottomRightRadius: 32, gap: 18, overflow: "hidden" }}>
           <Image accessibilityLabel="OutClass" source={require("../../assets/brand/10_hero_transparent.svg")} style={{ width: 176, height: 44 }} contentFit="contain" contentPosition="left" />

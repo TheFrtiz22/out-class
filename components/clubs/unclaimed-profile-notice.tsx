@@ -31,8 +31,7 @@ export function UnclaimedProfileNotice({ club }: { club: DirectoryClub }) {
                 </PopoverTrigger>
                 <PopoverContent className="space-y-3 text-sm" align="start">
                   <p>
-                    OutClass includes public university directory information to
-                    help students discover this organization.
+                    This page uses public university directory information.
                   </p>
                   <a
                     className="oc-profile-link"

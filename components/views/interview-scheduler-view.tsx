@@ -12,6 +12,6 @@ export function InterviewSchedulerView({ onNavigate: _onNavigate }: { onNavigate
   const { user, activeClubId, loading } = useAuth()
   if (loading) return <WorkspaceLoading label="Loading interview scheduling…" layout="calendar" rows={3} />
   const member = user?.memberships.find(m => m.clubId === activeClubId)
-  if (!activeClubId || !(hasPermission(member, "interviews.manage") || interviewScheduleSheetAccess(member).open)) return <p className="text-sm text-muted-foreground">Choose a club where you manage interview scheduling.</p>
+  if (!activeClubId || !(hasPermission(member, "interviews.manage") || interviewScheduleSheetAccess(member).open)) return <p className="text-sm text-muted-foreground">Choose a club you schedule interviews for.</p>
   return <InterviewManagementTabs key={activeClubId} clubId={activeClubId} initialTab="schedule" />
 }

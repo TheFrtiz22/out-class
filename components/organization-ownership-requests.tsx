@@ -68,7 +68,7 @@ export function OrganizationOwnershipRequests({ enabled, onProfileDefaults, incl
     <header className="flex flex-wrap items-center justify-between gap-2">
       <div><h2 className="oc-section-heading">Pending invitations</h2>{!failed && <p className="mt-1 text-sm text-muted-foreground">Includes any you set aside with Not now.</p>}</div>
     </header>
-    {onProfileDefaults && invitations.length > 0 && <p className="text-sm text-muted-foreground">Invitation details may fill blank profile fields. Review and edit your name and graduation year before saving.</p>}
+    {onProfileDefaults && invitations.length > 0 && <p className="text-sm text-muted-foreground">We filled in your name and graduation year. Check them before saving.</p>}
     {notice && !failed && <p role="status" className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">{notice}</p>}
     {loading && !invitations.length ? <LoadingState label="Checking organization invitations…" layout="feed" rows={2} />
       : failed ? <div className="rounded-xl border p-4 space-y-3"><p role={block === "verify" || block === "verify-provider" ? "status" : "alert"}>{notice || "Couldn’t check invitations. Try again."}</p>{block === "verify" ? <Button asChild variant="outline"><Link href={UNIVERSITY_VERIFICATION_HREF}>Account settings</Link></Button> : <Button variant="outline" onClick={refresh}>Try again</Button>}</div>

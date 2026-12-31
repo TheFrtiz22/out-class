@@ -63,7 +63,7 @@ test('lazy viewer failure stays inside overlay and retry creates a fresh loader 
   const props={scope:{clubId:'c',applicationId:'a',roundId:'r'},documentId:'version',isDemo:false,onAccessLost(){}};
   const first=m.exports.InterviewResumeLoader(props), boundary=new first.type(first.props);
   boundary.state=first.type.getDerivedStateFromError(new Error('Chunk unavailable'));
-  const fallback=boundary.render(); assert.match(text(fallback),/question draft is preserved/);
+  const fallback=boundary.render(); assert.match(text(fallback),/Your notes are safe/);
   button(fallback,'Retry viewer').props.onClick(); const second=m.exports.InterviewResumeLoader(props);
   assert.equal(created,2); assert.notEqual(first.props.children.type,second.props.children.type);assert.equal(second.props.children.props.documentId,'version');
 });

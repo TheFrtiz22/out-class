@@ -8,7 +8,7 @@ import { clubWriteTransaction,votingWriteLimits } from "@/utils/club-write-trans
 import { roomScope,finalizationPreviewInput,finalizeRoomInput } from "@/lib/voting-room";
 import { loadVotingRoom,requireRoomLeader,roomFingerprint,roomAuthority } from "@/utils/voting-room";
 import { votingFinalizationPlan } from "@/utils/voting-finalization";
-import { publishRecruitmentDecision } from "@/utils/recruitment-offers";
+import { moveApplicationsToRounds, publishRecruitmentDecisions } from "@/utils/recruitment-offers";
 import { stagedIsStale } from "@/lib/staged-decisions";
 import { anonymousApplicantLabel } from "@/lib/anonymous-review";
 import { Prisma, type AppStatus } from "@prisma/client";
@@ -16,8 +16,8 @@ import {z} from "zod";
 import {decisionPublicationGuard} from "@/lib/decision-publication-guard";
 import {publishDecisionCommunication} from "@/utils/decision-communications";
 import { hasPermission } from "@/lib/permissions";
-import { ActionError, actionResult, isActionError } from "@/lib/action-result";
-import { assertMayDecideApplicant } from "@/lib/recusal";
+import { ActionError, actionResult } from "@/lib/action-result";
+import { recusedApplicationIds } from "@/lib/recusal";
 import { boundedParse } from "@/lib/bounded-input";
 import { supportContext } from "@/utils/support-audit";
 import { assertDecisionReleaseEnabled } from "@/lib/decision-release";
@@ -99,10 +99,11 @@ async function releaseStaged(tx:Tx,s:Room,entries:z.infer<typeof stagedRecord>[]
  if(!entries.length||await tx.auditLog.findFirst({where:{clubId:s.clubId,targetId:s.id,action:"voting.room.notifications.requested"},select:{id:true}}))return 0;
  const ids=[...new Set(entries.map(e=>e.applicationId))].sort();
  await tx.$queryRaw(Prisma.sql`SELECT id FROM "Application" WHERE "clubId"=${s.clubId} AND id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`);
- const [rows,stagedRows,rounds]=await Promise.all([
+ const [rows,stagedRows,rounds,recused]=await Promise.all([
   tx.application.findMany({where:{clubId:s.clubId,id:{in:ids}}}),
   tx.stagedDecision.findMany({where:{clubId:s.clubId,id:{in:entries.map(e=>e.stagedId)}}}),
   tx.pipelineRound.findMany({where:{clubId:s.clubId,archivedAt:null},select:{id:true}}),
+  recusedApplicationIds(tx,ids,actor.memberId),
  ]);
  // The room is released together: one changed applicant refuses the whole Send and is named (by anonymous
  // label) so the leader can review it; the others can still be sent from Decide › Send.
@@ -116,17 +117,17 @@ async function releaseStaged(tx:Tx,s:Room,entries:z.infer<typeof stagedRecord>[]
   if(!item||stagedIsStale(item,app)||decisionPublicationGuard(app)!==entry.guard||item.targetStatus!==entry.toStatus||(item.targetRoundId??app.roundId)!==entry.toRoundId){refuse(app.id,"changed after finalization");continue;}
   if(item.targetRoundId&&!rounds.some(r=>r.id===item.targetRoundId)){refuse(app.id,"its target round is no longer active");continue;}
   // The same limits as Decide › Send: never the sender's own application, never one they stepped out of.
-  try{await assertMayDecideApplicant(tx,app,actor);}catch(e){if(isActionError(e)){refuse(app.id,e.code==="RECUSED"?"you have stepped out of reviewing this applicant":"is your own application");continue;}throw e;}
+  if(app.studentId===actorId){refuse(app.id,"is your own application");continue;}
+  if(recused.has(app.id)){refuse(app.id,"you have stepped out of reviewing this applicant");continue;}
   apply.push({entry,app,item});
  }
  if(refused.length)throw new ActionError(`Nothing was sent. Review ${refused.map(r=>`${r.label} (${r.reason})`).join("; ")}, then send the others from Decide › Send.`,"STALE");
- for(const {app,item} of apply){
-  if(item.targetRoundId){
-   // The Application notification trigger tells the applicant about the new round, as for any staged move.
-   await tx.application.update({where:{id:app.id},data:{roundId:item.targetRoundId,status:item.targetStatus}});
-   await tx.auditLog.create({data:{clubId:s.clubId,actorId,targetId:app.id,action:"club.round.move",details:{sessionId:s.id,staged:item.id,previousRoundId:app.roundId,newRoundId:item.targetRoundId,previousStatus:app.status,status:item.targetStatus}}});
-  }else await publishRecruitmentDecision(tx,{clubId:s.clubId,applicationId:app.id,roundId:app.roundId,expectedStatus:app.status,status:item.targetStatus},actorId);
- }
+ // Written in groups, not one applicant at a time: a room holds hundreds of applicants and is released in one
+ // transaction. Support sessions are refused above, so audit rows can be written together.
+ const moves=apply.filter(a=>a.item.targetRoundId);
+ await moveApplicationsToRounds(tx,s.clubId,moves.map(({app,item})=>({applicationId:app.id,roundId:item.targetRoundId!,status:item.targetStatus})));
+ if(moves.length)await tx.auditLog.createMany({data:moves.map(({app,item})=>({clubId:s.clubId,actorId,targetId:app.id,action:"club.round.move",details:{sessionId:s.id,staged:item.id,previousRoundId:app.roundId,newRoundId:item.targetRoundId,previousStatus:app.status,status:item.targetStatus}}))});
+ await publishRecruitmentDecisions(tx,s.clubId,apply.filter(a=>!a.item.targetRoundId).map(({app,item})=>({applicationId:app.id,roundId:app.roundId,expectedStatus:app.status,status:item.targetStatus})),actorId);
  if(apply.length&&(await tx.stagedDecision.deleteMany({where:{clubId:s.clubId,id:{in:apply.map(a=>a.item.id)}}})).count!==apply.length)throw new ActionError("Another leader sent or changed these decisions at the same time. Nothing was sent; refresh to see where they stand.","STALE");
  return apply.length;
 }

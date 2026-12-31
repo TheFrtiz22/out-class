@@ -77,9 +77,9 @@ export function MeetingTimePlanner({ clubId }: { clubId: string }) {
       {current && best.length > 0 && <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-medium">Best times</span>{best.map(time => <Button key={`${time.day}:${time.slot}`} size="sm" variant={selected?.day === time.day && selected.slot === time.slot ? "default" : "outline"} className="min-h-11" onClick={() => setSelected({ day: time.day, slot: time.slot })}>{WEEK_DAYS[time.day].slice(0, 3)} {minuteLabel(time.slot * 15)} · {time.count} free</Button>)}</div>}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_240px]">
         <div className={current ? undefined : "pointer-events-none opacity-50"} inert={!current} aria-hidden={!current || undefined}><WeeklyCalendar readOnly days={data.free.map(day => day.map(n => n > 0))} counts={data.free} countMax={Math.max(1, data.members)} countLabel={`members free for ${durationLabel(duration)}`} gridLabel="Members free to meet, by start time" dates={dates} selected={selected} onSelect={(day, slot) => setSelected({ day, slot })} />
-          <p className="mt-2 text-xs text-muted-foreground">Each time shows how many members are free for the whole {durationLabel(duration)} meeting starting then. Choose a time to see who is free.</p></div>
+          <p className="mt-2 text-xs text-muted-foreground">Members free for a {durationLabel(duration)} meeting. Choose a time to see who.</p></div>
         <div ref={rosterPanel} className="scroll-mt-4"><Panel as="aside" variant="glass" className="space-y-3" aria-live="polite">
-          {!selected ? <p className="text-sm text-muted-foreground">Choose a start time to see who can make it.</p> : <>
+          {!selected ? <p className="text-sm text-muted-foreground">Choose a time to see who can make it.</p> : <>
             <h3 className="oc-card-heading">{WEEK_DAYS[selected.day]} · {timeRange(selected.slot, duration)}</h3>
             <p className="text-xs text-muted-foreground">{dates[selected.day]} · {SCHEDULING_TIMEZONE_LABEL}</p>
             {rosterLoading && <LoadingState label="Loading who is free…" layout="inline" />}

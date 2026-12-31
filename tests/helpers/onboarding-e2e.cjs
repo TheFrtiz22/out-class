@@ -94,7 +94,7 @@ class Actor {
   }
   return response;
  }
- async action(file,name,args,{params={}}={}){
+ async action(file,name,args,{params={},headers={}}={}){
   const manifest=JSON.parse(fs.readFileSync(path.join(this.config.buildDir,'server/server-reference-manifest.json')));
   const entry=Object.entries(manifest.node).find(([,value])=>actionSourceMatches(value.filename,file)&&value.exportedName===name);assert.ok(entry,`Action ${file}:${name} is in the production manifest`);
   const [actionId,definition]=entry;const workers=Object.keys(definition.workers);
@@ -106,7 +106,7 @@ class Actor {
   if(!Object.keys(params).length){const w=workers.find(w=>w==='app/page')||workers[0];route=legacy(w);}
   else{const w=workers.find(w=>w==='app/page')||workers.find(w=>w.endsWith('/page')&&[...w.matchAll(/\[([^\]]+)\]/g)].every(m=>params[m[1]]));assert.ok(w,`Action ${name} has an owning page for params ${Object.keys(params)}: ${workers.join(', ')}`);route=w==='app/page'?'/':toRoute(w);}
   const body=args.some(value=>value instanceof FormData)?await encodeReply(args):JSON.stringify(args);
-  const response=await this.request(route,{method:'POST',headers:{origin:this.config.appUrl,...(typeof body==='string'?{'content-type':'text/plain;charset=UTF-8'}:{}),'next-action':actionId,accept:'text/x-component'},body});
+  const response=await this.request(route,{method:'POST',headers:{...headers,origin:this.config.appUrl,...(typeof body==='string'?{'content-type':'text/plain;charset=UTF-8'}:{}),'next-action':actionId,accept:'text/x-component'},body});
   const text=await response.text();
   const rows=new Map();for(const line of text.split('\n')){const match=line.match(/^([0-9a-f]+):(.*)$/);if(match)rows.set(match[1],match[2]);}
   const root=rows.get('0');if(!root)throw Error(`Server action ${name} returned HTTP ${response.status} without an action result`);

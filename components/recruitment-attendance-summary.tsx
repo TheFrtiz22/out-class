@@ -39,10 +39,10 @@ export function RecruitmentAttendanceSummary({
   return (
     <p className="text-xs text-muted-foreground">
       {error
-        ? "Interest-meeting attendance unavailable."
+        ? "Couldn’t load attendance."
         : !value
           ? "Loading interest-meeting attendance…"
-          : `Attended ${value.attended} of ${value.held} recorded interest meetings held to date.`}
+          : `Attended ${value.attended} of ${value.held} interest meetings so far.`}
     </p>
   );
 }

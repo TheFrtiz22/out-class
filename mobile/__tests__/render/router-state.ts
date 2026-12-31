@@ -9,6 +9,8 @@ export const routerState = {
   stackIndex: 0,
   /** The tab bar's event emitter (a tap on the tab you are on sends `tabPress`). */
   tabEmit: jest.fn(() => ({ defaultPrevented: false })),
+  /** The props the root Stack was last given, for the events a native screen sends (`screenListeners`). */
+  stackProps: {} as Record<string, unknown>,
   router: {
     push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), back: jest.fn(), dismiss: jest.fn(), dismissAll: jest.fn(), dismissTo: jest.fn(),
     canGoBack: jest.fn(() => true), canDismiss: jest.fn(() => true), setParams: jest.fn(), prefetch: jest.fn(),

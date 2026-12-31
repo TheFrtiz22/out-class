@@ -3,7 +3,6 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
-    "@expo-google-fonts/source-sans-3": "^0.4.2",
     "@outclass/shared": "workspace:*",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@sentry/react-native": "~8.39.0",
@@ -73,5 +72,10 @@
     "test:render": "jest",
     "typecheck:tests": "tsc --noEmit -p __tests__"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "autolinking": {
+      "ios": { "buildFromSource": ["react-native-screens"] }
+    }
+  }
 }

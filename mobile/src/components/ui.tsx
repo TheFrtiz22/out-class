@@ -9,12 +9,17 @@ import { Text } from "~/components/text";
 import { config } from "~/lib/config";
 import { haptics } from "~/lib/haptics";
 import { useAndroidKeyboardInset } from "~/lib/keyboard";
+import { useLayoutClass, useTabPlacement } from "~/lib/layout";
 import { spring } from "~/lib/motion";
 import { usePullRefresh } from "~/lib/pull-refresh";
 import { fonts, useTheme } from "~/lib/theme";
 
 /** Space the floating dock takes at the bottom of a tab screen (its 74pt height, lib/dock.ts, plus room to breathe). */
 export const DOCK_CLEARANCE = 100;
+/** The bottom space a tab screen leaves: the dock's, or an ordinary margin where the tabs stand down the side. */
+export function useDockClearance() {
+  return useTabPlacement().kind === "rail" ? 24 : DOCK_CLEARANCE;
+}
 /** Minimum touch target (44pt, Apple HIG; 48dp on Android is met by the same padding). */
 export const TARGET = 44;
 
@@ -169,7 +174,18 @@ export function StatusChip({ label, code, testID }: { label: string; code: strin
 const CLUB_ASSET = /^club-assets\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(png|jpg|webp)$/;
 /** A colour value React Native can draw: a club colour is free text on the server, and an unknown one warns. */
 const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-/** A club's mark: its logo when it has one, otherwise its initials on the club colour. */
+/** A club's own colour, or OutClass navy when it has none React Native can draw. */
+export const clubColor = (color?: string | null) => (color && HEX_COLOR.test(color.trim()) ? color.trim() : "#142d4e");
+/** A club's colour as a thin line on a card. On dark cards a deep colour (a navy) is lifted, or the line can't be seen. */
+export function clubLine(color: string | null | undefined, dark: boolean): string {
+  const hex = clubColor(color), raw = hex.slice(1);
+  if (!dark) return hex;
+  const full = raw.length <= 4 ? raw.slice(0, 3).split("").map(c => c + c).join("") : raw.slice(0, 6);
+  const parts = [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16));
+  const light = (0.299 * parts[0]! + 0.587 * parts[1]! + 0.114 * parts[2]!) / 255;
+  const lift = Math.max(0, Math.min(0.5, (0.42 - light) * 1.4));
+  return `#${parts.map(v => Math.round(v + (255 - v) * lift).toString(16).padStart(2, "0")).join("")}`;
+}
 /**
  * Navy or white initials, whichever reads on the club colour. A club types its own colour, and the web's own
  * "Rotunda Orange" (#EAAA00) or a white is too light for white initials.
@@ -180,9 +196,10 @@ export function clubInk(hex: string): string {
   const [r, g, b] = [0, 2, 4].map(i => { const v = parseInt(full.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.4 ? "#232d4b" : "#ffffff";
 }
-export function ClubMark({ name, color, logoUrl, size = 44 }: { name: string; color?: string | null; logoUrl?: string | null; size?: number }) {
+/** A club's mark: its logo when it has one, otherwise its initials on the club colour. `flat` drops the outline, for a mark set on a panel of the same colour. */
+export function ClubMark({ name, color, logoUrl, size = 44, flat }: { name: string; color?: string | null; logoUrl?: string | null; size?: number; flat?: boolean }) {
   const { radius, colors } = useTheme();
-  const background = color && HEX_COLOR.test(color.trim()) ? color.trim() : "#142d4e";
+  const background = clubColor(color);
   const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
   const latin = words.filter(word => /^[A-Za-z0-9]/.test(word));
   const initials = (latin.length ? latin : words).slice(0, 2).map(word => Array.from(word)[0]!.toUpperCase()).join("");
@@ -191,10 +208,10 @@ export function ClubMark({ name, color, logoUrl, size = 44 }: { name: string; co
   const logo = !logoUrl ? null : CLUB_ASSET.test(logoUrl) ? `${config.apiUrl}/api/club-assets?reference=${encodeURIComponent(logoUrl)}`
     : logoUrl.startsWith("/") && !logoUrl.startsWith("//") ? `${config.apiUrl}${logoUrl}` : /^https?:\/\//i.test(logoUrl) ? logoUrl : null;
   return (
-    <View accessible={false} style={{ width: size, height: size, borderRadius: Math.min(radius.md, size / 3.4), backgroundColor: background, alignItems: "center", justifyContent: "center", overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>
+    <View accessible={false} style={{ width: size, height: size, borderRadius: Math.min(radius.md, size / 3.4), backgroundColor: background, alignItems: "center", justifyContent: "center", overflow: "hidden", borderWidth: flat ? 0 : StyleSheet.hairlineWidth, borderColor: colors.border }}>
       {/* "contain": the whole logo shows inside the box, never cropped; a non-square logo sits on the club colour. */}
       {logo && failed !== logo ? <Image source={{ uri: logo }} style={{ width: size, height: size }} contentFit="contain" transition={150} onError={() => setFailed(logo)} />
-        : <Text maxFontSizeMultiplier={1} style={{ fontFamily: fonts.displayStrong, fontSize: size * 0.36, lineHeight: size * 0.44, color: clubInk(background) }}>{initials}</Text>}
+        : <Text maxFontSizeMultiplier={1} style={{ fontFamily: fonts.displayStrong, fontSize: size * (flat ? 0.46 : 0.36), lineHeight: size * (flat ? 0.58 : 0.44), color: clubInk(background) }}>{initials}</Text>}
     </View>
   );
 }
@@ -202,13 +219,13 @@ export function ClubMark({ name, color, logoUrl, size = 44 }: { name: string; co
 /** A skeleton block. Shapes match the final layout so content replaces it without a jump. */
 export function Skeleton({ width, height = 14, radius: corner, style }: { width?: number | `${number}%`; height?: number; radius?: number; style?: ViewStyle }) {
   const { colors, radius, a11y } = useTheme();
-  const pulse = useSharedValue(1);
+  const pulse = useSharedValue(0.7);
   useEffect(() => {
-    if (a11y.reduceMotion) { pulse.value = 1; return; }
-    pulse.value = withRepeat(withTiming(0.45, { duration: 900 }), -1, true);
+    if (a11y.reduceMotion) { pulse.value = 0.7; return; }
+    pulse.value = withRepeat(withTiming(0.35, { duration: 900 }), -1, true);
   }, [a11y.reduceMotion, pulse]);
   const animated = useAnimatedStyle(() => ({ opacity: pulse.value }));
-  return <Animated.View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ width: width ?? "100%", height, borderRadius: corner ?? radius.sm, backgroundColor: colors.muted }, animated, style]} />;
+  return <Animated.View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ width: width ?? "100%", height, borderRadius: corner ?? radius.sm, backgroundColor: colors.border }, animated, style]} />;
 }
 export function SkeletonRows({ count = 4, avatar = true }: { count?: number; avatar?: boolean }) {
   return (
@@ -287,7 +304,7 @@ export function Segmented<T extends string>({ options, value, onChange, label }:
   // where the card colour is darker than the track and read as a hole.
   const raised = dark ? colors.border : colors.card;
   return (
-    <View accessibilityRole="tablist" accessibilityLabel={label} style={{ flexDirection: "row", backgroundColor: colors.muted, borderRadius: radius.full, padding: 3 }}>
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={{ flexDirection: "row", backgroundColor: dark ? colors.card : colors.border, borderRadius: radius.full, padding: 3 }}>
       {options.map(option => {
         const selected = option.value === value;
         return (
@@ -308,14 +325,15 @@ export function Segmented<T extends string>({ options, value, onChange, label }:
  * looked the same as off. Off is a quiet grey track. Every switch in the app goes through this.
  */
 export function toggleTrack({ colors, dark }: Pick<ReturnType<typeof useTheme>, "colors" | "dark">) {
-  return { on: dark ? colors.schoolAccent : colors.primary, off: dark ? colors.input : colors.muted };
+  return { on: dark ? colors.schoolAccent : colors.primary, off: colors.input };
 }
 export function Toggle({ value, onValueChange, disabled, accessibilityLabel, testID }: { value: boolean; onValueChange: (value: boolean) => void; disabled?: boolean; accessibilityLabel: string; testID?: string }) {
   const { on, off } = toggleTrack(useTheme());
   return (
-    <Switch testID={testID} accessibilityLabel={accessibilityLabel} accessibilityRole="switch" accessibilityState={{ checked: value, disabled: !!disabled }}
+    // In a box of its own: React Native pins a bare iOS switch to the top of its row, above the middle of its label.
+    <View><Switch testID={testID} accessibilityLabel={accessibilityLabel} accessibilityRole="switch" accessibilityState={{ checked: value, disabled: !!disabled }}
       value={value} disabled={disabled} onValueChange={next => { haptics.tick(); onValueChange(next); }}
-      trackColor={{ true: on, false: off }} ios_backgroundColor={off} thumbColor="#ffffff" />
+      trackColor={{ true: on, false: off }} ios_backgroundColor={off} thumbColor="#ffffff" /></View>
   );
 }
 
@@ -332,6 +350,23 @@ export function usePullControl(onRefresh: (() => unknown) | undefined, top = 0) 
   return onRefresh ? <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.mutedForeground} colors={[colors.primary]} progressBackgroundColor={colors.card} progressViewOffset={top} /> : undefined;
 }
 
+/** The margin on iPad and the unfolded Duo, where the phone's 16pt left cards almost touching the edge of a large screen. */
+export const WIDE_GUTTER = 24;
+
+/**
+ * Cards in one column on a phone and two even columns on iPad and the unfolded Duo, so a wide screen shows more rather
+ * than stretching each card into a banner, and the fold falls in the gap. `left` and `right` read in that order on a phone.
+ */
+export function Columns({ left, right, gap = 16 }: { left: ReactNode; right: ReactNode; gap?: number }) {
+  const regular = useLayoutClass() === "regular";
+  return (
+    <View style={{ flexDirection: regular ? "row" : "column", alignItems: regular ? "flex-start" : "stretch", gap }}>
+      <View style={{ gap, ...(regular ? { flex: 1 } : null) }}>{left}</View>
+      <View style={{ gap, ...(regular ? { flex: 1 } : null) }}>{right}</View>
+    </View>
+  );
+}
+
 /**
  * The scrolling body of a screen: canvas colour, safe areas, pull-to-refresh, dock clearance, and a
  * focused field kept above the keyboard on both platforms.
@@ -341,11 +376,17 @@ export function usePullControl(onRefresh: (() => unknown) | undefined, top = 0) 
  * iPhone Duo keeps its camera, status bar and controls along a side edge, so content must clear that edge
  * (Apple HIG, Designing for iPhone Duo: "use size classes, layout margins, and safe area insets"). Content is not
  * centred in a fixed-width column: on the wide inner display the centre is the folding region, so wide layouts
- * show more content instead (see useLayoutClass). Returns padding for scroll content and left/right for bars.
+ * show more content instead (see useLayoutClass, Columns), with a wider margin. Returns padding for scroll content and left/right for bars.
  */
-export function useScreenGutters(base = 16) {
+export function useScreenGutters(given?: number) {
   const insets = useSafeAreaInsets();
-  const left = base + insets.left, right = base + insets.right;
+  const regular = useLayoutClass() === "regular";
+  const base = given ?? (regular ? WIDE_GUTTER : 16);
+  // Beside the closed Duo's tab rail, content clears the rail's strip; the rail already has air around it, so the base gutter tightens.
+  const placement = useTabPlacement();
+  const rail = placement.kind === "rail" ? placement : null;
+  const edge = (side: "left" | "right") => (rail?.side === side ? rail.strip + base / 4 : base + insets[side]);
+  const left = edge("left"), right = edge("right");
   return { left, right, padding: { paddingLeft: left, paddingRight: right } };
 }
 
@@ -354,6 +395,7 @@ export function ScreenScroll({ children, onRefresh, dock, top = 0, contentStyle,
   const insets = useSafeAreaInsets();
   const gutters = useScreenGutters();
   const keyboard = useAndroidKeyboardInset();
+  const clearance = useDockClearance();
   const refreshControl = usePullControl(onRefresh, top);
   return (
     <ScrollView
@@ -361,11 +403,11 @@ export function ScreenScroll({ children, onRefresh, dock, top = 0, contentStyle,
       style={{ flex: 1, backgroundColor: colors.background, marginBottom: keyboard ? keyboard + insets.bottom : 0 }}
       automaticallyAdjustKeyboardInsets
       keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-      contentContainerStyle={[{ paddingTop: top + space.control, ...gutters.padding, paddingBottom: insets.bottom + (dock ? DOCK_CLEARANCE : 24), gap: space.content - 4 }, contentStyle]}
+      contentContainerStyle={[{ paddingTop: top + space.control, ...gutters.padding, paddingBottom: insets.bottom + (dock ? clearance : 24), gap: space.content - 4 }, contentStyle]}
       keyboardShouldPersistTaps="handled"
       contentInsetAdjustmentBehavior="never"
       // The scroll bar runs between the floating header and the dock, not under them.
-      scrollIndicatorInsets={{ top, bottom: dock ? DOCK_CLEARANCE : 0 }}
+      scrollIndicatorInsets={{ top, bottom: dock ? clearance : 0 }}
       refreshControl={refreshControl}
       {...rest}
     >

@@ -104,7 +104,7 @@ export function RecruitingOverview({ data, refreshing = false, onChanged = () =>
 
   return <Dashboard className="oc-command-center oc-command-recruiting" busy={refreshing}>
     {club.isDiscoverable === false && <p className="oc-command-footnote oc-dashboard-note" data-testid="recruiting-unpublished">Not visible to students.{hasPermission(membership, "club.settings") && <> <Link className="underline underline-offset-4" {...clubLinkProps(club.id, `/club/${encodeURIComponent(club.id)}/workspace?section=settings&setting=general`)}>Publish profile</Link></>}</p>}
-    {!hasPermission(membership, "applicants.identify") && hasPermission(membership, "applications.review") && <p className="oc-command-footnote oc-dashboard-note">Anonymous rounds only. Identity, files and unapproved free text remain withheld.</p>}
+    {!hasPermission(membership, "applicants.identify") && hasPermission(membership, "applications.review") && <p className="oc-command-footnote oc-dashboard-note">Names, files and unapproved text stay hidden.</p>}
     <NeedsYouRow headingId="recruiting-needs" items={cards.map(card => ({ id: card.id, title: card.title, detail: card.detail, progress: card.progress, action: action(card) }))}
       clear={<><strong>You’re caught up.</strong> Votes, reviews, interview times and offers that need you will show up here.</>} />
     <DashboardGrid main={<>
@@ -156,6 +156,6 @@ export function RecruitingOverview({ data, refreshing = false, onChanged = () =>
       </DashboardCard>}
     </>} />
     {applicant && <Review key={applicant} clubId={club.id} applicationId={applicant} onClose={() => setApplicant(null)} onChanged={onChanged} onNext={reviewContext && queue.some(a => a.id !== applicant) ? () => setApplicant(queue.find(a => a.id !== applicant)!.id) : undefined} />}
-    {booking && <DashboardDrawer title="Prepare for interview" description="Current official panel validation and your authorized interview entry." onClose={() => setBooking(null)}><Preparation clubId={club.id} booking={booking} member={membership} /></DashboardDrawer>}
+    {booking && <DashboardDrawer title="Prepare for interview" description="Your next interviews." onClose={() => setBooking(null)}><Preparation clubId={club.id} booking={booking} member={membership} /></DashboardDrawer>}
   </Dashboard>
 }

@@ -228,11 +228,46 @@ test('native applicant import: preview, import, score, send, claim via the norma
     await ok(as(fay, () => actions.startImportedApplication(fayImport.id)));
     await assert.rejects(ok(as(fay, () => applications.submitApplication({ clubId: club.id, answers: [{ questionId: why.id, response: 'On time?' }] }))), /closed|no longer|not accepting/i);
 
+    // 9d. Someone the club rejected this cycle can't apply again until the next one, so they are neither imported nor
+    // emailed, even if they were imported before the decision. A rejection from an earlier cycle doesn't matter.
+    const [gil, hal, ivy] = await Promise.all(['Gil', 'Hal', 'Ivy'].map(person));
+    const rejected = (student, recruitmentCycleId) => prisma.application.create({ data: { clubId: club.id, studentId: student.id, roundId: round.id, recruitmentCycleId, status: 'REJECTED', submittedAt: new Date(Date.now() - 86_400_000) } });
+    await rejected(hal, cycle.id);
+    const between = { clubId: club.id, filename: 'again.csv', csv: ['Timestamp,Email,Why do you want to join?', `12/1/2026 9:00:00,${ivy.email},Newest`, `11/1/2026 9:00:00,${ivy.email},Older`, `12/1/2026 9:00:00,${gil.email},Again`, `12/1/2026 9:00:00,${hal.email.toUpperCase()},Again`].join('\n') };
+    const statusesNow = async () => (await ok(as(importer, () => actions.previewApplicantImport(between)))).rows.map(r => r.status);
+    assert.deepEqual(await statusesNow(), ['READY', 'DUPLICATE', 'READY', 'ALREADY_REJECTED'], 'no open cycle: nobody rejected can apply');
+    const next = await prisma.recruitmentCycle.create({ data: { clubId: club.id, name: 'Fall 2027' } });
+    assert.deepEqual(await statusesNow(), ['READY', 'DUPLICATE', 'READY', 'READY']);
+    const before = await ok(as(importer, () => actions.previewApplicantImport(between)));
+    await rejected(gil, next.id);
+    await assert.rejects(ok(as(importer, () => actions.confirmApplicantImport({ ...between, planKey: before.planKey }))), /changed since the preview/, 'a rejection after the preview');
+    const now = await ok(as(importer, () => actions.previewApplicantImport(between)));
+    assert.deepEqual(now.rows.map(r => r.status), ['READY', 'DUPLICATE', 'ALREADY_REJECTED', 'READY']);
+    assert.deepEqual(await ok(as(importer, () => actions.confirmApplicantImport({ ...between, planKey: now.planKey }))), { imported: 2 });
+    const ivyImport = await prisma.importedApplication.findFirstOrThrow({ where: { clubId: club.id, email: ivy.email } });
+    assert.deepEqual([ivyImport.answers, ivyImport.submittedAt.toISOString()], [[{ questionId: why.id, response: 'Newest' }], '2026-12-01T09:00:00.000Z']);
+    const early = await prisma.importedApplication.create({ data: { clubId: club.id, roundId: round.id, email: gil.email, fileHash: 'f'.repeat(64), importedById: importer.id } });
+    const waiting = (await ok(as(importer, () => actions.listImportedApplications({ clubId: club.id })))).rows;
+    assert.deepEqual([early.id, ivyImport.id].map(id => waiting.find(r => r.id === id).rejected), [true, false]);
+    assert.deepEqual(await ok(as(importer, () => actions.sendClaimEmails({ clubId: club.id, importIds: [early.id, ivyImport.id], sendWhileClosed: true }))), { queued: 1, skipped: 1, limited: 0 });
+    assert.equal((await prisma.importedApplication.findUniqueOrThrow({ where: { id: early.id } })).emailStatus, 'NONE');
+    assert.equal((await ok(as(reviewer, () => actions.listImportedApplications({ clubId: club.id })))).rows.find(r => r.id === early.id).rejected, false, 'only people who send the emails are told');
+    // Rejected between Send and delivery: not emailed.
+    await rejected(ivy, next.id);
+    assert.deepEqual(await deliver.processApplicationClaimEmails(10, club.id), { sent: 0, failed: 0, cancelled: 1 });
+    assert.ok(!sent.some(m => m.recipient === ivy.email));
+    assert.equal((await prisma.importedApplication.findUniqueOrThrow({ where: { id: ivyImport.id } })).emailStatus, 'NONE');
+    // The bulk check and the one a student meets agree.
+    const { reapplicationUnavailable, emailsBarredFromReapplying } = load('lib/recruitment-cycle.ts');
+    const barred = await emailsBarredFromReapplying(prisma, club.id, [gil, hal, ivy].map(s => s.email));
+    for (const s of [gil, hal, ivy]) assert.equal(!!(await reapplicationUnavailable(prisma, s.id, club.id)), barred.has(s.email), s.email);
+    assert.deepEqual([...barred].sort(), [gil.email, ivy.email].sort());
+
     // 10. The switch off stops imports and sends, not reading the list.
     await prisma.club.update({ where: { id: club.id }, data: { features: { csvExport: false } } });
     await assert.rejects(ok(as(importer, () => actions.previewApplicantImport(sheet()))), /aren't turned on/);
     assert.ok((await ok(as(reviewer, () => actions.listImportedApplications({ clubId: club.id })))).rows.length >= 1);
-    assert.ok(await prisma.auditLog.count({ where: { clubId: club.id, action: 'club.applicant-import.confirm' } }) === 2);
+    assert.ok(await prisma.auditLog.count({ where: { clubId: club.id, action: 'club.applicant-import.confirm' } }) === 3);
   } finally {
     if (pausedBefore === undefined) delete process.env.COMMUNICATIONS_EMAIL_ENABLED; else process.env.COMMUNICATIONS_EMAIL_ENABLED = pausedBefore;
     await prisma.$disconnect();

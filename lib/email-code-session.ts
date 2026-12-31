@@ -1,5 +1,5 @@
 import { confirmedEmailSession } from "@/lib/auth-email";
-import { EMAIL_CODE_FACTOR_BLOCKED, EMAIL_CODE_LIMITED, EMAIL_CODE_REJECTED, passwordAlreadySecured, passwordRecorded, recordEmailCodeAttempt, recordEmailCodeSuccess, secureVerifiedAccount } from "@/lib/email-confirmation";
+import { EMAIL_CODE_BUSY, EMAIL_CODE_FACTOR_BLOCKED, EMAIL_CODE_LIMITED, EMAIL_CODE_REJECTED, passwordAlreadySecured, passwordRecorded, recordEmailCodeAttempt, recordEmailCodeSuccess, secureVerifiedAccount } from "@/lib/email-confirmation";
 import { MAILBOX_PROOF_KEY, emailCodeProof, hasMailboxProof } from "@/lib/mailbox-proof";
 import { forwardedAuthClient, serviceAuthClient } from "@/utils/admin-elevation";
 import { prisma } from "@/utils/prisma";
@@ -30,6 +30,12 @@ export async function verifyEmailCode(input: { email: string; code: string; pass
     return { ok: false, status: 429, error: EMAIL_CODE_LIMITED };
   const client = forwardedAuthClient(clientIp);
   const verified = await client.auth.verifyOtp({ email, token: code, type: "email" });
+  if (verified.error?.status === 429) {
+    // Auth refused the call before looking at the code: nothing was guessed and the code is unused.
+    console.warn("Email code verification refused by the Auth rate limit");
+    await recordEmailCodeSuccess(prisma, email, clientIp).catch(() => undefined);
+    return { ok: false, status: 429, error: EMAIL_CODE_BUSY };
+  }
   if (verified.error) return { ok: false, status: 400, error: EMAIL_CODE_REJECTED };
   await recordEmailCodeSuccess(prisma, email, clientIp).catch(() => undefined);
   const user = verified.data.user;

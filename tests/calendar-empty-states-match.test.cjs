@@ -9,6 +9,6 @@ test("a club calendar's empty Meetings and Events look alike: outlined, compact,
   const meetings = read("components/meeting-workspace.tsx"), events = read("components/events/club-events.tsx")
   assert.match(meetings, /<EmptyState tone="outlined" density="compact" align="start" title=\{`No \$\{period\} meetings`\}/)
   assert.match(meetings, /<EmptyState tone="outlined" density="compact" align="start" title=\{`No \$\{period\} meetings for this audience`\}/)
-  assert.match(events, /<EmptyState tone="outlined" density="compact" align="start" title="No events yet" description="Use New event/)
+  assert.match(events, /<EmptyState tone="outlined" density="compact" align="start" title="No events yet" description="Create one, then submit it/)
   assert.doesNotMatch(events, /title="No events yet\."/)
 })

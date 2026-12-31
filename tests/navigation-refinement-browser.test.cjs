@@ -40,6 +40,8 @@ test('browser: flat recruiting links, saved popover/shared persistence, scoped a
  }finally{await browser?.close();await new Promise(r=>server.close(r))}
 })
 
+// The account menu's Tutorial help dispatches this event.
+const help=p=>p.evaluate(()=>window.dispatchEvent(new Event('outclass:tutorial-help')))
 test('browser: tutorial X dismisses immediately during pending progress, persists offline, restores focus and restarts',async()=>{
  let progress={status:'IN_PROGRESS',step:0,version:1},delay=0,fail=false;const writes=[],js=bundle(fixture,mocks)
  const server=http.createServer(async(req,res)=>{
@@ -50,16 +52,13 @@ test('browser: tutorial X dismisses immediately during pending progress, persist
  await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser
  try{
   browser=await chromium.launch({headless:true,...(fs.existsSync(chromium.executablePath())?{}:{channel:'chrome'})});const context=await browser.newContext(),page=await context.newPage(),errors=[];page.setDefaultTimeout(7000);page.on('pageerror',e=>errors.push(e.message));const url=`http://127.0.0.1:${server.address().port}/guide`
-  await page.goto(url);const guide=page.getByRole('dialog');await guide.waitFor();await page.getByRole('button',{name:'Dismiss tutorial'}).click();await guide.waitFor({state:'hidden'});await page.getByRole('button',{name:'Tutorial help',exact:true}).click();await guide.waitFor()
-  delay=1200;await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByRole('button',{name:'Saving…'}).waitFor();await page.getByRole('button',{name:'Dismiss tutorial'}).click();assert.equal(await guide.count(),0);assert.equal(await page.locator('.pointer-events-none.fixed').count(),0);await page.waitForFunction(()=>document.activeElement?.textContent==='Tutorial help');await page.waitForTimeout(2700);assert.equal(await guide.count(),0);assert.deepEqual(writes.slice(-2),['progress','skip']);delay=0
-  await page.reload();await page.getByRole('button',{name:'Tutorial help',exact:true}).waitFor();assert.equal(await guide.count(),0);await page.getByRole('button',{name:'Tutorial help',exact:true}).click();await guide.waitFor();assert.match(await guide.innerText(),/Step 1 of 8/)
-  fail=true;await page.keyboard.press('Escape');await guide.waitFor({state:'hidden'});await page.reload();await page.getByRole('button',{name:'Tutorial help',exact:true}).waitFor();await page.waitForTimeout(200);assert.equal(await guide.count(),0);fail=false;await page.getByRole('button',{name:'Tutorial help',exact:true}).click();await guide.waitFor()
+  await page.goto(url);const guide=page.getByRole('dialog');await guide.waitFor();await page.getByRole('button',{name:'Dismiss tutorial'}).click();await guide.waitFor({state:'hidden'});await help(page);await guide.waitFor()
+  delay=1200;await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByRole('button',{name:'Saving…'}).waitFor();await page.getByRole('button',{name:'Dismiss tutorial'}).click();assert.equal(await guide.count(),0);assert.equal(await page.locator('.pointer-events-none.fixed').count(),0);await page.waitForTimeout(2700);assert.equal(await guide.count(),0);assert.deepEqual(writes.slice(-2),['progress','skip']);delay=0
+  await page.reload();await page.waitForLoadState('networkidle');assert.equal(await guide.count(),0);await help(page);await guide.waitFor();assert.match(await guide.innerText(),/Step 1 of 8/)
+  fail=true;await page.keyboard.press('Escape');await guide.waitFor({state:'hidden'});await page.reload();await page.waitForLoadState('networkidle');await page.waitForTimeout(200);assert.equal(await guide.count(),0);fail=false;await help(page);await guide.waitFor()
   const other=await context.newPage();await other.goto(url);await other.getByRole('dialog').waitFor();await page.getByRole('button',{name:'Dismiss tutorial'}).click();await other.getByRole('dialog').waitFor({state:'hidden'});
-  await page.getByRole('button',{name:'Hide Tutorial help',exact:true}).click();
-  await page.getByRole('button',{name:'Tutorial help',exact:true}).waitFor({state:'hidden'});
-  await other.getByRole('button',{name:'Tutorial help',exact:true}).waitFor({state:'hidden'});
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'workspace-content');
   const loaded=page.waitForResponse(r=>r.url().endsWith('/tutorial')&&r.request().method()==='GET');await page.reload();await loaded;
-  assert.equal(await page.getByRole('button',{name:'Tutorial help',exact:true}).count(),0);assert.deepEqual(errors,[])
+  assert.equal(await guide.count(),0);assert.deepEqual(errors,[])
  }finally{await browser?.close();await new Promise(r=>server.close(r))}
 })

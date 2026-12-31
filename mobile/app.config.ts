@@ -141,8 +141,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     "expo-router",
-    ["expo-splash-screen", { backgroundColor: "#0F2E56", image: "./assets/images/splash-icon.png", imageWidth: 96 }],
-    ["expo-font", { fonts: ["./assets/fonts/LibreCaslonText-Regular.ttf", "./assets/fonts/LibreCaslonText-SemiBold.ttf"] }],
+    // The app's own canvas in light and dark, so opening the app has no blue sheet. The colours, image and width
+    // match src/components/launch-curtain.tsx, which takes over from this on the same pixels.
+    ["expo-splash-screen", { backgroundColor: "#e8e5dc", image: "./assets/images/splash-icon.png", imageWidth: 96, dark: { backgroundColor: "#121213", image: "./assets/images/splash-icon-dark.png" } }],
+    // Every face the app uses, so text is ready on the first frame instead of being loaded while the splash is up.
+    ["expo-font", { fonts: ["LibreCaslonText-Regular", "LibreCaslonText-SemiBold", "SourceSans3-Regular", "SourceSans3-Medium", "SourceSans3-SemiBold", "SourceSans3-Bold"].map(name => `./assets/fonts/${name}.ttf`) }],
     // The app never asks for Face ID or Reminders, so neither prompt text is declared.
     ["expo-secure-store", { faceIDPermission: false }],
     ["expo-camera", { cameraPermission: "OutClass uses the camera to scan check-in codes and to take your profile photo.", microphonePermission: false, recordAudioAndroid: false }],

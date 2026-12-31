@@ -36,7 +36,7 @@ function StepLink({ label, href }: { label: string; href: string }) {
 export function DecisionTotals({ state, onRetry }: { state: OverviewSummaryState<ScopedTargetSummary>; onRetry: () => void }) {
   if (state.kind === "choose") return <p className="text-sm text-muted-foreground">Choose a round to see its decisions and target.</p>;
   if (state.kind === "loading") return <LoadingState label="Loading decisions…" layout="rows" rows={1} />;
-  if (state.kind === "denied") return <p className="text-sm text-muted-foreground">Decision totals aren’t available with your access.</p>;
+  if (state.kind === "denied") return <p className="text-sm text-muted-foreground">You don’t have access to decision totals.</p>;
   if (state.kind === "failed") return <div role="alert" className="space-y-2"><p className="text-sm">Decision totals could not be loaded.</p><Button variant="outline" size="sm" onClick={onRetry}>Retry</Button></div>;
   const { value } = state;
   return <>
@@ -139,7 +139,7 @@ export function DecideOverview({ clubId, member, access, rows, failed, onRetry, 
     {(showSends || canLetters) ? <Panel as="section" aria-labelledby="decide-overview-letters" className="oc-workspace-stack">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="decide-overview-letters" className="oc-section-heading">Decision letters</h2>{access.canSend && <StepLink label="Open Send" href={stepHref("letters")} />}</div>
       {showSends && (letterCounts.kind === "loading" ? <LoadingState label="Loading decision letters…" layout="rows" rows={1} />
-        : letterCounts.kind === "denied" ? <p className="text-sm text-muted-foreground">Letter counts aren’t available with your access.</p>
+        : letterCounts.kind === "denied" ? <p className="text-sm text-muted-foreground">You don’t have access to letters.</p>
         : letterCounts.kind === "failed" ? <div role="alert" className="space-y-2"><p className="text-sm">Decision letters could not be loaded.</p><Button variant="outline" size="sm" onClick={reloadCounts}>Retry</Button></div>
         : letterCounts.kind === "ready" ? <dl className="m-0 grid grid-cols-2 gap-4 sm:max-w-sm" aria-label="Applicants by letter status"><Figure label="Ready to send" value={letterCounts.value.ready} /><Figure label="Sent" value={letterCounts.value.sent} /></dl> : null)}
       {canLetters && (!templates ? <LoadingState label="Loading letter templates…" layout="rows" rows={1} />

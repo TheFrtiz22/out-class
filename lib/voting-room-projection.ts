@@ -22,6 +22,8 @@ export function undoableDecision(s:UndoRoom,receipt:unknown):UndoableDecision|nu
 import { roundTargetSummary, sessionTargetSummary } from "@/lib/voting-target-summary";
 export type LiveRoom=Prisma.VotingSessionGetPayload<{include:typeof import("@/utils/voting-room").roomInclude}>;
 type RoomOutcomes=Prisma.VotingSessionGetPayload<{include:typeof import("@/utils/voting-room").roomOutcomeInclude}>;
+/** A viewer's read may hold only some ballots of an entry, with the counts in `tally` (utils/voting-room.ts loadVotingRoomForViewer). */
+type CountedRoom=Omit<LiveRoom,"passes">&{passes:(Omit<LiveRoom["passes"][number],"candidates">&{candidates:(LiveRoom["passes"][number]["candidates"][number]&{tally?:ReturnType<typeof roomTally>})[]})[]};
 type RoomAccess=Pick<LiveRoom,"leaderMemberIds"|"participants"|"presentationOptions">;
 type Member={id:string}&NonNullable<Parameters<typeof hasPermission>[0]>;
 export function roomAuthority(s: RoomAccess, m: Member, anonymous: boolean) {
@@ -42,12 +44,12 @@ export function roomRosterIds(s: { presentationOptions: unknown; participants: {
 export function onRoomRoster(s: Parameters<typeof roomRosterIds>[0], memberId: string) {
   return roomRosterIds(s).includes(memberId);
 }
-export function requireRoomLeader(s: LiveRoom, m: Member, capability: ClubPermission) {
+export function requireRoomLeader(s: Pick<LiveRoom,"leaderMemberIds">, m: Member, capability: ClubPermission) {
   if (!s.leaderMemberIds.includes(m.id) || !hasPermission(m, capability) || !hasPermission(m,"decisions.start")) throw Error("Current session leadership permission required.");
 }
 /** A deliberate projection: no other member's ballot or open tally leaves the server. */
 /** `round.final`: no later non-archived round exists, so passing admits (class size) rather than advances. */
-export function projectVotingRoom(s: LiveRoom, m: Member, anonymous: boolean, round: { name: string; final: boolean } | null = null) {
+export function projectVotingRoom(s: CountedRoom, m: Member, anonymous: boolean, round: { name: string; final: boolean } | null = null) {
   const permissions = roomAuthority(s,m,anonymous), outcomes = roomOutcomes(s);
   return {
     meeting:(()=>{const m=meetingDetails((s.presentationOptions as {meeting?:unknown})?.meeting);if(!m)return null;const {announcedUserIds,...visible}=m;return {...visible,announced:announcedUserIds.length>0};})(),
@@ -68,7 +70,7 @@ export function projectVotingRoom(s: LiveRoom, m: Member, anonymous: boolean, ro
         // covers decisions with no ballot; the override fallback covers decisions made after ballots were
         // cast (the flag stays false there) and rows confirmed before 20261109150000.
         withoutVote:c.withoutVote||(!!c.override&&c.override===c.confirmedDecision),ownBallot:own?{choice:publicChoice(own.decision),revision:own.revision}:null,
-        ...(closed?{totals:roomTally(c)}:{})};
+        ...(closed?{totals:c.tally??roomTally(c)}:{})};
     })})),
   };
 }

@@ -111,7 +111,7 @@ test("⌘K offers every rail destination once and no removed page", () => {
 
 test("Public profile: the roster count is a suggestion and never remounts the editor (edits in progress survive)", () => {
   const settings = fs.readFileSync("components/club-profile-settings.tsx", "utf8")
-  assert.match(settings, /<ClubProfileEditor clubId=\{clubId\} key=\{clubId\} rosterCount=\{rosterCount\}/)
+  assert.match(settings, /<ClubProfileEditor actions=\{[^\n]+?\} clubId=\{clubId\} key=\{clubId\} rosterCount=\{rosterCount\}/)
   assert.doesNotMatch(settings, /rosterCount \?\? ""\}`|withRosterCount/)
   const editor = fs.readFileSync("components/clubs/club-profile-editor.tsx", "utf8")
   assert.match(editor, /placeholder=\{rosterCount != null \? String\(rosterCount\) : undefined\}/)

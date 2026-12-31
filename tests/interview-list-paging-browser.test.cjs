@@ -46,7 +46,7 @@ test('browser: Load more pages leadership lists by keyboard, moves focus to the 
   await page.getByRole('button',{name:'Close resumé',exact:true}).click();
   // Not found within the cap: a calm notice instead of silent failure.
   await page.goto(`${f.base}/club/club/workspace?section=recruitment&tool=reviews&fixtureRows=400&reviewId=review-missing`);
-  await page.getByRole('status').filter({hasText:'Load more to find this review.'}).waitFor();
+  await page.getByRole('status').filter({hasText:'That review is older. Load more to find it.'}).waitFor();
   await page.getByText('Showing 250 of 402',{exact:true}).waitFor();
   await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal scroll on mobile');
   assert.deepEqual(errors,[]);

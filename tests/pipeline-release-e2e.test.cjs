@@ -6,6 +6,9 @@ const { Actor,readConfig }=require('./helpers/onboarding-e2e.cjs'),{ load }=requ
 const configFile=process.env.OUTCLASS_ONBOARDING_E2E_CONFIG;
 const { decodeWorkspaceData }=load('lib/workspace-wire.ts'),{ pagePipeline,completePipelineSelection }=load('lib/pipeline-page.ts');
 
+// List rows leave out written content; opening an applicant reads it. Every other field must equal the full detail.
+const listRow=({answers,bookings,anonymousReviewText,student:{studentProfile,...student},...row})=>{const {bio,experiences,...profile}=studentProfile??{};return {...row,student:{...student,studentProfile:studentProfile?profile:null}};};
+
 test('all four cohorts retain complete canonical counts, filters, ranking, details and voting selections',{skip:!configFile,timeout:240000},async t=>{
  const config=readConfig(configFile),root=path.dirname(configFile);
  for(const size of [1,100,1000,5000])await t.test(String(size),async()=>{
@@ -21,9 +24,11 @@ test('all four cohorts retain complete canonical counts, filters, ranking, detai
    assert.equal(full.applications.length,size);assert.equal(first.page.total,size);assert.equal(first.applications.length,Math.min(100,size));assert.equal(first.coverage.complete,size<=100);
    for(const query of [{},{query:'Scale Student 01000'},{query:'Student 000'},{major:'Economics'},{review:'unreviewed'},{review:'mine'},{sort:'score',descending:true},{sort:'year'},{sort:'round'},{roundId:full.rounds[1].id},{mode:'decisions',decisionGroup:'accepted'},{roundId:full.rounds[0].id}]){
     const page=await read('pipelinePage',query),canonical=pagePipeline(full,query,member.id,member.userId,page.page.scope);
-    assert.deepEqual(page.applications,canonical.applications,'full authorized details, not a partial summary');assert.deepEqual(page.page,canonical.page);assert.deepEqual(page.facets,canonical.facets);
+    assert.deepEqual(page.applications,canonical.applications.map(listRow),'every authorized list field, without written content');assert.deepEqual(page.page,canonical.page);assert.deepEqual(page.facets,canonical.facets);
     assert.deepEqual(await read('pipelineSelection',query),completePipelineSelection(full,query,member.id,member.userId));
    }
+   const opened=full.applications[0];assert.ok(opened.answers.length&&opened.student.studentProfile.bio,'fixture has written content');
+   assert.deepEqual((await read('pipeline',{applicationId:opened.id})).applications,[opened],'opening an applicant returns the full authorized details');
    const seen=[...first.applications.map(a=>a.id)];let page=first;
    while(page.page.next){page=await read('pipelinePage',{cursor:page.page.next});seen.push(...page.applications.map(a=>a.id));assert.ok(page.applications.length<=100);}
    assert.equal(seen.length,size);assert.equal(new Set(seen).size,size);

@@ -32,6 +32,7 @@ import * as interviewGrants from "@/actions/organization-members"
 import * as interviewKits from "@/actions/interview-kits"
 import * as collaboration from "@/actions/interview-collaboration"
 import * as interviewTimer from "@/actions/interview-timer"
+import { fetchInterviewChat, postInterviewChatMessage } from "@/lib/interview-chat-client"
 import * as meetingsApi from "@/actions/meetings"
 import * as meetingAttendanceApi from "@/actions/meeting-attendance"
 import * as apps from "@/actions/applications"
@@ -141,6 +142,7 @@ export const getAssignedInterviewRooms = adapt((...args: Parameters<typeof inter
 export const resolveInterviewRoomEntry = adapt(interviewEntry.resolveInterviewRoomEntry, "resolveInterviewRoomEntry")
 export const getEarlierInterviewReviews = adapt(interviewKits.getEarlierInterviewReviews, "getEarlierInterviewReviews")
 export const getInterviewRoundScore = adapt(interviewKits.getInterviewRoundScore, "getInterviewRoundScore")
+export const getImportedScores = adapt(interviewKits.getImportedScores, "getImportedScores")
 export const getInterviewCollaboration = adapt(collaboration.getInterviewCollaboration, "getInterviewCollaboration")
 export const selectSharedInterviewQuestion = adapt(collaboration.selectSharedInterviewQuestion, "selectSharedInterviewQuestion")
 export const leaveInterviewCollaboration = adapt(collaboration.leaveInterviewCollaboration, "leaveInterviewCollaboration")
@@ -148,6 +150,8 @@ export const dismissInterviewInvitation = adapt(collaboration.dismissInterviewIn
 export const prepareInterviewAdvance = adapt(collaboration.prepareInterviewAdvance, "prepareInterviewAdvance")
 export const confirmInterviewAdvance = adapt(collaboration.confirmInterviewAdvance, "confirmInterviewAdvance")
 export const controlInterviewTimer = adapt(interviewTimer.controlInterviewTimer, "controlInterviewTimer")
+export const sendInterviewChatMessage = adapt(postInterviewChatMessage, "sendInterviewChatMessage")
+export const getInterviewChat = adapt(fetchInterviewChat, "getInterviewChat")
 export const saveInterviewKit = adapt(interviewKits.saveInterviewKit, "saveInterviewKit")
 export const openInterviewSession = adapt(interviewKits.openInterviewSession, "openInterviewSession")
 export const saveInterviewSession = adapt(interviewKits.saveInterviewSession, "saveInterviewSession")

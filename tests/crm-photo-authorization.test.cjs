@@ -159,7 +159,7 @@ for (const reader of ['getClubPipeline', 'getClubPipelineList', 'getClubPipeline
 test('summary database allowlist excludes detail/offer/member content and reads only submitted reviews',async()=>{
  const f=fixture();await f.crm.getClubPipelineList(clubId);const selected=f.state.pipelineSelect;
  assert.deepEqual(Object.keys(selected).sort(),['evaluations','id','importedScores','interviewAssignments','round','roundId','status','student','studentId']);
- assert.deepEqual(selected.importedScores,{select:{id:true,roundId:true,score:true}});
+ assert.deepEqual(selected.importedScores,{select:{id:true,roundId:true,score:true,reviewerMemberId:true}});
  assert.deepEqual(selected.evaluations,{where:{submittedAt:{not:null}},select:{interviewerId:true,roundId:true,submittedAt:true,score:true}});
  assert.deepEqual(selected.interviewAssignments,{where:{revokedAt:null},select:{memberId:true,roundId:true,member:{select:{status:true,alumniSince:true,isOwner:true,permissions:true}}}});
  assert.deepEqual(selected.student.select.studentProfile.select,{firstName:true,lastName:true,major:true,gradYear:true,transferStudent:true,gpa:true,satScore:true,actScore:true,scholarStatus:true});
@@ -186,7 +186,11 @@ test('narrow database summaries match canonical full privacy across viewer, prof
   f.app.interviewAssignments=[{roundId,memberId:id(7),member},{roundId,memberId:id(9),member:{...member,status:'SUSPENDED'}},{roundId:id(99),memberId:id(7),member}];
   f.app.evaluations=[{roundId,interviewerId:id(7),submittedAt:submitted?new Date():null,score:8},{roundId,interviewerId:id(8),submittedAt:new Date(),score:6},{roundId:id(99),interviewerId:id(8),submittedAt:new Date(),score:9}];
   const canonical=project(await f.crm.getClubPipeline(clubId));assert.deepEqual(await f.crm.getClubPipelineList(clubId),canonical);
-  assert.deepEqual((await f.crm.getClubPipelinePage(clubId)).applications,(await f.crm.getClubPipeline(clubId)).applications);comparisons++;
+  // A page row is the canonical detail without its written content, which is never read for a list.
+  const withoutWriting=({answers,bookings,anonymousReviewText,student,...row})=>{const {bio,experiences,...studentProfile}=student.studentProfile??{};return {...row,student:{...student,studentProfile:student.studentProfile&&studentProfile}};};
+  const page=await f.crm.getClubPipelinePage(clubId);
+  if(page.applications.length){assert.ok(!('answers' in f.state.pipelineQuery)&&!('bookings' in f.state.pipelineQuery));assert.deepEqual(f.state.pipelineQuery.student,{include:{studentProfile:{omit:{bio:true}}}});}
+  assert.deepEqual(page.applications,(await f.crm.getClubPipeline(clubId)).applications.map(withoutWriting));comparisons++;
  }
  assert.equal(comparisons,128);
 });

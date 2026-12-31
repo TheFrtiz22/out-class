@@ -5,14 +5,14 @@ import { joinFacts } from "@/lib/join-facts"
 import { StatusPill } from "@/components/ui/status-pill"
 import { PreviouslyAppliedBadge } from "@/components/previously-applied-badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import type { getClubPipeline } from "@/lib/workspace-api"
+import type { getClubPipelinePage } from "@/lib/workspace-api"
 import type { ApplicantSort } from "@/lib/live-applicant-sorting"
 import { stagedIsStale, stagedLabel, type StagedDecisionView } from "@/lib/staged-decisions"
 import { formatAverage, scoredEvaluationsLabel } from "@/lib/interview-review-summary"
 import { defaultProfileFieldVisibility, type ProfileFieldVisibility } from "@/lib/profile-field-visibility"
 import { scholarSummary } from "@/lib/scholar-status"
 
-type Pipeline = Awaited<ReturnType<typeof getClubPipeline>>
+type Pipeline = Awaited<ReturnType<typeof getClubPipelinePage>>
 type Candidate = Pipeline["applications"][number]
 type Props = { votingSelection?: {ids:string[];toggle:(id:string)=>void}; applicants: Candidate[]; rounds: Pipeline["rounds"]; open: (app: Candidate) => void; compact: boolean; name: (app: Candidate) => string; sort?: ApplicantSort; descending?: boolean; sortBy?: (key: ApplicantSort) => void; profileFields?: ProfileFieldVisibility; staged?: ReadonlyMap<string, StagedDecisionView>; showScholar?: boolean }
 /** The photo URL is the server-authorized CRM source; anonymous rows and clubs that hide photos get none. */
@@ -34,7 +34,7 @@ function Rating({ app }: { app: Candidate }) {
   // Nobody is assigned to review yet (e.g. an interview not held): "0/0 reviews" says nothing.
   if (summary.average === null && !summary.required && !summary.submitted) return <span className="oc-dt-muted" title="No reviews yet">Not scored yet</span>
   const detail = `${summary.average === null ? `${summary.submitted} of ${summary.required} reviews submitted` : `Average of ${scoredEvaluationsLabel(summary.submitted, summary.imported)}`}${summary.provisional ? " · Provisional" : ""}`
-  return <span title={detail}>{summary.average === null ? <span className="oc-dt-muted">{summary.submitted}/{summary.required} reviews</span> : <><strong className="font-semibold">{formatAverage(summary.average)}</strong><span className="oc-dt-muted"> /10{summary.provisional ? "*" : ""}</span></>}<span className="sr-only"> · {detail}</span></span>
+  return <span title={detail}>{summary.average === null ? <span className="oc-dt-muted">{summary.submitted}/{summary.required} reviews</span> : <><strong className="font-semibold">{formatAverage(summary.average)}</strong><span className="oc-dt-muted"> /10{summary.provisional ? "*" : ""}</span></>}{!!summary.imported && <span className="oc-dt-muted" aria-hidden="true"> · {summary.imported} imported</span>}<span className="sr-only"> · {detail}</span></span>
 }
 export const applicantSortOptions: { key: ApplicantSort; label: string }[] = [{ key: "name", label: "Name" }, { key: "year", label: "Class year" }, { key: "round", label: "Round" }, { key: "gpa", label: "GPA" }, { key: "sat", label: "SAT" }, { key: "act", label: "ACT" }, { key: "score", label: "Rating" }, { key: "status", label: "Status" }, { key: "scholar", label: "Scholars first" }]
 const anonymous = (app: Pick<Candidate, "studentId">) => app.studentId.startsWith("anonymous-")

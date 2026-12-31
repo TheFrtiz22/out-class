@@ -23,10 +23,9 @@ export function RevealApplicant({
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   return (
-    <ActionWorkflow title="Authorized identity reveal" description="Reveal identity only with a recorded reason. Other reviewers remain in anonymous mode." trigger="Authorized identity reveal" presentation="sheet"><div data-saving={busy}>
+    <ActionWorkflow title="Authorized identity reveal" description="Give a reason. Other reviewers still can’t see the name." trigger="Authorized identity reveal" presentation="sheet"><div data-saving={busy}>
       <p className="my-3 text-sm">
-        This explicit exception is recorded in the audit log. Other reviewers
-        remain in anonymous mode.
+        This is recorded in the audit log.
       </p>
       {!revealed ? (
         <form
@@ -101,10 +100,7 @@ export function RevealApplicant({
                 Prepare anonymous evaluation content
               </label>
               <p className="text-sm">
-                Copy relevant essay passages and experience facts. Remove names,
-                organizations or unique details that reveal identity, links,
-                contact information, and filenames. This is manual editorial
-                review, not automatic resumé redaction.
+                Copy useful passages and facts. Remove names, organizations, links, contact details and anything else that identifies them. Nothing is removed for you.
               </p>
               <Textarea
                 id={`packet-${applicationId}`}

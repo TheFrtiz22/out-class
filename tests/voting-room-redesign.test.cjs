@@ -24,7 +24,7 @@ test('light and dark projector text meets 4.5:1 on the slide background',()=>{
  // Dark: foreground, muted text and the accent (scholar status, target reached) on #0f1c2b.
  for(const fg of ['f6f5f1','b0c1cc','f3a274'])assert.ok(ratio(fg,'0f1c2b')>=4.5,`dark ${fg}`);
  // Light: UVA Blue, muted text and the small-text accent on the cream canvas.
- for(const fg of ['232d4b','52606d','a04d00'])assert.ok(ratio(fg,'f6f5f1')>=4.5,`light ${fg}`);
+ for(const fg of ['232d4b','52606d','a04d00'])assert.ok(ratio(fg,'efede6')>=4.5,`light ${fg}`);
 });
 
 test('round tracker counts: the whole round, each applicant once, and the target marker',()=>{
@@ -70,6 +70,17 @@ test('slide model: every enabled field in full, nothing cut, no details button n
  // Two balanced, ordered columns; one note gets the full width.
  const cols=model.balanceColumns(m.notes);assert.equal(cols.length,2);assert.deepEqual(cols.flat().map(n=>n.key),m.notes.map(n=>n.key));
  assert.equal(model.balanceColumns([m.notes[0]]).length,1);
+});
+
+test('slide model: a thought budget cuts only long interviewer thoughts and says so; without one everything is whole',()=>{
+ const words=(m,key)=>m.notes.find(n=>n.key===key).paragraphs.map(p=>p.text);
+ const whole=model.slideModel(data(),{projector:true}),cut=model.slideModel(data(),{projector:true,thoughtChars:400});
+ assert.equal(whole.shortened,undefined);assert.equal(words(whole,'finalInterviewThoughts')[0],longThought);
+ assert.equal(cut.shortened,true);const [long,short]=words(cut,'finalInterviewThoughts');
+ assert.ok(long.length<=400&&long.endsWith('…')&&longThought.startsWith(long.slice(0,-1)),'cut at a word, with an ellipsis');
+ assert.equal(short,'Strongest fit answer of the day.','a short thought is whole');
+ assert.deepEqual(words(cut,'resumeHighlight'),words(whole,'resumeHighlight'),'other fields are never cut');
+ assert.equal(model.slideModel(data(),{projector:true,thoughtChars:5000}).shortened,undefined);
 });
 
 test('slide model: scholar status only when the server returned it for a requested field',()=>{

@@ -30,7 +30,7 @@ export function ReviewRubricSettings({ clubId }: { clubId: string }) {
     getReviewRubric(clubId).then(result => { if (!current) return; const next = toRows(result.rubric.categories); setRows(next); setSaved(JSON.stringify(next)) }).catch(() => { if (current) setFailed(true) })
     return () => { current = false }
   }, [clubId])
-  if (failed) return <p role="alert" className="text-sm">Grading categories couldn’t be loaded. Your access may have changed.</p>
+  if (failed) return <p role="alert" className="text-sm">Couldn’t load grading categories. Your access may have changed.</p>
   if (!rows) return <LoadingState label="Loading grading categories…" layout="form" rows={3} />
   const dirty = JSON.stringify(rows) !== saved
   const update = (index: number, patch: Partial<Row>) => setRows(rows.map((row, i) => i === index ? { ...row, ...patch } : row))
@@ -46,7 +46,7 @@ export function ReviewRubricSettings({ clubId }: { clubId: string }) {
   return <section className="space-y-4" aria-labelledby="grading-settings-heading" data-unsaved={dirty || undefined}>
     <div className="space-y-1">
       <h3 id="grading-settings-heading" className="oc-card-heading">Grading categories</h3>
-      <p className="text-sm text-muted-foreground">Reviewers can score any of these; none is required. The overall is the average, out of 10, and a reviewer can edit it. With no categories, reviewers only Advance, Hold or Reject.</p>
+      <p className="text-sm text-muted-foreground">Reviewers score any of these. The overall is the average out of 10, and they can edit it.</p>
     </div>
     {rows.length ? <ol className="space-y-2">
       {rows.map((row, index) => <li key={row.id} className="flex flex-wrap items-end gap-2">
@@ -71,6 +71,6 @@ export function ReviewRubricSettings({ clubId }: { clubId: string }) {
       <Button size="sm" disabled={busy || !dirty} onClick={() => void save()}>{busy ? "Saving…" : "Save categories"}</Button>
       {message && <p role="status" className="text-sm">{message}</p>}
     </div>
-    <p className="text-xs text-muted-foreground">Changes apply to new grades. Submitted grades keep the categories they were scored on.</p>
+    <p className="text-xs text-muted-foreground">Changes apply to new grades only.</p>
   </section>
 }

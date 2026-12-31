@@ -248,7 +248,7 @@ export function EditStudentProfileDialog({
                     <p className="text-xs text-muted-foreground">Your photo saves with your other changes.</p>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Your computing ID is managed by your university account.
+                    Your university sets this.
                   </p>
                 </>
               )}
@@ -272,7 +272,7 @@ export function EditStudentProfileDialog({
                   </div>
                   {field("highSchool", "High school (optional)")}
                   <div className="grid gap-4 sm:grid-cols-2">{([["gender", "Gender", genderValues], ["pronouns", "Pronouns", pronounValues]] as const).map(([key, label, values]) => <div className="space-y-2" key={key}><Label htmlFor={`profile-${key}`}>{label}</Label><NativeSelect id={`profile-${key}`} className="w-full" value={draft[key] ?? ""} onChange={e => setDraft({ ...draft, [key]: e.target.value || null })}><option value="">Not provided</option>{values.map(v => <option key={v}>{v}</option>)}</NativeSelect></div>)}</div>
-                  <p className="text-xs text-muted-foreground">Clubs see your gender only when they turn it on for a round. Pronouns and high school stay on your profile.</p>
+                  <p className="text-xs text-muted-foreground">Clubs see your gender only if they turn it on for a round.</p>
                   <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={draft.transferStudent} onChange={e => setDraft({ ...draft, transferStudent: e.target.checked })} />Transfer student</label>
                   <fieldset className="space-y-3"><legend className="text-sm font-medium">Are you a scholar?</legend>
                     <NativeSelect aria-label="Are you a scholar?"  value={scholarYes ? "yes" : draft.scholarStatus ? "no" : ""} onChange={e => { setScholarYes(e.target.value === "yes"); setDraft({ ...draft, scholarStatus: e.target.value === "no" ? { selections: ["NOT_APPLICABLE"], other: "" } : null }) }}><option value="">Not provided</option><option value="yes">Yes</option><option value="no">No</option></NativeSelect>
@@ -314,8 +314,7 @@ export function EditStudentProfileDialog({
               {section === "experience" && (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    Include internships, research, projects, or leadership. Add your most recent
-                    work first; dates are displayed as you enter them.
+                    Add jobs, research, projects or leadership. Newest first.
                   </p>
                   {draft.experiences.map((experience, index) => (
                     <fieldset key={index} className="space-y-3 border-b border-border pb-5">
@@ -399,7 +398,7 @@ export function EditStudentProfileDialog({
                     value={draft.phone || ""}
                     onChange={(event) => setDraft((current) => (current ? { ...current, phone: event.target.value } : current))}
                   />
-                  <p id="profile-phone-note" className="text-xs text-muted-foreground">Required to apply. Clubs call applicants they accept; only a club that accepts you sees it.</p>
+                  <p id="profile-phone-note" className="text-xs text-muted-foreground">Required to apply. Only a club that accepts you sees it.</p>
                 </div>
               )}
               {section === "links" && (
@@ -423,7 +422,7 @@ export function EditStudentProfileDialog({
                     <Button type="button" variant="outline" data-file-picker="resume" onClick={() => resumeInput.current?.click()}><Upload className="size-4" aria-hidden="true" />Upload resumé</Button>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    Uploads save as you go. Clear the resumé URL to remove the attachment.
+                    Clear the link to remove your resumé.
                   </p>
                 </>
               )}

@@ -134,20 +134,15 @@ async function signIn(browser, role) {
 }
 /**
  * First-run tutorial ("Your OutClass guide"): captured once, then skipped as a student would (the skip is saved to the
- * account). Skipping leaves a "Tutorial help" chip above the dock; it is captured once and then hidden with its own
- * close button (remembered in this browser only) so it does not cover every later screen.
+ * account). The account menu's "Tutorial help" opens it again.
  */
 async function firstRunGuide(page, name) {
-  const skip = button(page, "Skip", true), hide = button(page, "Hide Tutorial help", true);
-  await skip.or(hide).first().waitFor({ timeout: 20000 }).catch(() => {});
+  const skip = button(page, "Skip", true);
+  await skip.waitFor({ timeout: 20000 }).catch(() => {});
   if (await skip.count()) {
     if (name) await view(page, name, ".viewport");
     await tap(skip, 2000);
     console.log("first-run gate: tutorial walkthrough skipped");
-  }
-  if (await hide.count()) {
-    if (name) await view(page, `${name}-help-chip`, ".viewport");
-    await tap(hide, 600);
   }
 }
 
@@ -167,14 +162,12 @@ const screens = [
   ["11-tasks", "student", async page => { await go(page, "/clubs/tasks"); await full(page, "11-tasks"); await tap(page.getByRole("combobox", { name: "Status" })); await view(page, "11b-tasks-status-menu"); await escape(page); await tap(page.getByRole("combobox", { name: "Group by" })); await view(page, "11c-tasks-group-menu"); await escape(page); }],
   ["12-task-detail", "student", async page => { await go(page, "/clubs/tasks"); await tap(button(page, /Complete new member onboarding/), 2500); await settle(page); await overlay(page, "12-task-detail"); }],
   ["02-guide-replay", "student", async page => {
-    // The guide only opens by itself on a first sign-in. On later runs, reopen it from its own "Tutorial help" chip, capture, skip again.
+    // The guide only opens by itself on a first sign-in. On later runs, reopen it from the account menu, capture, skip again.
     if (results.some(name => name.startsWith("02-home-first-run-guide.viewport"))) return;
     await go(page, "/home");
     await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("outclass:tutorial-dismissed")).forEach(key => localStorage.removeItem(key)));
     await go(page, "/home");
-    const help = button(page, "Tutorial help", true); await help.waitFor({ timeout: 20000 });
-    if (!fs.existsSync(path.join(OUT, "02-home-first-run-guide-help-chip.viewport.png"))) await view(page, "02-home-first-run-guide-help-chip", ".viewport");
-    await tap(help, 2500); await button(page, "Skip", true).waitFor({ timeout: 15000 });
+    await tap(button(page, /^Account menu/)); await tap(page.getByRole("menuitem", { name: "Tutorial help" }), 2500); await button(page, "Skip", true).waitFor({ timeout: 15000 });
     await firstRunGuide(page, "02-home-first-run-guide");
   }],
   // Explore tab

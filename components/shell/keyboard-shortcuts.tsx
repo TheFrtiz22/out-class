@@ -22,7 +22,7 @@ export function KeyboardShortcuts() {
     <DialogContent className="sm:max-w-md">
       <DialogHeader>
         <DialogTitle className="oc-modal-title">Keyboard shortcuts</DialogTitle>
-        <DialogDescription className="sr-only">Shortcuts work when you are not typing in a field.</DialogDescription>
+        <DialogDescription className="sr-only">These work when you’re not typing.</DialogDescription>
       </DialogHeader>
       <div className="space-y-5">
         {keyboardShortcutGroups.map(group => <section key={group.id} aria-labelledby={`shortcuts-${group.id}`}>

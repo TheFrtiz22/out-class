@@ -12,6 +12,7 @@ import { Button, Card, Chip, ClubMark, Divider, EmptyState, ErrorState, Press, S
 import { ApiError, errorMessage } from "~/lib/api";
 import { easternDateTime, easternRange } from "~/lib/eastern";
 import { useApiQuery } from "~/lib/query";
+import { unconfirmed } from "~/lib/saved-screens";
 import { useTheme } from "~/lib/theme";
 import type { Me, Meeting, Membership, TaskWorkspace } from "~/lib/types";
 
@@ -45,7 +46,7 @@ export default function MyClub() {
   return (
     <View style={{ flex: 1 }}>
       <ScreenScroll top={top} onRefresh={refresh} testID="my-club-screen">
-        {me.isPending ? (
+        {(member ? me.isPending : unconfirmed(me)) ? (
           <View style={{ flexDirection: "row", gap: 14, alignItems: "center" }}><Skeleton width={56} height={56} radius={14} /><View style={{ flex: 1, gap: 8 }}><Skeleton width="70%" height={24} /><Skeleton width="40%" /></View></View>
         ) : me.isError && !me.data ? (
           <ErrorState message={errorMessage(me.error)} offline={me.error instanceof ApiError && me.error.offline} onRetry={() => { void refresh(); }} />
@@ -107,7 +108,7 @@ export default function MyClub() {
                     <View key={meeting.id}>
                       {index ? <Divider /> : null}
                       <Press large testID="my-club-meeting" onPress={() => router.push({ pathname: "/meeting/[id]", params: { id: meeting.id } } as never)} accessibilityLabel={`${meeting.title}. ${easternDateTime(meeting.date)}. ${meeting.location}`} accessibilityHint="Open agenda, resources and attendance" style={{ flexDirection: "row", gap: 12, paddingVertical: 14, alignItems: "center" }}>
-                        <CalendarDays size={22} color={colors.brandInk} />
+                        <CalendarDays size={22} color={colors.mutedForeground} />
                         <View style={{ flex: 1, gap: 3 }}>
                           <Text variant="caption">{meeting.audience === "MEMBERS" ? "Members" : "Recruitment / Interest"}{meeting.recap?.trim() ? " · Recap available" : ""}</Text>
                           <Text variant="bodyStrong">{meeting.title}</Text>

@@ -151,8 +151,8 @@ test('settings and authenticated navigation across roles, saves, history and res
     await open(studentPage, '/settings/account');
     assert.ok(!(await studentPage.getByRole('navigation', { name: 'Personal settings', exact: true }).textContent()).includes('Organization settings'));
     await open(studentPage, `/club/${first.id}/workspace?section=settings&setting=application`);
-    await studentPage.getByRole('alert').filter({ hasText: 'This section isn’t available' }).waitFor();
-    assert.equal(await studentPage.getByRole('button', { name: 'Publish application changes' }).count(), 0);
+    await studentPage.getByRole('alert').filter({ hasText: 'You don’t have access to this section.' }).waitFor();
+    assert.equal(await studentPage.getByRole('button', { name: 'Publish' }).count(), 0);
     await assert.rejects(call(student, 'club-settings', 'getApplicationSettings', first.id));
   });
   const leaderPage = await session(leader);
@@ -160,8 +160,8 @@ test('settings and authenticated navigation across roles, saves, history and res
     await open(leaderPage, `/club/${first.id}/workspace?section=settings&setting=application`);
     const openApplications = leaderPage.getByLabel('Applications open', { exact: true });
     await openApplications.uncheck();
-    await leaderPage.getByRole('button', { name: 'Publish application changes', exact: true }).click();
-    await leaderPage.getByText('Application settings saved. Students now see this configuration.', { exact: true }).waitFor();
+    await leaderPage.getByRole('button', { name: 'Publish', exact: true }).click();
+    await leaderPage.getByText('Published. Students see these questions now.', { exact: true }).waitFor();
     assert.equal((await db.club.findUniqueOrThrow({ where: { id: first.id } })).applicationOpen, false);
     assert.equal((await db.club.findUniqueOrThrow({ where: { id: second.id } })).applicationOpen, true);
     await leaderPage.locator('header [data-workspace-kind="leader"] a[aria-haspopup="menu"]').click();
@@ -199,7 +199,7 @@ test('settings and authenticated navigation across roles, saves, history and res
     await page.getByRole('navigation', { name: 'Interviews', exact: true }).getByRole('button', { name: 'Back to my interviews', exact: true }).waitFor();
     assert.equal(await page.getByRole('tablist', { name: 'Interviews' }).count(), 0);
     await open(page, `/club/${first.id}/workspace?section=settings&setting=general`);
-    await page.getByText(/isn’t available with your current access/).first().waitFor();
+    await page.getByText(/You don’t have access to this section/).first().waitFor();
     assert.equal(await page.getByRole('button', { name: 'Publish profile', exact: true }).count(), 0);
     await db.clubMember.update({ where: { userId_clubId: { userId: interviewer.user.id, clubId: first.id } }, data: { permissions: ['interviews.manage'] } });
     await open(page, `/club/${first.id}/workspace?section=recruitment&tool=interviews&interviewTab=schedule`);

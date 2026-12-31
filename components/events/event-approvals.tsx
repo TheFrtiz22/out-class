@@ -250,8 +250,7 @@ export function EventApprovals() {
                     Reject
                   </Button>
                   <p className="text-xs text-muted-foreground">
-                    This decision is audited. Your own club’s submissions
-                    require another administrator.
+                    Another administrator must review your own club’s events.
                   </p>
                 </div>
               )}

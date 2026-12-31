@@ -62,28 +62,32 @@ export function ImportedApplicants({ clubId }: { clubId: string }) {
     setNotice(notice); setError(failure || loadError)
     working.current = false; setBusy(false)
   }
-  /** Students can't submit while applications are closed, so sending then takes a second look. */
+  /** Emails can't be taken back, so Send always says who gets one first. Students can't submit while applications
+   * are closed, so then it says that too. */
   async function send(ids: string[]) {
-    const closed = list && closedApplicationsWarning(list.applications, timeZone)
-    if (closed && !(await confirm({ title: `Send ${plural(ids.length, "claim email")} while applications are closed?`, description: `${closed} The email says so too.`, confirmLabel: "Send anyway" }))) return
+    const closed = list && closedApplicationsWarning(list.applications, timeZone), chosen = (list?.rows ?? []).filter(r => ids.includes(r.id))
+    const only = chosen.length === 1 ? chosen[0] : null, before = chosen.filter(r => r.lastEmailSentAt).length
+    const who = `${only ? `${only.name ? `${only.name} (${only.email})` : only.email} gets an email` : `The ${ids.length} people you selected each get an email`} right away, asking them to check their answers and submit their application. You can’t take it back.`
+    const again = !before ? "" : only ? " They were already emailed before." : ` ${before === ids.length ? "All" : before} of them ${before === 1 ? "was" : "were"} already emailed before.`
+    if (!(await confirm({ title: `Send ${plural(ids.length, "claim email")}${closed ? " while applications are closed" : ""}?`, description: `${closed ? `${closed} The email says so too. ` : ""}${who}${again}`, confirmLabel: closed ? "Send anyway" : `Send ${plural(ids.length, "email")}` }))) return
     await deliver(ids, !!closed)
   }
   const deliver = (ids: string[], sendWhileClosed: boolean) => run(async () => {
     const r = await sendClaims({ clubId, importIds: ids, ...(sendWhileClosed ? { sendWhileClosed } : {}) })
     setSelected(new Set())
     return [r.queued ? `${plural(r.queued, "claim email")} on the way.` : "No emails were sent.",
-      r.skipped ? `${r.skipped} skipped (already sent in the last 15 minutes, sending, or no longer waiting).` : "",
+      r.skipped ? `${r.skipped} skipped (already sent in the last 15 minutes, sending, no longer waiting, or can’t apply again yet).` : "",
       r.limited ? `${r.limited} held back by the hourly limit; send them later.` : ""].filter(Boolean).join(" ")
   })
   async function withdraw(row: Row) {
-    if (!(await confirm({ title: `Withdraw ${row.name || row.email}?`, description: "They won't be able to claim this application. Their answers stay in the club's records.", confirmLabel: "Withdraw application", tone: "danger" }))) return
+    if (!(await confirm({ title: `Withdraw ${row.name || row.email}?`, description: "They can’t claim this application. Your club keeps their answers.", confirmLabel: "Withdraw application", tone: "danger" }))) return
     await run(async () => { await withdrawImported({ clubId, importId: row.id, revision: row.revision }); setOpen(null); return "Application withdrawn." })
   }
 
   if (!list) return error ? <p role="alert" className="text-sm text-destructive">{error}</p> : <p role="status" className="text-sm text-muted-foreground">Loading imported applicants…</p>
   const waiting = list.rows.filter(r => r.status === "PENDING"), claimed = list.rows.filter(r => r.status !== "PENDING")
   const rows = tab === "waiting" ? waiting : claimed
-  const sendable = waiting.filter(r => r.emailStatus !== null && r.emailStatus !== "QUEUED")
+  const sendable = waiting.filter(r => r.emailStatus !== null && r.emailStatus !== "QUEUED" && !r.rejected)
   const closed = list.canImport ? closedApplicationsWarning(list.applications, timeZone) : null
   const unsent = sendable.filter(r => !r.lastEmailSentAt).map(r => r.id)
 
@@ -107,7 +111,7 @@ export function ImportedApplicants({ clubId }: { clubId: string }) {
             <p className="font-medium">{row.name || row.email}</p>
             <p className="text-xs text-muted-foreground">{row.email} · {row.round}{row.submittedAt ? ` · applied ${formatShortDate(row.submittedAt, timeZone)}` : ""}</p>
             <p className="text-xs text-muted-foreground">
-              {row.status === "CLAIMED" ? "Claimed: in the pipeline" : row.status === "ALREADY_APPLIED" ? "Already applied in OutClass: that application is in the pipeline" : emailState(row, timeZone)}
+              {row.status === "CLAIMED" ? "Claimed: in the pipeline" : row.status === "ALREADY_APPLIED" ? "Already applied in OutClass: that application is in the pipeline" : row.rejected ? "Already rejected by your club: can’t apply again until its next recruitment cycle, so they aren’t emailed" : emailState(row, timeZone)}
               {row.appliedSince && " · Applied in OutClass since"}
               {row.score !== null && ` · Score ${row.score}/10`}</p>
           </div>

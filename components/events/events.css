@@ -728,6 +728,27 @@
 }
 
 /* Club Calendar: "Jump to: Meetings · Events" anchors above the two sections. */
-.oc-jump-links { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; color: var(--muted-foreground); font-size: var(--oc-text-small); }
-.oc-jump-links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--primary); font-weight: var(--oc-weight-medium); text-decoration: underline; text-underline-offset: 3px; }
 .oc-calendar-section { scroll-margin-top: 5rem; }
+
+/* Meetings: one bordered list, like the applicant and member tables. */
+.oc-meeting-list { margin: 0; padding: 0; overflow: hidden; list-style: none; border: 1px solid var(--oc-content-edge); border-radius: var(--oc-content-radius); background: var(--oc-content-surface); }
+.oc-meeting-list > li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .75rem; padding-inline-end: 1rem; }
+.oc-meeting-list > li + li { border-top: 1px solid var(--border); }
+@media (hover: hover) { .oc-meeting-list > li:hover { background: var(--oc-content-soft); } }
+.oc-meeting-row { display: flex; align-items: center; gap: .75rem; min-width: 0; padding: .625rem 0 .625rem 1rem; text-align: left; }
+.oc-meeting-row > .oc-date-chip { flex: none; }
+.oc-meeting-row::after { content: ""; position: absolute; inset: 0; }
+.oc-meeting-row:focus-visible { outline: none; }
+.oc-meeting-row:focus-visible::after { outline: 2px solid var(--ring); outline-offset: -2px; }
+.oc-meeting-row h3 { font-size: var(--oc-text-body); font-weight: var(--oc-weight-semibold); line-height: 1.35; }
+.oc-meeting-meta { display: flex; flex-wrap: wrap; column-gap: .375rem; margin: .125rem 0 0; color: var(--muted-foreground); font-size: var(--oc-text-small); }
+.oc-meeting-meta > span { min-width: 0; overflow-wrap: anywhere; }
+.oc-meeting-meta > span + span::before { content: "·"; margin-inline-end: .375rem; }
+.oc-meeting-attendance { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; color: var(--muted-foreground); font-size: var(--oc-text-caption); }
+.oc-meeting-arrow { grid-column: 3; color: var(--muted-foreground); }
+@media (max-width: 640px) {
+  .oc-meeting-list > li:has(.oc-meeting-attendance) { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
+  .oc-meeting-attendance { grid-row: 2; justify-content: flex-start; padding: 0 0 .5rem 4.25rem; }
+  .oc-meeting-attendance .oc-button { margin-inline-start: -.75rem; }
+  .oc-meeting-arrow { grid-column: 2; grid-row: 1; }
+}

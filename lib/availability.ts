@@ -136,11 +136,13 @@ export function today(zone: string) { return localParts(new Date(), zone).date }
 /** Check every minute and both boundaries: partial coverage never staffs a session. */
 export function intervalAvailability(schedule: AvailabilitySchedule | null, start: number, end: number, parts = localParts): AvailabilityState {
   if (!schedule || !Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > 7 * 86400000) return "unknown"
-  let unknown = false
+  // Minutes of one interval are nearly always the same day, so its hours are looked up once per day.
+  let unknown = false, date = "", known = false, ranges: MinuteRange[] = []
   for (let time = start; time < end; time = Math.min(end, Math.floor(time / 60000) * 60000 + 60000)) {
     const p = parts(time, schedule.timezone)
-    if (!dayKnown(schedule, p.date)) unknown = true
-    else if (!dayRanges(schedule, p.date).some(([a, b]) => p.minute >= a && p.minute < b)) return "unavailable"
+    if (p.date !== date) { date = p.date; known = dayKnown(schedule, date); ranges = known ? dayRanges(schedule, date) : [] }
+    if (!known) unknown = true
+    else if (!ranges.some(([a, b]) => p.minute >= a && p.minute < b)) return "unavailable"
   }
   return unknown ? "unknown" : "available"
 }

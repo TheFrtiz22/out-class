@@ -167,7 +167,8 @@ describe("Calendar event types", () => {
     expect(text).toContain("Interest meeting");
     expect(text).toContain("Coffee chat");
     expect(text).not.toMatch(/Interest Meeting|Coffee Chat/);
-    await fireEvent.press(screen.getByTestId("calendar-type-interest-meeting"));
+    await fireEvent.press(screen.getByTestId("calendar-type-more"));
+    await fireEvent.press(screen.getByTestId("calendar-type-sheet-interest-meeting"));
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
     const filtered = screenText(screen.toJSON());
     expect(filtered).toContain("Event 3");

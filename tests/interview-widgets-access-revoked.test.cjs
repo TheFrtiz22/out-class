@@ -17,7 +17,7 @@ function mount(file,api){
  const window={addEventListener:(k,fn)=>k==='focus'&&listeners.add(fn),removeEventListener:(k,fn)=>k==='focus'&&listeners.delete(fn)};
  const document={hidden:false,addEventListener(){},removeEventListener(){}};
  const mod={exports:{}},code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
- new Function('require','module','exports','setInterval','clearInterval','window','document',code)(n=>n==='@/components/time-zone/viewer-time'?{ViewerTime:'ViewerTime'}:n==='react'?react:n==='@/lib/workspace-api'?api:n==='@/lib/action-result'?actionResult:n==='@/actions/score-import'?{removeImportedScore:async()=>({ok:false,error:'Fixture has no server.'})}:n==='@/components/ui/button'?{Button:'Button'}:n==='@/components/icons'?{ChevronRight:'ChevronRight'}:n==='@/components/ui/loading-state'?{LoadingState:'LoadingState'}:n.startsWith('@/lib/')?loadComponent(n.slice(2)+'.ts'):require(n),mod,mod.exports,fn=>{intervals.set(++id,fn);return id},i=>intervals.delete(i),window,document);
+ new Function('require','module','exports','setInterval','clearInterval','window','document',code)(n=>n==='@/components/time-zone/viewer-time'?{ViewerTime:'ViewerTime'}:n==='react'?react:n==='@/lib/workspace-api'?api:n==='@/lib/action-result'?actionResult:n==='@/actions/score-import'?{removeImportedScore:async()=>({ok:false,error:'Fixture has no server.'})}:n==='@/components/imported-scores'?{ImportedScoreList:'ImportedScoreList'}:n==='@/components/ui/button'?{Button:'Button'}:n==='@/components/icons'?{ChevronRight:'ChevronRight'}:n==='@/components/ui/loading-state'?{LoadingState:'LoadingState'}:n.startsWith('@/lib/')?loadComponent(n.slice(2)+'.ts'):require(n),mod,mod.exports,fn=>{intervals.set(++id,fn);return id},i=>intervals.delete(i),window,document);
  return {exports:mod.exports,intervals,listeners,render(component,props){index=0;const t=component(props);while(effects.length)effects.shift()();return t},unmount(){cleanups.forEach(c=>c?.())},poll(){[...intervals.values()].forEach(fn=>fn())}};
 }
 
@@ -53,7 +53,7 @@ test('round score polling refused with ACCESS_REVOKED hands off to the room and 
  const render=()=>m.render(m.exports.RoundScore,{scope,onAccessRevoked:()=>removed.push(1)});
  render();await flush();let t=render();assert.match(text(t),/8/);
  denied=true;m.poll();await flush();t=render();
- assert.equal(removed.length,1);assert.doesNotMatch(text(t),/unavailable/);assert.equal(button(t,'Retry'),undefined);
+ assert.equal(removed.length,1);assert.doesNotMatch(text(t),/Couldn’t load/);assert.equal(button(t,'Retry'),undefined);
  assert.equal(m.intervals.size,0,'polling interval cleared');assert.equal(m.listeners.size,0,'focus refresh removed');
  const before=reads;m.poll();m.listeners.forEach(fn=>fn());await flush();assert.equal(reads,before,'no further reads');assert.equal(removed.length,1);
 });
@@ -64,14 +64,14 @@ test('a round score refusal after unmount is ignored; without a handler the inli
  assert.deepEqual(removed,[]);
  const plain=references({getInterviewRoundScore:async()=>{throw revokedError()}});
  const render=()=>plain.render(plain.exports.RoundScore,{scope});render();await flush();const t=render();
- assert.match(text(t),/Round scores unavailable/);assert.ok(button(t,'Retry'),'leader Submitted reviews keep Retry');
+ assert.match(text(t),/Couldn’t load round scores/);assert.ok(button(t,'Retry'),'leader Submitted reviews keep Retry');
 });
 test('earlier rounds refused with ACCESS_REVOKED hand off to the room; a refusal after the section closed is ignored',async()=>{
  let reads=0,reject=null;const removed=[];
  const m=references({getEarlierInterviewReviews:()=>{reads++;return reject===null?Promise.reject(revokedError()):new Promise((_,r)=>reject=r)}});
  const render=()=>m.render(m.exports.EarlierRounds,{scope,onAccessRevoked:()=>removed.push(1)});
  let t=render();assert.equal(reads,0,'nothing read while closed');button(t,'Earlier rounds').props.onClick();render();await flush();t=render();
- assert.equal(removed.length,1);assert.doesNotMatch(text(t),/Earlier reviews unavailable/);assert.equal(button(t,'Retry'),undefined);
+ assert.equal(removed.length,1);assert.doesNotMatch(text(t),/Couldn’t load earlier reviews/);assert.equal(button(t,'Retry'),undefined);
  assert.equal(m.intervals.size,0);assert.equal(m.listeners.size,0);
  const late=references({getEarlierInterviewReviews:()=>new Promise((_,r)=>reject=r)});const lateRemoved=[];
  const lateRender=()=>late.render(late.exports.EarlierRounds,{scope,onAccessRevoked:()=>lateRemoved.push(1)});
@@ -81,5 +81,5 @@ test('earlier rounds refused with ACCESS_REVOKED hand off to the room; a refusal
 test('earlier rounds without a handler keep the inline message and Retry',async()=>{
  const m=references({getEarlierInterviewReviews:async()=>{throw revokedError()}});
  const render=()=>m.render(m.exports.EarlierRounds,{scope});let t=render();button(t,'Earlier rounds').props.onClick();render();await flush();t=render();
- assert.match(text(t),/Earlier reviews unavailable/);assert.ok(button(t,'Retry'));
+ assert.match(text(t),/Couldn’t load earlier reviews/);assert.ok(button(t,'Retry'));
 });

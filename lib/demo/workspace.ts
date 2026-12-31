@@ -323,6 +323,8 @@ export const getAssignedInterviewRooms: Demo<"getAssignedInterviewRooms"> = demo
 export const resolveInterviewRoomEntry: Demo<"resolveInterviewRoomEntry"> = demoInterviewEntry.resolveInterviewRoomEntry
 export const getEarlierInterviewReviews: Demo<"getEarlierInterviewReviews"> = demoInterviews.getEarlierInterviewReviews
 export const getInterviewRoundScore: Demo<"getInterviewRoundScore"> = demoInterviews.getInterviewRoundScore
+// The demo club has no imported scores.
+export const getImportedScores: Demo<"getImportedScores"> = () => ({ entries: [], canRemove: false })
 export const getInterviewCollaboration: Demo<"getInterviewCollaboration"> = demoCollaboration.getInterviewCollaboration
 export const selectSharedInterviewQuestion: Demo<"selectSharedInterviewQuestion"> = demoCollaboration.selectSharedInterviewQuestion
 export const leaveInterviewCollaboration: Demo<"leaveInterviewCollaboration"> = demoCollaboration.leaveInterviewCollaboration
@@ -330,6 +332,8 @@ export const dismissInterviewInvitation: Demo<"dismissInterviewInvitation"> = de
 export const prepareInterviewAdvance: Demo<"prepareInterviewAdvance"> = demoCollaboration.prepareInterviewAdvance
 export const confirmInterviewAdvance: Demo<"confirmInterviewAdvance"> = demoCollaboration.confirmInterviewAdvance
 export const controlInterviewTimer: Demo<"controlInterviewTimer"> = demoCollaboration.controlInterviewTimer
+export const sendInterviewChatMessage: Demo<"sendInterviewChatMessage"> = demoCollaboration.sendInterviewChatMessage
+export const getInterviewChat: Demo<"getInterviewChat"> = demoCollaboration.getInterviewChat
 export const saveInterviewKit: Demo<"saveInterviewKit"> = demoInterviews.saveInterviewKit
 export const openInterviewSession: Demo<"openInterviewSession"> = demoInterviews.openInterviewSession
 export const saveInterviewSession: Demo<"saveInterviewSession"> = demoInterviews.saveInterviewSession

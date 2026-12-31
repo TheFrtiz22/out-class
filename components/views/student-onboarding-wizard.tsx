@@ -517,7 +517,7 @@ export function StudentOnboardingWizard({
 
   // ── Render ────────────────────────────────────────────────────────────────
 
-  if (isImpersonating && !initialUser) return <p className="p-4">Account registration is unavailable during impersonation. <Link className="underline" href="/home">Open the user’s workspace</Link> to review their existing profile.</p>
+  if (isImpersonating && !initialUser) return <p className="p-4">You can’t create an account while viewing as someone else. <Link className="underline" href="/home">Open their workspace</Link></p>
 
   return (
     <div className={embedded ? "font-sans" : "flex min-h-svh items-center justify-center bg-background px-4 py-10 font-sans"}>
@@ -549,7 +549,7 @@ export function StudentOnboardingWizard({
                   {accountCreated ? "Let’s finish your profile" : embedded ? "Your account" : "Create your account"}
                 </h2>
                 <p className="mt-1.5 text-sm text-muted-foreground">
-                  {accountCreated ? "Review your name below. We’ll help you complete your academics and optional experience next." : "Use your UVA email to get started."}
+                  {accountCreated ? "Check your name. Academics are next." : "Use your UVA email to get started."}
                 </p>
               </div>
 
@@ -604,7 +604,7 @@ export function StudentOnboardingWizard({
                     {...step1Form.register("email")}
                   />
                   <p className="text-xs text-muted-foreground">
-                    {accountCreated ? "Your sign-in email is kept with your account. Invitations are matched using your verified university identity." : "Only @virginia.edu addresses are accepted."}
+                    {accountCreated ? "You sign in with this email." : "Only @virginia.edu addresses are accepted."}
                   </p>
                   {step1Form.formState.errors.email && (
                     <p className="text-control text-red-600">
@@ -720,8 +720,7 @@ export function StudentOnboardingWizard({
                   Academic profile
                 </h2>
                 <p className="mt-1.5 text-sm text-muted-foreground">
-                  Clubs use this to understand your background. GPA and test
-                  scores are optional.
+                  GPA and test scores are optional.
                 </p>
                 {confirmNotice && <p role="status" className="mt-3 text-sm text-muted-foreground">{confirmNotice}</p>}
               </div>
@@ -731,7 +730,7 @@ export function StudentOnboardingWizard({
                   Have a resumé? Fill this in from your PDF
                 </Label>
                 <p className="mt-1 text-control text-muted-foreground">
-                  We read your major, graduation year, scores, phone, LinkedIn and experience. You check everything before saving.
+                  We’ll fill in what we find. You check it before saving.
                 </p>
                 <Input
                   id="onboarding-resume-fill"
@@ -800,7 +799,7 @@ export function StudentOnboardingWizard({
                     {...step3Form.register("phone")}
                   />
                   <p id="phone-note" className="text-control text-muted-foreground">
-                    Clubs call applicants they accept. Only a club that accepts you sees it.
+                    Only a club that accepts you sees it.
                   </p>
                   {step3Form.formState.errors.phone && (
                     <p role="alert" className="text-control text-red-600">
@@ -880,8 +879,7 @@ export function StudentOnboardingWizard({
                   Experience & assets
                 </h2>
                 <p className="mt-1.5 text-sm text-muted-foreground">
-                  Add your LinkedIn and resume to strengthen your profile. Both
-                  are optional, and you can add them later.
+                  Both are optional. You can add them later.
                 </p>
               </div>
 

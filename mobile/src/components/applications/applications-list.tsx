@@ -7,10 +7,11 @@ import { StatusProgress } from "~/components/applications/status-progress";
 import { Header, useHeaderInset } from "~/components/header";
 import { ArrowRight, CalendarDays, FilePenLine } from "~/components/icons";
 import { Text } from "~/components/text";
-import { Button, Card, ClubMark, DOCK_CLEARANCE, EmptyState, ErrorState, Press, Skeleton, SkeletonRows, StatusChip, usePullControl, useScreenGutters } from "~/components/ui";
+import { Button, Card, ClubMark, useDockClearance, EmptyState, ErrorState, Press, Skeleton, SkeletonRows, StatusChip, usePullControl, useScreenGutters } from "~/components/ui";
 import { ApiError, errorMessage } from "~/lib/api";
 import { useApiQuery } from "~/lib/query";
 import { useTabScrollToTop } from "~/lib/scroll-to-top";
+import { useLayoutClass } from "~/lib/layout";
 import { useTheme } from "~/lib/theme";
 import type { ApplicationStageId, ApplicationsView, StudentApplication } from "~/lib/types";
 
@@ -90,7 +91,10 @@ export function ApplicationsList({ tab = false, extra }: { tab?: boolean; extra?
   useTabScrollToTop(list);
   const top = useHeaderInset();
   const insets = useSafeAreaInsets();
+  const clearance = useDockClearance();
   const gutters = useScreenGutters();
+  // Two cards across on iPad and the unfolded Duo. FlatList needs a new key when its column count changes.
+  const columns = useLayoutClass() === "regular" ? 2 : 1;
   const { colors, space } = useTheme();
   const view = useApiQuery<ApplicationsView>("applications.view");
   const [chosen, setChosen] = useState<ApplicationStageId | null>(null);
@@ -111,13 +115,16 @@ export function ApplicationsList({ tab = false, extra }: { tab?: boolean; extra?
     <View style={{ flex: 1 }}>
       <FlatList
         ref={list}
+        key={columns}
+        numColumns={columns}
+        columnWrapperStyle={columns > 1 ? { gap: space.content - 4, alignItems: "flex-start" } : undefined}
         testID="applications-screen"
         style={{ flex: 1, backgroundColor: colors.background }}
-        contentContainerStyle={{ paddingTop: top + space.control, ...gutters.padding, paddingBottom: insets.bottom + (tab ? DOCK_CLEARANCE : 24), gap: space.content - 4 }}
+        contentContainerStyle={{ paddingTop: top + space.control, ...gutters.padding, paddingBottom: insets.bottom + (tab ? clearance : 24), gap: space.content - 4 }}
         contentInsetAdjustmentBehavior="never"
         data={visible}
         keyExtractor={item => item.id}
-        scrollIndicatorInsets={{ top, bottom: tab ? DOCK_CLEARANCE : 0 }}
+        scrollIndicatorInsets={{ top, bottom: tab ? clearance : 0 }}
         refreshControl={pullControl}
         ListHeaderComponent={
           <View style={{ gap: space.content - 4 }}>
@@ -142,7 +149,11 @@ export function ApplicationsList({ tab = false, extra }: { tab?: boolean; extra?
             ) : null}
           </View>
         }
-        renderItem={({ item }) => item.stage === "drafts" ? <DraftCard application={item} alumni={!!data?.alumni} onOpen={() => open(item)} /> : <StatusCard application={item} onOpen={() => open(item)} onAction={() => act(item)} />}
+        renderItem={({ item }) => (
+          <View style={columns > 1 ? { flex: 1, maxWidth: "50%" } : undefined}>
+            {item.stage === "drafts" ? <DraftCard application={item} alumni={!!data?.alumni} onOpen={() => open(item)} /> : <StatusCard application={item} onOpen={() => open(item)} onAction={() => act(item)} />}
+          </View>
+        )}
         ListEmptyComponent={data?.applications.length ? (
           <Card><EmptyState title={`No applications in ${stageLabel}.`} body={stage === "drafts" ? "You have no drafts in progress." : "None of your applications are at this stage right now."} /></Card>
         ) : undefined}

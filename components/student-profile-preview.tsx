@@ -21,7 +21,7 @@ export function StudentProfilePreview({ profile }: { profile: FullStudentProfile
     <DialogContent className="sm:max-w-lg">
       <DialogHeader>
         <DialogTitle>What clubs see</DialogTitle>
-        <DialogDescription>Reviewers see these details when you apply. Each club chooses which ones it shows.</DialogDescription>
+        <DialogDescription>What clubs can see when you apply.</DialogDescription>
       </DialogHeader>
       <section aria-label="Profile as clubs see it" className="space-y-3 rounded-lg border p-4">
         <div className="flex items-center gap-3">
@@ -30,7 +30,7 @@ export function StudentProfilePreview({ profile }: { profile: FullStudentProfile
         </div>
         <ApplicantProfileFacts profile={view} fields={everyClubField} resume={resume ? <a href={resume} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">Resumé<span className="sr-only"> (opens in a new tab)</span></a> : undefined} />
       </section>
-      <p className="text-xs text-muted-foreground">Gender appears only when a club turns it on for a round. Your phone number goes only to a club that accepts you.</p>
+      <p className="text-xs text-muted-foreground">Gender shows only if a club asks for it. Your phone number goes only to a club that accepts you.</p>
     </DialogContent>
   </Dialog>
 }

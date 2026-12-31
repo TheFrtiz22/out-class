@@ -23,12 +23,12 @@ test('hosted voting reads retain authorization when projection latency exceeds P
  assert.equal(reads,8);
  h.members[0].permissions=[];await assert.rejects(room.getLiveVotingRoom(h.scope),/Denied/);
 });
-test('canonical voting display keeps repeatable-read isolation and bounds only session reads',async()=>{
+test('canonical display keeps repeatable-read isolation, with the review budget outside a session and the voting budget in one',async()=>{
  const seen=[],prisma={$transaction:async(_work,options)=>{seen.push(options);if(options.timeout!==undefined&&(options.timeout<6000||options.timeout>30000))throw Error('Invalid hosted read budget');return {};}};
  const api=load('actions/applicant-intelligence.ts',{'@/utils/prisma':{prisma},'@/utils/auth':{requireClubPermission:async()=>({user:{id:'synthetic'},membership:{id:'member'}})}});
  const {sessionId,apps}=require('./helpers/voting-room-harness.cjs');
  await api.getApplicantDisplay({clubId,applicationId:apps[0]});
  await api.getApplicantDisplay({clubId,applicationId:apps[0],sessionId});
- assert.deepEqual(seen[0],{isolationLevel:'RepeatableRead'});
+ assert.deepEqual(seen[0],{isolationLevel:'RepeatableRead',maxWait:10000,timeout:20000});
  assert.deepEqual(seen[1],{isolationLevel:'RepeatableRead',maxWait:5000,timeout:30000});
 });

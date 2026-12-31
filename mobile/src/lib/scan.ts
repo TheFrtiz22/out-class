@@ -45,10 +45,29 @@ async function destination(path: string): Promise<ScanOutcome> {
   return route ? { kind: "navigate", route } : { kind: "web", href: path };
 }
 
+/** Waits before each retry of a busy server; a code lasts 90 seconds, so there is no point trying for longer. */
+const RETRY_CEILINGS_MS = [1_500, 3_000, 6_000, 10_000, 10_000];
+const busyServer = (error: unknown) => error instanceof ApiError && !error.offline && error.code !== "MAINTENANCE"
+  && (error.code === "WRITE_TIMEOUT" || error.status >= 500);
+/**
+ * A full room scans at once, so a busy server is tried again quietly, at a random moment so phones do not
+ * retry in step (the web page does the same, lib/busy-retry.ts). Safe to repeat: resolving only reads, and
+ * a second check-in returns the first one.
+ */
+async function whileBusy<T>(call: () => Promise<T>): Promise<T> {
+  for (let retry = 0; ; retry++) {
+    try { return await call(); }
+    catch (error) {
+      if (!busyServer(error) || retry >= RETRY_CEILINGS_MS.length) throw error;
+      await new Promise(resolve => setTimeout(resolve, Math.max(250, Math.random() * RETRY_CEILINGS_MS[retry])));
+    }
+  }
+}
+
 /** Resolves a short-link code and, for a check-in, completes it with the signed-in session: no browser hop. */
 export async function redeemShortLink(code: string): Promise<ScanOutcome> {
   if (!isShortLinkCode(code)) return { kind: "unavailable" };
-  const resolved = await api.get<{ status: "valid"; target: string } | { status: "closed"; message: string } | { status: "unavailable" }>("shortLinks.resolve", { code });
+  const resolved = await whileBusy(() => api.get<{ status: "valid"; target: string } | { status: "closed"; message: string } | { status: "unavailable" }>("shortLinks.resolve", { code }));
   if (resolved.status === "closed") return { kind: "closed", message: resolved.message };
   if (resolved.status !== "valid") return { kind: "unavailable" };
   // A check-in target is `/check-in?meetingId=<id>#token=<token>` (lib/short-link-store.ts).
@@ -58,7 +77,7 @@ export async function redeemShortLink(code: string): Promise<ScanOutcome> {
     const token = new URLSearchParams(target.hash.replace(/^#/, "")).get("token");
     if (!meetingId || !token) return { kind: "unavailable" };
     try {
-      const outcome = await api.post<CheckInOutcome>("meetings.checkIn", { meetingId, token });
+      const outcome = await whileBusy(() => api.post<CheckInOutcome>("meetings.checkIn", { meetingId, token }));
       return { kind: "check-in", outcome, meetingId };
     } catch (error) {
       // The server's own words for a refused check-in (expired code, closed session, alumni account).

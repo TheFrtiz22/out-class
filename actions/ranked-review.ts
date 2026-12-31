@@ -1,4 +1,5 @@
 "use server";
+import { reviewTransactionLimits } from "@/lib/review-transaction-limits";
 import { z } from "zod";
 import { prisma } from "@/utils/prisma";
 import { requireClubPermission } from "@/utils/auth";
@@ -28,7 +29,7 @@ export async function getRankedReviewSettings(clubId: string, roundId: string) {
     if (!identify && !round.anonymousReview) throw new Error("Applicant access denied.");
     const cycles = round.anonymousReview ? [] : await tx.recruitmentCycle.findMany({ where: { clubId }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], select: { id: true, name: true } });
     return { roundId: round.id, scopes: readRankedReviewSettings(round.configuration), cycles, canManage: hasPermission(membership, "recruitment.manage") };
-  });
+  }, reviewTransactionLimits);
 }
 
 const saveSchema = z.object({

@@ -29,7 +29,7 @@ export function GraduationPrompt({ now }: { now: Date }) {
   }
   return <DashboardCard id="home-graduation-title" title="Graduating this spring?" className="oc-home-graduation"
     aside={<Button variant="ghost" size="icon" disabled={busy} aria-label="Dismiss graduation question" onClick={() => void run(dismissGraduationPrompt)}><X className="size-4" aria-hidden="true" /></Button>}>
-    <p className="text-sm text-muted-foreground">Your account stays as an alumni account from Aug 1, with your profile and history. Clubs list you as alumni.</p>
+    <p className="text-sm text-muted-foreground">On Aug 1 this becomes an alumni account. You keep your profile and history.</p>
     {details ? <form className="mt-3 space-y-3" aria-label="Where are you going to work?" onSubmit={e => { e.preventDefault(); void run(() => confirmGraduation(alumniDetailsInput(details))) }}>
       <p className="text-sm font-medium">Where are you going to work?</p>
       <AlumniDetailsFields value={details} onChange={setDetails} disabled={busy} focusOnMount />

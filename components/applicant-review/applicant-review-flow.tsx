@@ -19,6 +19,7 @@ import { RevealApplicant } from "@/components/reveal-applicant"
 import { RecruitmentAttendanceSummary } from "@/components/recruitment-attendance-summary"
 import { ResumeViewerDialog } from "@/components/resume-viewer-dialog"
 import { InterviewFeedbackPanel } from "@/components/interview-feedback"
+import { ImportedScores } from "@/components/imported-scores"
 import { ApplicantDisplayPanel } from "@/components/applicant-intelligence"
 import { AdditionalObservations } from "@/components/additional-observations"
 import { ApplicationCycleAssignment } from "@/components/recruitment-cycles"
@@ -32,6 +33,7 @@ import { moveApplicantRound, reconsiderRejectedApplication, revokeRecruitmentOff
 import { userMessage } from "@/lib/user-message"
 import { hasPermission } from "@/lib/permissions"
 import { interviewCapabilities } from "@/lib/interview-access"
+import { reviewProgressLabel } from "@/lib/interview-review-summary"
 import { applicantInterviewHref } from "@/lib/applicant-interview-navigation"
 import { canLeaveWorkspace } from "@/lib/product-navigation"
 import { answerText, applicationAttachmentUrl } from "@/lib/student-applications"
@@ -136,6 +138,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
   const offerPhone = !anonymous && app && "offerPhone" in app && phoneHref(app.offerPhone) ? app.offerPhone : null
   const linkedinUrl = !anonymous && profileFields.linkedin ? safeProfileUrl(profile?.linkedinUrl) : undefined
   const observationsEligible = !!app && canReview && hasPermission(membership, "applicants.identify") && !anonymous && !!app.recruitmentCycleId && app.studentId !== membership.userId && !activeRound?.anonymousReview
+  const importedCount = app && "importedScoreCount" in app ? app.importedScoreCount ?? 0 : 0
   const evaluateReason = !app || app.canEvaluate ? "" : app.studentId === membership.userId ? "You can’t grade your own application." : "Grading needs a panel assignment for this round; recruiting leads assign panels in Interviews › Scheduling. Submitted grades are read-only."
   // Owners who could put themselves on this panel through the audited grant get Assign me; the server re-checks everything.
   const interviewAccess = interviewCapabilities(membership)
@@ -165,7 +168,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
         <p className="text-sm text-muted-foreground">{staged ? "Decisions are saved for Decide › Send. Nothing has been sent to applicants." : "Your grades are saved."}</p>
         <div className="flex gap-2"><Button variant="outline" onClick={() => setFinished(false)}>Back to last applicant</Button><Button onClick={close}>Close review</Button></div>
       </div> : !app ? <div className="oc-review-flow-done" role={detail.error ? "alert" : "status"}>
-        <p className="text-sm text-muted-foreground">{detail.error ? "This applicant couldn’t be loaded. Your access may have changed, or they’re no longer in this set." : "Loading applicant…"}</p>
+        <p className="text-sm text-muted-foreground">{detail.error ? "Couldn’t load this applicant. They may have moved, or your access changed." : "Loading applicant…"}</p>
         {detail.error && <div className="flex gap-2"><Button variant="outline" onClick={detail.retry}>Retry</Button>{index < ids.length - 1 && <Button onClick={() => go(1)}>Skip to next</Button>}</div>}
       </div> : <div className="oc-review-flow-body">
         <main className="oc-review-flow-main" aria-labelledby="review-applicant-name">
@@ -199,7 +202,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
                 ? <a className="text-sm underline" href={applicationAttachmentUrl(answer.response, app.id, answer.questionId)} target="_blank" rel="noopener noreferrer">Open attachment (new tab)</a>
                 : <p className="whitespace-pre-wrap break-words">{answerText(answer.question, answer.response) || "No response"}</p>}
             </div>)}
-            {!app.answers.length && <p className="text-sm text-muted-foreground">{anonymous ? "Responses and files are withheld during anonymous review." : "No club-specific responses."}</p>}
+            {!app.answers.length && <p className="text-sm text-muted-foreground">{anonymous ? "Responses and files are hidden during anonymous review." : "No club-specific responses."}</p>}
           </section>
 
           {profile && !anonymous && <section aria-labelledby="review-profile" className="oc-review-block">
@@ -215,10 +218,13 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
               {app.bookings.length ? <ul className="divide-y">{app.bookings.map(booking => <li key={booking.id} className="py-2 text-sm"><p>{formatDateTime(booking.slot.startTime, timeZone, { zone: false })} – {formatTime(booking.slot.endTime, timeZone, { zone: "short" })}</p><p className="text-muted-foreground">{booking.slot.location || "Location not provided"}</p></li>)}</ul> : <p className="text-sm text-muted-foreground">No interview scheduled.</p>}
             </ReviewSection>}
             {canReview && !anonymous && <ReviewSection id={`flow-notes-${app.id}`} title="Interview notes" open={openSections.includes("notes")} onOpenChange={toggle("notes")}>
-              <InterviewFeedbackPanel key={app.id} embedded clubId={clubId} applicationId={app.id} roundId={app.roundId} refreshKey={JSON.stringify(app.evaluations)} />
+              <InterviewFeedbackPanel key={app.id} embedded clubId={clubId} applicationId={app.id} roundId={app.roundId} refreshKey={JSON.stringify([app.evaluations, importedCount])} />
+            </ReviewSection>}
+            {importedCount > 0 && <ReviewSection id={`flow-imported-${app.id}`} title="Imported scores" count={importedCount} open={openSections.includes("imported")} onOpenChange={toggle("imported")} lazy>
+              <ImportedScores key={`${app.id}:${app.roundId}`} scope={{ clubId, applicationId: app.id, roundId: app.roundId }} onRemoved={() => { refresh(); announceDataChanged("applicants") }} />
             </ReviewSection>}
             {canReview && <ReviewSection id={`flow-pros-${app.id}`} title="Pros/cons" open={openSections.includes("pros")} onOpenChange={toggle("pros")}>
-              <ApplicantDisplayPanel key={app.id} embedded additionalObservations={false} clubId={clubId} applicationId={app.id} refreshKey={JSON.stringify(app.evaluations)} />
+              <ApplicantDisplayPanel key={app.id} embedded additionalObservations={false} clubId={clubId} applicationId={app.id} refreshKey={JSON.stringify([app.evaluations, importedCount])} />
             </ReviewSection>}
             {observationsEligible && <ReviewSection id={`flow-observations-${app.id}`} title="Additional observations" open={openSections.includes("observations")} onOpenChange={toggle("observations")}>
               <SectionErrorBoundary label="observations"><AdditionalObservations key={app.id} clubId={clubId} applicationId={app.id} embedded /></SectionErrorBoundary>
@@ -231,7 +237,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
 
         <aside className="oc-review-flow-aside" aria-label="Grade and decide">
           <ReviewGrading key={`${app.id}:${app.roundId}`} clubId={clubId} app={app} roundName={activeRound?.name ?? ""} rounds={rounds} rubric={rubric} memberId={membership.id} reason={evaluateReason} disabled={busy} onSubmitted={refresh} onAssignSelf={assignSelf} />
-          {app.roundScore && <p className="text-xs text-muted-foreground">{app.roundScore.required === 0 && app.roundScore.submitted === 0 ? "Not scored yet" : <>Rating {app.roundScore.average === null ? "—" : `${app.roundScore.average.toFixed(1)}/10`} · {app.roundScore.submitted}/{app.roundScore.required} reviews</>}</p>}
+          {app.roundScore && <p className="text-xs text-muted-foreground">{app.roundScore.required === 0 && app.roundScore.submitted === 0 ? "Not scored yet" : <>Rating {app.roundScore.average === null ? "—" : `${app.roundScore.average.toFixed(1)}/10`} · {reviewProgressLabel(app.roundScore)}</>}</p>}
 
           <section className="oc-review-decide" aria-labelledby="decide-heading">
             <div className="flex items-center justify-between gap-2">
@@ -268,7 +274,7 @@ export function ApplicantReviewFlow({ membership, ids, startId, title, staged: s
 
       {app && <Dialog open={panel !== null} onOpenChange={value => { if (!value && !busy) setPanel(null) }}>
         <DialogContent>
-          {panel === "round" && <><DialogHeader><DialogTitle>Move round now</DialogTitle><DialogDescription>{displayName(app)} · currently in {activeRound?.name ?? "an unavailable round"}. This moves them immediately; use Advance to stage it for Send instead.</DialogDescription></DialogHeader>
+          {panel === "round" && <><DialogHeader><DialogTitle>Move round now</DialogTitle><DialogDescription>{displayName(app)} · currently in {activeRound?.name ?? "an unavailable round"}. Moves them now. To send it with your other decisions, use Advance.</DialogDescription></DialogHeader>
             <Label htmlFor="flow-move-round">Round</Label>
             <NativeSelect id="flow-move-round" disabled={busy} value={targetRound} onChange={event => setTargetRound(event.target.value)}>{rounds.map(round => <option key={round.id} value={round.id}>{round.name}</option>)}</NativeSelect>
             <div className="flex justify-end gap-2"><Button variant="ghost" disabled={busy} onClick={() => setPanel(null)}>Cancel</Button><Button disabled={busy || targetRound === app.roundId} onClick={() => void run(() => moveApplicantRound({ clubId, applicationId: app.id, newRoundId: targetRound, expectedRoundId: app.roundId }), "Round updated.", "This move couldn’t be saved. Reload and try again.")}>{busy ? "Moving…" : "Move round"}</Button></div></>}

@@ -13,7 +13,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
     <Link href="/" aria-label="OutClass home" className="mb-10 inline-flex min-h-11 w-fit items-center"><OutClassLogo /></Link>
     <section className="oc-sign-in-card w-full" aria-labelledby="error-title">
       <h1 id="error-title">We couldn’t load this page</h1>
-      <div className="oc-sign-in-card-body"><p role="alert">Please try again. If it keeps happening, go back to the OutClass home page and reopen it.</p></div>
+      <div className="oc-sign-in-card-body"><p role="alert">Try again. If it keeps happening, reopen this page from OutClass home.</p></div>
       <div className="oc-sign-in-card-actions">
         <Button onClick={reset}>Try again</Button>
         <Button variant="outline" asChild><Link href="/">Go to OutClass home</Link></Button>
