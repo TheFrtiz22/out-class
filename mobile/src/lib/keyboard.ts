@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Dimensions, type HostInstance, Keyboard, type NativeScrollEvent, type NativeSyntheticEvent, Platform, type ScrollViewInstance, TextInput } from "react-native";
+import { Dimensions, type HostInstance, Keyboard, type KeyboardEvent, type NativeScrollEvent, type NativeSyntheticEvent, Platform, type ScrollViewInstance, TextInput } from "react-native";
 
 /** Longer than the keyboard takes to arrive, so a field that called for it has focus by then. */
 const SETTLE_MS = 600;
@@ -44,6 +44,8 @@ export function useAndroidKeyboardInset(): number {
 
 /** Air between the field being typed in and the keyboard. */
 const FIELD_GAP = 14;
+/** A tapped field reports focus just after iOS announces the keyboard, so the form waits this long to ask which it is. */
+const FOCUS_MS = 40;
 
 /**
  * iOS: spread onto a full-height form's ScrollView that has `automaticallyAdjustKeyboardInsets`. That prop scrolls until
@@ -56,7 +58,8 @@ export function useFieldGap() {
   const offset = useRef(0);
   useEffect(() => {
     if (Platform.OS !== "ios") return;
-    const show = Keyboard.addListener("keyboardWillShow", event => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const clear = (event: KeyboardEvent) => {
       const field = TextInput.State.currentlyFocusedInput(), form = innerViewRef.current;
       const { height, screenY } = event.endCoordinates;
       if (!field || !form || !height) return;
@@ -64,8 +67,11 @@ export function useFieldGap() {
         const target = y + fieldHeight + FIELD_GAP - screenY;
         if (target > offset.current) ref.current?.scrollTo({ y: target, animated: true });
       }, () => {});
-    });
-    return () => show.remove();
+    };
+    const start = Keyboard.addListener("keyboardWillShow", event => { clearTimeout(timer); timer = setTimeout(() => clear(event), FOCUS_MS); });
+    // Once more when it has arrived, for a field that was slower still. Nothing moves if the gap is already there.
+    const end = Keyboard.addListener("keyboardDidShow", clear);
+    return () => { clearTimeout(timer); start.remove(); end.remove(); };
   }, []);
   return { ref, innerViewRef, scrollEventThrottle: 16, onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => { offset.current = event.nativeEvent.contentOffset.y; } };
 }

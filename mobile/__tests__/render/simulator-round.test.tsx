@@ -59,16 +59,21 @@ test("a navy club's line shows on dark cards and is untouched on light ones", ()
 });
 
 test("a form scrolls on until its field stands clear of the keyboard, and never back", async () => {
-  let show: (event: unknown) => void = () => {};
-  jest.spyOn(Keyboard, "addListener").mockImplementation(((_: string, listener: typeof show) => { show = listener; return { remove: () => {} }; }) as never);
-  jest.spyOn(TextInput.State, "currentlyFocusedInput").mockReturnValue({ measureLayout: (_: unknown, done: (...box: number[]) => void) => done(24, 600, 340, 48) } as never);
+  jest.useFakeTimers();
+  const on: Record<string, (event: unknown) => void> = {};
+  jest.spyOn(Keyboard, "addListener").mockImplementation(((name: string, listener: (event: unknown) => void) => { on[name] = listener; return { remove: () => {} }; }) as never);
+  // A tap: the keyboard is announced first, and the field reports focus after it.
+  const focused = jest.spyOn(TextInput.State, "currentlyFocusedInput").mockReturnValue(undefined as never);
   const { result } = await renderHook(() => useFieldGap());
   const scrollTo = jest.fn();
   result.current.ref.current = { scrollTo } as never;
   result.current.innerViewRef.current = {} as never;
-  show({ endCoordinates: { height: 336, screenY: 538 } });
+  const keyboard = { endCoordinates: { height: 336, screenY: 538 } };
+  on.keyboardWillShow!(keyboard);
+  focused.mockReturnValue({ measureLayout: (_: unknown, done: (...box: number[]) => void) => done(24, 600, 340, 48) } as never);
+  jest.advanceTimersByTime(60);
   expect(scrollTo).toHaveBeenLastCalledWith({ y: 124, animated: true });
-  result.current.onScroll({ nativeEvent: { contentOffset: { y: 200 } } } as never);
-  show({ endCoordinates: { height: 336, screenY: 538 } });
+  result.current.onScroll({ nativeEvent: { contentOffset: { y: 124 } } } as never);
+  on.keyboardDidShow!(keyboard);
   expect(scrollTo).toHaveBeenCalledTimes(1);
 });
